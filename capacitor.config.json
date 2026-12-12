@@ -1,0 +1,9 @@
+{
+  "appId": "app.qingchuan.jianying",
+  "appName": "青川剑影",
+  "webDir": "www",
+  "backgroundColor": "#15121c",
+  "android": { "backgroundColor": "#15121c" },
+  "ios": { "backgroundColor": "#15121c", "contentInset": "never" },
+  "plugins": { "StatusBar": { "overlaysWebView": true, "style": "DARK", "backgroundColor": "#00000000" } }
+}
