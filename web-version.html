@@ -564,7 +564,7 @@ const MANN={ok:false,k:1.035,hs:0.45,geo:new Map()}; const CHARS=[]; let FRN=0;
 const _mq=new T.Quaternion(), _mq2=new T.Quaternion(), _mI=new T.Quaternion(), _mv=new T.Vector3(), _mv2=new T.Vector3(), _ms=new T.Vector3(), _mm=new T.Matrix4();
 const RQ={aL:new T.Quaternion().setFromEuler(new T.Euler(0,0,0.12)),aR:new T.Quaternion().setFromEuler(new T.Euler(0,0,-0.12)),el:new T.Quaternion().setFromEuler(new T.Euler(-0.18,0,0)),kn:new T.Quaternion().setFromEuler(new T.Euler(0.04,0,0))};
 for(const k in RQ) RQ[k].invert();
-function mannLoad(){if(!T.GLTFLoader||window.__noMann) return; try{new T.GLTFLoader().load('mann.glb',g=>{try{mannInit(g);}catch(e){console.warn('mann init',e);}},undefined,e=>console.warn('mann load',e));}catch(e){}}
+function mannLoad(){if(!T.GLTFLoader||window.__noMann) return; const L=new T.GLTFLoader(), ok=g=>{try{mannInit(g);}catch(e){console.warn('mann init',e);}}; try{L.load('mann.glb',ok,undefined,()=>L.load('mann.json',ok,undefined,e=>console.warn('mann load',e)));}catch(e){}}
 function mannInit(g){
   const sc=g.scene, clips={}; g.animations.forEach(c=>clips[c.name]=c); if(!clips.Idle_Loop) return;
   const mx=new T.AnimationMixer(sc); mx.clipAction(clips.Idle_Loop).play(); mx.update(0); sc.updateMatrixWorld(true);
