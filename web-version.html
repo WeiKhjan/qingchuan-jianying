@@ -260,7 +260,7 @@ const cv=$('#cv');
 const R=new T.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'});
 const LOWQ=/Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent||'')||Math.min(screen.width||999,screen.height||999)<600;
 let PR=Math.min(window.devicePixelRatio||1,LOWQ?1.5:1.75); R.setPixelRatio(PR);
-R.outputEncoding=T.sRGBEncoding; R.toneMapping=T.ACESFilmicToneMapping; R.toneMappingExposure=1.0;
+R.outputEncoding=T.sRGBEncoding; R.toneMapping=T.ACESFilmicToneMapping; R.toneMappingExposure=0.92;
 R.shadowMap.enabled=true; R.shadowMap.type=T.PCFSoftShadowMap;
 const lin=c=>new T.Color(c).convertSRGBToLinear();
 /* colours are written as sRGB hex everywhere: convert them once, when a material is made */
@@ -272,6 +272,7 @@ const sun=new T.DirectionalLight(0xfff0d8,1.6); sun.color.convertSRGBToLinear();
 const SUNO=new T.Vector3(-13,26,13); sun.position.copy(SUNO);
 sun.castShadow=true; {const SS=sun.shadow, SC=SS.camera, q=LOWQ?1024:2048; SS.mapSize.set(q,q); SC.left=SC.bottom=-24; SC.right=SC.top=24; SC.near=1; SC.far=90; SS.bias=-0.0004; SS.normalBias=0.035;}
 scene.add(hemi,sun,sun.target);
+let HEMIK=0.8, SUNK=2.0;
 const BC={};
 function MB(c){if(!BC[c]){const m=new T.MeshBasicMaterial({color:c}); m.userData.keep=1; BC[c]=m;} return BC[c];}
 const OUTM=new T.MeshBasicMaterial({color:0x1d1624,side:T.BackSide}); OUTM.userData.keep=1;
@@ -324,8 +325,8 @@ const skyMat=new T.ShaderMaterial({uniforms:{top:{value:new T.Color(0x8ec8f0)},b
 const sky=new T.Mesh(new T.SphereGeometry(320,32,16),skyMat); scene.add(sky);
 scene.fog=new T.Fog(0xe9dcc0,46,112);
 /* image-based light from each area's sky, for soft fill and reflections */
-let envRT=null; const PMG=(()=>{try{return new T.PMREMGenerator(R);}catch(e){return null;}})();
-function setEnv(A){if(!PMG) return; try{
+let envRT=null; const PMG=null; /* image-based light turned off: it rendered the whole scene black on some GPUs */
+function setEnv(A){scene.environment=null; if(!window.__qcjyEnv||!PMG) return; try{
   const es=new T.Scene();
   const m=new T.ShaderMaterial({uniforms:{top:{value:lin(A.sky[0])},bot:{value:lin(A.sky[1])},gr:{value:lin(A.ground).multiplyScalar(0.55)}},vertexShader:skyMat.vertexShader,
     fragmentShader:'uniform vec3 top;uniform vec3 bot;uniform vec3 gr;varying vec3 vd;void main(){float h=normalize(vd).y;vec3 c=h>0.?mix(bot,top,smoothstep(0.,0.6,h)):mix(bot*0.8,gr,smoothstep(0.,-0.2,h));gl_FragColor=vec4(c,1.);}',side:T.BackSide});
@@ -776,7 +777,7 @@ function hn(x,z){return Math.sin(x*0.11+1.3)*Math.cos(z*0.09+0.4)+0.6*Math.sin(x
 function hgt(x,z){const t=sst(AR+4,AR+26,Math.hypot(x,z)); return t>0?t*Math.max(0.6,5+3.2*hn(x,z)):0;}
 function inst(geo,col,items,basic,o){
   if(!items.length) return; o=o||{};
-  const mat=basic?new T.MeshBasicMaterial({color:0xffffff}):new T.MeshStandardMaterial({color:0xffffff,roughness:o.r||0.86,metalness:0,vertexColors:!!geo.attributes.color,alphaTest:o.alpha||0,side:o.alpha?T.DoubleSide:T.FrontSide});
+  const mat=basic?new T.MeshBasicMaterial({color:0xffffff}):new T.MeshStandardMaterial({color:0xffffff,roughness:o.r||0.86,metalness:0,vertexColors:!!geo.attributes.color,alphaTest:o.alpha||0,side:o.alpha&&!o.fs?T.DoubleSide:T.FrontSide});
   if(!basic){mat.envMapIntensity=0.5; if(o.t) mat.map=tx(o.t,o.rep||1);}
   const m=new T.InstancedMesh(geo,mat,items.length);
   items.forEach((it,i)=>{tm.position.set(it.x,(it.y||0)+(o.flat?0:hgt(it.x,it.z)),it.z); tm.rotation.set(it.rx||0,it.ry||0,it.rz||0); const s=it.s||1; tm.scale.set(it.sx||s,it.sy||s,it.sz||s); tm.updateMatrix(); m.setMatrixAt(i,tm.matrix); m.setColorAt(i,tcol.set(it.c!==undefined?it.c:col).convertSRGBToLinear());});
@@ -801,7 +802,7 @@ function sgeo(k){if(SG[k]) return SG[k]; let g;
   else if(k==='culm'){g=new T.CylinderGeometry(0.075,0.095,1,7,9); const a=g.attributes.position, c=[]; for(let i=0;i<a.count;i++){const f=(a.getY(i)+0.5)*9; c.push(Math.abs(f-Math.round(f))<0.02?0.62:1,0,0);} g.setAttribute('color',new T.Float32BufferAttribute(c,3)); g=mergeAO([g],0.8,1.05);}
   else if(k==='bleaf'){g=mergeAO([[0,0,0,0.9],[0.5,-0.25,0.2,0.7],[-0.45,-0.2,-0.15,0.7],[0.1,-0.35,-0.5,0.6]].map((p,i)=>{const s=lumpy(new T.SphereGeometry(p[3],10,7),0.3,2.6,i*2.3); s.scale(1.4,0.42,0.7); s.rotateY(i*1.3); s.translate(p[0],p[1],p[2]); return s;}),0.5,1.05);}
   else if(k==='dead'){g=mergeAO([new T.CylinderGeometry(0.1,0.28,3.2,7).translate(0,1.6,0),new T.CylinderGeometry(0.04,0.09,1.4,5).rotateZ(0.9).translate(0.5,2.5,0),new T.CylinderGeometry(0.03,0.08,1.2,5).rotateZ(-0.8).rotateY(1.9).translate(-0.3,2.2,0.35),new T.CylinderGeometry(0.03,0.06,0.9,5).rotateZ(0.5).rotateY(-1.2).translate(0.1,2.9,-0.3)],0.5,1);}
-  else if(k==='tuft'){const p=[]; for(let i=0;i<3;i++) p.push(new T.PlaneGeometry(0.85,0.55).translate(0,0.27,0).rotateY(i*Math.PI/3)); g=mergeAO(p,0.55,1.1);}
+  else if(k==='tuft'){const p=[]; for(let i=0;i<3;i++) for(let j=0;j<2;j++) p.push(new T.PlaneGeometry(0.85,0.55).translate(0,0.27,0).rotateY(i*Math.PI/3+j*Math.PI)); g=mergeAO(p,0.55,1.1); {const nn=g.attributes.normal; for(let i=0;i<nn.count;i++) nn.setXYZ(i,0,1,0);}}
   g.userData.keep=1; SG[k]=g; return g;}
 function path(x1,z1,x2,z2,w,col){const dx=x2-x1, dz=z2-z1, l=Math.hypot(dx,dz); const m=new T.Mesh(new T.PlaneGeometry(w,l+w).rotateX(-Math.PI/2),M(col,'dirt')); m.position.set((x1+x2)/2,0.025,(z1+z2)/2); m.rotation.y=Math.atan2(dx,dz); m.userData.flat=1; areaG.add(m); AV.seg.push([x1,z1,x2,z2,w/2+1.2]);}
 let AV={c:[],seg:[]};
@@ -863,11 +864,11 @@ function roundTrees(r,n,rmin,rmax,canopy,trunk){const tr=[],cn=[]; scatter(r,n,r
 function pines(r,n,rmin,rmax){const tr=[],c1=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.9,1.6); tr.push({x,y:0,z,s}); c1.push({x,y:0.1*s,z,s,ry:rand(0,TAU),c:[0x3a6046,0x456c4c,0x325640,0x4e7650][ri(0,3)]}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.5*s);});
   inst(sgeo('pineT'),0x5a3a2a,tr,false,{t:'bark'}); inst(sgeo('pine'),0xffffff,c1,false,{t:'leaf',r:0.85});}
 function rocks(r,n,rmin,rmax,col){const it=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.5,1.6); it.push({x,y:0.25*s,z,s,sy:s*rand(0.7,1.05),ry:rand(0,TAU),rx:rand(-0.2,0.2),c:col}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.8*s);}); inst(sgeo('rock'),col,it,false,{t:'stone',r:0.92});}
-function bamboo(r,clusters,rmin,rmax){const st=[],lf=[]; scatter(r,clusters,rmin,rmax,2,(cx,cz)=>{const n=ri(6,11); for(let i=0;i<n;i++){const x=cx+rand(-1.3,1.3), z=cz+rand(-1.3,1.3), h=rand(5.5,9.5); st.push({x,y:h/2,z,sx:1,sy:h,sz:1,rz:rand(-0.07,0.07),rx:rand(-0.05,0.05),c:[0x6f9a48,0x7aa656,0x5f8a40,0x8aa860][ri(0,3)]}); for(let k=0;k<2;k++) lf.push({x:x+rand(-0.5,0.5),y:h*rand(0.6,0.95),z:z+rand(-0.5,0.5),s:rand(0.8,1.3),ry:rand(0,TAU),c:[0x5a9644,0x6aa24e,0x4e8a3e][ri(0,2)]});} if(Math.hypot(cx,cz)<AR+1) colC(cx,cz,1.5);});
+function bamboo(r,clusters,rmin,rmax){const st=[],lf=[]; scatter(r,clusters,rmin,rmax,2,(cx,cz)=>{const n=ri(6,11); for(let i=0;i<n;i++){const x=cx+rand(-1.3,1.3), z=cz+rand(-1.3,1.3), h=Math.hypot(cx,cz)<AR+2?rand(3.2,4.8):rand(5.5,9.5); st.push({x,y:h/2,z,sx:1,sy:h,sz:1,rz:rand(-0.07,0.07),rx:rand(-0.05,0.05),c:[0x6f9a48,0x7aa656,0x5f8a40,0x8aa860][ri(0,3)]}); for(let k=0;k<2;k++) lf.push({x:x+rand(-0.5,0.5),y:h*rand(0.6,0.95),z:z+rand(-0.5,0.5),s:rand(0.8,1.3),ry:rand(0,TAU),c:[0x5a9644,0x6aa24e,0x4e8a3e][ri(0,2)]});} if(Math.hypot(cx,cz)<AR+1) colC(cx,cz,1.5);});
   inst(sgeo('culm'),0xffffff,st,false,{r:0.55}); inst(sgeo('bleaf'),0xffffff,lf,false,{t:'leaf',r:0.8});}
 function deadTrees(r,n,rmin,rmax){const tr=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.8,1.5); tr.push({x,y:0,z,s,ry:rand(0,TAU),rz:rand(-0.12,0.12)}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.4*s);});
   inst(sgeo('dead'),0x3e3430,tr,false,{t:'bark'});}
-function grass(r,n,rmin,rmax,cols,sc){const it=[]; scatter(r,n,rmin,rmax,0.2,(x,z)=>{const s=rand(0.6,1.25)*(sc||1); it.push({x,y:0,z,s,sy:s*rand(0.8,1.4),ry:rand(0,TAU),c:cols[ri(0,cols.length-1)]});}); inst(sgeo('tuft'),0xffffff,it,false,{t:'grassA',alpha:0.45,r:0.9,noShadow:true});}
+function grass(r,n,rmin,rmax,cols,sc){const it=[]; scatter(r,n,rmin,rmax,0.2,(x,z)=>{const s=rand(0.6,1.25)*(sc||1); it.push({x,y:0,z,s,sy:s*rand(0.8,1.4),ry:rand(0,TAU),c:cols[ri(0,cols.length-1)]});}); inst(sgeo('tuft'),0xffffff,it,false,{t:'grassA',alpha:0.45,r:0.9,noShadow:true,fs:true});}
 function fire(x,z){const f=new T.Mesh(new T.ConeGeometry(0.45,1.1,9),new T.MeshBasicMaterial({color:0xff8a2a})); f.position.set(x,0.55,z); areaG.add(f); for(let i=0;i<5;i++){const l=box(1.2,0.16,0.16,0x4a3222,x,0.1,z,i*1.2,'bark');} for(let i=0;i<8;i++){const a=i/8*TAU; mesh(new T.DodecahedronGeometry(0.16,0),0x6a6660,x+Math.cos(a)*0.75,0.08,z+Math.sin(a)*0.75,a,'stone');} FIRES.push(f); colC(x,z,0.8);}
 function tent(x,z,col){mesh(new T.ConeGeometry(1.8,2.6,8),col,x,1.3,z,0,'cloth'); cyl(0.05,0.05,3,0x4a3222,x,1.5,z,6,'wood'); colC(x,z,1.8);}
 function stele(x,z,h,rz,ry){const m=box(1.4,h,0.45,0x8a8696,x,h/2-0.1,z,ry,'stone'); m.rotation.z=rz; colC(x,z,0.8); return m;}
@@ -946,7 +947,7 @@ const AREAS={
    for(const [x,z] of [[-20,-18],[-12,-18],[-20,-10.5],[-12,-10.5]]){cyl(0.35,0.4,3.6,0x2a2430,x,1.9,z,10,'wood'); colC(x,z,0.45); const fl=new T.Mesh(new T.ConeGeometry(0.3,0.7,6),new T.MeshBasicMaterial({color:0xc04aff})); fl.position.set(x,4.1,z); areaG.add(fl); FIRES.push(fl);}
    const sc=makeScorp({col:0x5a5560,scale:2.4,stat:1}); sc.root.position.set(-16,0.5,-16); areaG.add(sc.root); colC(-16,-16,1.6);
    const mu=[]; scatter(r,40,4,40,0.5,(x,z)=>mu.push({x,y:0.2,z,s:rand(0.15,0.3),c:[0x7ae0ff,0xc07aff,0x9affc0][ri(0,2)]})); inst(new T.SphereGeometry(1,8,6),0xffffff,mu,true);
-   deadTrees(r,70,6,48); rocks(r,14,6,44,0x4a4a50); grass(r,LOWQ?220:320,3,46,[0x4a5a34,0x5a6a3a,0x3e4a2c],1.4);
+   deadTrees(r,70,6,48); rocks(r,14,6,44,0x4a4a50); grass(r,LOWQ?220:320,3,46,[0x7a8a52,0x8a9a5a,0x6e7c4a],1.4);
   }},
  valley:{name:'断碑谷',sub:'百年前，断霜刀封于此',ground:0x6e6a78,edge:0x5a5664,sky:[0x4a3a6a,0xe89a7a],fog:0x9a7a88,mode:'yu',root:196,hemi:0.7,sun:0.75,start:[0,-26],
   exits:[{x:0,z:-31,to:'town',lb:'青川镇'}],
@@ -974,7 +975,7 @@ function unload(){
 function loadArea(id,from,peek){
   unload(); const A=AREAS[id]; AREA=A; if(!peek) S.area=id;
   skyMat.uniforms.top.value.set(A.sky[0]); skyMat.uniforms.bot.value.set(A.sky[1]); scene.fog.color.set(A.fog); scene.background=null;
-  hemi.intensity=A.hemi*0.42; sun.intensity=A.sun*1.9; setEnv(A);
+  hemi.intensity=A.hemi*HEMIK; sun.intensity=A.sun*SUNK; setEnv(A);
   A.build();
   A.exits.forEach(gate);
   areaG.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.material&&o.material.isMeshStandardMaterial&&!o.material.transparent){o.receiveShadow=true; if(!o.userData.gnd&&!o.userData.flat) o.castShadow=true;}});
@@ -1435,8 +1436,8 @@ function updCam(rdt){
   camLook.set(camPos.x,1,camPos.z-camOff().z+ (portrait?-1.5:-0.5)); cam.lookAt(camLook);
   sky.position.copy(cam.position); sunAt(P.x,P.z-5);
 }
-function eqCam(){const a=now*0.35, r=portrait?4.8:4.3, off=portrait?0:1.05; const rx=Math.cos(a), rz=-Math.sin(a);
-  cam.position.set(P.x+Math.sin(a)*r,1.85,P.z+Math.cos(a)*r); cam.lookAt(P.x+rx*off,portrait?0.35:1.05,P.z+rz*off); sky.position.copy(cam.position); sunAt(P.x,P.z); camSnap=true;}
+function eqCam(){const a=now*0.35, r=portrait?6.4:6.0, off=portrait?0:1.7; const rx=Math.cos(a), rz=-Math.sin(a);
+  cam.position.set(P.x+Math.sin(a)*r,2.3,P.z+Math.cos(a)*r); cam.lookAt(P.x+rx*off,portrait?0.1:1.0,P.z+rz*off); sky.position.copy(cam.position); sunAt(P.x,P.z); camSnap=true;}
 function titleCam(){const a=now*0.08; cam.position.set(Math.sin(a)*24,14,Math.cos(a)*24); cam.lookAt(0,1,0); sky.position.copy(cam.position); sunAt(0,0);}
 
 /* ---------------- hud ---------------- */
