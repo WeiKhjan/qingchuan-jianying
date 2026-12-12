@@ -43,4 +43,6 @@ npx cap sync
 
 - three.js：MIT（`www/three-LICENSE.txt`）
 - 马善政字体 Ma Shan Zheng：SIL Open Font License 1.1（`www/fonts/OFL-LICENSE.txt`）
+- 人物身体与动作：Quaternius《Universal Animation Library》Standard，CC0 1.0 公共领域（Models by @Quaternius，`www/mann-LICENSE.txt`）。`mann.glb` 是精简后的版本（18 个动作），须与 `web-version.html` 放在同一文件夹。
+- three.js GLTFLoader：MIT（同 three.js）
 - 游戏内容、角色和故事均为原创。

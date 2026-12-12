@@ -20,4 +20,7 @@ if(CAP&&CAP.isNativePlatform&&CAP.isNativePlatform()){
 }
 /* ---------------- boot ---------------- */""")
 open(dst, 'w', encoding='utf-8').write(s)
+import os, shutil
+glb = os.path.join(os.path.dirname(os.path.abspath(src)), 'mann.glb')
+if os.path.exists(glb): shutil.copy(glb, os.path.join(os.path.dirname(os.path.abspath(dst)), 'mann.glb'))
 print('wrote', dst)
