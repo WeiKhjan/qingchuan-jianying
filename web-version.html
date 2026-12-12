@@ -63,6 +63,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .sk{width:58px;height:58px;font-size:25px;overflow:visible}
 .sk i{position:absolute;inset:-3px;border-radius:50%;background:conic-gradient(#000c calc(var(--p,0)*1turn),transparent 0);pointer-events:none}
 .sk.low{color:#8a8a99}
+.lvb{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;padding:0 4px;border-radius:11px;background:linear-gradient(#f6d27a,#b07a20);color:#2a1a08;font-size:13px;line-height:22px;font-weight:bold;box-shadow:0 1px 3px #000a;pointer-events:none;font-family:inherit}
 .sk small{position:absolute;top:100%;margin-top:2px;font-size:11px;white-space:nowrap;text-shadow:0 1px 2px #000,0 0 4px #000;left:50%;transform:translateX(-50%)}
 #dlg{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(94vw,720px);background:linear-gradient(#2a2236f4,#15111cf6);border:2px solid #f0b84aa0;border-radius:14px;padding:14px 16px 12px;display:none;box-shadow:0 10px 30px #0009}
 #dlg .nm{font-size:26px;color:var(--gold);line-height:1.1;margin-bottom:6px}
@@ -89,6 +90,18 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #mbody{min-height:220px;font-size:15px}
 #mbody ul{list-style:none;padding:0;margin:0}
 #mbody li{padding:8px 0;border-bottom:1px solid #fff2}
+.xpb{height:6px;background:#fff2;border-radius:3px;margin:6px 0 3px;overflow:hidden}
+.xpb i{display:block;height:100%;background:linear-gradient(90deg,#9fe8ff,#f0b84a)}
+.eqst{margin:0 0 10px;font-size:15px;line-height:1.7}
+.eqs{margin-bottom:10px}
+.eqh{font-size:13px;opacity:.7;margin-bottom:4px}
+.eqi{display:flex;flex-wrap:wrap;gap:6px}
+.eqi button{flex:1 1 120px;min-height:48px;border-radius:10px;border:1px solid #fff3;background:#fff1;padding:5px 8px;text-align:left}
+.eqi button.on{background:#f0b84a33;border-color:var(--gold)}
+.eqi button small{display:block;font-size:11px;opacity:.8}
+#menu.eqv{background:linear-gradient(90deg,#0000 0%,#0000 40%,#0b081299 100%);justify-content:flex-end}
+#menu.eqv .box{width:min(440px,54vw)}
+@media (orientation:portrait){#menu.eqv{align-items:flex-end;background:linear-gradient(#0000 0%,#0000 35%,#0b081299 100%)} #menu.eqv .box{width:100%;max-height:60vh}}
 #mbody li.done{opacity:.5;text-decoration:line-through}
 #mbody b{color:var(--gold)}
 .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
@@ -124,7 +137,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 <div id="flash"></div>
 <div id="ctl">
   <div id="joy"><div id="knob"></div></div>
-  <button class="cb cal" id="bA" aria-label="攻击">攻</button>
+  <button class="cb cal" id="bA" aria-label="攻击"><span>攻</span><b class="lvb" style="display:none"></b></button>
   <button class="cb cal" id="bD" aria-label="闪避">闪</button>
 </div>
 <div id="dlg"><div class="nm cal"></div><div class="tx"></div><div class="op"></div><div class="more"></div></div>
@@ -141,7 +154,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 </div></div>
 
 <div id="menu" class="ov"><div class="box">
-  <div class="tabs"><button data-t="q" class="on">江湖志</button><button data-t="s">武学</button><button data-t="c">人物</button></div>
+  <div class="tabs"><button data-t="q" class="on">江湖志</button><button data-t="s">武学</button><button data-t="e">装备</button><button data-t="c">人物</button></div>
   <div id="mbody"></div>
   <div class="row"><button id="mSnd">音效：开</button><button id="mReset">重新开始</button><button id="mClose">继续</button></div>
 </div></div>
@@ -176,10 +189,12 @@ function rng(seed){return function(){seed|=0; seed=seed+0x6D2B79F5|0; let t=Math
 
 /* ---------------- state ---------------- */
 const SAVE='qcjy_save_v1';
-function fresh(){return {v:1,area:'town',hp:120,mhp:120,qi:100,mqi:100,lv:1,xp:0,atk:10,silver:20,al:0,sw:0,sk:['dash'],f:{},clues:[],ended:null,snd:true};}
+function fresh(){return {v:1,area:'town',hp:130,mhp:130,bhp:120,qi:100,mqi:100,bqi:100,lv:1,xp:0,atk:10,silver:20,al:0,sw:0,sk:['dash'],f:{},clues:[],ended:null,snd:true,
+  sl:{},inv:['w0','b0','h0','a0'],eq:{wep:'w0',body:'b0',head:'h0',acc:'a0'}};}
 let S=fresh();
 let hasSave=false;
-function loadSave(){try{const t=localStorage.getItem(SAVE); if(t){const o=JSON.parse(t); if(o&&o.v===1){S=Object.assign(fresh(),o); hasSave=true;}}}catch(e){}}
+function migrate(o){if(o.bhp===undefined) S.bhp=Math.max(120,(o.mhp||120)); if(o.bqi===undefined) S.bqi=o.mqi||100; if(!Array.isArray(S.inv)||!S.inv.length) S.inv=['w0','b0','h0','a0']; if(!S.eq) S.eq={wep:'w0',body:'b0',head:'h0',acc:'a0'}; if(!S.sl) S.sl={}; recalc();}
+function loadSave(){try{const t=localStorage.getItem(SAVE); if(t){const o=JSON.parse(t); if(o&&o.v===1){S=Object.assign(fresh(),o); migrate(o); hasSave=true;}}}catch(e){}}
 function save(){try{localStorage.setItem(SAVE,JSON.stringify(S));}catch(e){}}
 const has=k=>S.sk.includes(k);
 const clueN=()=>S.clues.length;
@@ -190,36 +205,135 @@ const SK={
   palm:{n:'惊雷掌',g:'雷',q:28,cd:6,tx:'以气御雷，震飞四周所有敌人，可破重甲。'},
   claw:{n:'噬血爪',g:'噬',q:20,cd:4,tx:'突进连抓三下，吸取敌人气血为己用。'}
 };
+/* ---- martial arts grow with use: 10 levels (重), new variations at 5 and 10 ---- */
+const CN=['零','一','二','三','四','五','六','七','八','九','十'];
+const SKT=['初窥门径','初窥门径','略有小成','略有小成','融会贯通','融会贯通','炉火纯青','炉火纯青','登峰造极','出神入化'];
+const SKM={sword:'第五重：突刺带出一道剑气　第十重：会心率 +10%',dash:'第五重：收势一斩伤及身旁敌人　第十重：突进更远、无敌更久',arc:'第五重：一次斩出三道月弧　第十重：月弧更大更快',palm:'第五重：震荡范围扩大　第十重：余震再起，连震两次',claw:'第五重：追加第四爪　第十重：吸血大幅提升'};
+const skName=k=>k==='sword'?'青川剑法':SK[k].n;
+function slv(k){return (S.sl&&S.sl[k]&&S.sl[k].lv)||1;}
+function sneed(lv){return 15+lv*12;}
+function skMul(k){return 1+(slv(k)-1)*0.1;}
+function skCd(k){return SK[k].cd*(1-(slv(k)-1)*0.035);}
+function skQ(k){return Math.round(SK[k].q*(1-(slv(k)-1)*0.03));}
+function updSkBadges(){const set=(b,l)=>{const e=b&&b.querySelector('.lvb'); if(e){e.textContent=CN[l]; e.style.display=l>1?'':'none';}}; skBtns.forEach(b=>set(b,slv(b.dataset.k))); set($('#bA'),slv('sword'));}
+function skXP(k,n){
+  if(!S.sl[k]) S.sl[k]={lv:1,xp:0}; const o=S.sl[k]; if(o.lv>=10) return;
+  o.xp+=n; let up=false; while(o.lv<10&&o.xp>=sneed(o.lv)){o.xp-=sneed(o.lv); o.lv++; up=true;} if(o.lv>=10) o.xp=0;
+  if(up){const nm=skName(k); SFX.lvl(); flash(0.25); toast('「'+nm+'」突破至第'+CN[o.lv]+'重 · '+SKT[o.lv-1]+((o.lv===5||o.lv===10)?'　领悟新变化！':''),3);
+    num(P.x,2.9,P.z,nm+' 第'+CN[o.lv]+'重','t'); burst(P.x,1.3,P.z,30,0xbfe8ff,5,{life:0.8,gr:-2}); shock(P.x,P.z,3.5,0xbfe8ff,0.5); updSkBadges();}
+}
+/* ---- equipment: what you wear shows on the character ---- */
+const EQ={
+ w0:{s:'wep',n:'青锋剑',tx:'师父所赠的长剑，轻灵趁手。',look:{wep:'sword',blade:0xd4dde6,guard:0xc89a3a}},
+ w1:{s:'wep',n:'寒铁剑',atk:6,price:90,tx:'寒铁百炼，剑身泛着青光。',look:{wep:'sword',blade:0x9cc2dc,guard:0x46566a,wlen:1.1}},
+ w3:{s:'wep',n:'鬼头刀',atk:10,kb:1.35,tx:'赵铁背的佩刀，刀沉势猛，击退更远。',look:{wep:'blade',blade:0xbcc2c8,guard:0x3a2416}},
+ w4:{s:'wep',n:'霜魄剑',atk:18,crit:0.06,tx:'剑魄散去后留下的寒光，凝成一柄冰剑。',look:{wep:'sword',blade:0xc8f4ff,guard:0x2a4a7a,glow:0x2ab8ff,wlen:1.2}},
+ b0:{s:'body',n:'粗布长衫',tx:'下山时穿的青布长衫。',look:{robe:0x3d6fa8,trim:0xeadcbc,sash:0x2a3a52}},
+ b1:{s:'body',n:'青缎劲装',def:3,hp:20,price:60,tx:'青缎裁成的劲装，利落耐打。',look:{robe:0x2c6656,trim:0xd8c890,sash:0x1a3a30}},
+ b2:{s:'body',n:'玄铁软甲',def:7,hp:35,price:150,tx:'玄铁丝编成的软甲，外罩深色袍子。',look:{robe:0x34343e,trim:0x8a8a96,sash:0x5a3a22,armor:1}},
+ b3:{s:'body',n:'云鹤道袍',def:5,qi:30,tx:'云鹤门的白色道袍，内力流转更顺畅。',look:{robe:0xe8e6dc,trim:0x4a86b8,sash:0x4a86b8}},
+ b4:{s:'body',n:'血蝎夜行衣',def:4,crit:0.08,tx:'血蝎教的黑红夜行衣，出手更狠。',look:{robe:0x1c181f,trim:0xa01e36,sash:0xa01e36}},
+ h0:{s:'head',n:'竹编斗笠',def:1,tx:'遮阳挡雨的竹斗笠。',look:{hat:'straw',hatC:0xc9a660}},
+ h2:{s:'head',n:'侠客头巾',def:1,crit:0.03,price:25,tx:'一条红色头巾，行走江湖的标志。',look:{hat:'band',hatC:0xb02a26}},
+ h3:{s:'head',n:'银丝发冠',qi:20,price:80,tx:'银丝编成的发冠，清心凝神。',look:{hat:'crown'}},
+ h4:{s:'head',n:'黑纱斗笠',def:2,crit:0.05,tx:'绿林好汉爱戴的黑纱斗笠。',look:{hat:'veil',hatC:0x2a2420}},
+ a0:{s:'acc',n:'半块玉佩',hp:10,tx:'师父留下的半块青玉佩，贴身温润。'},
+ a2:{s:'acc',n:'护心镜',def:4,price:100,tx:'铜铸护心镜，挡得住要害一击。'},
+ a3:{s:'acc',n:'碧血剑穗',atk:3,crit:0.08,tx:'柳青萝遗落的剑穗，染着淡淡的血色。'}
+};
+const SLOTS=[['wep','兵器'],['body','衣甲'],['head','头饰'],['acc','佩饰']];
+function eqSum(k){let s=0; for(const sl in S.eq){const it=EQ[S.eq[sl]]; if(it&&it[k]) s+=it[k];} return s;}
+function ATK(){return S.atk+eqSum('atk');}
+function DEF(){return eqSum('def');}
+function CRIT(){return 0.15+eqSum('crit')+(slv('sword')>=10?0.1:0);}
+function KBM(){const it=EQ[S.eq.wep]; return (it&&it.kb)||1;}
+function recalc(){S.mhp=S.bhp+eqSum('hp'); S.mqi=S.bqi+eqSum('qi'); S.hp=Math.min(S.hp,S.mhp); S.qi=Math.min(S.qi,S.mqi);}
+function statTxt(it){const a=[]; if(it.atk) a.push('攻+'+it.atk); if(it.def) a.push('防+'+it.def); if(it.hp) a.push('气血+'+it.hp); if(it.qi) a.push('内力+'+it.qi); if(it.crit) a.push('会心+'+Math.round(it.crit*100)+'%'); if(it.kb) a.push('击退更远'); return a.join(' ')||'无加成';}
+function giveItem(id,wear){if(!EQ[id]) return; if(!S.inv.includes(id)){S.inv.push(id); setTimeout(()=>toast('获得装备「'+EQ[id].n+'」（'+statTxt(EQ[id])+'）· 在「志 → 装备」中换上',3.4),1500);} if(wear) equip(id);}
+function equip(id){const it=EQ[id]; if(!it||!S.inv.includes(id)) return; S.eq[it.s]=id; recalc(); rebuildPlayer(); save();}
+function unequip(sl){if(sl==='head'||sl==='acc'){S.eq[sl]=null; recalc(); rebuildPlayer(); save();}}
+function playerLook(){const L={robe:0x3d6fa8,trim:0xeadcbc,scarf:0xb8322a,wep:'sword',hat:null,skin:0xe2b892,hair:0x15110e}; for(const sl of ['body','head','wep']){const it=EQ[S.eq[sl]]; if(it&&it.look) Object.assign(L,it.look);} L.acc=S.eq.acc; return L;}
+function rebuildPlayer(){if(!P.ch) return; const old=P.ch; P.ch=makeChar(playerLook()); areaG.remove(old.root); areaG.add(P.ch.root); syncP();}
 
 /* ---------------- renderer ---------------- */
 const cv=$('#cv');
 const R=new T.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'});
-let PR=Math.min(window.devicePixelRatio||1,1.75); R.setPixelRatio(PR);
+const LOWQ=/Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent||'')||Math.min(screen.width||999,screen.height||999)<600;
+let PR=Math.min(window.devicePixelRatio||1,LOWQ?1.5:1.75); R.setPixelRatio(PR);
+R.outputEncoding=T.sRGBEncoding; R.toneMapping=T.ACESFilmicToneMapping; R.toneMappingExposure=1.0;
+R.shadowMap.enabled=true; R.shadowMap.type=T.PCFSoftShadowMap;
+const lin=c=>new T.Color(c).convertSRGBToLinear();
+/* colours are written as sRGB hex everywhere: convert them once, when a material is made */
+{const sv=T.Material.prototype.setValues; T.Material.prototype.setValues=function(v){sv.call(this,v); if(v&&!this.isShaderMaterial){if(v.color!==undefined&&this.color&&this.color.isColor) this.color.convertSRGBToLinear(); if(v.emissive!==undefined&&this.emissive&&this.emissive.isColor) this.emissive.convertSRGBToLinear(); if(this.isMeshBasicMaterial||this.isSpriteMaterial||this.isPointsMaterial) this.toneMapped=false;}};}
 const scene=new T.Scene();
 const cam=new T.PerspectiveCamera(45,1,0.1,420);
-const hemi=new T.HemisphereLight(0xfff4e0,0x6a5a4a,0.8);
-const sun=new T.DirectionalLight(0xfff0d8,0.85); sun.position.set(-10,22,12);
-scene.add(hemi,sun);
-const gd=new Uint8Array([105,105,105,255,185,185,185,255,255,255,255,255]);
-const GRAD=new T.DataTexture(gd,3,1,T.RGBAFormat); GRAD.minFilter=GRAD.magFilter=T.NearestFilter; GRAD.generateMipmaps=false; GRAD.needsUpdate=true;
-const MC={};
-function M(c){if(!MC[c]){const m=new T.MeshToonMaterial({color:c,gradientMap:GRAD}); m.userData.keep=1; MC[c]=m;} return MC[c];}
+const hemi=new T.HemisphereLight(0xfff4e0,0x6a5a4a,0.4); hemi.color.convertSRGBToLinear(); hemi.groundColor.convertSRGBToLinear();
+const sun=new T.DirectionalLight(0xfff0d8,1.6); sun.color.convertSRGBToLinear();
+const SUNO=new T.Vector3(-13,26,13); sun.position.copy(SUNO);
+sun.castShadow=true; {const SS=sun.shadow, SC=SS.camera, q=LOWQ?1024:2048; SS.mapSize.set(q,q); SC.left=SC.bottom=-24; SC.right=SC.top=24; SC.near=1; SC.far=90; SS.bias=-0.0004; SS.normalBias=0.035;}
+scene.add(hemi,sun,sun.target);
 const BC={};
 function MB(c){if(!BC[c]){const m=new T.MeshBasicMaterial({color:c}); m.userData.keep=1; BC[c]=m;} return BC[c];}
 const OUTM=new T.MeshBasicMaterial({color:0x1d1624,side:T.BackSide}); OUTM.userData.keep=1;
 const kg=g=>{g.userData.keep=1; return g;};
-function canvasTex(w,h,fn){const c=document.createElement('canvas'); c.width=w; c.height=h; fn(c.getContext('2d'),w,h); const t=new T.CanvasTexture(c); return t;}
+function canvasTex(w,h,fn){const c=document.createElement('canvas'); c.width=w; c.height=h; fn(c.getContext('2d'),w,h); const t=new T.CanvasTexture(c); t.encoding=T.sRGBEncoding; return t;}
 const dotTex=canvasTex(64,64,(x,w)=>{const g=x.createRadialGradient(32,32,0,32,32,32); g.addColorStop(0,'#fff'); g.addColorStop(.35,'#fff'); g.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=g; x.fillRect(0,0,w,w);});
-const blobTex=canvasTex(64,64,(x,w)=>{const g=x.createRadialGradient(32,32,0,32,32,32); g.addColorStop(0,'rgba(0,0,0,.45)'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=g; x.fillRect(0,0,w,w);});
+const blobTex=canvasTex(64,64,(x,w)=>{const g=x.createRadialGradient(32,32,0,32,32,32); g.addColorStop(0,'rgba(0,0,0,.32)'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=g; x.fillRect(0,0,w,w);});
 const BLOBM=new T.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false}); BLOBM.userData.keep=1;
 
+/* procedural surface detail: light greys, multiplied over each material's colour */
+let _ts=91357; const tR=()=>(_ts=(_ts*16807)%2147483647)/2147483647;
+function ptex(kind){return canvasTex(256,256,(x,w,h)=>{
+  const dots=(n,r0,r1,a0,a1,col)=>{for(let i=0;i<n;i++){x.globalAlpha=a0+tR()*(a1-a0); x.fillStyle=col||(tR()<0.5?'#000':'#fff'); const r=r0+tR()*(r1-r0); x.beginPath(); x.arc(tR()*w,tR()*h,r,0,TAU); x.fill();}};
+  const strokes=(n,len,wd,a0,a1,vert,col)=>{x.strokeStyle=col||'#000'; for(let i=0;i<n;i++){x.globalAlpha=a0+tR()*(a1-a0); x.lineWidth=wd*(0.5+tR()); const sx=tR()*w, sy=tR()*h, l=len*(0.5+tR()); x.beginPath(); x.moveTo(sx,sy); if(vert) x.lineTo(sx+(tR()-0.5)*l*0.12,sy+l); else x.lineTo(sx+(tR()-0.5)*l,sy-l*(0.4+tR()*0.6)); x.stroke();}};
+  if(kind==='grassA'){x.clearRect(0,0,w,h); x.lineCap='round'; for(let i=0;i<46;i++){const bx=10+tR()*(w-20), lean=(tR()-0.5)*70, hh=h*(0.45+tR()*0.53); const g=150+Math.floor(tR()*105); x.globalAlpha=1; x.strokeStyle='rgb('+g+','+g+','+g+')'; x.lineWidth=3+tR()*4; x.beginPath(); x.moveTo(bx,h); x.quadraticCurveTo(bx+lean*0.3,h-hh*0.6,bx+lean,h-hh); x.stroke();} x.globalAlpha=1; return;}
+  x.globalAlpha=1; x.fillStyle='#fff'; x.fillRect(0,0,w,h);
+  if(kind==='noise'){dots(220,5,26,0.02,0.06,'#000'); dots(700,0.6,1.8,0.04,0.12);}
+  else if(kind==='cloth'){x.fillStyle='#000'; x.globalAlpha=0.06; for(let i=0;i<w;i+=3) x.fillRect(i,0,1,h); x.globalAlpha=0.05; for(let j=0;j<h;j+=3) x.fillRect(0,j,w,1); dots(90,8,30,0.02,0.05,'#000'); strokes(30,60,1,0.03,0.07,true);}
+  else if(kind==='hair'){strokes(420,90,1.2,0.05,0.2,true); strokes(120,90,1,0.1,0.25,true,'#fff');}
+  else if(kind==='wood'){strokes(260,160,1.5,0.05,0.18,true); x.globalAlpha=0.1; x.fillStyle='#000'; for(let i=0;i<5;i++){x.beginPath(); x.ellipse(tR()*w,tR()*h,3+tR()*4,8+tR()*8,0,0,TAU); x.fill();} dots(200,0.5,1.5,0.05,0.12,'#000');}
+  else if(kind==='plaster'){dots(70,14,48,0.025,0.07,'#000'); dots(500,0.6,2,0.04,0.1,'#000'); const g=x.createLinearGradient(0,h,0,h*0.6); g.addColorStop(0,'rgba(60,50,40,.32)'); g.addColorStop(1,'rgba(60,50,40,0)'); x.globalAlpha=1; x.fillStyle=g; x.fillRect(0,0,w,h); strokes(10,50,1,0.08,0.18,true);}
+  else if(kind==='tile'){for(let r=0;r<10;r++){const y0=r*h/10; const g=x.createLinearGradient(0,y0,0,y0+h/10); g.addColorStop(0,'rgba(0,0,0,.5)'); g.addColorStop(0.25,'rgba(0,0,0,.12)'); g.addColorStop(1,'rgba(255,255,255,.0)'); x.globalAlpha=1; x.fillStyle=g; x.fillRect(0,y0,w,h/10); x.fillStyle='#000'; x.globalAlpha=0.35; for(let c=(r%2)*8;c<w;c+=16) x.fillRect(c,y0,2,h/10);} dots(160,2,7,0.04,0.1,'#000');}
+  else if(kind==='stone'){dots(120,6,30,0.04,0.1,'#000'); dots(140,4,16,0.05,0.12,'#fff'); dots(900,0.5,1.6,0.06,0.16); x.strokeStyle='#000'; for(let i=0;i<14;i++){x.globalAlpha=0.12+tR()*0.15; x.lineWidth=1; x.beginPath(); let px=tR()*w, py=tR()*h; x.moveTo(px,py); for(let k=0;k<5;k++){px+=(tR()-0.5)*40; py+=(tR()-0.5)*40; x.lineTo(px,py);} x.stroke();}}
+  else if(kind==='bark'){strokes(140,200,3,0.1,0.32,true); strokes(80,120,2,0.05,0.15,true,'#fff'); dots(60,3,8,0.08,0.2,'#000');}
+  else if(kind==='dirt'){dots(140,5,22,0.03,0.08,'#000'); dots(900,0.6,2.4,0.06,0.2); dots(60,1.5,3.5,0.15,0.3,'#fff');}
+  else if(kind==='grassG'){dots(60,10,40,0.03,0.07,'#000'); x.lineCap='round'; strokes(900,10,1.4,0.05,0.18,false); strokes(500,9,1.2,0.06,0.16,false,'#fff');}
+  else if(kind==='leaf'){for(let i=0;i<1300;i++){x.globalAlpha=0.06+tR()*0.2; x.fillStyle=tR()<0.6?'#000':'#fff'; x.beginPath(); x.ellipse(tR()*w,tR()*h,1.5+tR()*2.5,3+tR()*4,tR()*TAU,0,TAU); x.fill();}}
+  else if(kind==='lattice'){x.fillStyle='#1a1410'; x.fillRect(0,0,w,h); x.fillStyle='#f4ead8'; for(let i=0;i<6;i++)for(let j=0;j<6;j++) x.fillRect(i*w/6+5,j*h/6+5,w/6-10,h/6-10); x.globalAlpha=0.15; dots(200,1,3,0.1,0.2,'#000');}
+  x.globalAlpha=1;});}
+const TXB={}, TX={};
+function tx(k,rep){const key=k+'_'+rep; if(!TX[key]){if(!TXB[k]) TXB[k]=ptex(k); const t=TXB[k].clone(); t.needsUpdate=true; t.wrapS=t.wrapT=T.RepeatWrapping; t.repeat.set(rep,rep); t.anisotropy=4; t._keep=1; TX[key]=t;} return TX[key];}
+const PRE={
+  base:{r:0.86,t:'noise',rep:1}, cloth:{r:0.95,t:'cloth',rep:2}, clothD:{r:0.95,t:'cloth',rep:2,side:T.DoubleSide},
+  skin:{r:0.6}, hair:{r:0.5,t:'hair',rep:1}, metal:{r:0.3,m:0.9,t:'noise',rep:1}, leather:{r:0.68,t:'noise',rep:1},
+  wood:{r:0.82,t:'wood',rep:1}, lacquer:{r:0.42,t:'noise',rep:1}, strawM:{r:0.92,t:'wood',rep:2,side:T.DoubleSide},
+  plaster:{r:0.96,t:'plaster',rep:1}, tile:{r:0.72,t:'tile',rep:1}, stone:{r:0.9,t:'stone',rep:1}, bark:{r:0.96,t:'bark',rep:1},
+  dirt:{r:1,t:'dirt',rep:2}, leaf:{r:0.82,t:'leaf',rep:1}, lattice:{r:0.85,t:'lattice',rep:1}, water:{r:0.05,m:0.0}
+};
+const MC={};
+function M(c,k){k=k||'base'; const key=c+'|'+k; if(!MC[key]){const p=PRE[k]||PRE.base; const m=new T.MeshStandardMaterial({color:c,roughness:p.r,metalness:p.m||0,side:p.side||T.FrontSide}); if(p.t) m.map=tx(p.t,p.rep); m.envMapIntensity=p.m?1.0:0.55; m.userData.keep=1; MC[key]=m;} return MC[key];}
+const VEILM=new T.MeshStandardMaterial({color:0x16141c,roughness:0.9,transparent:true,opacity:0.5,side:T.DoubleSide,depthWrite:false}); VEILM.userData.keep=1;
+const GLOWM={};
+function glowM(c){if(!GLOWM[c]){const m=new T.MeshStandardMaterial({color:0xe8f6ff,emissive:c,emissiveIntensity:1.5,metalness:0.6,roughness:0.22}); m.userData.keep=1; GLOWM[c]=m;} return GLOWM[c];}
+
 /* sky */
-const skyMat=new T.ShaderMaterial({uniforms:{top:{value:new T.Color(0x8ec8f0)},bot:{value:new T.Color(0xf3e3c0)}},
- vertexShader:'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:'uniform vec3 top;uniform vec3 bot;varying float h;void main(){gl_FragColor=vec4(mix(bot,top,smoothstep(-0.02,0.45,h)),1.);}',
+const skyMat=new T.ShaderMaterial({uniforms:{top:{value:new T.Color(0x8ec8f0)},bot:{value:new T.Color(0xf3e3c0)},sd:{value:SUNO.clone().normalize()},sc:{value:new T.Color(0xfff2d8)}},
+ vertexShader:'varying vec3 vd;void main(){vd=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'uniform vec3 top;uniform vec3 bot;uniform vec3 sd;uniform vec3 sc;varying vec3 vd;void main(){vec3 d=normalize(vd);float h=d.y;vec3 c=mix(bot,top,smoothstep(-0.04,0.6,h));c=mix(c,bot*1.03,exp(-max(h,0.)*10.)*0.5);float s=max(dot(d,sd),0.);c+=sc*(pow(s,18.)*0.25+pow(s,500.)*1.1);gl_FragColor=vec4(c,1.);}',
  side:T.BackSide,depthWrite:false});
-const sky=new T.Mesh(new T.SphereGeometry(320,24,12),skyMat); scene.add(sky);
-scene.fog=new T.Fog(0xe9dcc0,40,95);
+const sky=new T.Mesh(new T.SphereGeometry(320,32,16),skyMat); scene.add(sky);
+scene.fog=new T.Fog(0xe9dcc0,46,112);
+/* image-based light from each area's sky, for soft fill and reflections */
+let envRT=null; const PMG=(()=>{try{return new T.PMREMGenerator(R);}catch(e){return null;}})();
+function setEnv(A){if(!PMG) return; try{
+  const es=new T.Scene();
+  const m=new T.ShaderMaterial({uniforms:{top:{value:lin(A.sky[0])},bot:{value:lin(A.sky[1])},gr:{value:lin(A.ground).multiplyScalar(0.55)}},vertexShader:skyMat.vertexShader,
+    fragmentShader:'uniform vec3 top;uniform vec3 bot;uniform vec3 gr;varying vec3 vd;void main(){float h=normalize(vd).y;vec3 c=h>0.?mix(bot,top,smoothstep(0.,0.6,h)):mix(bot*0.8,gr,smoothstep(0.,-0.2,h));gl_FragColor=vec4(c,1.);}',side:T.BackSide});
+  es.add(new T.Mesh(new T.SphereGeometry(10,24,12),m));
+  const sm=new T.MeshBasicMaterial(); sm.color.setRGB(12,11,9.5); const sd=new T.Mesh(new T.SphereGeometry(0.7,12,8),sm); sd.position.copy(SUNO).normalize().multiplyScalar(8); es.add(sd);
+  const rt=PMG.fromScene(es,0.02); if(envRT) envRT.dispose(); envRT=rt; scene.environment=rt.texture;
+  m.dispose(); sm.dispose(); es.traverse(o=>o.geometry&&o.geometry.dispose());
+}catch(e){}}
 
 /* shared geometry */
 const G={
@@ -262,49 +376,117 @@ const G={
 const geoCache={};
 function sectorGeo(r0,r1,ang){const k=r0+'_'+r1+'_'+ang; if(!geoCache[k]) geoCache[k]=kg(new T.RingGeometry(r0,r1,24,1,-ang/2,ang).rotateX(-Math.PI/2)); return geoCache[k];}
 
-function outline(m,s){const o=new T.Mesh(m.geometry,OUTM); o.scale.setScalar(s||1.07); m.add(o); return o;}
+function outline(m){return m;}
+const V2=a=>a.map(p=>new T.Vector2(p[0],p[1]));
+const CG={
+  skirt:kg(new T.LatheGeometry(V2([[0.272,0],[0.262,0.12],[0.238,0.3],[0.208,0.48],[0.182,0.62],[0.165,0.74]]),20)),
+  hem:kg(new T.CylinderGeometry(0.274,0.274,0.035,20,1,true).translate(0,0.017,0)),
+  torso:kg(new T.LatheGeometry(V2([[0.0,-0.02],[0.158,0],[0.162,0.1],[0.176,0.22],[0.196,0.33],[0.2,0.4],[0.182,0.45],[0.12,0.49],[0.06,0.52],[0,0.53]]),20)),
+  sash:kg(new T.CylinderGeometry(0.163,0.163,0.075,20)),
+  lapel:kg(new T.BoxGeometry(0.034,0.3,0.012)),
+  neck:kg(new T.CylinderGeometry(0.042,0.048,0.13,10)),
+  head:kg(new T.SphereGeometry(0.105,20,16)),
+  hairCap:kg(new T.SphereGeometry(0.112,20,12,0,TAU,0,Math.PI*0.56)),
+  bun:kg(new T.SphereGeometry(0.045,12,8)),
+  longHair:kg(new T.BoxGeometry(0.19,0.36,0.04)),
+  eye:kg(new T.SphereGeometry(0.013,6,5)),
+  nose:kg(new T.ConeGeometry(0.016,0.042,6).rotateX(-Math.PI/2)),
+  ear:kg(new T.SphereGeometry(0.022,8,6)),
+  beard:kg(new T.ConeGeometry(0.045,0.13,8).rotateX(Math.PI)),
+  mask:kg(new T.CylinderGeometry(0.11,0.105,0.075,16,1,true,-1.25,2.5)),
+  band:kg(new T.CylinderGeometry(0.114,0.114,0.03,18,1,true)),
+  straw:kg(new T.ConeGeometry(0.32,0.15,28,1,true)),
+  strawTop:kg(new T.SphereGeometry(0.03,8,6)),
+  veil:kg(new T.CylinderGeometry(0.3,0.31,0.4,22,1,true).translate(0,-0.14,0)),
+  crown:kg(new T.CylinderGeometry(0.034,0.046,0.055,10)),
+  pinBar:kg(new T.BoxGeometry(0.16,0.012,0.012)),
+  capHat:kg(new T.CylinderGeometry(0.1,0.113,0.09,16)),
+  uarm:kg(new T.CylinderGeometry(0.05,0.043,0.29,10).translate(0,-0.145,0)),
+  farm:kg(new T.CylinderGeometry(0.04,0.033,0.27,8).translate(0,-0.135,0)),
+  sleeve:kg(new T.CylinderGeometry(0.056,0.106,0.27,12,1,true).translate(0,-0.12,0)),
+  cuff:kg(new T.CylinderGeometry(0.108,0.108,0.026,12,1,true).translate(0,-0.255,0)),
+  hand:kg(new T.SphereGeometry(0.04,10,8)),
+  thigh:kg(new T.CylinderGeometry(0.075,0.058,0.44,10).translate(0,-0.22,0)),
+  shin:kg(new T.CylinderGeometry(0.055,0.04,0.38,8).translate(0,-0.19,0)),
+  bootS:kg(new T.CylinderGeometry(0.055,0.05,0.2,8).translate(0,-0.29,0)),
+  bootF:kg(new T.BoxGeometry(0.085,0.075,0.21).translate(0,-0.4,0.045)),
+  pad:kg(new T.SphereGeometry(0.095,12,6,0,TAU,0,Math.PI/2)),
+  chest:kg(new T.CylinderGeometry(0.206,0.182,0.3,14,1,true,-1.3,2.6)),
+  mirror:kg(new T.CylinderGeometry(0.062,0.062,0.014,16).rotateX(Math.PI/2)),
+  jade:kg(new T.TorusGeometry(0.028,0.011,6,12)),
+  tassel:kg(new T.ConeGeometry(0.022,0.16,6).translate(0,-0.08,0)),
+  grip:kg(new T.CylinderGeometry(0.016,0.016,0.17,6).translate(0,0.02,0)),
+  guardS:kg(new T.BoxGeometry(0.15,0.024,0.05).translate(0,-0.08,0)),
+  pommel:kg(new T.SphereGeometry(0.022,8,6)),
+  dao:kg(new T.BoxGeometry(0.028,0.8,0.09).translate(0,-0.5,0.024)),
+  club:kg(new T.CylinderGeometry(0.075,0.035,1.1,8).translate(0,-0.6,0)),
+  stick:kg(new T.CylinderGeometry(0.022,0.022,0.9,6).translate(0,-0.45,0)),
+  hammerH:kg(new T.BoxGeometry(0.2,0.17,0.17).translate(0,-0.9,0)),
+  hook:kg(new T.BoxGeometry(0.02,0.3,0.04).translate(0,-0.18,0)),
+  big:kg(new T.BoxGeometry(0.1,2.3,0.22).translate(0,-1.3,0)),
+  scarf:kg(new T.BoxGeometry(0.07,0.012,0.55).translate(0,0,-0.27))
+};
+const SWG={};
+function swordG(L){const k=L.toFixed(2); if(!SWG[k]) SWG[k]=[kg(new T.BoxGeometry(0.028,L,0.044).translate(0,-0.09-L/2,0)),kg(new T.ConeGeometry(0.031,0.09,4).rotateX(Math.PI).rotateY(Math.PI/4).scale(0.9,1,0.5).translate(0,-0.09-L-0.045,0))]; return SWG[k];}
 
 /* ---------------- characters ---------------- */
 function makeChar(o){
-  const mats=[], mm=c=>{if(!o.uniq) return M(c); const m=new T.MeshToonMaterial({color:c,gradientMap:GRAD}); if(o.ghost){m.transparent=true; m.opacity=0.82; m.emissive=new T.Color(0x1a4a6a);} m.userData.e=m.emissive.clone(); mats.push(m); return m;};
+  const mats=[];
+  const mm=(c,k)=>{k=k||'cloth'; if(!o.uniq) return M(c,k); const p=PRE[k]||PRE.base; const m=new T.MeshStandardMaterial({color:c,roughness:p.r,metalness:p.m||0,side:p.side||T.FrontSide}); if(p.t) m.map=tx(p.t,p.rep); m.envMapIntensity=p.m?1:0.55; if(o.ghost){m.transparent=true; m.opacity=0.8; m.emissive.setHex(0x1a4a6a).convertSRGBToLinear();} m.userData.e=m.emissive.clone(); mats.push(m); return m;};
   const root=new T.Group(), body=new T.Group(), inner=new T.Group(), upper=new T.Group();
-  body.position.y=1; inner.position.y=-1; root.add(body); body.add(inner); upper.position.y=1.0; inner.add(upper);
-  const robeC=o.robe||0x3d6fa8, skin=o.skin||0xf5cfa0, hair=o.hair===undefined?0x1a1418:o.hair, trim=o.trim||0xe8d8b0;
-  const add=(par,geo,mat,x,y,z,ol)=>{const m=new T.Mesh(geo,mat); m.position.set(x,y,z); par.add(m); if(ol&&!o.ghost) outline(m,ol); return m;};
-  const footL=add(inner,G.foot,mm(0x2a2226),0.15,0.06,0.05), footR=add(inner,G.foot,M(0x2a2226),-0.15,0.06,0.05);
-  add(inner,G.robe,mm(robeC),0,0.55,0,1.06);
-  add(upper,G.torso,mm(o.bare?skin:robeC),0,0.25,0,1.07);
-  add(upper,G.belt,mm(trim),0,0.03,0);
-  const head=add(upper,G.head,mm(skin),0,0.78,0,1.06);
-  add(head,G.eye,MB(0x1a1418),0.14,-0.02,0.37); add(head,G.eye,MB(0x1a1418),-0.14,-0.02,0.37);
-  if(hair!==null){add(head,G.cap,mm(hair),0,0.02,-0.02); if(o.bun!==false) add(head,G.bun,mm(hair),0,0.44,-0.08);}
-  if(o.long) add(head,G.long,mm(hair),0,-0.3,-0.3);
-  if(o.beard) add(head,G.beard,mm(o.beard),0,-0.48,0.26);
-  if(o.mask) add(head,G.mask,mm(o.mask),0,-0.14,0.33);
-  if(o.band) add(head,G.band,mm(o.band),0,0.12,0);
-  if(o.hat==='straw'){const h=add(head,G.straw,mm(o.hatC||0xd9b46a),0,0.42,0,1.06); h.rotation.x=-0.08;}
-  if(o.hat==='cap') add(head,G.hatcap,mm(o.hatC||0x1d1a22),0,0.4,0,1.06);
-  if(o.pin) add(head,G.eye,mm(o.pin),0.24,0.36,-0.1).scale.setScalar(1.8);
-  if(o.plates){for(let i=0;i<3;i++) add(upper,G.plate,mm(0x6b6f78),0,0.42-i*0.15,-0.3);}
-  let scarf=null; if(o.scarf){scarf=add(upper,G.scarf,mm(o.scarf),0.12,0.5,-0.25);}
+  body.position.y=1; inner.position.y=-1; root.add(body); body.add(inner); upper.position.y=1.02; inner.add(upper);
+  const robeC=o.robe||0x3d6fa8, skin=o.skin||0xe6bd96, hair=o.hair===undefined?0x17120f:o.hair, trim=o.trim||0xe8d8b0, pants=o.pants||0x2c2724, boot=0x1c1816;
+  const add=(par,geo,mat,x,y,z,sh)=>{const m=new T.Mesh(geo,mat); m.position.set(x||0,y||0,z||0); par.add(m); if(sh!==false){m.castShadow=true; m.receiveShadow=true;} return m;};
+  const leg=sx=>{const hip=new T.Group(); hip.position.set(sx*0.095,0.9,0); inner.add(hip); add(hip,CG.thigh,mm(pants)); const knee=new T.Group(); knee.position.y=-0.44; hip.add(knee); add(knee,CG.shin,mm(pants)); add(knee,CG.bootS,mm(boot,'leather')); add(knee,CG.bootF,mm(boot,'leather')); return [hip,knee];};
+  const [footL,kneeL]=leg(1), [footR,kneeR]=leg(-1);
+  const skirt=add(inner,CG.skirt,mm(robeC,'clothD'),0,0.3,0); add(inner,CG.hem,mm(trim,'clothD'),0,0.3,0,false);
+  const tor=add(upper,CG.torso,mm(o.bare?skin:robeC,o.bare?'skin':'cloth'),0,-0.04,0); tor.scale.set(1.12,1,0.74);
+  const sash=add(upper,CG.sash,mm(o.sash||trim),0,0.0,0); sash.scale.set(1.12,1,0.77);
+  if(!o.bare){const l1=add(upper,CG.lapel,mm(trim),0.02,0.3,0.15,false); l1.rotation.set(-0.15,0,0.6); const l2=add(upper,CG.lapel,mm(trim),-0.045,0.36,0.142,false); l2.rotation.set(-0.15,0,-0.6); l2.scale.y=0.45;}
+  if(o.armor||o.plates){const am=mm(o.armor?0x4a4e58:0x6b6f78,'metal'); const ch=add(upper,CG.chest,am,0,0.24,0); ch.scale.set(1.14,1,0.8); for(const s of [1,-1]){const pd=add(upper,CG.pad,am,s*0.215,0.43,0); pd.scale.set(1,0.7,1);}}
+  if(o.acc==='a2') add(upper,CG.mirror,mm(0xc8963c,'metal'),0,0.27,0.16,false);
+  if(o.acc==='a0') add(upper,CG.jade,mm(0x7fc4a0,'lacquer'),0.1,-0.07,0.13,false);
+  add(upper,CG.neck,mm(skin,'skin'),0,0.5,0);
+  const head=new T.Group(); head.position.set(0,0.625,0.005); upper.add(head);
+  add(head,CG.head,mm(skin,'skin')).scale.set(0.9,1.12,0.98);
+  add(head,CG.eye,MB(0x120e0e),0.034,0.014,0.093,false); add(head,CG.eye,MB(0x120e0e),-0.034,0.014,0.093,false);
+  add(head,CG.nose,mm(skin,'skin'),0,-0.012,0.1,false);
+  for(const s of [1,-1]) add(head,CG.ear,mm(skin,'skin'),s*0.093,0,0,false).scale.set(0.45,1,0.8);
+  if(hair!==null){const hc=add(head,CG.hairCap,mm(hair,'hair'),0,0.012,-0.01); hc.scale.set(0.93,1.1,1.0); hc.rotation.x=-0.28; if(o.bun!==false&&o.hat!=='straw'&&o.hat!=='veil'&&o.hat!=='cap') add(head,CG.bun,mm(hair,'hair'),0,0.13,-0.035);}
+  if(o.long&&hair!==null) add(head,CG.longHair,mm(hair,'hair'),0,-0.13,-0.08);
+  if(o.beard) add(head,CG.beard,mm(o.beard,'hair'),0,-0.11,0.065,false);
+  if(o.mask) add(head,CG.mask,mm(o.mask,'clothD'),0,-0.05,0,false);
+  if(o.band) add(head,CG.band,mm(o.band,'clothD'),0,0.035,0,false);
+  if(o.hat==='band') add(head,CG.band,mm(o.hatC||0xb02a26,'clothD'),0,0.04,0,false);
+  if(o.hat==='straw'||o.hat==='veil'){const h=add(head,CG.straw,mm(o.hatC||0xc9a660,'strawM'),0,0.12,0); h.rotation.x=-0.06; add(head,CG.strawTop,mm(o.hatC||0xc9a660,'strawM'),0,0.2,0,false); if(o.hat==='veil'){const v=new T.Mesh(CG.veil,VEILM); v.position.set(0,0.06,0); head.add(v);}}
+  if(o.hat==='cap') add(head,CG.capHat,mm(o.hatC||0x1d1a22),0,0.1,-0.01);
+  if(o.hat==='crown'){add(head,CG.bun,mm(hair||0x17120f,'hair'),0,0.13,-0.035); add(head,CG.crown,mm(o.hatC||0xd8dce4,'metal'),0,0.165,-0.035,false); add(head,CG.pinBar,mm(0xd8dce4,'metal'),0,0.175,-0.035,false);}
+  if(o.pin) add(head,CG.bun,mm(o.pin,'lacquer'),0.05,0.12,-0.05,false).scale.setScalar(0.45);
+  let scarf=null; if(o.scarf) scarf=add(upper,CG.scarf,mm(o.scarf,'clothD'),0.05,0.47,-0.12,false);
   const armC=o.armSkin?skin:robeC;
-  const armL=new T.Group(), armR=new T.Group(); armL.position.set(0.37,0.45,0); armR.position.set(-0.37,0.45,0); upper.add(armL,armR);
-  add(armL,G.arm,mm(armC),0,0,0); add(armL,G.hand,mm(skin),0,-0.57,0);
-  add(armR,G.arm,M(armC),0,0,0); const hand=add(armR,G.hand,M(skin),0,-0.57,0);
-  const wep=new T.Group(); wep.position.set(0,-0.57,0); armR.add(wep);
-  const W=o.wep;
-  if(W==='sword'){add(wep,G.blade,o.ghost?MB(0x9fe8ff):mm(0xe6eef5),0,0,0); add(wep,G.guard,mm(0xd9a43a),0,0,0);}
-  else if(W==='blade'){add(wep,G.dao,mm(0xcfd6dc),0,0,0); add(wep,G.guard,mm(0x5a3a22),0,0,0);}
-  else if(W==='club'){add(wep,G.club,mm(0x6a4424),0,0,0);}
-  else if(W==='hammer'){add(wep,G.stick,mm(0x6a4424),0,0,0); add(wep,G.hammer,mm(0x55555c),0,0,0);}
-  else if(W==='claw'){for(let i=-1;i<=1;i++){const h=add(wep,G.hook,mm(0xb8b8c8),i*0.07,0,0.05); h.rotation.x=0.35;}}
-  else if(W==='big'){add(wep,G.big,MB(0x8ff0ff),0,0,0); add(wep,G.guard,mm(0x2a3a5a),0,0,0).scale.set(1.8,1.5,1.8);}
-  const blob=new T.Mesh(G.blob,BLOBM); blob.position.y=0.03; root.add(blob);
-  root.scale.setScalar(o.scale||1);
-  return {root,mats,p:{body,inner,upper,armL,armR,footL,footR,head,wep,scarf},t:rand(0,9),seed:rand(0,9)};
+  const arm=sx=>{const a=new T.Group(); a.position.set(sx*0.205,0.43,0); upper.add(a);
+    add(a,CG.uarm,mm(armC,o.armSkin?'skin':'cloth'));
+    const el=new T.Group(); el.position.y=-0.29; el.rotation.x=-0.18; a.add(el);
+    add(el,CG.farm,mm(skin,'skin'));
+    if(!o.armSkin){add(el,CG.sleeve,mm(robeC,'clothD')); add(el,CG.cuff,mm(trim,'clothD'),0,0,0,false);}
+    add(el,CG.hand,mm(skin,'skin'),0,-0.29,0.005).scale.set(0.85,1.1,0.75);
+    return [a,el];};
+  const [armL]=arm(1), [armR,elR]=arm(-1);
+  const wep=new T.Group(); wep.position.set(0,-0.29,0.01); elR.add(wep);
+  const W=o.wep, steel=o.ghost?MB(0x9fe8ff):mm(o.blade||0xdfe6ee,'metal');
+  if(W==='sword'){const g=swordG(0.86*(o.wlen||1)), bm=o.glow?glowM(o.glow):steel; add(wep,g[0],bm); add(wep,g[1],bm,0,0,0,false); add(wep,CG.guardS,mm(o.guard||0xc8a040,'metal')); add(wep,CG.grip,mm(0x2a1e18,'leather'),0,0,0,false); add(wep,CG.pommel,mm(o.guard||0xc8a040,'metal'),0,0.12,0,false);
+    if(o.acc==='a3') add(wep,CG.tassel,mm(0xb0202e,'clothD'),0,0.11,0,false);}
+  else if(W==='blade'){add(wep,CG.dao,o.ghost?steel:mm(o.blade||0xcfd6dc,'metal')); add(wep,CG.guardS,mm(o.guard||0x5a3a22,'wood')); add(wep,CG.grip,mm(0x3a2618,'leather'),0,0,0,false); if(o.acc==='a3') add(wep,CG.tassel,mm(0xb0202e,'clothD'),0,0.11,0,false);}
+  else if(W==='club') add(wep,CG.club,mm(0x6a4424,'wood'));
+  else if(W==='hammer'){add(wep,CG.stick,mm(0x6a4424,'wood')); add(wep,CG.hammerH,mm(0x55555c,'metal'));}
+  else if(W==='claw'){for(let i=-1;i<=1;i++){const h=add(wep,CG.hook,mm(0xb8b8c8,'metal'),i*0.03,0,0.03,false); h.rotation.x=0.35;}}
+  else if(W==='big'){add(wep,CG.big,MB(0x8ff0ff)); add(wep,CG.guardS,mm(0x2a3a5a,'metal')).scale.set(1.8,1.5,1.8);}
+  const blob=new T.Mesh(G.blob,BLOBM); blob.position.y=0.03; blob.scale.setScalar(0.7); root.add(blob);
+  root.scale.setScalar((o.scale||1)*1.06);
+  return {root,mats,p:{body,inner,upper,armL,armR,footL,footR,kneeL,kneeR,skirt,head,wep,scarf},t:rand(0,9),seed:rand(0,9)};
 }
 function makeScorp(o){
-  const mats=[], mm=c=>{const m=new T.MeshToonMaterial({color:c,gradientMap:GRAD}); if(!o||!o.stat) mats.push(m); return m;};
+  const mats=[], mm=c=>{const m=new T.MeshStandardMaterial({color:c,roughness:0.42,metalness:0.1}); m.map=tx('noise',1); m.userData.e=m.emissive.clone(); if(!o||!o.stat) mats.push(m); return m;};
   const root=new T.Group(), body=new T.Group(), inner=new T.Group(), upper=new T.Group();
   body.position.y=0.5; inner.position.y=-0.5; root.add(body); body.add(inner); inner.add(upper);
   const col=(o&&o.col)||0x9a2e2e;
@@ -318,7 +500,7 @@ function makeScorp(o){
   for(let i=0;i<4;i++){const g=new T.Group(); g.position.set(0,0.06,-0.24); g.rotation.x=0.62; par.add(g); const s=new T.Mesh(G.seg,mm(col)); g.add(s); par=g;}
   const st=new T.Mesh(G.sting,mm(0xf0e0a0)); st.position.set(0,0.05,-0.2); st.rotation.x=-2.2; par.add(st);
   const blob=new T.Mesh(G.blob,BLOBM); blob.position.y=0.03; root.add(blob);
-  root.scale.setScalar((o&&o.scale)||1);
+  root.scale.setScalar((o&&o.scale)||1); root.traverse(m=>{if(m.isMesh&&m!==blob){m.castShadow=true; m.receiveShadow=true;}});
   const d=new T.Group();
   return {root,mats,p:{body,inner,upper,armL,armR,footL:d,footR:d,head:tor,wep:d},t:rand(0,9),seed:rand(0,9),scorp:true};
 }
@@ -326,10 +508,10 @@ function rest(c,moving,dt,spd){
   const p=c.p; c.t+=dt*(moving?11*(spd||1):0);
   const k=moving?Math.sin(c.t):0, a=Math.abs(k);
   if(c.scorp){p.armR.rotation.set(Math.sin(now*3+c.seed)*0.12,0,0); p.armL.rotation.set(0,0,0); p.upper.rotation.set(0,0,0); p.body.rotation.set(0,0,0); p.inner.position.y=-0.5+a*0.04; p.upper.position.x=k*0.04; return;}
-  p.armL.rotation.set(k*0.75,0,0.16); p.armR.rotation.set(-k*0.75,0,-0.16);
+  p.armL.rotation.set(k*0.7,0,0.12); p.armR.rotation.set(-k*0.7,0,-0.12);
   p.upper.rotation.set(0,k*0.12,0); p.body.rotation.set(moving?0.14:0,0,0);
   p.inner.position.y=-1+a*0.08+(moving?0:Math.sin(now*2.2+c.seed)*0.015);
-  p.footL.position.z=0.05+k*0.24; p.footR.position.z=0.05-k*0.24;
+  p.footL.rotation.x=-k*0.55; p.footR.rotation.x=k*0.55; if(p.kneeL){p.kneeL.rotation.x=moving?Math.max(0,-k)*0.85+0.05:0.04; p.kneeR.rotation.x=moving?Math.max(0,k)*0.85+0.05:0.04;} if(p.skirt) p.skirt.rotation.x=moving?0.06:0;
   if(p.scarf) p.scarf.rotation.set(0.25+Math.sin(now*9+c.seed)*0.15*(moving?1.6:0.5),Math.sin(now*5)*0.2,0);
 }
 
@@ -505,7 +687,7 @@ const pts=new T.Points(pGeo,new T.PointsMaterial({size:0.42,map:dotTex,vertexCol
 pts.frustumCulled=false; scene.add(pts);
 for(let i=0;i<PN;i++){PA.push({l:0,m:1,x:0,y:-99,z:0,vx:0,vy:0,vz:0,r:1,g:1,b:1,gr:0,dr:2}); pPos[i*3+1]=-99;}
 let pI=0; const tc=new T.Color();
-function burst(x,y,z,n,col,spd,o){o=o||{}; tc.set(col); for(let i=0;i<n;i++){const p=PA[pI++%PN]; const a=rand(0,TAU), u=rand(-1,1), s=spd*rand(0.35,1); const q=Math.sqrt(1-u*u);
+function burst(x,y,z,n,col,spd,o){o=o||{}; tc.set(col).convertSRGBToLinear(); for(let i=0;i<n;i++){const p=PA[pI++%PN]; const a=rand(0,TAU), u=rand(-1,1), s=spd*rand(0.35,1); const q=Math.sqrt(1-u*u);
   p.x=x+(o.sx?rand(-o.sx,o.sx):0); p.y=y; p.z=z+(o.sx?rand(-o.sx,o.sx):0); p.vx=Math.cos(a)*q*s+(o.dx||0); p.vy=(o.flat?Math.abs(u)*0.4:u)*s+(o.up||0); p.vz=Math.sin(a)*q*s+(o.dz||0);
   p.l=p.m=(o.life||0.5)*rand(0.6,1.2); p.r=tc.r; p.g=tc.g; p.b=tc.b; p.gr=o.gr===undefined?-9:o.gr; p.dr=o.dr===undefined?3:o.dr;}}
 function updParticles(dt){for(let i=0;i<PN;i++){const p=PA[i], j=i*3; if(p.l<=0){if(pPos[j+1]>-90){pPos[j+1]=-99;} continue;} p.l-=dt; const d=Math.exp(-p.dr*dt); p.vx*=d; p.vy=p.vy*d+p.gr*dt; p.vz*=d; p.x+=p.vx*dt; p.y=Math.max(0.05,p.y+p.vy*dt); p.z+=p.vz*dt; const k=Math.max(0,p.l/p.m); pPos[j]=p.x; pPos[j+1]=p.l>0?p.y:-99; pPos[j+2]=p.z; pCol[j]=p.r*k; pCol[j+1]=p.g*k; pCol[j+2]=p.b*k;}
@@ -583,42 +765,79 @@ function spawnEnemy(k,x,z,o){
 function syncE(e){e.ch.root.position.set(e.x,0,e.z); e.ch.root.rotation.y=e.face;}
 
 /* ---------------- area building helpers ---------------- */
-function mesh(geo,col,x,y,z,ry){const m=new T.Mesh(geo,M(col)); m.position.set(x,y,z); if(ry) m.rotation.y=ry; areaG.add(m); return m;}
-function box(w,h,d,col,x,y,z,ry){return mesh(new T.BoxGeometry(w,h,d),col,x,y,z,ry);}
-function cyl(rt,rb,h,col,x,y,z,seg){return mesh(new T.CylinderGeometry(rt,rb,h,seg||10),col,x,y,z);}
+function mesh(geo,col,x,y,z,ry,k){const m=new T.Mesh(geo,M(col,k)); m.position.set(x,y,z); if(ry) m.rotation.y=ry; areaG.add(m); return m;}
+function box(w,h,d,col,x,y,z,ry,k){return mesh(new T.BoxGeometry(w,h,d),col,x,y,z,ry,k);}
+function cyl(rt,rb,h,col,x,y,z,seg,k){return mesh(new T.CylinderGeometry(rt,rb,h,seg||12),col,x,y,z,0,k);}
 function colB(x,z,hw,hd){COL.push({b:1,x,z,hw,hd});}
 function colC(x,z,r){COL.push({x,z,r});}
 const tm=new T.Object3D(), tcol=new T.Color();
-function inst(geo,col,items,basic){
-  if(!items.length) return;
-  const mat=basic?new T.MeshBasicMaterial({color:0xffffff}):new T.MeshToonMaterial({color:0xffffff,gradientMap:GRAD});
+function sst(a,b,x){const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t);}
+function hn(x,z){return Math.sin(x*0.11+1.3)*Math.cos(z*0.09+0.4)+0.6*Math.sin(x*0.23+z*0.17+2.1)+0.35*Math.sin(x*0.47-z*0.39);}
+function hgt(x,z){const t=sst(AR+4,AR+26,Math.hypot(x,z)); return t>0?t*Math.max(0.6,5+3.2*hn(x,z)):0;}
+function inst(geo,col,items,basic,o){
+  if(!items.length) return; o=o||{};
+  const mat=basic?new T.MeshBasicMaterial({color:0xffffff}):new T.MeshStandardMaterial({color:0xffffff,roughness:o.r||0.86,metalness:0,vertexColors:!!geo.attributes.color,alphaTest:o.alpha||0,side:o.alpha?T.DoubleSide:T.FrontSide});
+  if(!basic){mat.envMapIntensity=0.5; if(o.t) mat.map=tx(o.t,o.rep||1);}
   const m=new T.InstancedMesh(geo,mat,items.length);
-  items.forEach((it,i)=>{tm.position.set(it.x,it.y||0,it.z); tm.rotation.set(it.rx||0,it.ry||0,it.rz||0); const s=it.s||1; tm.scale.set(it.sx||s,it.sy||s,it.sz||s); tm.updateMatrix(); m.setMatrixAt(i,tm.matrix); m.setColorAt(i,tcol.set(it.c!==undefined?it.c:col));});
-  m.instanceMatrix.needsUpdate=true; if(m.instanceColor) m.instanceColor.needsUpdate=true; areaG.add(m); return m;
+  items.forEach((it,i)=>{tm.position.set(it.x,(it.y||0)+(o.flat?0:hgt(it.x,it.z)),it.z); tm.rotation.set(it.rx||0,it.ry||0,it.rz||0); const s=it.s||1; tm.scale.set(it.sx||s,it.sy||s,it.sz||s); tm.updateMatrix(); m.setMatrixAt(i,tm.matrix); m.setColorAt(i,tcol.set(it.c!==undefined?it.c:col).convertSRGBToLinear());});
+  m.instanceMatrix.needsUpdate=true; if(m.instanceColor) m.instanceColor.needsUpdate=true; m.frustumCulled=false;
+  if(!basic&&!o.noShadow){m.castShadow=true; m.receiveShadow=true;} else m.userData.flat=1;
+  areaG.add(m); return m;
 }
-function path(x1,z1,x2,z2,w,col){const dx=x2-x1, dz=z2-z1, l=Math.hypot(dx,dz); const m=new T.Mesh(new T.PlaneGeometry(w,l+w).rotateX(-Math.PI/2),M(col)); m.position.set((x1+x2)/2,0.025,(z1+z2)/2); m.rotation.y=Math.atan2(dx,dz); areaG.add(m); AV.seg.push([x1,z1,x2,z2,w/2+1.2]);}
+/* scenery shapes: merged, lumpy, with darker undersides baked into vertex colours */
+function nz3(x,y,z){return Math.sin(x*3.1+y*1.7)*Math.sin(y*2.9+z*2.3)*Math.sin(z*3.7+x*1.3);}
+function mergeAO(geos,lo,hi){const P_=[],N_=[],U_=[],C_=[]; let y0=1e9,y1=-1e9;
+  const qs=geos.map(g=>{const q=g.index?g.toNonIndexed():g; q.computeBoundingBox(); y0=Math.min(y0,q.boundingBox.min.y); y1=Math.max(y1,q.boundingBox.max.y); return q;});
+  for(const q of qs){const a=q.attributes.position, n=q.attributes.normal, u=q.attributes.uv, c=q.attributes.color; for(let i=0;i<a.count;i++){const y=a.getY(i); P_.push(a.getX(i),y,a.getZ(i)); N_.push(n.getX(i),n.getY(i),n.getZ(i)); U_.push(u?u.getX(i):0,u?u.getY(i):0); const s=lerp(lo,hi,clamp((y-y0)/((y1-y0)||1),0,1))*(c?c.getX(i):1); C_.push(s,s,s);}}
+  const g=new T.BufferGeometry(); g.setAttribute('position',new T.Float32BufferAttribute(P_,3)); g.setAttribute('normal',new T.Float32BufferAttribute(N_,3)); g.setAttribute('uv',new T.Float32BufferAttribute(U_,2)); g.setAttribute('color',new T.Float32BufferAttribute(C_,3)); g.computeBoundingSphere(); g.userData.keep=1; return g;}
+function lumpy(g,amp,f,ox){const a=g.attributes.position; for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i); const k=1+amp*nz3(x*f+ox,y*f+ox*0.7,z*f-ox); a.setXYZ(i,x*k,y*k,z*k);} g.computeVertexNormals(); return g;}
+const SG={};
+function sgeo(k){if(SG[k]) return SG[k]; let g;
+  if(k==='canopy'){g=mergeAO([[0,0,0,1.15,1],[0.75,-0.2,0.3,0.8,0.85],[-0.7,-0.15,0.35,0.85,0.85],[0.1,-0.25,-0.75,0.85,0.85],[0.15,0.55,0.05,0.75,0.9],[-0.35,0.25,-0.45,0.7,0.9]].map((p,i)=>{const s=lumpy(new T.SphereGeometry(p[3],12,9),0.16,2.2,i*1.7); s.scale(1,p[4],1); s.translate(p[0],p[1],p[2]); return s;}),0.42,1.08);}
+  else if(k==='trunk'){g=mergeAO([new T.CylinderGeometry(0.13,0.27,2.7,8).translate(0,1.35,0),new T.CylinderGeometry(0.05,0.1,1.1,6).rotateZ(0.8).translate(0.38,2.2,0),new T.CylinderGeometry(0.05,0.09,1,6).rotateZ(-0.7).rotateY(2).translate(-0.2,2.1,0.3)],0.55,1);}
+  else if(k==='pine'){g=mergeAO([[0.55,1.65,1.75],[1.4,1.4,1.35],[2.15,1.15,0.95],[2.8,0.85,0.55]].map((p,i)=>{const c=new T.ConeGeometry(p[2],p[1],16,3); const a=c.attributes.position; for(let j=0;j<a.count;j++){const x=a.getX(j),y=a.getY(j),z=a.getZ(j), r=Math.hypot(x,z); if(r>0.01){const an=Math.atan2(z,x), kk=1+0.2*Math.sin(an*9+i*2)+0.08*Math.sin(an*23+i); a.setX(j,x*kk); a.setZ(j,z*kk); if(y<-p[1]*0.45) a.setY(j,y-0.12*Math.abs(Math.sin(an*9+i*2)));}} c.computeVertexNormals(); c.translate(0,p[0]+p[1]/2,0); return c;}),0.35,1.05);}
+  else if(k==='pineT'){g=kg(new T.CylinderGeometry(0.09,0.24,2.2,7).translate(0,1.1,0));}
+  else if(k==='rock'){g=lumpy(new T.IcosahedronGeometry(1,1),0.22,1.6,3.3); g.scale(1,0.75,1); g.translate(0,-0.15,0); g=mergeAO([g],0.5,1.05);}
+  else if(k==='culm'){g=new T.CylinderGeometry(0.075,0.095,1,7,9); const a=g.attributes.position, c=[]; for(let i=0;i<a.count;i++){const f=(a.getY(i)+0.5)*9; c.push(Math.abs(f-Math.round(f))<0.02?0.62:1,0,0);} g.setAttribute('color',new T.Float32BufferAttribute(c,3)); g=mergeAO([g],0.8,1.05);}
+  else if(k==='bleaf'){g=mergeAO([[0,0,0,0.9],[0.5,-0.25,0.2,0.7],[-0.45,-0.2,-0.15,0.7],[0.1,-0.35,-0.5,0.6]].map((p,i)=>{const s=lumpy(new T.SphereGeometry(p[3],10,7),0.3,2.6,i*2.3); s.scale(1.4,0.42,0.7); s.rotateY(i*1.3); s.translate(p[0],p[1],p[2]); return s;}),0.5,1.05);}
+  else if(k==='dead'){g=mergeAO([new T.CylinderGeometry(0.1,0.28,3.2,7).translate(0,1.6,0),new T.CylinderGeometry(0.04,0.09,1.4,5).rotateZ(0.9).translate(0.5,2.5,0),new T.CylinderGeometry(0.03,0.08,1.2,5).rotateZ(-0.8).rotateY(1.9).translate(-0.3,2.2,0.35),new T.CylinderGeometry(0.03,0.06,0.9,5).rotateZ(0.5).rotateY(-1.2).translate(0.1,2.9,-0.3)],0.5,1);}
+  else if(k==='tuft'){const p=[]; for(let i=0;i<3;i++) p.push(new T.PlaneGeometry(0.85,0.55).translate(0,0.27,0).rotateY(i*Math.PI/3)); g=mergeAO(p,0.55,1.1);}
+  g.userData.keep=1; SG[k]=g; return g;}
+function path(x1,z1,x2,z2,w,col){const dx=x2-x1, dz=z2-z1, l=Math.hypot(dx,dz); const m=new T.Mesh(new T.PlaneGeometry(w,l+w).rotateX(-Math.PI/2),M(col,'dirt')); m.position.set((x1+x2)/2,0.025,(z1+z2)/2); m.rotation.y=Math.atan2(dx,dz); m.userData.flat=1; areaG.add(m); AV.seg.push([x1,z1,x2,z2,w/2+1.2]);}
 let AV={c:[],seg:[]};
 function segD(px,pz,s){const dx=s[2]-s[0], dz=s[3]-s[1]; const t=clamp(((px-s[0])*dx+(pz-s[1])*dz)/(dx*dx+dz*dz||1),0,1); return Math.hypot(px-(s[0]+dx*t),pz-(s[1]+dz*t));}
 function free(x,z,m){m=m||0; if(Math.hypot(x,z)>AR+8) return true; for(const c of AV.c) if(Math.hypot(x-c[0],z-c[1])<c[2]+m) return false; for(const s of AV.seg) if(segD(x,z,s)<s[4]+m) return false; for(const g of (AREA?AREA.exits:[])) if(Math.hypot(x-g.x,z-g.z)<5+m) return false; return true;}
 function scatter(r,n,rmin,rmax,margin,fn){let k=0, tries=0; while(k<n&&tries<n*30){tries++; const a=r()*TAU, d=Math.sqrt(lerp(rmin*rmin,rmax*rmax,r())); const x=Math.cos(a)*d, z=Math.sin(a)*d; if(free(x,z,margin)){fn(x,z,k); k++;}}}
 function house(x,z,w,d,wall,roof,face,sign){
-  const h=2.7; box(w,h,d,wall,x,h/2,z); box(w+0.2,0.3,d+0.2,0x7a5a3a,x,0.15,z);
-  const rf=new T.Mesh(new T.ConeGeometry(1,1.8,4).rotateY(Math.PI/4),M(roof)); rf.scale.set((w/2+0.7)/0.707,1,(d/2+0.7)/0.707); rf.position.set(x,h+0.9,z); areaG.add(rf);
-  const ridge=box(w*0.55,0.22,0.3,roof,x,h+1.75,z);
-  const fz=z+face*(d/2+0.02);
-  box(1.3,1.9,0.1,0x8a2a22,x,0.95,fz); box(0.9,0.7,0.08,0x5a3a2a,x-w*0.3,1.6,fz); box(0.9,0.7,0.08,0x5a3a2a,x+w*0.3,1.6,fz);
-  for(const s of [-1,1]){cyl(0.12,0.12,h,0x8a2a22,x+s*(w/2-0.1),h/2,fz+face*0.1,8);}
-  if(sign){const l=label(sign,'#ffe2a0',44); l.position.set(x,h+0.25,fz+face*0.3); l.scale.set(2.6,0.65,1); areaG.add(l);}
+  const h=2.75, wd=0x4a3426;
+  box(w+0.35,0.42,d+0.35,0x8a857a,x,0.21,z,0,'stone');
+  box(w,h,d,wall,x,h/2+0.3,z,0,'plaster');
+  for(const sx of [-1,1])for(const sz of [-1,1]) cyl(0.11,0.12,h+0.1,wd,x+sx*(w/2-0.02),h/2+0.35,z+sz*(d/2-0.02),8,'wood');
+  for(const sz of [-1,1]) box(w+0.1,0.18,0.16,wd,x,h+0.2,z+sz*(d/2+0.02),0,'wood');
+  for(const sx of [-1,1]) box(0.16,0.18,d+0.1,wd,x+sx*(w/2+0.02),h+0.2,z,0,'wood');
+  box(w+1.5,0.1,d+1.5,0x3a302a,x,h+0.36,z,0,'wood');
+  const rf=new T.Mesh(new T.ConeGeometry(1,1.75,4,1).rotateY(Math.PI/4),M(roof,'tile')); rf.scale.set((w/2+0.85)/0.707,1,(d/2+0.85)/0.707); rf.position.set(x,h+0.36+0.87,z); areaG.add(rf);
+  box(w*0.55,0.2,0.32,roof,x,h+1.98,z,0,'tile');
+  for(const s of [-1,1]){const e=box(0.3,0.42,0.3,roof,x+s*w*0.29,h+2.1,z,0,'tile'); e.rotation.z=s*0.35;}
+  const fz=z+face*(d/2+0.03);
+  box(1.5,2.2,0.08,wd,x,1.4,fz,0,'wood'); box(1.25,2.0,0.1,0x6a2a1e,x,1.3,fz+face*0.02,0,'lacquer');
+  for(const s of [-1,1]){box(1.0,0.82,0.1,wd,x+s*w*0.3,1.85,fz,0,'wood'); box(0.86,0.68,0.12,0x8a6a4a,x+s*w*0.3,1.85,fz+face*0.01,0,'lattice');}
+  box(1.7,0.16,0.7,0x8a857a,x,0.08,fz+face*0.45,0,'stone');
+  for(const s of [-1,1]){cyl(0.12,0.13,h+0.1,0x8a2a22,x+s*(w/2-0.15),h/2+0.35,fz+face*0.18,10,'lacquer');}
+  if(sign){box(2.3,0.55,0.08,0x2a1e16,x,h-0.1,fz+face*0.24,0,'wood'); const l=label(sign,'#ffe2a0',44); l.position.set(x,h-0.1,fz+face*0.34); l.scale.set(2.2,0.55,1); areaG.add(l);}
   colB(x,z,w/2+0.15,d/2+0.15); AV.c.push([x,z,Math.max(w,d)/2+1.5]);
 }
-function lantern(x,z){cyl(0.07,0.07,2.6,0x3a2a22,x,1.3,z,6); const l=new T.Mesh(new T.SphereGeometry(0.28,10,8),new T.MeshBasicMaterial({color:0xff5a3a})); l.scale.y=1.25; l.position.set(x,2.7,z); areaG.add(l); colC(x,z,0.25);}
+const LANTM=new T.MeshStandardMaterial({color:0xc8402a,emissive:0xff5a2a,emissiveIntensity:1.5,roughness:0.6}); LANTM.userData.keep=1;
+function lantern(x,z){cyl(0.06,0.07,2.7,0x3a2a22,x,1.35,z,6,'wood'); box(0.6,0.06,0.06,0x3a2a22,x+0.25,2.7,z,0,'wood'); const l=new T.Mesh(new T.SphereGeometry(0.24,14,10),LANTM); l.scale.y=1.3; l.position.set(x+0.45,2.38,z); areaG.add(l); cyl(0.12,0.12,0.06,0x1a1414,x+0.45,2.7,z,8,'wood').position.y=2.69; cyl(0.12,0.12,0.06,0x1a1414,x+0.45,2.06,z,8,'wood'); colC(x,z,0.25);}
 function gate(ex){
   const g=new T.Group(); g.position.set(ex.x,0,ex.z); g.rotation.y=Math.atan2(-ex.x,-ex.z); areaG.add(g);
-  for(const s of [-1,1]){const p=new T.Mesh(new T.CylinderGeometry(0.22,0.26,3.6,8),M(0x8a2a22)); p.position.set(s*2.4,1.8,0); g.add(p);}
-  const beam=new T.Mesh(new T.BoxGeometry(5.8,0.35,0.5),M(0x2a2a34)); beam.position.y=3.6; g.add(beam);
-  const glow=new T.Mesh(new T.CylinderGeometry(2,2,3.4,24,1,true),new T.MeshBasicMaterial({color:ex.cond&&!ex.cond()?0xff5a5a:0xfff0b0,transparent:true,opacity:0.18,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide}));
+  for(const s of [-1,1]){const p=new T.Mesh(new T.CylinderGeometry(0.2,0.24,3.7,12),M(0x8a2a22,'lacquer')); p.position.set(s*2.4,1.85,0); g.add(p); const b=new T.Mesh(new T.BoxGeometry(0.62,0.4,0.62),M(0x8a857a,'stone')); b.position.set(s*2.4,0.2,0); g.add(b);}
+  const beam=new T.Mesh(new T.BoxGeometry(6.2,0.3,0.45),M(0x2a2a30,'wood')); beam.position.y=3.65; g.add(beam);
+  const beam2=new T.Mesh(new T.BoxGeometry(5.4,0.2,0.3),M(0x8a2a22,'lacquer')); beam2.position.y=3.1; g.add(beam2);
+  const rf=new T.Mesh(new T.BoxGeometry(6.8,0.14,1.0),M(0x34383c,'tile')); rf.position.y=3.86; g.add(rf);
+  const glow=new T.Mesh(new T.CylinderGeometry(2,2,3.4,24,1,true),new T.MeshBasicMaterial({color:ex.cond&&!ex.cond()?0xff5a5a:0xfff0b0,transparent:true,opacity:0.14,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide}));
   glow.position.y=1.7; g.add(glow);
-  const l=label(ex.lb,'#fff1c8',38); l.position.set(ex.x,4.5,ex.z); areaG.add(l);
+  const l=label(ex.lb,'#fff1c8',38); l.position.set(ex.x,4.6,ex.z); areaG.add(l);
   GATES.push(Object.assign({glow},ex));
 }
 function npc(def){
@@ -629,19 +848,29 @@ function npc(def){
   c.root.position.set(n.x,0,n.z); c.root.rotation.y=n.face; colC(n.x,n.z,0.55*(def.look.scale||1)); n.col=COL[COL.length-1];
   NPCS.push(n); return n;
 }
-function ground(col,edge){const g=new T.Mesh(new T.CircleGeometry(AR+60,48).rotateX(-Math.PI/2),M(col)); areaG.add(g); if(edge){const e=new T.Mesh(G.ring,M(edge)); e.scale.set(AR+1.4,1,AR+1.4); e.position.y=0.015; areaG.add(e);}}
-function roundTrees(r,n,rmin,rmax,canopy,trunk){const tr=[],cn=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.8,1.4); tr.push({x,y:1*s,z,s}); cn.push({x,y:2.6*s,z,s:s*rand(0.9,1.2),ry:rand(0,TAU),c:canopy[ri(0,canopy.length-1)]}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.5*s);});
-  inst(new T.CylinderGeometry(0.2,0.3,2,6),trunk||0x6a4a2a,tr); inst(new T.IcosahedronGeometry(1.25,0),0xffffff,cn);}
-function pines(r,n,rmin,rmax){const tr=[],c1=[],c2=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.9,1.6); tr.push({x,y:0.8*s,z,s}); c1.push({x,y:2.2*s,z,s,c:[0x3f6a4a,0x4a7a52,0x365e42][ri(0,2)]}); c2.push({x,y:3.4*s,z,s:s*0.75,c:[0x4f8058,0x5a8a5e][ri(0,1)]}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.5*s);});
-  inst(new T.CylinderGeometry(0.18,0.26,1.6,6),0x5a3a2a,tr); inst(new T.ConeGeometry(1.4,2.2,7),0xffffff,c1); inst(new T.ConeGeometry(1.1,1.8,7),0xffffff,c2);}
-function rocks(r,n,rmin,rmax,col){const it=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.5,1.6); it.push({x,y:0.3*s,z,s,sy:s*rand(0.6,1),ry:rand(0,TAU),c:col}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.8*s);}); inst(new T.DodecahedronGeometry(1,0),col,it);}
-function bamboo(r,clusters,rmin,rmax){const st=[],lf=[]; scatter(r,clusters,rmin,rmax,2,(cx,cz)=>{const n=ri(5,10); for(let i=0;i<n;i++){const x=cx+rand(-1.3,1.3), z=cz+rand(-1.3,1.3), h=rand(5,9); st.push({x,y:h/2,z,sx:1,sy:h,sz:1,rz:rand(-0.06,0.06),c:[0x6aa04a,0x7ab05a,0x5a9040][ri(0,2)]}); lf.push({x:x+rand(-0.3,0.3),y:h*rand(0.75,0.95),z:z+rand(-0.3,0.3),s:rand(0.9,1.5),sy:0.5,ry:rand(0,TAU),c:[0x5aa048,0x78b858][ri(0,1)]});} if(Math.hypot(cx,cz)<AR+1) colC(cx,cz,1.5);});
-  inst(new T.CylinderGeometry(0.11,0.13,1,6),0xffffff,st); inst(new T.IcosahedronGeometry(1,0),0xffffff,lf);}
-function deadTrees(r,n,rmin,rmax){const tr=[],br=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.8,1.5); tr.push({x,y:1.5*s,z,s,rz:rand(-0.15,0.15)}); for(let i=0;i<2;i++) br.push({x:x+rand(-0.3,0.3),y:rand(1.8,2.6)*s,z:z+rand(-0.3,0.3),s:s*0.7,rz:rand(0.6,1.1)*(i?1:-1),ry:rand(0,TAU)}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.4*s);});
-  inst(new T.CylinderGeometry(0.12,0.28,3,6),0x3a2e2a,tr); inst(new T.CylinderGeometry(0.05,0.1,1.6,5).translate(0,0.8,0),0x3a2e2a,br);}
-function fire(x,z){const f=new T.Mesh(new T.ConeGeometry(0.5,1.1,7),new T.MeshBasicMaterial({color:0xff8a2a})); f.position.set(x,0.55,z); areaG.add(f); for(let i=0;i<5;i++){const l=box(1.2,0.18,0.18,0x5a3a22,x,0.1,z,i*1.2);} FIRES.push(f); colC(x,z,0.8);}
-function tent(x,z,col){mesh(new T.ConeGeometry(1.8,2.6,6),col,x,1.3,z); colC(x,z,1.8);}
-function stele(x,z,h,rz,ry){const m=box(1.4,h,0.45,0x8a8696,x,h/2-0.1,z,ry); m.rotation.z=rz; colC(x,z,0.8); return m;}
+function ground(col,edge){
+  const N=LOWQ?72:100, g=new T.PlaneGeometry(200,200,N,N).rotateX(-Math.PI/2), pa=g.attributes.position, n=pa.count, cols=new Float32Array(n*3);
+  const c0=new T.Color(col), c1=new T.Color(edge||col), c2=new T.Color(col).multiplyScalar(0.74), c3=new T.Color(col).lerp(new T.Color(0xc8b48a),0.35), tc2=new T.Color();
+  for(let i=0;i<n;i++){const x=pa.getX(i), z=pa.getZ(i), hh=hgt(x,z); pa.setY(i,hh);
+    const v=0.5+0.5*Math.sin(x*0.29+z*0.07+Math.sin(z*0.13)*2)*Math.cos(z*0.25-x*0.11), w2=0.5+0.5*Math.sin(x*1.1+z*0.8)*Math.sin(z*0.9-x*0.6), dry=clamp(Math.sin(x*0.07-z*0.05+1)*1.4-0.4,0,1);
+    tc2.copy(c0).lerp(c2,v*0.6).lerp(c3,dry*0.45).lerp(c1,clamp(hh/7,0,1)*0.65+w2*0.1).convertSRGBToLinear(); cols[i*3]=tc2.r; cols[i*3+1]=tc2.g; cols[i*3+2]=tc2.b;}
+  g.setAttribute('color',new T.BufferAttribute(cols,3)); g.computeVertexNormals();
+  const m=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:1,map:tx('grassG',34)})); m.material.envMapIntensity=0.45; m.receiveShadow=true; m.userData.gnd=1; areaG.add(m);
+  if(edge){const e=new T.Mesh(new T.RingGeometry(0.9,1,64).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:edge,roughness:1,transparent:true,opacity:0.55,depthWrite:false})); e.scale.set(AR+1.4,1,AR+1.4); e.position.y=0.02; e.userData.flat=1; areaG.add(e);}
+}
+function roundTrees(r,n,rmin,rmax,canopy,trunk){const tr=[],cn=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.85,1.45), ry=rand(0,TAU); tr.push({x,y:0,z,s,ry}); cn.push({x,y:2.75*s,z,s:s*rand(0.95,1.2),sy:s*rand(0.85,1.05),ry:rand(0,TAU),c:canopy[ri(0,canopy.length-1)]}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.5*s);});
+  inst(sgeo('trunk'),trunk||0x6a4a2a,tr,false,{t:'bark',r:0.95}); inst(sgeo('canopy'),0xffffff,cn,false,{t:'leaf',r:0.8});}
+function pines(r,n,rmin,rmax){const tr=[],c1=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.9,1.6); tr.push({x,y:0,z,s}); c1.push({x,y:0.1*s,z,s,ry:rand(0,TAU),c:[0x3a6046,0x456c4c,0x325640,0x4e7650][ri(0,3)]}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.5*s);});
+  inst(sgeo('pineT'),0x5a3a2a,tr,false,{t:'bark'}); inst(sgeo('pine'),0xffffff,c1,false,{t:'leaf',r:0.85});}
+function rocks(r,n,rmin,rmax,col){const it=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.5,1.6); it.push({x,y:0.25*s,z,s,sy:s*rand(0.7,1.05),ry:rand(0,TAU),rx:rand(-0.2,0.2),c:col}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.8*s);}); inst(sgeo('rock'),col,it,false,{t:'stone',r:0.92});}
+function bamboo(r,clusters,rmin,rmax){const st=[],lf=[]; scatter(r,clusters,rmin,rmax,2,(cx,cz)=>{const n=ri(6,11); for(let i=0;i<n;i++){const x=cx+rand(-1.3,1.3), z=cz+rand(-1.3,1.3), h=rand(5.5,9.5); st.push({x,y:h/2,z,sx:1,sy:h,sz:1,rz:rand(-0.07,0.07),rx:rand(-0.05,0.05),c:[0x6f9a48,0x7aa656,0x5f8a40,0x8aa860][ri(0,3)]}); for(let k=0;k<2;k++) lf.push({x:x+rand(-0.5,0.5),y:h*rand(0.6,0.95),z:z+rand(-0.5,0.5),s:rand(0.8,1.3),ry:rand(0,TAU),c:[0x5a9644,0x6aa24e,0x4e8a3e][ri(0,2)]});} if(Math.hypot(cx,cz)<AR+1) colC(cx,cz,1.5);});
+  inst(sgeo('culm'),0xffffff,st,false,{r:0.55}); inst(sgeo('bleaf'),0xffffff,lf,false,{t:'leaf',r:0.8});}
+function deadTrees(r,n,rmin,rmax){const tr=[]; scatter(r,n,rmin,rmax,1,(x,z)=>{const s=rand(0.8,1.5); tr.push({x,y:0,z,s,ry:rand(0,TAU),rz:rand(-0.12,0.12)}); if(Math.hypot(x,z)<AR+1) colC(x,z,0.4*s);});
+  inst(sgeo('dead'),0x3e3430,tr,false,{t:'bark'});}
+function grass(r,n,rmin,rmax,cols,sc){const it=[]; scatter(r,n,rmin,rmax,0.2,(x,z)=>{const s=rand(0.6,1.25)*(sc||1); it.push({x,y:0,z,s,sy:s*rand(0.8,1.4),ry:rand(0,TAU),c:cols[ri(0,cols.length-1)]});}); inst(sgeo('tuft'),0xffffff,it,false,{t:'grassA',alpha:0.45,r:0.9,noShadow:true});}
+function fire(x,z){const f=new T.Mesh(new T.ConeGeometry(0.45,1.1,9),new T.MeshBasicMaterial({color:0xff8a2a})); f.position.set(x,0.55,z); areaG.add(f); for(let i=0;i<5;i++){const l=box(1.2,0.16,0.16,0x4a3222,x,0.1,z,i*1.2,'bark');} for(let i=0;i<8;i++){const a=i/8*TAU; mesh(new T.DodecahedronGeometry(0.16,0),0x6a6660,x+Math.cos(a)*0.75,0.08,z+Math.sin(a)*0.75,a,'stone');} FIRES.push(f); colC(x,z,0.8);}
+function tent(x,z,col){mesh(new T.ConeGeometry(1.8,2.6,8),col,x,1.3,z,0,'cloth'); cyl(0.05,0.05,3,0x4a3222,x,1.5,z,6,'wood'); colC(x,z,1.8);}
+function stele(x,z,h,rz,ry){const m=box(1.4,h,0.45,0x8a8696,x,h/2-0.1,z,ry,'stone'); m.rotation.z=rz; colC(x,z,0.8); return m;}
 
 /* ---------------- areas ---------------- */
 const AREAS={
@@ -651,20 +880,21 @@ const AREAS={
    {id:'qian',n:'钱掌柜',x:-10,z:-4.4,look:{robe:0x8a5a2a,trim:0xf2ead8,hair:0x3a2a1a,beard:0x3a2a1a,hat:'cap',hatC:0x4a2a1a},dlg:'qian',mark:()=>S.f.q_wine&&!S.f.wine&&!has('arc')},
    {id:'hu',n:'铁匠阿虎',x:11,z:-4.6,look:{robe:0x3a3a40,trim:0x8a5a2a,skin:0xd8a070,armSkin:true,bare:true,band:0x2a2a2a,hair:0x1a1010,bun:false,wep:'hammer',scale:1.1},dlg:'hu',mark:()=>S.sw<3&&S.silver>=[30,70,120][S.sw]},
    {id:'lei',n:'雷捕头',x:4.5,z:4,face:-0.6,look:{robe:0x23324f,trim:0xc0392b,hat:'cap',hatC:0x1a1a22,wep:'blade'},dlg:'lei',mark:()=>(!S.f.q_bandit&&!S.f.bandit)||(S.f.bandit==='fought'&&!S.f.reward)},
+   {id:'xiu',n:'绣娘阿秀',x:-12,z:7.3,face:Math.PI,look:{robe:0xb04a5a,trim:0xf2e2c8,sash:0x6a2a3a,hair:0x1a1210,scarf:0xe8c8a0},dlg:'xiu',mark:()=>!S.f.xiu},
    {id:'dou',n:'小乞丐豆子',x:-4,z:3.5,face:0.6,look:{robe:0x8d8778,trim:0x5a5448,hair:0x2a2420,bun:false,scale:0.74},dlg:'dou',mark:()=>!S.f.dou}
   ],
   build(){
    ground(this.ground,this.edge); const r=rng(11);
-   cyl(9,9,0.06,0xd8c8a0,0,0.03,0,40); AV.c.push([0,0,10]);
+   cyl(9,9,0.06,0xc8bca4,0,0.03,0,48,'stone').userData.flat=1; AV.c.push([0,0,10]);
    path(0,0,32,0,4,0xd2c094); path(0,0,-32,0,4,0xd2c094); path(0,0,0,-32,4,0xd2c094); path(0,0,0,32,4,0xd2c094);
-   cyl(1.1,1.2,0.9,0x8a8a88,2.5,0.45,-2.5,14); cyl(0.95,0.95,0.92,0x2a4a6a,2.5,0.46,-2.5,14); colC(2.5,-2.5,1.3);
+   cyl(1.1,1.2,0.9,0x8a8a88,2.5,0.45,-2.5,18,'stone'); cyl(0.95,0.95,0.92,0x1e3036,2.5,0.46,-2.5,18,'water'); colC(2.5,-2.5,1.3);
    house(-10,-9.5,9,6,0xf1e6cf,0x3c4b5c,1,'茶馆'); house(11,-8.5,7,5,0xd9cbb0,0x5a3a2a,1,'铁铺');
    const forge=new T.Mesh(new T.BoxGeometry(1.2,0.6,1.2),new T.MeshBasicMaterial({color:0xff6a2a})); forge.position.set(15,0.5,-5); areaG.add(forge); FIRES.push(forge); colC(15,-5,0.9);
-   box(0.9,0.7,0.5,0x3a3a40,12.6,0.35,-4.2); colC(12.6,-4.2,0.6);
-   house(-12,11,6,5,0xece0c6,0x4a5462,-1); house(12.5,11.5,7,5,0xf0e4cc,0x5a3a2a,-1); house(-21,-12,6,6,0xe8dcc4,0x3c4b5c,1); house(21,-13,6,5,0xf1e6cf,0x4a5462,1); house(-21,13,5,5,0xe4d8c0,0x5a3a2a,-1); house(21,14,6,6,0xece0c6,0x3c4b5c,-1);
+   box(0.9,0.7,0.5,0x3a3a40,12.6,0.35,-4.2,0,'metal'); colC(12.6,-4.2,0.6);
+   house(-12,11,6,5,0xece0c6,0x4a5462,-1,'布庄'); house(12.5,11.5,7,5,0xf0e4cc,0x5a3a2a,-1); house(-21,-12,6,6,0xe8dcc4,0x3c4b5c,1); house(21,-13,6,5,0xf1e6cf,0x4a5462,1); house(-21,13,5,5,0xe4d8c0,0x5a3a2a,-1); house(21,14,6,6,0xece0c6,0x3c4b5c,-1);
    for(const [x,z] of [[5,3.2],[-5,3.2],[5,-3.2],[-5,-3.2],[14,3],[-14,3],[3,14],[-3,14],[3,-14],[-3,-14],[22,3],[-22,-3]]) lantern(x,z);
-   const cr=[]; for(const [x,z] of [[8,-4],[8.8,-4.2],[-6,-6],[-14,-5],[9,6]]){cr.push({x,y:0.4,z,s:0.8,ry:rand(0,1)}); colC(x,z,0.6);} inst(new T.BoxGeometry(1,1,1),0x9a7448,cr);
-   roundTrees(r,60,26,46,[0x5f9a4a,0x6faa52,0x7ab85a,0xd88aa0],0x6a4a2a); roundTrees(r,10,12,24,[0x6faa52,0xe89ab0]);
+   const cr=[]; for(const [x,z] of [[8,-4],[8.8,-4.2],[-6,-6],[-14,-5],[9,6]]){cr.push({x,y:0.4,z,s:0.8,ry:rand(0,1)}); colC(x,z,0.6);} inst(new T.BoxGeometry(1,1,1),0x9a7448,cr,false,{t:'wood'});
+   roundTrees(r,60,26,46,[0x5f9a4a,0x6faa52,0x7ab85a,0xd88aa0],0x6a4a2a); roundTrees(r,10,12,24,[0x6faa52,0xe89ab0]); grass(r,LOWQ?380:560,3,46,[0x7a9a4a,0x8aa850,0x6a8c40,0x9aae5a]);
   }},
  bamboo:{name:'竹海',sub:'风过竹梢，刀光藏在影里',ground:0x86b35a,edge:0x6a9a48,sky:[0x9ad0c0,0xe8f0d0],fog:0xd8ecd0,mode:'gong',root:261.6,hemi:0.8,sun:0.8,start:[-26,0],
   exits:[{x:-31,z:0,to:'town',lb:'← 青川镇'}],
@@ -679,9 +909,9 @@ const AREAS={
    path(-32,0,-8,2,3.4,0xc8b888); path(-8,2,8,-4,3.4,0xc8b888); path(8,-4,18,-10,3.4,0xc8b888); path(-8,2,-10,-15,3,0xc8b888); path(8,-4,22,8,3,0xc8b888);
    AV.c.push([18,-10,9],[-10,-19,4.5],[-12,7,3],[4,12,3],[6,-3,3],[24,6,3]);
    tent(13,-15,0x8a6a4a); tent(23,-14,0x7a5a3a); tent(21,-5,0x8a6a4a); fire(18,-10);
-   const lg=[]; for(let i=0;i<12;i++){const a=i/12*TAU; if(Math.abs(angD(a,Math.PI*0.8))<0.5) continue; lg.push({x:18+Math.cos(a)*8,y:0.9,z:-10+Math.sin(a)*8,sx:0.3,sy:1.8,sz:0.3}); colC(18+Math.cos(a)*8,-10+Math.sin(a)*8,0.35);} inst(new T.CylinderGeometry(0.5,0.5,1,6),0x6a4a2a,lg);
+   const lg=[]; for(let i=0;i<12;i++){const a=i/12*TAU; if(Math.abs(angD(a,Math.PI*0.8))<0.5) continue; lg.push({x:18+Math.cos(a)*8,y:0.9,z:-10+Math.sin(a)*8,sx:0.3,sy:1.8,sz:0.3}); colC(18+Math.cos(a)*8,-10+Math.sin(a)*8,0.35);} inst(new T.CylinderGeometry(0.5,0.5,1,10),0x6a4a2a,lg,false,{t:'wood'});
    house(-10,-21,4.5,3.5,0xc8b890,0x6a7a4a,1);
-   bamboo(r,70,4,48); rocks(r,10,6,30,0x8a9080);
+   bamboo(r,70,4,48); rocks(r,10,6,30,0x8a9080); grass(r,LOWQ?300:440,3,46,[0x6a9a48,0x7aa850,0x5a8a40]);
   }},
  mountain:{name:'落霞山',sub:'云鹤门在此清修百年',ground:0x9aa77e,edge:0x7a8a68,sky:[0xb0c8e8,0xf8e8e0],fog:0xeee8ec,mode:'gong',root:329.6,hemi:0.85,sun:0.9,start:[0,26],
   exits:[{x:0,z:31,to:'town',lb:'青川镇'}],
@@ -694,14 +924,14 @@ const AREAS={
   spawns:[{x:13,z:6,ks:['cultist','cultist','cultist'],cond:()=>S.f.cult!=='joined'},{x:-13,z:2,ks:['cultist','cultist'],cond:()=>S.f.cult!=='joined'},{x:-8,z:16,ks:['disciple','disciple'],cond:()=>S.al<=-25||S.f.elder==='enemy'},{x:9,z:-6,ks:['disciple','disciple','disciple'],cond:()=>S.al<=-25||S.f.elder==='enemy'}],
   build(){
    ground(this.ground,this.edge); const r=rng(33);
-   for(let i=0;i<9;i++){const z=30-i*4.2; box(4,0.12+i*0.0,3.6,i%2?0xc8c0b0:0xbab2a2,0,0.06,z);} AV.seg.push([0,32,0,-14,3.4]);
-   const sq=box(16,0.1,12,0xd0c8b8,0,0.05,-19); AV.c.push([0,-19,10]);
-   for(const s of [-1,1]){cyl(0.32,0.36,4.4,0xa83a2a,s*3.2,2.2,-9,10); colC(s*3.2,-9,0.45);}
-   box(8.4,0.5,0.7,0x2a3a3a,0,4.4,-9); box(7,0.3,0.6,0xa83a2a,0,3.9,-9);
+   for(let i=0;i<9;i++){const z=30-i*4.2; box(4,0.12,3.6,i%2?0xc8c0b0:0xbab2a2,0,0.06,z,0,'stone');} AV.seg.push([0,32,0,-14,3.4]);
+   const sq=box(16,0.1,12,0xd0c8b8,0,0.05,-19,0,'stone'); AV.c.push([0,-19,10]);
+   for(const s of [-1,1]){cyl(0.32,0.36,4.4,0xa83a2a,s*3.2,2.2,-9,14,'lacquer'); colC(s*3.2,-9,0.45);}
+   box(8.4,0.5,0.7,0x2a3a3a,0,4.4,-9,0,'wood'); box(7,0.3,0.6,0xa83a2a,0,3.9,-9,0,'lacquer');
    const l=label('云鹤门','#fff2c8',44); l.position.set(0,5.2,-9); areaG.add(l);
    house(0,-28,12,6,0xf4ecdc,0x2f4a4a,1);
-   for(const s of [-1,1]){cyl(0.5,0.6,0.9,0x9a9488,s*6,0.45,-15,8); const c=makeChar({robe:0xeeeeee,trim:0xeeeeee,hair:0xdddddd,skin:0xe8e8e8,beard:0xdddddd}); c.root.position.set(s*6,0.9,-15); c.root.rotation.y=-s*0.4; c.root.scale.setScalar(0.8); areaG.add(c.root); colC(s*6,-15,0.8);}
-   pines(r,70,12,48); rocks(r,22,8,46,0xa0a0a8);
+   for(const s of [-1,1]){cyl(0.5,0.6,0.9,0x9a9488,s*6,0.45,-15,10,'stone'); const c=makeChar({robe:0xcfcbc2,trim:0xcfcbc2,hair:0xc4c0b8,skin:0xd2cec6,beard:0xc4c0b8,sash:0xc4c0b8,pants:0xc4c0b8}); c.root.position.set(s*6,0.9,-15); c.root.rotation.y=-s*0.4; c.root.scale.setScalar(0.8); areaG.add(c.root); colC(s*6,-15,0.8);}
+   pines(r,70,12,48); rocks(r,22,8,46,0xa0a0a8); grass(r,LOWQ?280:400,3,46,[0x7a8a5a,0x8a9a62,0x6a7a4c]);
   }},
  marsh:{name:'黑水泽',sub:'毒雾弥漫，血蝎教出没',ground:0x4d5a3e,edge:0x3a4630,sky:[0x3a2c4a,0x7a6a7a],fog:0x5c4e66,mode:'yu',root:220,hemi:0.6,sun:0.55,start:[26,0],
   exits:[{x:31,z:0,to:'town',lb:'青川镇 →'}],
@@ -709,14 +939,14 @@ const AREAS={
   spawns:[{x:12,z:8,ks:['scorpion','scorpion','scorpion']},{x:4,z:-10,ks:['scorpion','scorpion']},{x:-6,z:12,ks:['scorpion','scorpion','scorpion']},{x:16,z:-12,ks:['cultist','cultist'],cond:()=>S.f.cult!=='joined'},{x:-2,z:2,ks:['cultist','cultist','scorpion'],cond:()=>S.f.cult!=='joined'},{x:-22,z:6,ks:['cultist','cultist','cultist'],cond:()=>S.f.cult!=='joined'}],
   build(){
    ground(this.ground,this.edge); const r=rng(44);
-   const wm=new T.MeshBasicMaterial({color:0x22383a,transparent:true,opacity:0.85});
+   const wm=new T.MeshStandardMaterial({color:0x16262a,roughness:0.05,metalness:0,transparent:true,opacity:0.9}); wm.envMapIntensity=1.3;
    for(const [x,z,s] of [[8,14,4],[-12,18,5],[18,-4,3.5],[-4,-18,4.5],[-26,-4,3],[2,22,3]]){const w=new T.Mesh(G.unit,wm); w.scale.set(s,1,s*0.8); w.position.set(x,0.03,z); areaG.add(w);}
    path(32,0,-14,-8,3,0x6a6a52); AV.c.push([-16,-14,7]);
-   cyl(5,5.4,0.5,0x5a5560,-16,0.25,-14,16); colC(-16,-14.5,0.1);
-   for(const [x,z] of [[-20,-18],[-12,-18],[-20,-10.5],[-12,-10.5]]){cyl(0.35,0.4,3.6,0x2a2430,x,1.9,z,8); colC(x,z,0.45); const fl=new T.Mesh(new T.ConeGeometry(0.3,0.7,6),new T.MeshBasicMaterial({color:0xc04aff})); fl.position.set(x,4.1,z); areaG.add(fl); FIRES.push(fl);}
+   cyl(5,5.4,0.5,0x5a5560,-16,0.25,-14,24,'stone'); colC(-16,-14.5,0.1);
+   for(const [x,z] of [[-20,-18],[-12,-18],[-20,-10.5],[-12,-10.5]]){cyl(0.35,0.4,3.6,0x2a2430,x,1.9,z,10,'wood'); colC(x,z,0.45); const fl=new T.Mesh(new T.ConeGeometry(0.3,0.7,6),new T.MeshBasicMaterial({color:0xc04aff})); fl.position.set(x,4.1,z); areaG.add(fl); FIRES.push(fl);}
    const sc=makeScorp({col:0x5a5560,scale:2.4,stat:1}); sc.root.position.set(-16,0.5,-16); areaG.add(sc.root); colC(-16,-16,1.6);
    const mu=[]; scatter(r,40,4,40,0.5,(x,z)=>mu.push({x,y:0.2,z,s:rand(0.15,0.3),c:[0x7ae0ff,0xc07aff,0x9affc0][ri(0,2)]})); inst(new T.SphereGeometry(1,8,6),0xffffff,mu,true);
-   deadTrees(r,70,6,48); rocks(r,14,6,44,0x4a4a50);
+   deadTrees(r,70,6,48); rocks(r,14,6,44,0x4a4a50); grass(r,LOWQ?220:320,3,46,[0x4a5a34,0x5a6a3a,0x3e4a2c],1.4);
   }},
  valley:{name:'断碑谷',sub:'百年前，断霜刀封于此',ground:0x6e6a78,edge:0x5a5664,sky:[0x4a3a6a,0xe89a7a],fog:0x9a7a88,mode:'yu',root:196,hemi:0.7,sun:0.75,start:[0,-26],
   exits:[{x:0,z:-31,to:'town',lb:'青川镇'}],
@@ -725,11 +955,11 @@ const AREAS={
   build(){
    ground(this.ground,this.edge); const r=rng(55);
    AV.c.push([0,12,9]); AV.seg.push([0,-32,0,8,3]);
-   const big=box(3.2,7,1.1,0x8a8696,0,3.4,15); outline(big,1.03); colB(0,15,1.7,0.7);
+   const big=box(3.2,7,1.1,0x8a8696,0,3.4,15,0,'stone'); outline(big,1.03); colB(0,15,1.7,0.7);
    const bl=new T.Mesh(new T.BoxGeometry(0.22,3.4,0.5),new T.MeshBasicMaterial({color:0x9ff4ff})); bl.position.set(0,8.2,15); areaG.add(bl); FIRES.push(bl);
    box(1,0.2,0.8,0x2a3a5a,0,6.7,15);
    scatter(r,26,6,30,1.5,(x,z)=>stele(x,z,rand(1.2,3.6),rand(-0.25,0.25),rand(0,TAU)));
-   rocks(r,40,26,48,0x6a6676);
+   rocks(r,40,26,48,0x6a6676); grass(r,LOWQ?120:180,3,46,[0x7a6e5a,0x8a7a62],0.9);
   }}
 };
 
@@ -737,20 +967,21 @@ const AREAS={
 function unload(){
   if(S.f.spar===1) S.f.spar=0;
   scene.remove(areaG);
-  areaG.traverse(o=>{if(o.geometry&&!o.geometry.userData.keep) o.geometry.dispose(); if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material]; ms.forEach(m=>{if(!m.userData.keep){if(m.map) m.map.dispose(); m.dispose();}});}});
+  areaG.traverse(o=>{if(o.geometry&&!o.geometry.userData.keep) o.geometry.dispose(); if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material]; ms.forEach(m=>{if(!m.userData.keep){if(m.map&&!m.map._keep) m.map.dispose(); m.dispose();}});}});
   areaG=new T.Group(); scene.add(areaG);
   COL=[]; NPCS=[]; GATES=[]; TRIG=[]; SPAWNS=[]; EN=[]; PROJ=[]; TELE=[]; FX=[]; ORBS=[]; FIRES=[]; AV={c:[],seg:[]}; fight=null; pendingDlg=null; $('#boss').style.display='none';
 }
 function loadArea(id,from,peek){
   unload(); const A=AREAS[id]; AREA=A; if(!peek) S.area=id;
   skyMat.uniforms.top.value.set(A.sky[0]); skyMat.uniforms.bot.value.set(A.sky[1]); scene.fog.color.set(A.fog); scene.background=null;
-  hemi.intensity=A.hemi; sun.intensity=A.sun;
+  hemi.intensity=A.hemi*0.42; sun.intensity=A.sun*1.9; setEnv(A);
   A.build();
   A.exits.forEach(gate);
+  areaG.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.material&&o.material.isMeshStandardMaterial&&!o.material.transparent){o.receiveShadow=true; if(!o.userData.gnd&&!o.userData.flat) o.castShadow=true;}});
   (A.npcs||[]).forEach(d=>{if(!d.cond||d.cond()) npc(d);});
   (A.trig||[]).forEach(t=>TRIG.push(Object.assign({armed:true},t)));
   (A.spawns||[]).forEach(s=>SPAWNS.push(Object.assign({done:false},s)));
-  if(!P.ch){P.ch=makeChar({robe:0x3d6fa8,trim:0xf0e2c0,hat:'straw',hatC:0xdcb468,wep:'sword',scarf:0xd8433a});}
+  if(!P.ch) P.ch=makeChar(playerLook());
   areaG.add(P.ch.root);
   let sx=A.start[0], sz=A.start[1];
   const ex=from&&A.exits.find(e=>e.to===from);
@@ -780,6 +1011,11 @@ function checkFight(){
 const f=()=>S.f;
 function gain(n){S.silver+=n; if(n>0){SFX.coin(); toast('获得 '+n+' 两银子');}}
 function align(n){S.al=clamp(S.al+n,-100,100); toast(n>0?'侠义 +'+n:'邪气 +'+(-n),1.8);}
+const SHOPOF={};
+function shopDlg(who,ids,line){ids.forEach(id=>SHOPOF[id]=who); const os=ids.filter(id=>!S.inv.includes(id)).map(id=>({t:EQ[id].n+'（'+statTxt(EQ[id])+'）'+EQ[id].price+'两',go:'buy_'+id}));
+  if(!os.length) return {n:who,t:'我这儿的好东西你都买齐了，下回再来看看！'}; os.push({t:'不买了'}); return {n:who,t:line+'（你有 '+S.silver+' 两）',o:os};}
+function buyIt(id){const it=EQ[id], who=SHOPOF[id]||'掌柜'; if(S.inv.includes(id)) return {n:who,t:'这件你已经有了。'}; if(S.silver<it.price) return {n:who,t:'银子不够，还差 '+(it.price-S.silver)+' 两。'};
+  S.silver-=it.price; SFX.coin(); flash(0.25); S.inv.push(id); equip(id); return {n:who,t:'「'+it.n+'」是你的了，已经替你换上。（'+statTxt(it)+'）在「志 → 装备」里可以随时更换。'};}
 function learn(k){if(!has(k)){S.sk.push(k); buildSkills(); SFX.lvl(); flash(0.5); toast('习得武学「'+SK[k].n+'」',3); burst(P.x,1.2,P.z,40,0xfff0a0,7,{life:0.9,gr:-2});}}
 function clue(k){if(!S.clues.includes(k)){S.clues.push(k); setTimeout(()=>toast('获得线索：'+CLUE[k]+'（'+clueN()+'/3）',3),900);}}
 function healFull(){S.hp=S.mhp; S.qi=S.mqi;}
@@ -803,9 +1039,12 @@ const DLG={
   else if(!F.q_wine&&!has('arc')) t='竹海深处住着个竹翁，武功深不可测，就是嗜酒如命。另外——百年前有位铸剑师在南边断碑谷封了一把凶刀「断霜」，谷口有剑气封着。';
   else t='断碑谷的封印，据说要两件东西才破得开。山贼头子、云鹤门、血蝎教……怕是各自握着一样。东边竹海、北边落霞山、西边黑水泽，你自己掂量。';
   return {n:'钱掌柜',t};},
- hu:()=>{const c=[30,70,120][S.sw];
-  if(S.sw>=3) return {n:'铁匠阿虎',t:'这把剑我已经磨到头了，再磨就要断了。去闯吧！'};
-  return {n:'铁匠阿虎',t:'叮叮当当——要打磨兵器？你这把剑还能再锋利些。',o:[{t:'打磨长剑（'+c+'两，攻击+4）',go:'hu2'},{t:'下次再说'}]};},
+ hu:()=>{const c=[30,70,120][S.sw], shop={t:'看看兵器铠甲',go:'shopHu'};
+  if(S.sw>=3) return {n:'铁匠阿虎',t:'这把剑我已经磨到头了，再磨就要断了。要不看看我新打的家伙？',o:[shop,{t:'告辞'}]};
+  return {n:'铁匠阿虎',t:'叮叮当当——要打磨兵器？你这把剑还能再锋利些。',o:[{t:'打磨长剑（'+c+'两，攻击+4）',go:'hu2'},shop,{t:'下次再说'}]};},
+ shopHu:()=>shopDlg('铁匠阿虎',['w1','b2','a2'],'寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！'),
+ xiu:()=>{f().xiu=1; return {n:'绣娘阿秀',t:'客官，做身新衣裳吧？行走江湖，人靠衣装。我这儿的头巾发冠，也都是镇上独一份。',o:[{t:'看看衣裳头饰',go:'shopXiu'},{t:'告辞'}]};},
+ shopXiu:()=>shopDlg('绣娘阿秀',['b1','h2','h3'],'新到的料子，穿上精神！看中哪件，阿秀替你换上。'),
  hu2:()=>{const c=[30,70,120][S.sw]; if(S.silver<c) return {n:'铁匠阿虎',t:'银子不够，先去攒点吧。'}; S.silver-=c; S.sw++; S.atk+=4; SFX.coin(); flash(0.3); return {n:'铁匠阿虎',t:'好了！刃口亮得能照见人影，试试手感。（攻击 +4）'};},
  dou:()=>{const F=f();
   if(F.dou==='kind') return {n:'小乞丐豆子',t:'大哥哥是好人！我长大了也要当大侠。'};
@@ -823,37 +1062,38 @@ const DLG={
   {t:'拔剑！',f:()=>startFight({ks:['zhao','bandit','bandit'],x:18,z:-10,onClear:'zhaoWin'})},
   {t:'入伙（邪）',go:'zhaoJoin'},
   {t:'先告辞'}]}),
- zhaoJoin:()=>{const F=f(); F.bandit='joined'; align(-15); gain(80); clue('map'); EN.forEach(e=>{if(!e.dead&&e.k!=='zhao'){e.hp=0; killEnemy(e,true);}}); return {n:'赵铁背',t:'哈哈，痛快！这是你那份。还有这半张图，据说画的是断碑谷，老子看不懂，你拿去！'};},
+ zhaoJoin:()=>{const F=f(); F.bandit='joined'; align(-15); gain(80); clue('map'); EN.forEach(e=>{if(!e.dead&&e.k!=='zhao'){e.hp=0; killEnemy(e,true);}}); giveItem('h4'); return {n:'赵铁背',t:'哈哈，痛快！这是你那份，这顶黑纱斗笠也送你，咱山寨的人都戴。还有这半张图，据说画的是断碑谷，老子看不懂，你拿去！'};},
  zhaoWin:()=>({n:'赵铁背',t:'（赵铁背单膝跪地）好……好功夫！少侠饶命！',o:[
-  {t:'饶他一命',f:()=>{const F=f(); F.bandit='fought'; align(10); clue('map');},go:'zhaoSpare'},
-  {t:'斩草除根（邪）',f:()=>{const F=f(); F.bandit='fought'; F.zhaoDead=1; align(-10); gain(60); clue('map');},go:'zhaoKill'}]}),
- zhaoSpare:()=>({n:'赵铁背',t:'多谢不杀之恩！这半张断碑谷地图你拿去。我这就散了兄弟们，回乡种地去。'}),
- zhaoKill:()=>({n:'旁白',t:'你从他怀里搜出六十两银子和半张地图。竹海的风，好像冷了几分。'}),
+  {t:'饶他一命',f:()=>{const F=f(); F.bandit='fought'; align(10); clue('map'); giveItem('w3');},go:'zhaoSpare'},
+  {t:'斩草除根（邪）',f:()=>{const F=f(); F.bandit='fought'; F.zhaoDead=1; align(-10); gain(60); clue('map'); giveItem('w3');},go:'zhaoKill'}]}),
+ zhaoSpare:()=>({n:'赵铁背',t:'多谢不杀之恩！这半张断碑谷地图你拿去，这把鬼头刀也给你。我这就散了兄弟们，回乡种地去。'}),
+ zhaoKill:()=>({n:'旁白',t:'你从他怀里搜出六十两银子和半张地图，又捡起他那把鬼头刀。竹海的风，好像冷了几分。'}),
  zhaoN:()=>({n:'赵铁背',t:'兄弟！有空常来喝酒。山下那些捕快要是找你麻烦，报我名号！'}),
  dis:()=>({n:'云鹤弟子',t:S.f.spar===2?'师兄弟们都服你了！':'师父在庭中等候有缘人。'}),
  he:()=>{const F=f();
   if(S.al<=-25&&!F.elder&&!has('palm')) return {n:'鹤松真人',t:'你身上邪气冲天，竟敢踏入云鹤门！弟子们，拿下此人！',o:[{t:'来得好！',f:()=>startFight({ks:['he','disciple','disciple'],x:0,z:-18,onClear:'heEvil',hide:['he']})}]};
   if(has('palm')) return {n:'鹤松真人',t:'惊雷掌以气御雷，伤人先伤己，切莫滥用。血蝎教觊觎断霜已久，你要当心。'};
-  if(F.spar===2) return {n:'鹤松真人',t:'好！剑走轻灵，心存正气。这一招「惊雷掌」你且记好。还有这枚云鹤令，凭它可以解开断碑谷的一重封印。',o:[{t:'弟子谨记',f:()=>{learn('palm'); clue('token'); align(10);}}]};
+  if(F.spar===2) return {n:'鹤松真人',t:'好！剑走轻灵，心存正气。这一招「惊雷掌」你且记好。还有这枚云鹤令，凭它可以解开断碑谷的一重封印。',o:[{t:'弟子谨记',f:()=>{learn('palm'); clue('token'); align(10); giveItem('b3');}}]};
   if(F.spar===1) return {n:'鹤松真人',t:'试炼尚未结束，打起精神来。'};
   return {n:'鹤松真人',t:'年轻人，你的剑意里有你师父的影子。断碑谷的凶刀「断霜」，血蝎教一直在打主意。若你能过我门下三名弟子的试炼，我便传你本门绝学。',o:[
    {t:'愿受试炼',f:()=>{F.spar=1; startFight({ks:['disciple','disciple','disciple'],x:0,z:-17,spar:true,hide:['d1','d2'],onClear:'sparWin',onFail:'sparFail'});}},
    {t:'改日再来'}]};},
  sparWin:()=>{f().spar=2; return DLG.he();},
  sparFail:()=>{f().spar=0; return {n:'鹤松真人',t:'点到为止。根基尚浅，回去再练练，随时可以再来。'};},
- heEvil:()=>{const F=f(); F.elder='enemy'; clue('token'); align(-10); return {n:'鹤松真人',t:'罢了……云鹤令在此。断碑谷的封印，终究要被你们这些人打开吗……'};},
+ heEvil:()=>{const F=f(); F.elder='enemy'; clue('token'); align(-10); giveItem('b3'); return {n:'鹤松真人',t:'罢了……云鹤令在此。断碑谷的封印，终究要被你们这些人打开吗……'};},
  liu:()=>{const F=f();
   if(F.cult==='joined') return {n:'柳青萝',t:'断霜就在断碑谷。教主在等你的好消息，别让他失望。'};
   return {n:'柳青萝',t:'哟，好俊的少侠。血蝎教求才若渴，你若肯入教，我便传你「噬血爪」——以敌之血，养己之身。',o:[
-   {t:'入教（邪）',f:()=>{F.cult='joined'; align(-20); learn('claw'); clue('poison'); EN.forEach(e=>{if(!e.dead&&e.k==='cultist'){e.hp=0; killEnemy(e,true);}});},go:'liuJoin'},
+   {t:'入教（邪）',f:()=>{F.cult='joined'; align(-20); learn('claw'); clue('poison'); giveItem('b4'); EN.forEach(e=>{if(!e.dead&&e.k==='cultist'){e.hp=0; killEnemy(e,true);}});},go:'liuJoin'},
    {t:'邪魔歪道，看剑！',f:()=>startFight({ks:['liu','cultist','cultist'],x:-16,z:-8,onClear:'liuWin',hide:['liu']})},
    {t:'告辞'}]};},
  liuJoin:()=>({n:'柳青萝',t:'乖。这瓶「蝎王毒」能腐蚀断碑谷的剑气封印。教主要你替他取回断霜。'}),
- liuWin:()=>{f().cult='fought'; clue('poison'); align(10); return {n:'旁白',t:'柳青萝踉跄退入毒雾，只留下一句「你会后悔的」。一只青瓷小瓶滚到你脚边——是蝎王毒。'};},
+ liuWin:()=>{f().cult='fought'; clue('poison'); align(10); giveItem('a3'); return {n:'旁白',t:'柳青萝踉跄退入毒雾，只留下一句「你会后悔的」。一只青瓷小瓶滚到你脚边——是蝎王毒，旁边还有一条染血的剑穗。'};},
  jian:()=>({n:'剑魄',t:'（残碑之间，一缕剑意凝成人形，目光寒如霜雪）百年了……又一个为断霜而来的人。拔剑吧，让我看看你配不配。',o:[{t:'请赐教！',f:()=>startFight({ks:['jianpo'],x:0,z:8,onClear:'jianWin'})},{t:'（暂且退下）'}]}),
- jianWin:()=>{f().vboss=1; return {n:'旁白',t:'剑魄化作点点寒光散去。断碑之上，断霜刀缓缓升起，寒气逼人。你怀中的半块玉佩，忽然微微发烫。',o:[
+ jianWin:()=>{f().vboss=1; giveItem('w4'); return {n:'旁白',t:'剑魄化作点点寒光散去。断碑之上，断霜刀缓缓升起，寒气逼人。你怀中的半块玉佩，忽然微微发烫。',o:[
   {t:'以玉佩重铸封印',f:()=>ending('seal')},{t:'握住断霜',f:()=>ending('take')},{t:'转身离去',f:()=>ending('leave')}]};}
 };
+for(const id in EQ) if(EQ[id].price) DLG['buy_'+id]=()=>buyIt(id);
 const ENDS={
  hero:['青川大侠','你以师父留下的半块玉佩重铸封印，断霜沉入碑底。此后江湖传言，青川镇出了一位不留名的大侠——有人说他戴着斗笠，有人说他总给小乞丐买包子。'],
  turn:['回头是岸','你封印了断霜。一路走过的弯路无人知晓，但从今天起，你想做个好人。'],
@@ -915,7 +1155,7 @@ const bA=$('#bA'), bD=$('#bD');
 holdBtn(bA,()=>{IN.atkHeld=true; IN.atkP=true;},()=>{IN.atkHeld=false;});
 holdBtn(bD,()=>{IN.dodgeP=true;});
 let skBtns=[];
-function buildSkills(){skBtns.forEach(b=>b.remove()); skBtns=S.sk.map((k,i)=>{const b=document.createElement('button'); b.className='cb sk cal'; b.setAttribute('aria-label',SK[k].n); b.innerHTML='<i></i>'+SK[k].g+'<small></small>'; b.querySelector('small').textContent=SK[k].n; $('#ctl').append(b); holdBtn(b,()=>{IN.skP=i;}); b.dataset.k=k; return b;}); layoutBtns();}
+function buildSkills(){skBtns.forEach(b=>b.remove()); skBtns=S.sk.map((k,i)=>{const b=document.createElement('button'); b.className='cb sk cal'; b.setAttribute('aria-label',SK[k].n); b.innerHTML='<i></i>'+SK[k].g+'<small></small><b class="lvb" style="display:none"></b>'; b.querySelector('small').textContent=SK[k].n; $('#ctl').append(b); holdBtn(b,()=>{IN.skP=i;}); b.dataset.k=k; return b;}); layoutBtns(); updSkBadges();}
 function layoutBtns(){
   const sr=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sr'))||0;
   const small=Math.min(W,H)<380?0.86:1;
@@ -950,12 +1190,14 @@ function pressAtk(){
 }
 function doMelee(C){
   const fx=Math.sin(P.face), fz=Math.cos(P.face), half=C.ang*Math.PI/360; let hit=0;
-  for(const e of EN){if(e.dead) continue; const dx=e.x-P.x, dz=e.z-P.z, d=Math.hypot(dx,dz); if(d>C.r+e.rad) continue; if(d>0.6){const c=(dx*fx+dz*fz)/d; if(c<Math.cos(half)) continue;} hitE(e,S.atk*C.dm,C.kb,d>0.01?dx/d:fx,d>0.01?dz/d:fz,C.hv); hit++;}
+  for(const e of EN){if(e.dead) continue; const dx=e.x-P.x, dz=e.z-P.z, d=Math.hypot(dx,dz); if(d>C.r+e.rad) continue; if(d>0.6){const c=(dx*fx+dz*fz)/d; if(c<Math.cos(half)) continue;} hitE(e,ATK()*C.dm*skMul('sword'),C.kb*KBM(),d>0.01?dx/d:fx,d>0.01?dz/d:fz,C.hv,{sk:'sword'}); hit++;}
   return hit;
 }
+function swordWave(){const fx=Math.sin(P.face), fz=Math.cos(P.face); const g=new T.Group(); g.add(new T.Mesh(sectorGeo(0.9,1.35,1.0),new T.MeshBasicMaterial({color:0xfff6d8,transparent:true,opacity:0.9,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide}))); g.position.set(P.x+fx*1.5,1,P.z+fz*1.5); g.rotation.y=P.face-Math.PI/2; areaG.add(g);
+  PROJ.push({g,x:P.x+fx*1.5,z:P.z+fz*1.5,dx:fx,dz:fz,sp:22,l:0.45,r:1.1,own:'p',dmg:ATK()*1.0*skMul('sword'),hit:new Set(),col:0xfff6d8,sk:'sword'});}
 function hitE(e,dmg,kb,nx,nz,heavy,o){
   if(e.dead) return 0; o=o||{};
-  const crit=Math.random()<0.15; if(crit) dmg*=1.8; dmg=Math.max(1,Math.round(dmg*rand(0.9,1.1)));
+  const crit=Math.random()<CRIT(); if(crit) dmg*=1.8; dmg=Math.max(1,Math.round(dmg*rand(0.9,1.1)));
   e.hp-=dmg; e.flash=0.11; num(e.x,1.9*(e.d.scale||1),e.z,dmg,crit?'c':'');
   if(e.d.armor){e.poise+=dmg*(heavy?1.6:1); if(e.poise>=e.d.poise){e.poise=0; e.stun=1.1; e.st='chase'; e.a=null; e.dash=null; clearTele(e); num(e.x,2.6*(e.d.scale||1),e.z,'破防','t'); kb*=1.4; SFX.parry();} else kb*=0.12;}
   else {e.stun=heavy?0.55:0.32; if(e.st==='wind'){e.st='chase'; e.a=null; clearTele(e); e.cd=Math.max(e.cd,0.35);} e.dash=null;}
@@ -966,6 +1208,7 @@ function hitE(e,dmg,kb,nx,nz,heavy,o){
   P.combo++; P.ct=2.2; S.qi=Math.min(S.mqi,S.qi+3);
   SFX.hit(heavy||crit);
   if(e.hb){e.hb[0].visible=e.hb[1].visible=true;}
+  if(o.sk) skXP(o.sk,o.sk==='sword'?(heavy?2:1):2);
   if(e.hp<=0) killEnemy(e);
   return dmg;
 }
@@ -974,18 +1217,20 @@ function killEnemy(e,quiet){
   if(quiet){burst(e.x,1,e.z,12,0xb48cff,4,{life:0.5,gr:2}); checkFight(); return;}
   if(!e.spar){S.xp+=e.d.xp; const s=e.d.boss?40:ri(1,4); S.silver+=s; num(e.x,1.4,e.z,'+'+s+'两','g'); burst(e.x,1,e.z,6,0xffd040,5,{life:0.6,gr:-12,up:4});}
   if(!e.d.boss&&!e.spar&&Math.random()<0.24) spawnOrb(e.x,e.z);
+  if(e.k==='brute'&&!e.spar&&Math.random()<0.25){const pool=['h2','b1','a2'].filter(id=>!S.inv.includes(id)); if(pool.length){giveItem(pool[ri(0,pool.length-1)]); num(e.x,2.6,e.z,'掉落装备','t');}}
   hitstop(e.d.boss?0.2:0.1); shake(e.d.boss?0.9:0.45); SFX.kill();
   burst(e.x,1,e.z,e.d.boss?60:22,0xffffff,e.d.boss?12:8,{life:0.6,gr:-6});
   if(e.d.boss){slowmo(1.6,0.22); flash(0.8); SFX.boom(); shock(e.x,e.z,9,0xffffff,0.6);}
   checkLevel(); checkFight();
 }
 function spawnOrb(x,z){const m=new T.Mesh(G.orb,new T.MeshBasicMaterial({color:0x6aff9a,transparent:true,opacity:0.9,blending:T.AdditiveBlending})); m.position.set(x,0.6,z); areaG.add(m); ORBS.push({m,x,z,t:0});}
-function checkLevel(){const need=()=>30+S.lv*25; let up=false; while(S.xp>=need()){S.xp-=need(); S.lv++; S.mhp+=15; S.atk+=2; up=true;}
+function checkLevel(){const need=()=>30+S.lv*25; let up=false; while(S.xp>=need()){S.xp-=need(); S.lv++; S.bhp+=15; S.atk+=2; recalc(); up=true;}
   if(up){healFull(); SFX.lvl(); flash(0.4); num(P.x,2.6,P.z,'突破！修为 '+S.lv,'t'); burst(P.x,1,P.z,50,0xfff0a0,6,{life:1,gr:-1,up:3}); shock(P.x,P.z,5,0xffe08a,0.6); save();}}
 function hurtP(dmg,sx,sz){
   if(P.dead) return;
   if(P.inv>0){if(P.roll>0&&!P.perf){P.perf=true; slowmo(0.6,0.25); SFX.parry(); num(P.x,2.4,P.z,'身法！','t'); S.qi=Math.min(S.mqi,S.qi+18); burst(P.x,1,P.z,24,0x9fe8ff,6,{life:0.5,gr:0});} return;}
   if(fight&&fight.spar) dmg=Math.round(dmg*0.5);
+  dmg=Math.max(1,Math.round(dmg*100/(100+DEF()*5)));
   S.hp-=dmg; P.inv=0.55; num(P.x,2.1,P.z,dmg,'p'); vigV=1; shake(0.5); hitstop(0.07); SFX.hurt(); buzz(40);
   const dx=P.x-sx, dz=P.z-sz, d=Math.hypot(dx,dz)||1; P.kx+=dx/d*9; P.kz+=dz/d*9;
   P.combo=0; P.atk=-1; P.cast=null;
@@ -997,13 +1242,13 @@ function hurtP(dmg,sx,sz){
 function useSkill(i){
   const k=S.sk[i]; if(!k||busy()) return; const s=SK[k];
   if((P.cd[k]||0)>0) return;
-  if(S.qi<s.q){toast('内力不足',1); return;}
-  S.qi-=s.q; P.cd[k]=s.cd; P.atk=-1; autoFace(); const m=moveVec();
+  if(S.qi<skQ(k)){toast('内力不足',1); return;}
+  const L=slv(k); S.qi-=skQ(k); P.cd[k]=skCd(k); skXP(k,4); P.atk=-1; autoFace(); const m=moveVec();
   SFX.skill();
-  if(k==='dash'){let dx=Math.sin(P.face), dz=Math.cos(P.face); if(m[2]>0.2){dx=m[0]/m[2]; dz=m[1]/m[2]; P.face=Math.atan2(dx,dz);} P.dash={t:0.21,dx,dz,hit:new Set()}; P.inv=0.3;}
-  else if(k==='arc'){P.cast={k,t:0,d:0.34,f:false};}
-  else if(k==='palm'){P.cast={k,t:0,d:0.5,f:false}; P.inv=0.3;}
-  else if(k==='claw'){P.cast={k,t:0,d:0.6,n:0};}
+  if(k==='dash'){let dx=Math.sin(P.face), dz=Math.cos(P.face); if(m[2]>0.2){dx=m[0]/m[2]; dz=m[1]/m[2]; P.face=Math.atan2(dx,dz);} P.dash={t:L>=10?0.28:0.21,dx,dz,hit:new Set(),L}; P.inv=L>=10?0.42:0.3;}
+  else if(k==='arc'){P.cast={k,L,t:0,d:0.34,f:false};}
+  else if(k==='palm'){P.cast={k,L,t:0,d:L>=10?0.58:0.5,f:false}; P.inv=L>=10?0.58:0.3;}
+  else if(k==='claw'){P.cast={k,L,t:0,d:L>=5?0.64:0.6,n:0};}
 }
 function updPlayer(dt){
   const c=P.ch, p=c.p;
@@ -1019,26 +1264,28 @@ function updPlayer(dt){
     const D=P.dash; D.t-=dt; P.x+=D.dx*34*dt; P.z+=D.dz*34*dt;
     p.body.rotation.x=0.7; p.armR.rotation.set(0.9,0,-0.3); p.armL.rotation.set(0.9,0,0.3);
     burst(P.x,1,P.z,2,0x9fe8ff,1,{life:0.35,gr:0,sx:0.3});
-    for(const e of EN){if(e.dead||D.hit.has(e)) continue; if(Math.hypot(e.x-P.x,e.z-P.z)<1.7+e.rad){D.hit.add(e); hitE(e,S.atk*1.3,7,D.dx,D.dz,false,{col:0x9fe8ff,hs:0.04});}}
-    if(D.t<=0){P.dash=null; slash(P.x,P.z,P.face,1.0,1.9,2.2,0x9fe8ff,1,0.15,0);}
+    for(const e of EN){if(e.dead||D.hit.has(e)) continue; if(Math.hypot(e.x-P.x,e.z-P.z)<1.7+e.rad){D.hit.add(e); hitE(e,ATK()*1.3*skMul('dash'),7,D.dx,D.dz,false,{col:0x9fe8ff,hs:0.04,sk:'dash'});}}
+    if(D.t<=0){P.dash=null; slash(P.x,P.z,P.face,1.0,1.9,2.2,0x9fe8ff,1,0.15,0);
+      if(D.L>=5){shock(P.x,P.z,2.6,0x9fe8ff,0.3); for(const e of EN){if(e.dead) continue; const dx=e.x-P.x, dz=e.z-P.z, d=Math.hypot(dx,dz); if(d<2.2+e.rad) hitE(e,ATK()*0.9*skMul('dash'),8,dx/(d||1),dz/(d||1),false,{col:0x9fe8ff,hs:0.04,sk:'dash'});}}}
   } else if(P.roll>0){
     P.roll-=dt; const pr=1-P.roll/0.36; const sp=16*(1-pr*0.65);
     P.x+=P.rdx*sp*dt; P.z+=P.rdz*sp*dt; p.body.rotation.x=pr*TAU; p.inner.position.y=-1+Math.sin(pr*Math.PI)*0.4;
   } else if(P.cast){
     const C=P.cast; C.t+=dt;
     if(C.k==='arc'){const pr=C.t/C.d; p.armR.rotation.set(0,0,-1.45); p.upper.rotation.y=lerp(-0.8,1.9,ss(0.15,0.5,pr));
-      if(!C.f&&C.t>0.12){C.f=true; const fx=Math.sin(P.face), fz=Math.cos(P.face); const g=new T.Group(); const ms=new T.Mesh(sectorGeo(1.1,1.9,1.9),new T.MeshBasicMaterial({color:0xbff6ff,transparent:true,opacity:0.95,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide})); g.add(ms); g.position.set(P.x+fx,1,P.z+fz); g.rotation.y=P.face-Math.PI/2; areaG.add(g);
-        PROJ.push({g,x:P.x+fx,z:P.z+fz,dx:fx,dz:fz,sp:20,l:0.75,r:1.9,own:'p',dmg:S.atk*2.1,hit:new Set(),col:0xbff6ff}); SFX.swing(); shake(0.15);}}
+      if(!C.f&&C.t>0.12){C.f=true; const big=C.L>=10; for(const da of (C.L>=5?[0,-0.3,0.3]:[0])){const fa=P.face+da, fx=Math.sin(fa), fz=Math.cos(fa); const g=new T.Group(); const ms=new T.Mesh(big?sectorGeo(1.3,2.4,2.1):sectorGeo(1.1,1.9,1.9),new T.MeshBasicMaterial({color:0xbff6ff,transparent:true,opacity:da?0.75:0.95,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide})); g.add(ms); g.position.set(P.x+fx,1,P.z+fz); g.rotation.y=fa-Math.PI/2; areaG.add(g);
+        PROJ.push({g,x:P.x+fx,z:P.z+fz,dx:fx,dz:fz,sp:big?26:20,l:0.75,r:big?2.4:1.9,own:'p',dmg:ATK()*2.1*skMul('arc')*(da?0.7:1),hit:new Set(),col:0xbff6ff,sk:'arc'});} SFX.swing(); shake(0.15);}}
     else if(C.k==='palm'){p.armR.rotation.set(-1.5,0,0); p.armL.rotation.set(-1.5,0,0); p.body.rotation.x=C.t<0.18?-0.25:0.3;
-      if(!C.f&&C.t>0.18){C.f=true; shock(P.x,P.z,6,0x9fdcff,0.45); shock(P.x,P.z,4,0xffffff,0.3); burst(P.x,1,P.z,50,0xbfe8ff,11,{life:0.45,gr:0,flat:1}); flash(0.25); shake(0.8); SFX.boom(); buzz(50);
-        for(const e of EN){if(e.dead) continue; const dx=e.x-P.x, dz=e.z-P.z, d=Math.hypot(dx,dz); if(d<5.6+e.rad){hitE(e,S.atk*2.6,20,dx/(d||1),dz/(d||1),true,{col:0xbfe8ff,hs:0.12}); if(e.d.armor){e.poise=e.d.poise;}}}}}
+      if(C.L>=10&&C.f&&!C.f2&&C.t>0.42){C.f2=true; shock(P.x,P.z,8,0x9fdcff,0.4); burst(P.x,1,P.z,30,0xbfe8ff,9,{life:0.4,gr:0,flat:1}); shake(0.5); SFX.boom(); for(const e of EN){if(e.dead) continue; const dx=e.x-P.x, dz=e.z-P.z, d=Math.hypot(dx,dz); if(d<7.2+e.rad) hitE(e,ATK()*1.4*skMul('palm'),14,dx/(d||1),dz/(d||1),true,{col:0xbfe8ff,hs:0.08,sk:'palm'});}}
+      if(!C.f&&C.t>0.18){C.f=true; shock(P.x,P.z,C.L>=5?7.6:6,0x9fdcff,0.45); shock(P.x,P.z,4,0xffffff,0.3); burst(P.x,1,P.z,50,0xbfe8ff,11,{life:0.45,gr:0,flat:1}); flash(0.25); shake(0.8); SFX.boom(); buzz(50);
+        for(const e of EN){if(e.dead) continue; const dx=e.x-P.x, dz=e.z-P.z, d=Math.hypot(dx,dz); if(d<(C.L>=5?7.2:5.6)+e.rad){hitE(e,ATK()*2.6*skMul('palm'),20,dx/(d||1),dz/(d||1),true,{col:0xbfe8ff,hs:0.12,sk:'palm'}); if(e.d.armor){e.poise=e.d.poise;}}}}}
     else if(C.k==='claw'){
       if(C.t<0.16){P.x+=Math.sin(P.face)*26*dt; P.z+=Math.cos(P.face)*26*dt;}
       const al=C.n%2?1:-1; p.armR.rotation.set(-1.4,0,al*0.4); p.armL.rotation.set(-1.4,0,-al*0.4); p.body.rotation.x=0.3;
-      const times=[0.18,0.29,0.4]; if(C.n<3&&C.t>=times[C.n]){C.n++; const before=EN.filter(e=>!e.dead); let tot=0; const fx=Math.sin(P.face), fz=Math.cos(P.face);
-        for(const e of before){const dx=e.x-P.x, dz=e.z-P.z, d=Math.hypot(dx,dz); if(d>2.8+e.rad) continue; if(d>0.6&&(dx*fx+dz*fz)/d<0.3) continue; tot+=hitE(e,S.atk*0.95,4,dx/(d||1),dz/(d||1),C.n===3,{col:0xff4a6a,hs:0.05});}
+      const times=[0.18,0.29,0.4,0.5], nh=C.L>=5?4:3; if(C.n<nh&&C.t>=times[C.n]){C.n++; const before=EN.filter(e=>!e.dead); let tot=0; const fx=Math.sin(P.face), fz=Math.cos(P.face);
+        for(const e of before){const dx=e.x-P.x, dz=e.z-P.z, d=Math.hypot(dx,dz); if(d>2.8+e.rad) continue; if(d>0.6&&(dx*fx+dz*fz)/d<0.3) continue; tot+=hitE(e,ATK()*0.95*skMul('claw'),4,dx/(d||1),dz/(d||1),C.n===nh,{col:0xff4a6a,hs:0.05,sk:'claw'});}
         slash(P.x,P.z,P.face+al*0.3,0.8,2.6,1.6,0xff3a5a,1.1,0.14,al*0.8);
-        if(tot>0){const h=Math.round(tot*0.25); S.hp=Math.min(S.mhp,S.hp+h); num(P.x,2.2,P.z,'+'+h,'h'); burst(P.x,1,P.z,6,0xff4a6a,2,{life:0.4,gr:2});}}}
+        if(tot>0){const h=Math.round(tot*(C.L>=10?0.4:0.25)); S.hp=Math.min(S.mhp,S.hp+h); num(P.x,2.2,P.z,'+'+h,'h'); burst(P.x,1,P.z,6,0xff4a6a,2,{life:0.4,gr:2});}}}
     if(C.t>=C.d){P.cast=null; if(P.bufA>0){P.bufA=0; startAtk(0);}}
   } else if(P.atk>=0){
     const C=COMBO[P.atk]; P.at+=dt;
@@ -1046,7 +1293,7 @@ function updPlayer(dt){
     if(C.th){p.armR.rotation.set(P.at<C.h?-2.2:-1.57,0,0); p.body.rotation.x=P.at<C.h?-0.15:0.32; p.upper.rotation.y=P.at<C.h?0.5:-0.1;}
     else {p.armR.rotation.set(-0.2*C.sw,0,-1.45); const a0=C.sw>0?-0.9:1.9, a1=C.sw>0?1.9:-0.9; p.upper.rotation.y=lerp(a0,a1,ss(C.h-0.07,C.h+0.05,P.at)); p.body.rotation.x=0.12;}
     if(!P.ahit&&P.at>=C.h){P.ahit=true; SFX.swing();
-      if(C.th){slash(P.x+Math.sin(P.face)*0.6,P.z+Math.cos(P.face)*0.6,P.face,0.4,3.6,0.5,0xfff6d8,1.05,0.16,0); burst(P.x+Math.sin(P.face)*2.5,1,P.z+Math.cos(P.face)*2.5,8,0xfff6d8,4,{life:0.25,gr:0});}
+      if(C.th){slash(P.x+Math.sin(P.face)*0.6,P.z+Math.cos(P.face)*0.6,P.face,0.4,3.6,0.5,0xfff6d8,1.05,0.16,0); burst(P.x+Math.sin(P.face)*2.5,1,P.z+Math.cos(P.face)*2.5,8,0xfff6d8,4,{life:0.25,gr:0}); if(slv('sword')>=5) swordWave();}
       else slash(P.x,P.z,P.face,1.0,2.8,2.5,0xfff6d8,1.05,0.15,C.sw);
       doMelee(C);}
     if(P.at>=C.d){P.lastI=P.atk; P.lastT=now; if(P.aq&&P.atk<2) startAtk(P.atk+1); else P.atk=-1;}
@@ -1148,7 +1395,7 @@ function execAtk(e,a){
 }
 function updProj(dt){
   for(let i=PROJ.length-1;i>=0;i--){const q=PROJ[i]; q.l-=dt; q.x+=q.dx*q.sp*dt; q.z+=q.dz*q.sp*dt; q.g.position.set(q.x,1,q.z); q.g.children[0].material.opacity=Math.min(0.95,q.l*3);
-    if(q.own==='p'){for(const e of EN){if(e.dead||q.hit.has(e)) continue; if(Math.hypot(e.x-q.x,e.z-q.z)<q.r+e.rad){q.hit.add(e); hitE(e,q.dmg,9,q.dx,q.dz,false,{col:q.col,hs:0.05});}} if(Math.random()<0.6) burst(q.x,1,q.z,1,q.col,1,{life:0.3,gr:0,sx:0.8});}
+    if(q.own==='p'){for(const e of EN){if(e.dead||q.hit.has(e)) continue; if(Math.hypot(e.x-q.x,e.z-q.z)<q.r+e.rad){q.hit.add(e); hitE(e,q.dmg,9,q.dx,q.dz,false,{col:q.col,hs:0.05,sk:q.sk});}} if(Math.random()<0.6) burst(q.x,1,q.z,1,q.col,1,{life:0.3,gr:0,sx:0.8});}
     else if(Math.hypot(P.x-q.x,P.z-q.z)<q.r+0.4){hurtP(q.dmg,q.x-q.dx,q.z-q.dz); q.l=0;}
     if(q.l<=0){areaG.remove(q.g); q.g.children[0].material.dispose(); PROJ.splice(i,1);}}
 }
@@ -1170,7 +1417,7 @@ function updWorld(dt){
   gateCd-=dt;
   for(const g of GATES){if(Math.hypot(g.x-P.x,g.z-P.z)<2.3&&!transit){if(g.cond&&!g.cond()){if(gateCd<=0){toast(g.msg(),3); gateCd=3;} const d=Math.hypot(g.x,g.z); P.x-=g.x/d*0.5; P.z-=g.z/d*0.5;} else goArea(g.to);}}
   for(let i=ORBS.length-1;i>=0;i--){const o=ORBS[i]; o.t+=dt; const d=Math.hypot(P.x-o.x,P.z-o.z); if(d<3.5){o.x+=(P.x-o.x)*dt*6; o.z+=(P.z-o.z)*dt*6;} o.m.position.set(o.x,0.6+Math.sin(o.t*5)*0.15,o.z); if(d<1||o.t>20){if(d<1){S.hp=Math.min(S.mhp,S.hp+18); S.qi=Math.min(S.mqi,S.qi+10); num(P.x,2,P.z,'+18','h'); SFX.coin(); burst(P.x,1,P.z,10,0x6aff9a,3,{life:0.5,gr:2});} areaG.remove(o.m); o.m.material.dispose(); ORBS.splice(i,1);}}
-  for(const fi of FIRES){fi.scale.y=1+Math.sin(now*14+fi.position.x)*0.12; if(Math.random()<dt*10) burst(fi.position.x,fi.position.y+0.4,fi.position.z,1,fi.material.color.getHex(),1,{life:0.6,gr:3,sx:0.2});}
+  for(const fi of FIRES){fi.scale.y=1+Math.sin(now*14+fi.position.x)*0.12; if(Math.random()<dt*10) burst(fi.position.x,fi.position.y+0.4,fi.position.z,1,fi.material.color.clone().convertLinearToSRGB().getHex(),1,{life:0.6,gr:3,sx:0.2});}
   for(let i=FX.length-1;i>=0;i--){const x=FX[i]; x.l-=dt; if(x.l<=0){areaG.remove(x.o); x.o.traverse(o=>{if(o.material&&!o.material.userData.keep) o.material.dispose();}); FX.splice(i,1);} else x.u(x,x.l/x.m);}
   for(const g of GATES){g.glow.material.opacity=0.14+Math.sin(now*3)*0.05;}
 }
@@ -1178,16 +1425,19 @@ function goArea(to){transit=true; IN.jx=IN.jy=0; $('#fade').style.opacity=1; set
 
 /* ---------------- camera ---------------- */
 const camPos=new T.Vector3(), camLook=new T.Vector3(); let camSnap=true, portrait=false;
-function camOff(){return portrait?new T.Vector3(0,17,13.5):new T.Vector3(0,12.5,10.5);}
+function camOff(){return portrait?new T.Vector3(0,14,11.4):new T.Vector3(0,10,8.6);}
+function sunAt(x,z){const q=0.25; x=Math.round(x/q)*q; z=Math.round(z/q)*q; sun.position.set(x+SUNO.x,SUNO.y,z+SUNO.z); sun.target.position.set(x,0,z);}
 function updCam(rdt){
   const tgt=new T.Vector3(P.x,0,P.z).add(camOff());
   if(camSnap){camPos.copy(tgt); camSnap=false;} else camPos.lerp(tgt,1-Math.exp(-rdt*6));
   trauma=Math.max(0,trauma-rdt*1.6); const s=trauma*trauma*0.7;
   cam.position.set(camPos.x+(Math.random()*2-1)*s,camPos.y+(Math.random()*2-1)*s,camPos.z+(Math.random()*2-1)*s*0.5);
   camLook.set(camPos.x,1,camPos.z-camOff().z+ (portrait?-1.5:-0.5)); cam.lookAt(camLook);
-  sky.position.copy(cam.position);
+  sky.position.copy(cam.position); sunAt(P.x,P.z-5);
 }
-function titleCam(){const a=now*0.08; cam.position.set(Math.sin(a)*24,14,Math.cos(a)*24); cam.lookAt(0,1,0); sky.position.copy(cam.position);}
+function eqCam(){const a=now*0.35, r=portrait?4.8:4.3, off=portrait?0:1.05; const rx=Math.cos(a), rz=-Math.sin(a);
+  cam.position.set(P.x+Math.sin(a)*r,1.85,P.z+Math.cos(a)*r); cam.lookAt(P.x+rx*off,portrait?0.35:1.05,P.z+rz*off); sky.position.copy(cam.position); sunAt(P.x,P.z); camSnap=true;}
+function titleCam(){const a=now*0.08; cam.position.set(Math.sin(a)*24,14,Math.cos(a)*24); cam.lookAt(0,1,0); sky.position.copy(cam.position); sunAt(0,0);}
 
 /* ---------------- hud ---------------- */
 const hpI=$('#hpb i'), hpS=$('#hpb span'), qiI=$('#qib i'), lvE=$('#lv'), goalE=$('#goal'), algI=$('#alg b i'), comboE=$('#combo'), comboB=$('#combo b'), bossI=$('#boss .bar i');
@@ -1195,11 +1445,11 @@ let hudT=0;
 function updHUD(rdt){
   hpI.style.transform='scaleX('+Math.max(0,S.hp/S.mhp).toFixed(3)+')'; qiI.style.transform='scaleX('+(S.qi/S.mqi).toFixed(3)+')';
   hpS.textContent=Math.ceil(S.hp)+' / '+S.mhp;
-  hudT-=rdt; if(hudT<=0){hudT=0.3; lvE.textContent='修为 '+S.lv+' · 攻 '+S.atk+' · 银 '+S.silver+'两'; const q=quests().find(x=>!x.d); goalE.textContent=q?q.t:'江湖路远，随意闯荡'; algI.style.left=(50-S.al/2)+'%';}
+  hudT-=rdt; if(hudT<=0){hudT=0.3; lvE.textContent='修为 '+S.lv+' · 攻 '+ATK()+' · 银 '+S.silver+'两'; const q=quests().find(x=>!x.d); goalE.textContent=q?q.t:'江湖路远，随意闯荡'; algI.style.left=(50-S.al/2)+'%';}
   if(P.combo>=2){comboE.style.opacity=1; comboB.textContent=P.combo;} else comboE.style.opacity=0;
   if(fight&&fight.boss) bossI.style.transform='scaleX('+Math.max(0,fight.boss.hp/fight.boss.mhp).toFixed(3)+')';
-  skBtns.forEach(b=>{const k=b.dataset.k, s=SK[k]; const cd=Math.max(0,P.cd[k]||0); b.style.setProperty('--p',(cd/s.cd).toFixed(3)); b.classList.toggle('low',S.qi<s.q);});
-  const tk=talkTarget&&near===0&&!fight; bA.classList.toggle('talk',!!tk); const txt=tk?'谈':'攻'; if(bA.textContent!==txt) bA.textContent=txt;
+  skBtns.forEach(b=>{const k=b.dataset.k, s=SK[k]; const cd=Math.max(0,P.cd[k]||0); b.style.setProperty('--p',(cd/skCd(k)).toFixed(3)); b.classList.toggle('low',S.qi<skQ(k));});
+  const tk=talkTarget&&near===0&&!fight; bA.classList.toggle('talk',!!tk); const txt=tk?'谈':'攻', bAs=bA.querySelector('span'); if(bAs.textContent!==txt) bAs.textContent=txt;
   toastT-=rdt; if(toastT<=0) $('#toast').style.opacity=0;
   bannerT-=rdt; if(bannerT<=0) $('#banner').style.opacity=0;
   flashV=Math.max(0,flashV-rdt*3); $('#flash').style.opacity=flashV*0.7;
@@ -1217,19 +1467,26 @@ function renderMenu(){
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===menuTab));
   const mb=$('#mbody'); let h='';
   if(menuTab==='q') h='<ul>'+quests().map(q=>'<li class="'+(q.d?'done':'')+'">'+esc(q.t)+'</li>').join('')+'</ul>'+'<p>线索：'+(S.clues.length?S.clues.map(k=>'<b>'+esc(CLUE[k])+'</b>').join('、'):'暂无')+'</p>';
-  else if(menuTab==='s') h='<ul><li><b>青川剑法</b>　三段连击，第三式突刺可击飞敌人。</li><li><b>翻滚</b>　翻滚中不受伤害；在敌人出招瞬间翻滚，可触发「身法」慢动作并回复内力。</li>'+S.sk.map(k=>'<li><b>'+esc(SK[k].n)+'</b>　'+esc(SK[k].tx)+'（内力 '+SK[k].q+'）</li>').join('')+'</ul><p class="hint">尚有武学散落江湖，不同的选择会学到不同的招式。</p>';
+  else if(menuTab==='s'){const row=(k,desc,cost)=>{const o=S.sl[k]||{lv:1,xp:0}, l=o.lv, pr=l>=10?1:o.xp/sneed(l); return '<li><b>'+esc(skName(k))+'</b>　第'+CN[l]+'重 · '+SKT[l-1]+(cost?'<span class="hint">　内力 '+cost+'</span>':'')+'<div class="xpb"><i style="width:'+Math.round(pr*100)+'%"></i></div><div class="hint">'+esc(desc)+'</div><div class="hint">'+esc(SKM[k])+'</div></li>';};
+    h='<ul>'+row('sword','三段连击，第三式突刺可击飞敌人。')+'<li><b>翻滚</b>　翻滚中不受伤害；在敌人出招瞬间翻滚，可触发「身法」慢动作并回复内力。</li>'+S.sk.map(k=>row(k,SK[k].tx,skQ(k))).join('')+'</ul><p class="hint">武学越用越精：每突破一重威力更强、内力消耗更少，第五重与第十重领悟新变化。尚有武学散落江湖，不同的选择会学到不同的招式。</p>';}
+  else if(menuTab==='e'){h='<p class="eqst">攻击 <b>'+ATK()+'</b>　防御 <b>'+DEF()+'</b>　会心 <b>'+Math.round(CRIT()*100)+'%</b>　气血 <b>'+S.mhp+'</b>　内力 <b>'+S.mqi+'</b></p>';
+    for(const [sl,nm] of SLOTS){const cur=S.eq[sl], own=S.inv.filter(id=>EQ[id]&&EQ[id].s===sl);
+      h+='<div class="eqs"><div class="eqh">'+nm+'</div><div class="eqi">'+own.map(id=>'<button data-eq="'+id+'" class="'+(id===cur?'on':'')+'"><b>'+esc(EQ[id].n)+'</b><small>'+esc(statTxt(EQ[id]))+'</small></button>').join('')+((sl==='head'||sl==='acc')?'<button data-uneq="'+sl+'" class="'+(cur?'':'on')+'"><b>不戴</b><small>无加成</small></button>':'')+'</div>'+(cur&&EQ[cur]?'<div class="hint">'+esc(EQ[cur].tx)+'</div>':'')+'</div>';}
+    h+='<p class="hint">铁铺的阿虎和布庄的阿秀有装备出售，江湖中的强敌也会留下好东西。</p>';}
   else {const al=S.al>=40?'侠名远扬':S.al>=10?'行侠仗义':S.al>-10?'亦正亦邪':S.al>-40?'心术不正':'恶名昭著';
-    h='<ul><li>修为：<b>'+S.lv+'</b>（'+S.xp+'/'+(30+S.lv*25)+'）</li><li>气血：'+Math.ceil(S.hp)+' / '+S.mhp+'</li><li>攻击：'+S.atk+'（长剑打磨 '+S.sw+'/3）</li><li>银两：'+S.silver+'</li><li>名声：<b>'+al+'</b>（'+S.al+'）</li>'+(S.ended?'<li>已达成结局：<b>'+esc(ENDS[S.ended][0])+'</b></li>':'')+'</ul>';}
-  mb.innerHTML=h;
+    h='<ul><li>修为：<b>'+S.lv+'</b>（'+S.xp+'/'+(30+S.lv*25)+'）</li><li>气血：'+Math.ceil(S.hp)+' / '+S.mhp+'</li><li>攻击：'+ATK()+'（长剑打磨 '+S.sw+'/3）　防御：'+DEF()+'　会心：'+Math.round(CRIT()*100)+'%</li><li>内力：'+Math.ceil(S.qi)+' / '+S.mqi+'</li><li>银两：'+S.silver+'</li><li>名声：<b>'+al+'</b>（'+S.al+'）</li>'+(S.ended?'<li>已达成结局：<b>'+esc(ENDS[S.ended][0])+'</b></li>':'')+'</ul>';}
+  mb.innerHTML=h; $('#menu').classList.toggle('eqv',menuTab==='e');
+  mb.querySelectorAll('[data-eq]').forEach(b=>b.onclick=()=>{SFX.ui(); equip(b.dataset.eq); renderMenu();});
+  mb.querySelectorAll('[data-uneq]').forEach(b=>b.onclick=()=>{SFX.ui(); unequip(b.dataset.uneq); renderMenu();});
 }
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{menuTab=b.dataset.t; SFX.ui(); renderMenu();});
 $('#mBtn').onclick=()=>{auInit(); SFX.ui(); openMenu();};
 $('#mClose').onclick=()=>{SFX.ui(); closeMenu();};
 $('#mSnd').onclick=()=>{S.snd=!S.snd; if(AU.m) AU.m.gain.value=S.snd?0.75:0; $('#mSnd').textContent='音效：'+(S.snd?'开':'关'); save();};
 $('#mReset').onclick=()=>{const b=$('#mReset'); if(b.dataset.c){newGame(); closeMenu();} else {b.dataset.c='1'; b.textContent='确定重来？进度会清空';}};
-function newGame(){const snd=S.snd; S=fresh(); S.snd=snd; P.cd={}; buildSkills(); loadArea('town'); setTimeout(()=>openDlg('intro'),700);}
+function newGame(){const snd=S.snd; S=fresh(); S.snd=snd; P.cd={}; P.ch=null; buildSkills(); loadArea('town'); setTimeout(()=>openDlg('intro'),700);}
 function startGame(cont){
-  auInit(); SFX.ui(); hideOv();
+  auInit(); SFX.ui(); hideOv(); P.ch=null;
   if(cont){buildSkills(); loadArea(S.area==='valley'&&!S.f.vboss?'town':S.area);} else newGame();
 }
 $('#bNew').onclick=()=>startGame(false);
@@ -1248,7 +1505,7 @@ let last=performance.now(), perfAcc=0, perfN=0;
 function frame(t){
   requestAnimationFrame(frame);
   let rdt=Math.min(0.05,(t-last)/1000); last=t; if(rdt<=0) rdt=0.001; now+=rdt;
-  perfAcc+=rdt; perfN++; if(perfAcc>2.5){const avg=perfAcc/perfN; if(avg>0.026&&PR>1){PR=Math.max(1,PR-0.25); R.setPixelRatio(PR); R.setSize(W,H,false);} perfAcc=0; perfN=0;}
+  perfAcc+=rdt; perfN++; if(perfAcc>2.5){const avg=perfAcc/perfN; if(avg>0.026&&PR>1){PR=Math.max(1,PR-0.25); R.setPixelRatio(PR); R.setSize(W,H,false);} else if(avg>0.032&&PR<=1&&sun.castShadow&&state==='play'){sun.castShadow=false; scene.traverse(o=>{if(o.material) (Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true);});} perfAcc=0; perfN=0;}
   let ts=1; if(slowT>0){slowT-=rdt; ts=slowT<0.3?lerp(1,slowS,slowT/0.3):slowS;}
   let dt=rdt*ts; if(stopT>0){stopT-=rdt; dt=0;}
   if(state==='title'){titleCam(); updWorld(0.016); updParticles(rdt);}
@@ -1260,7 +1517,7 @@ function frame(t){
     if(P.dead&&P.dt>1.3&&state==='play'){showOv('dead');}
     if(pendingDlg&&!DL&&state==='play'){pendingDlg.t-=rdt; if(pendingDlg.t<=0){const k=pendingDlg.k; pendingDlg=null; openDlg(k);}}
     if(DL&&DL.i<DL.nd.t.length){DL.i+=rdt*55; dT.textContent=DL.nd.t.slice(0,Math.floor(DL.i)); if(DL.i>=DL.nd.t.length) showOpts();}
-    updCam(rdt); updHUD(rdt);
+    if(state==='menu'&&menuTab==='e'&&P.ch) eqCam(); else updCam(rdt); updHUD(rdt);
   }
   updNums(rdt); music();
   R.render(scene,cam);
@@ -1268,7 +1525,7 @@ function frame(t){
 
 /* ---------------- boot ---------------- */
 function boot(data){
-  if(data&&data.S&&data.S.v===1){S=Object.assign(fresh(),data.S); hasSave=true;} else loadSave();
+  if(data&&data.S&&data.S.v===1){S=Object.assign(fresh(),data.S); migrate(data.S); hasSave=true;} else loadSave();
   try{window.claude&&window.claude.hot&&window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>({S}));}catch(e){}
   $('#mSnd').textContent='音效：'+(S.snd?'开':'关');
   resize(); loadArea('town',null,true);
