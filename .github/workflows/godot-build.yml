@@ -19,7 +19,10 @@ jobs:
       - name: Software Vulkan (lavapipe) and a virtual screen
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq mesa-vulkan-drivers xvfb libgl1 > /dev/null
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb libgl1 > /dev/null
+          ls /usr/share/vulkan/icd.d/
+          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> $GITHUB_ENV
+          xvfb-run -a vulkaninfo --summary 2>&1 | head -40 || true
       - name: Get Godot
         run: |
           curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
@@ -27,8 +30,6 @@ jobs:
       - name: Import
         run: timeout 1200 godot --headless --path godot --import || true
       - name: Render review shots (Forward+, high and phone settings)
-        env:
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
         run: |
           mkdir -p shots
           timeout 1500 xvfb-run -a -s "-screen 0 1600x900x24" godot --path godot --resolution 1600x900 -- --shots=$PWD/shots/high --quality=2 2>&1 | grep -vE "ALSA|^\s*$" | tail -40 || true
@@ -93,6 +94,8 @@ jobs:
           cat ~/.config/godot/editor_settings-$V.tres
       - name: Import
         run: timeout 1200 godot --headless --path godot --import || true
+      - name: Leave unused assets out
+        run: python3 godot/tools/set_export_filter.py
       - name: Export
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
