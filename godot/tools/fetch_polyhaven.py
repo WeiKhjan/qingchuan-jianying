@@ -9,6 +9,7 @@ import json, os, sys, time, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "polyhaven")
 API = "https://api.polyhaven.com"
+MAX_MODEL_BYTES = 30 * 1048576
 UA = {"User-Agent": "qingchuan-jianying-build/1.0"}
 
 def get(url, binary=False):
@@ -65,6 +66,9 @@ def main():
             g = f["gltf"][res]["gltf"]
         except Exception:
             missing.append(aid); continue
+        total = g.get("size", 0) + sum(i.get("size", 0) for i in g.get("include", {}).values())
+        if total > MAX_MODEL_BYTES:
+            missing.append(f"{aid} (too big: {total // 1048576} MB)"); continue
         d = os.path.join(OUT, "models", aid)
         save(g["url"], os.path.join(d, os.path.basename(g["url"])))
         for rel, inc in g.get("include", {}).items():
