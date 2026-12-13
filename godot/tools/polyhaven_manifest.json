@@ -219,11 +219,79 @@
    "res": "1k"
   },
   {
-   "id": "clay_pot_01",
+   "id": "chinese_stool",
    "res": "1k"
   },
   {
-   "id": "japanese_stone_lantern",
+   "id": "chinese_tea_table",
+   "res": "1k"
+  },
+  {
+   "id": "chinese_console_table",
+   "res": "1k"
+  },
+  {
+   "id": "chinese_screen_panels",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_pot",
+   "res": "1k"
+  },
+  {
+   "id": "jacaranda_tree",
+   "res": "1k"
+  },
+  {
+   "id": "island_tree_01",
+   "res": "1k"
+  },
+  {
+   "id": "tree_small_02",
+   "res": "1k"
+  },
+  {
+   "id": "shrub_01",
+   "res": "1k"
+  },
+  {
+   "id": "shrub_02",
+   "res": "1k"
+  },
+  {
+   "id": "shrub_04",
+   "res": "1k"
+  },
+  {
+   "id": "fern_02",
+   "res": "1k"
+  },
+  {
+   "id": "grass_medium_01",
+   "res": "1k"
+  },
+  {
+   "id": "grass_medium_02",
+   "res": "1k"
+  },
+  {
+   "id": "moss_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_lantern_01",
+   "res": "1k"
+  },
+  {
+   "id": "painted_wooden_bench",
+   "res": "1k"
+  },
+  {
+   "id": "food_pears_asian_01",
+   "res": "1k"
+  },
+  {
+   "id": "brass_pot_01",
    "res": "1k"
   }
  ],
