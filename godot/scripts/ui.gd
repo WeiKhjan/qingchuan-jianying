@@ -463,7 +463,7 @@ class Overlay extends Control:
 	## A small round map of this area: ways out (gold), people (white, gold when
 	## they have something new to say), enemies (red) and the hero (arrow).
 	func _minimap(main: Node, W: World, s: Vector4) -> void:
-		var R := 74.0
+		var R := 58.0 if ui.touch.visible else 74.0
 		var c := Vector2(size.x - s.z - R - 16, s.y + 96 + R)
 		var area: GameArea = main.area
 		var mid := Vector3.ZERO

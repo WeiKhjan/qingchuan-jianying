@@ -428,7 +428,7 @@ func _build_marsh() -> void:
 	subtitle = "毒雾弥漫，血蝎教出没"
 	spawn = Vector3(26, 0.1, 0)
 	spawn_yaw = -PI * 0.5
-	mood = {"top": Color(0.16, 0.12, 0.24), "horizon": Color(0.48, 0.42, 0.5), "sun": Color(0.8, 0.7, 0.95), "sun_e": 1.1, "amb": 0.55, "fog": Color(0.36, 0.3, 0.42), "fog_d": 0.016, "mode": "yu", "root": 220.0, "dark": true}
+	mood = {"top": Color(0.16, 0.12, 0.24), "horizon": Color(0.48, 0.42, 0.5), "sun": Color(0.8, 0.7, 0.95), "sun_e": 1.6, "amb": 0.9, "fog": Color(0.36, 0.3, 0.42), "fog_d": 0.016, "mode": "yu", "root": 220.0, "dark": true}
 	_ex(31, 0, "town", "青川镇 →")
 	_ex(-31, 0, "firefly", "← 峨眉后山")
 	var b := _floor("g_marsh")
@@ -470,7 +470,7 @@ func _build_valley() -> void:
 	subtitle = "百年前，断霜刀封于此"
 	spawn = Vector3(0, 0.1, -26)
 	spawn_yaw = 0.0
-	mood = {"top": Color(0.2, 0.16, 0.36), "horizon": Color(0.9, 0.58, 0.46), "sun": Color(1.0, 0.6, 0.42), "sun_e": 1.7, "amb": 0.6, "fog": Color(0.6, 0.47, 0.53), "fog_d": 0.011, "mode": "yu", "root": 196.0, "dark": true}
+	mood = {"top": Color(0.2, 0.16, 0.36), "horizon": Color(0.9, 0.58, 0.46), "sun": Color(1.0, 0.6, 0.42), "sun_e": 1.9, "amb": 0.85, "fog": Color(0.6, 0.47, 0.53), "fog_d": 0.011, "mode": "yu", "root": 196.0, "dark": true}
 	_ex(0, -31, "town", "青川镇")
 	var b := _floor("g_valley")
 	_avoid.append([0, 12, 9])
@@ -530,7 +530,7 @@ func _build_dock() -> void:
 	b.box("wood_old", Vector3(0, 0.48, 5.2), Vector3(3.4, 0.95, 1.1))
 	for sd in [-1.0, 1.0]:
 		b.cyl("wood", Vector3(sd * 1.7, 0, 6.2), 0.07, 2.6, 6)
-	b.box("paper_red", Vector3(0, 2.6, 5.8), Vector3(4.0, 0.08, 2.2))
+	b.box("flag_red", Vector3(0, 2.6, 5.8), Vector3(4.0, 0.08, 2.2))
 	b.box("iron", Vector3(-0.9, 1.1, 5.2), Vector3(0.5, 0.3, 0.4))
 	b.box("steel", Vector3(0.6, 1.02, 5.2), Vector3(0.9, 0.12, 0.25), Basis(Vector3.UP, 0.3))
 	Kit.solid(self, Vector3(0, 0.6, 5.2), Vector3(3.6, 1.2, 1.2))
@@ -667,7 +667,7 @@ func _build_firefly() -> void:
 	subtitle = "萤火漫山，峨眉女侠夜巡于此"
 	spawn = Vector3(26, 0.1, 0)
 	spawn_yaw = -PI * 0.5
-	mood = {"top": Color(0.02, 0.04, 0.1), "horizon": Color(0.12, 0.18, 0.28), "sun": Color(0.55, 0.7, 1.0), "sun_e": 0.55, "amb": 0.5, "fog": Color(0.08, 0.13, 0.2), "fog_d": 0.014, "mode": "yu", "root": 207.7, "dark": true, "night": true}
+	mood = {"top": Color(0.02, 0.04, 0.1), "horizon": Color(0.12, 0.18, 0.28), "sun": Color(0.55, 0.7, 1.0), "sun_e": 0.9, "amb": 0.85, "fog": Color(0.08, 0.13, 0.2), "fog_d": 0.014, "mode": "yu", "root": 207.7, "dark": true, "night": true}
 	_ex(31, 0, "marsh", "黑水泽 →")
 	var b := _floor("g_firefly")
 	_path(b, 32, 0, 6, -2, 3.0, "dirt_dark")

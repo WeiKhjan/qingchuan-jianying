@@ -26,7 +26,7 @@ var talk_mode := false:    # the attack button reads 谈 when someone is in reac
 			queue_redraw()
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Game.skills_changed.connect(queue_redraw)
 

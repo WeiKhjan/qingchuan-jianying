@@ -33,7 +33,11 @@ jobs:
         run: |
           mkdir -p shots
           timeout 1500 xvfb-run -a -s "-screen 0 1600x900x24" godot --path godot --resolution 1600x900 -- --shots=$PWD/shots/high --quality=2 2>&1 | grep -vE "ALSA|^\s*$" | tail -40 || true
-          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --path godot --rendering-method mobile --resolution 1280x720 -- --shots=$PWD/shots/phone --quality=1 --phone 2>&1 | grep -vE "ALSA|^\s*$" | tail -20 || true
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --path godot --rendering-method mobile --resolution 1280x720 -- --shots=$PWD/shots/phone --quality=1 --phone --views=plaza,hero,gate,ui_hud,ui_fight,ui_menu 2>&1 | grep -vE "ALSA|^\s*$" | tail -20 || true
+          # One view of each place beyond the town.
+          for a in bamboo mountain marsh valley dock temple firefly; do
+            timeout 500 xvfb-run -a -s "-screen 0 1280x720x24" godot --path godot --resolution 1280x720 -- --shots=$PWD/shots/areas/$a --quality=1 --area=$a --views=camp,gate,altar,stele,river,court,pond 2>&1 | grep -E "SHOT|ERROR" | tail -5 || true
+          done
           ls -R shots
           # Software rendering on the runner is slow and can time out; that should not block the builds, but say so.
           for f in high/plaza.png phone/plaza.png; do [ -s "shots/$f" ] || echo "::warning::Review shot $f was not produced"; done

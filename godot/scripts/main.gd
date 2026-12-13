@@ -91,6 +91,8 @@ func begin(fresh: bool) -> void:
 	if fresh:
 		new_game()
 	else:
+		if float(Game.state["hp"]) <= 0.0:
+			Game.heal_full()
 		ui.banner(area.display_name, area.subtitle)
 		if not Game.flag("intro"):
 			ui.open_dialogue("intro")
@@ -357,7 +359,7 @@ func _process(_dt: float) -> void:
 
 # ---------------------------------------------------------------- screenshots for review
 func _take_shots() -> void:
-	get_tree().create_timer(900.0).timeout.connect(func(): get_tree().quit(1))
+	get_tree().create_timer(1400.0).timeout.connect(func(): get_tree().quit(1))
 	set_process(false)
 	ui.visible = false
 	DirAccess.make_dir_recursive_absolute(shots_dir)
