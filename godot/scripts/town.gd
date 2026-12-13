@@ -1,0 +1,649 @@
+extends Node3D
+## 青川镇: the town square, built in code from CC0 Poly Haven materials and props.
+
+const PROPS := "res://assets/polyhaven/models/"
+
+var lamp_lights: Array[OmniLight3D] = []
+var rng := RandomNumberGenerator.new()
+var blossom_mat: ShaderMaterial
+var leaf_mat: ShaderMaterial
+
+func build() -> void:
+	rng.seed = 2026
+	blossom_mat = _foliage_mat("res://assets/gen/blossom.png", Color(1.0, 0.75, 0.82))
+	leaf_mat = _foliage_mat("res://assets/gen/leaves.png", Color(0.6, 0.8, 0.4))
+	_ground()
+	# Houses around the square (front faces +Z in local space).
+	_house(Vector3(4.5, 0, -12.5), 0.0, 12.0, 7.0, 2, "plaster")
+	_house(Vector3(-9.5, 0, -12.0), deg_to_rad(6), 9.0, 6.5, 1, "plaster_old")
+	_house(Vector3(-16.5, 0, 0.5), deg_to_rad(90), 10.0, 6.5, 2, "plaster_old")
+	_house(Vector3(17.0, 0, -3.0), deg_to_rad(-90), 9.0, 6.0, 1, "plaster")
+	_house(Vector3(15.5, 0, 9.0), deg_to_rad(-120), 8.0, 6.0, 1, "plaster")
+	_walls()
+	# Lanterns, stalls and the well.
+	_lamp_post(Vector3(-3.6, 0, -7.2))
+	_lamp_post(Vector3(10.6, 0, -7.6))
+	_lamp_post(Vector3(-11.6, 0, -4.0))
+	_lamp_post(Vector3(11.8, 0, 3.2))
+	_stone_lantern(Vector3(1.2, 0, -7.6))
+	_stone_lantern(Vector3(13.6, 0, -8.6))
+	_stone_lantern(Vector3(-12.0, 0, 6.5))
+	_stall(Vector3(-6.4, 0, -7.6), 0.05, "cloth_yellow")
+	_stall(Vector3(7.8, 0, -7.0), -0.08, "cloth")
+	_well(Vector3(2.0, 0, 1.5))
+	_dummy(Vector3(13.2, 0, -4.4))
+	_rack(Vector3(14.6, 0, 0.2), deg_to_rad(-90))
+	# Cherry trees and green trees.
+	for p in [Vector3(-19.5, 0, -14.5), Vector3(12.5, 0, -17.5), Vector3(20.0, 0, -11.5),
+			Vector3(-21.0, 0, 9.5), Vector3(19.5, 0, 14.0), Vector3(-1.5, 0, -18.5), Vector3(-6.5, 0, 13.0)]:
+		_tree(p, true)
+	for p in [Vector3(-26, 0, -22), Vector3(-12, 0, -24), Vector3(2, 0, -25), Vector3(16, 0, -24),
+			Vector3(27, 0, -16), Vector3(28, 0, 2), Vector3(-28, 0, -4), Vector3(-27, 0, 16), Vector3(26, 0, 20)]:
+		_tree(p, false)
+	_scatter_props()
+	_petals()
+	_hills()
+
+# ---------------------------------------------------------------- ground
+func _ground() -> void:
+	var b := Kit.Batch.new()
+	# Paved square, plus earth beyond it.
+	_plane(b, "floor", Rect2(-21, -17, 42, 33), 0.02)
+	_plane(b, "ground", Rect2(-80, -80, 160, 160), 0.0)
+	# Kerb stones around the paving.
+	for e in [[Vector3(0, 0.08, 16.1), Vector3(42.4, 0.16, 0.35)], [Vector3(-21.1, 0.08, -0.5), Vector3(0.35, 0.16, 33.2)],
+			[Vector3(21.1, 0.08, -0.5), Vector3(0.35, 0.16, 33.2)]]:
+		b.box("stone_blocks", e[0], e[1])
+	var mi := b.instance(self, "Ground")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = WorldBoundaryShape3D.new()
+	sb.add_child(cs)
+	add_child(sb)
+
+func _plane(b: Kit.Batch, key: String, r: Rect2, y: float) -> void:
+	# Split into tiles so the depth buffer and vertex lighting stay fine.
+	var step := 6.0
+	var t := Kit.tile(key)
+	var x := r.position.x
+	while x < r.end.x - 0.01:
+		var z := r.position.y
+		var x1 := minf(x + step, r.end.x)
+		while z < r.end.y - 0.01:
+			var z1 := minf(z + step, r.end.y)
+			var p := [Vector3(x, y, z), Vector3(x1, y, z), Vector3(x1, y, z1), Vector3(x, y, z1)]
+			var uv := []
+			for q in p:
+				uv.append(Vector2(q.x, q.z) / t)
+			b.quad(key, p, [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], uv)
+			z = z1
+		x = x1
+
+# ---------------------------------------------------------------- houses
+func _house(pos: Vector3, rot: float, w: float, d: float, floors: int, wall_key: String) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation.y = rot
+	add_child(root)
+	var b := Kit.Batch.new()
+	var base := 0.45
+	b.box("stone", Vector3(0, base * 0.5, 0), Vector3(w + 0.5, base, d + 0.5))
+	var heights := [3.3, 2.7]
+	var y := base
+	for f in floors:
+		var h: float = heights[f]
+		_storey(b, y, h, w, d, f == 0, wall_key)
+		y += h
+		if f < floors - 1:
+			# Waist eave between storeys, front and back.
+			_roof_side(b, 1, y + 0.05, 0.55, d * 0.5 - 0.02, 0.95, w + 0.9, 0.22, false)
+			_roof_side(b, -1, y + 0.05, 0.55, d * 0.5 - 0.02, 0.95, w + 0.9, 0.22, false)
+			b.box("wood", Vector3(0, y, 0), Vector3(w + 0.15, 0.24, d + 0.15))
+	# Main roof.
+	var over := 1.15
+	var H := d * 0.42
+	_roof_side(b, 1, y + 0.08, H, 0.0, d * 0.5 + over, w + over * 2.0, 0.55, true)
+	_roof_side(b, -1, y + 0.08, H, 0.0, d * 0.5 + over, w + over * 2.0, 0.55, true)
+	_gable(b, w * 0.5, y + 0.08, H, d * 0.5 + over, d * 0.5, wall_key)
+	_gable(b, -w * 0.5, y + 0.08, H, d * 0.5 + over, d * 0.5, wall_key)
+	# Ridge with raised ends.
+	var ry := y + 0.08 + H
+	b.box("roof", Vector3(0, ry + 0.1, 0), Vector3(w + over * 1.6, 0.34, 0.42))
+	b.box("iron", Vector3(0, ry + 0.3, 0), Vector3(w + over * 1.6, 0.08, 0.2))
+	for sx in [-1.0, 1.0]:
+		var ex: float = sx * (w * 0.5 + over * 0.8)
+		b.box("roof", Vector3(ex, ry + 0.42, 0), Vector3(0.36, 0.7, 0.4), Basis(Vector3.FORWARD, sx * 0.35))
+		b.box("roof", Vector3(ex - sx * 0.12, ry + 0.82, 0), Vector3(0.22, 0.4, 0.3), Basis(Vector3.FORWARD, sx * 0.9))
+	b.instance(root, "House")
+	# Red paper lanterns under the front eave.
+	for sx in [-1.0, 1.0]:
+		var lp := Vector3(sx * (w * 0.5 - 0.6), base + 2.55, d * 0.5 + 0.55)
+		_paper_lantern(root, lp, 0.32, true)
+	Kit.solid(root, Vector3(0, 2.0, 0), Vector3(w + 0.5, 4.0, d + 0.5))
+
+func _storey(b: Kit.Batch, y0: float, h: float, w: float, d: float, ground: bool, wall_key: String) -> void:
+	b.box(wall_key, Vector3(0, y0 + h * 0.5, 0), Vector3(w - 0.06, h, d - 0.06))
+	var nb := maxi(2, int(round(w / 2.3)))   # bays along the front
+	var bay := w / nb
+	var ns := maxi(2, int(round(d / 2.4)))
+	# Posts.
+	for i in nb + 1:
+		var x := -w * 0.5 + i * bay
+		for sz in [-1.0, 1.0]:
+			b.box("wood", Vector3(x, y0 + h * 0.5, sz * d * 0.5), Vector3(0.26, h, 0.26))
+	for j in range(1, ns):
+		var z := -d * 0.5 + j * d / ns
+		for sx in [-1.0, 1.0]:
+			b.box("wood", Vector3(sx * w * 0.5, y0 + h * 0.5, z), Vector3(0.26, h, 0.26))
+	# Sill, rails and top beam on all four sides.
+	for r in [[0.12, 0.24, 0.3], [h - 0.16, 0.32, 0.32], [h * 0.36, 0.1, 0.18], [h * 0.8, 0.1, 0.18]]:
+		var ry: float = y0 + r[0]
+		b.box("wood", Vector3(0, ry, d * 0.5), Vector3(w + 0.12, r[1], r[2]))
+		b.box("wood", Vector3(0, ry, -d * 0.5), Vector3(w + 0.12, r[1], r[2]))
+		b.box("wood", Vector3(w * 0.5, ry, 0), Vector3(r[2], r[1], d + 0.12))
+		b.box("wood", Vector3(-w * 0.5, ry, 0), Vector3(r[2], r[1], d + 0.12))
+	# Front bays: a door in the middle on the ground floor, lattice windows elsewhere.
+	var door_bay := nb / 2 if ground else -1
+	for i in nb:
+		var cx := -w * 0.5 + (i + 0.5) * bay
+		if i == door_bay:
+			_door(b, Vector3(cx, y0, d * 0.5), bay)
+		else:
+			_lattice(b, Vector3(cx, y0 + h * 0.58, d * 0.5 + 0.02), bay * 0.72, h * 0.4)
+	# Back and side windows (fewer).
+	for i in nb:
+		if i % 2 == 1:
+			var cx2 := -w * 0.5 + (i + 0.5) * bay
+			_lattice(b, Vector3(cx2, y0 + h * 0.58, -d * 0.5 - 0.02), bay * 0.6, h * 0.36, PI)
+	_lattice(b, Vector3(w * 0.5 + 0.02, y0 + h * 0.58, 0), d / ns * 0.6, h * 0.36, PI * 0.5)
+	_lattice(b, Vector3(-w * 0.5 - 0.02, y0 + h * 0.58, 0), d / ns * 0.6, h * 0.36, -PI * 0.5)
+
+func _lattice(b: Kit.Batch, c: Vector3, ww: float, hh: float, rot := 0.0) -> void:
+	var bs := Basis(Vector3.UP, rot)
+	var o := func(v: Vector3) -> Vector3: return c + bs * v
+	b.box("dark", o.call(Vector3(0, 0, -0.03)), Vector3(ww, hh, 0.04), bs)
+	b.box("wood", o.call(Vector3(0, hh * 0.5, 0.02)), Vector3(ww + 0.16, 0.09, 0.1), bs)
+	b.box("wood", o.call(Vector3(0, -hh * 0.5, 0.02)), Vector3(ww + 0.16, 0.09, 0.1), bs)
+	b.box("wood", o.call(Vector3(ww * 0.5, 0, 0.02)), Vector3(0.09, hh, 0.1), bs)
+	b.box("wood", o.call(Vector3(-ww * 0.5, 0, 0.02)), Vector3(0.09, hh, 0.1), bs)
+	var nx := maxi(3, int(ww / 0.13))
+	for i in range(1, nx):
+		b.box("wood", o.call(Vector3(-ww * 0.5 + ww * i / nx, 0, 0.0)), Vector3(0.028, hh, 0.04), bs)
+	var ny := maxi(2, int(hh / 0.24))
+	for j in range(1, ny):
+		b.box("wood", o.call(Vector3(0, -hh * 0.5 + hh * j / ny, 0.005)), Vector3(ww, 0.028, 0.04), bs)
+
+func _door(b: Kit.Batch, c: Vector3, bay: float) -> void:
+	var dw := minf(bay * 0.74, 1.9)
+	var dh := 2.35
+	b.box("dark", c + Vector3(0, dh * 0.5, -0.02), Vector3(dw, dh, 0.06))
+	for sx in [-1.0, 1.0]:
+		b.box("planks", c + Vector3(sx * dw * 0.25, dh * 0.5, 0.0), Vector3(dw * 0.48, dh - 0.06, 0.07))
+		b.box("gold", c + Vector3(sx * 0.12, dh * 0.5, 0.06), Vector3(0.09, 0.09, 0.04))
+	b.box("wood", c + Vector3(0, dh + 0.08, 0.04), Vector3(dw + 0.3, 0.18, 0.16))
+	b.box("wood", c + Vector3(dw * 0.5 + 0.06, dh * 0.5, 0.04), Vector3(0.14, dh, 0.16))
+	b.box("wood", c + Vector3(-dw * 0.5 - 0.06, dh * 0.5, 0.04), Vector3(0.14, dh, 0.16))
+	# Step down to the street.
+	b.box("stone_blocks", c + Vector3(0, -0.22, 0.55), Vector3(dw + 0.6, 0.22, 0.7))
+
+## One slope of a curved Chinese roof. side = +1 front, -1 back.
+## The slope starts at z0 (ridge or wall) and runs zlen outwards, dropping H.
+func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zlen: float, L: float, lift: float, main: bool) -> void:
+	var nx := 18
+	var nz := 9
+	var t_ := Kit.tile("roof")
+	var top := []
+	for i in nx + 1:
+		var row := []
+		var x := -L * 0.5 + L * i / nx
+		var e := pow(absf(x) / (L * 0.5), 5.0)
+		for j in nz + 1:
+			var t := float(j) / nz
+			var y := y_eave + H * pow(1.0 - t, 1.55) + lift * e * pow(t, 1.6)
+			var z := side * (z0 + zlen * t + 0.2 * lift * e * t)
+			row.append(Vector3(x, y, z))
+		top.append(row)
+	var thick := 0.16 if main else 0.1
+	# Arc length along the slope for UVs.
+	for i in nx:
+		var acc := 0.0
+		for j in nz:
+			var p00: Vector3 = top[i][j]
+			var p10: Vector3 = top[i + 1][j]
+			var p11: Vector3 = top[i + 1][j + 1]
+			var p01: Vector3 = top[i][j + 1]
+			var seg := p00.distance_to(p01)
+			var n := (p10 - p00).cross(p01 - p00).normalized()
+			if n.y < 0.0:
+				n = -n
+			var uv := [Vector2(p00.x, acc) / t_, Vector2(p10.x, acc) / t_, Vector2(p11.x, acc + seg) / t_, Vector2(p01.x, acc + seg) / t_]
+			b.quad("roof", [p00, p10, p11, p01], [n, n, n, n], uv)
+			var dn := Vector3(0, -thick, 0)
+			b.quad("planks", [p00 + dn, p10 + dn, p11 + dn, p01 + dn], [-n, -n, -n, -n], uv)
+			acc += seg
+		# Fascia board along the eave.
+		var a: Vector3 = top[i][nz]
+		var c: Vector3 = top[i + 1][nz]
+		var fn := Vector3(0, 0, side)
+		b.quad("wood", [a, c, c + Vector3(0, -thick - 0.08, 0), a + Vector3(0, -thick - 0.08, 0)], [fn, fn, fn, fn],
+			[Vector2(a.x, 0), Vector2(c.x, 0), Vector2(c.x, 0.2), Vector2(a.x, 0.2)])
+	# Rafter ends under the eave.
+	if main:
+		var k := int(L / 0.45)
+		for i in k:
+			var x := -L * 0.5 + 0.2 + i * (L - 0.4) / maxf(1.0, k - 1)
+			var zz := side * (z0 + zlen * 0.93)
+			var yy := y_eave - thick - 0.06 + 0.02
+			b.box("wood", Vector3(x, yy, zz - side * 0.5), Vector3(0.09, 0.09, 1.1), Basis(Vector3.RIGHT, -side * 0.12))
+
+func _gable(b: Kit.Batch, x: float, y_eave: float, H: float, hz: float, wall_half: float, wall_key: String) -> void:
+	var nz := 8
+	var tw := wall_half / hz
+	var n := Vector3(signf(x), 0, 0)
+	for side in [-1.0, 1.0]:
+		for j in nz:
+			var t0 := tw * j / nz
+			var t1 := tw * (j + 1) / nz
+			var ya := y_eave + H * pow(1.0 - t0, 1.55) - 0.18
+			var yb := y_eave + H * pow(1.0 - t1, 1.55) - 0.18
+			var za: float = side * hz * t0
+			var zb: float = side * hz * t1
+			var p := [Vector3(x, y_eave - 0.05, za), Vector3(x, y_eave - 0.05, zb), Vector3(x, yb, zb), Vector3(x, ya, za)]
+			var t := Kit.tile(wall_key)
+			var uv := []
+			for q in p:
+				uv.append(Vector2(q.z, -q.y) / t)
+			b.quad(wall_key, p, [n, n, n, n], uv)
+	# Timber king post and tie beam on the gable.
+	b.box("wood", Vector3(x, y_eave + H * 0.45, 0), Vector3(0.2, H * 0.9, 0.2))
+	b.box("wood", Vector3(x, y_eave + 0.05, 0), Vector3(0.22, 0.22, wall_half * 2.0 + 0.2))
+
+# ---------------------------------------------------------------- walls
+func _walls() -> void:
+	var b := Kit.Batch.new()
+	var segs := [
+		[Vector3(-24, 0, -20.5), Vector3(24, 0, -20.5)],
+		[Vector3(-24, 0, -20.5), Vector3(-24, 0, 19)],
+		[Vector3(24, 0, -20.5), Vector3(24, 0, 19)],
+		[Vector3(-24, 0, 19), Vector3(-5, 0, 19)],
+		[Vector3(5, 0, 19), Vector3(24, 0, 19)],
+	]
+	for s in segs:
+		var a: Vector3 = s[0]
+		var c: Vector3 = s[1]
+		var mid := (a + c) * 0.5
+		var length := a.distance_to(c)
+		var bs := Basis(Vector3.UP, atan2(-(c - a).z, (c - a).x))
+		b.box("stone_blocks", mid + Vector3(0, 1.1, 0), Vector3(length, 2.2, 0.6), bs)
+		b.box("roof", mid + Vector3(0, 2.32, 0), Vector3(length + 0.3, 0.16, 1.0), bs)
+		b.box("roof", mid + Vector3(0, 2.46, 0), Vector3(length + 0.3, 0.16, 0.5), bs)
+		Kit.solid(self, mid + Vector3(0, 1.2, 0), Vector3(length, 2.4, 0.7), atan2(-(c - a).z, (c - a).x))
+	# Gate posts at the front opening.
+	for sx in [-1.0, 1.0]:
+		b.box("lacquer", Vector3(sx * 5.3, 1.9, 19), Vector3(0.5, 3.8, 0.5))
+		b.box("stone", Vector3(sx * 5.3, 0.2, 19), Vector3(0.9, 0.4, 0.9))
+	b.box("wood", Vector3(0, 3.95, 19), Vector3(12.0, 0.4, 0.5))
+	b.box("roof", Vector3(0, 4.3, 19), Vector3(12.8, 0.25, 1.6))
+	b.box("lacquer", Vector3(0, 3.35, 19.1), Vector3(2.4, 0.7, 0.1))
+	b.instance(self, "Walls")
+	var sign := Label3D.new()
+	sign.text = "青川镇"
+	sign.font = load("res://assets/fonts/MaShanZheng-Regular.ttf")
+	sign.font_size = 96
+	sign.pixel_size = 0.0045
+	sign.modulate = Color(0.95, 0.78, 0.4)
+	sign.outline_size = 0
+	sign.position = Vector3(0, 3.35, 19.17)
+	sign.rotation.y = 0.0
+	add_child(sign)
+	var sign2 := sign.duplicate()
+	sign2.position = Vector3(0, 3.35, 19.03)
+	sign2.rotation.y = PI
+	add_child(sign2)
+
+# ---------------------------------------------------------------- lights and lanterns
+func _paper_lantern(parent: Node3D, p: Vector3, r: float, red: bool) -> void:
+	var b := Kit.Batch.new()
+	var prof := []
+	for i in 9:
+		var a := -PI * 0.5 + PI * i / 8.0
+		prof.append(Vector2(maxf(0.02, cos(a) * r), (sin(a) + 1.0) * r * 1.15))
+	b.lathe("paper_red" if red else "paper", p + Vector3(0, -r * 2.3, 0), prof, 14)
+	b.cyl("gold", p + Vector3(0, -r * 2.3 - 0.04, 0), r * 0.5, 0.08, 10)
+	b.cyl("gold", p + Vector3(0, -0.08, 0), r * 0.45, 0.08, 10)
+	b.cyl("iron", p + Vector3(0, -0.02, 0), 0.015, 0.3, 4)
+	var mi := b.instance(parent, "Lantern")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var l := OmniLight3D.new()
+	l.position = p + Vector3(0, -r * 1.2, 0)
+	l.light_color = Color(1.0, 0.55, 0.28) if red else Color(1.0, 0.68, 0.38)
+	l.light_energy = 1.6
+	l.omni_range = 6.5
+	l.omni_attenuation = 1.4
+	l.light_volumetric_fog_energy = 0.6
+	parent.add_child(l)
+	lamp_lights.append(l)
+
+func _lamp_post(p: Vector3) -> void:
+	var b := Kit.Batch.new()
+	b.box("stone", p + Vector3(0, 0.15, 0), Vector3(0.7, 0.3, 0.7))
+	b.box("lacquer", p + Vector3(0, 1.55, 0), Vector3(0.24, 2.5, 0.24))
+	b.box("wood", p + Vector3(0, 2.86, 0), Vector3(0.34, 0.12, 0.34))
+	b.box("lacquer", p + Vector3(0.36, 2.7, 0), Vector3(0.8, 0.09, 0.09))
+	b.instance(self, "Post")
+	_paper_lantern(self, p + Vector3(0.68, 2.62, 0), 0.26, false)
+	Kit.solid(self, p + Vector3(0, 1.4, 0), Vector3(0.6, 2.8, 0.6))
+
+func _stone_lantern(p: Vector3) -> void:
+	var b := Kit.Batch.new()
+	b.lathe("stone", p, [Vector2(0, 0), Vector2(0.55, 0), Vector2(0.55, 0.18), Vector2(0.38, 0.3), Vector2(0.18, 0.36),
+		Vector2(0.15, 1.05), Vector2(0.38, 1.12), Vector2(0.4, 1.2), Vector2(0, 1.2)], 8)
+	# Fire box with openings.
+	for k in 4:
+		var bs := Basis(Vector3.UP, k * PI * 0.5)
+		b.box("stone", p + bs * Vector3(0.26, 1.5, 0.26), Vector3(0.1, 0.6, 0.1), bs)
+	b.box("paper", p + Vector3(0, 1.5, 0), Vector3(0.36, 0.48, 0.36))
+	# Four-sided roof with upturned tips.
+	b.lathe("stone", p + Vector3(0, 1.78, 0), [Vector2(0, 0), Vector2(0.62, 0.02), Vector2(0.66, 0.1), Vector2(0.4, 0.22),
+		Vector2(0.12, 0.42), Vector2(0.0, 0.48)], 4, 0.5)
+	b.lathe("stone", p + Vector3(0, 2.24, 0), [Vector2(0, 0), Vector2(0.09, 0.02), Vector2(0.12, 0.12), Vector2(0.0, 0.3)], 8)
+	b.instance(self, "StoneLantern")
+	var l := OmniLight3D.new()
+	l.position = p + Vector3(0, 1.5, 0)
+	l.light_color = Color(1.0, 0.62, 0.32)
+	l.light_energy = 1.3
+	l.omni_range = 5.0
+	add_child(l)
+	lamp_lights.append(l)
+	Kit.solid_cyl(self, p, 0.5, 2.4)
+
+# ---------------------------------------------------------------- market
+func _stall(p: Vector3, rot: float, cloth: String) -> void:
+	var root := Node3D.new()
+	root.position = p
+	root.rotation.y = rot
+	add_child(root)
+	var b := Kit.Batch.new()
+	var w := 3.2
+	var d := 1.8
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var hgt := 2.55 if sz < 0 else 2.25
+			b.box("wood_old", Vector3(sx * w * 0.5, hgt * 0.5, sz * d * 0.5), Vector3(0.1, hgt, 0.1))
+	b.box("planks", Vector3(0, 0.88, 0), Vector3(w - 0.1, 0.08, d * 0.7))
+	b.box("wood_old", Vector3(0, 0.45, 0.25), Vector3(w - 0.2, 0.06, 0.06))
+	# Sagging cloth canopy.
+	var nx := 10
+	var nz := 6
+	var grid := []
+	for i in nx + 1:
+		var row := []
+		for j in nz + 1:
+			var u := float(i) / nx
+			var v := float(j) / nz
+			var x := (u - 0.5) * (w + 0.5)
+			var z := (v - 0.5) * (d + 0.6)
+			var y := lerpf(2.6, 2.28, v) - 0.14 * sin(u * PI) * sin(v * PI)
+			row.append(Vector3(x, y, z))
+		grid.append(row)
+	for i in nx:
+		for j in nz:
+			var a: Vector3 = grid[i][j]
+			var c: Vector3 = grid[i + 1][j]
+			var e: Vector3 = grid[i + 1][j + 1]
+			var f: Vector3 = grid[i][j + 1]
+			var n := (c - a).cross(f - a).normalized()
+			if n.y < 0:
+				n = -n
+			b.quad(cloth, [a, c, e, f], [n, n, n, n], [Vector2(i, j) / 4.0, Vector2(i + 1, j) / 4.0, Vector2(i + 1, j + 1) / 4.0, Vector2(i, j + 1) / 4.0])
+	# Front valance.
+	for i in nx:
+		var a2: Vector3 = grid[i][nz]
+		var c2: Vector3 = grid[i + 1][nz]
+		var fn := Vector3(0, 0, 1)
+		b.quad(cloth, [a2, c2, c2 + Vector3(0, -0.3, 0), a2 + Vector3(0, -0.3, 0)], [fn, fn, fn, fn],
+			[Vector2(i, 0), Vector2(i + 1, 0), Vector2(i + 1, 1), Vector2(i, 1)])
+	b.instance(root, "Stall")
+	# Wares on the table.
+	_prop(root, "ceramic_vase_02", Vector3(-1.1, 0.92, 0), 0.4, 1.0)
+	_prop(root, "ceramic_vase_04", Vector3(-0.6, 0.92, -0.1), 1.2, 1.0)
+	_prop(root, "food_pears_asian_01", Vector3(0.2, 0.92, 0.05), 0.0, 1.0)
+	_prop(root, "wicker_basket_01", Vector3(0.95, 0.92, 0.0), 0.3, 0.8)
+	_prop(root, "wooden_bowl_01", Vector3(0.45, 0.92, -0.25), 0.0, 1.0)
+	_prop(root, "chinese_stool", Vector3(0.6, 0, -1.4), 0.3, 1.0)
+	Kit.solid(root, Vector3(0, 0.6, 0), Vector3(w, 1.2, d * 0.75))
+
+func _well(p: Vector3) -> void:
+	var b := Kit.Batch.new()
+	b.lathe("stone_blocks", p, [Vector2(0, 0.02), Vector2(1.15, 0.02), Vector2(1.15, 0.85), Vector2(1.05, 0.95),
+		Vector2(0.85, 0.95), Vector2(0.85, 0.3), Vector2(0.0, 0.3)], 16, 0.6)
+	b.cyl("dark", p + Vector3(0, 0.3, 0), 0.84, 0.02, 16)
+	for sx in [-1.0, 1.0]:
+		b.box("wood_old", p + Vector3(sx * 1.0, 1.4, 0), Vector3(0.16, 2.0, 0.16))
+	b.cyl("wood", p + Vector3(-0.95, 2.0, 0), 0.08, 1.9, 8)
+	b.box("roof", p + Vector3(0, 2.55, 0.35), Vector3(2.6, 0.1, 0.9), Basis(Vector3.RIGHT, -0.45))
+	b.box("roof", p + Vector3(0, 2.55, -0.35), Vector3(2.6, 0.1, 0.9), Basis(Vector3.RIGHT, 0.45))
+	b.box("wood", p + Vector3(0, 2.75, 0), Vector3(2.7, 0.14, 0.14))
+	b.instance(self, "Well")
+	# The windlass axle lies along X.
+	var axle := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.11
+	cm.bottom_radius = 0.11
+	cm.height = 1.9
+	axle.mesh = cm
+	axle.material_override = Kit.mat("wood")
+	axle.position = p + Vector3(0, 2.0, 0)
+	axle.rotation.z = PI * 0.5
+	add_child(axle)
+	Kit.solid_cyl(self, p, 1.2, 1.0)
+	_prop(self, "wooden_bucket_01", p + Vector3(1.4, 0, 0.6), 0.5, 1.0)
+
+func _dummy(p: Vector3) -> void:
+	var b := Kit.Batch.new()
+	b.box("stone", p + Vector3(0, 0.1, 0), Vector3(0.9, 0.2, 0.9))
+	b.cyl("wood_old", p + Vector3(0, 0.2, 0), 0.16, 1.75, 10)
+	for a in [[1.35, 0.5], [1.35, -0.5], [1.0, 0.0]]:
+		b.box("wood_old", p + Vector3(0, a[0], 0) + Basis(Vector3.UP, a[1]) * Vector3(0, 0, 0.28), Vector3(0.07, 0.07, 0.55), Basis(Vector3.UP, a[1]))
+	b.box("wood_old", p + Vector3(0, 0.5, 0.25), Vector3(0.08, 0.5, 0.08), Basis(Vector3.RIGHT, 0.5))
+	b.instance(self, "Dummy")
+	Kit.solid_cyl(self, p, 0.35, 2.0)
+
+func _rack(p: Vector3, rot: float) -> void:
+	var root := Node3D.new()
+	root.position = p
+	root.rotation.y = rot
+	add_child(root)
+	var b := Kit.Batch.new()
+	for sx in [-1.0, 1.0]:
+		b.box("wood", Vector3(sx * 1.0, 0.9, 0), Vector3(0.12, 1.8, 0.12))
+	b.box("wood", Vector3(0, 1.75, 0), Vector3(2.2, 0.12, 0.14))
+	b.box("wood", Vector3(0, 0.35, 0), Vector3(2.2, 0.1, 0.3))
+	for i in 5:
+		var x := -0.8 + i * 0.4
+		b.cyl("wood_old", Vector3(x, 0.4, 0.05), 0.025, 1.8, 6)
+		b.lathe("steel", Vector3(x, 2.2, 0.05), [Vector2(0.0, 0.0), Vector2(0.045, 0.02), Vector2(0.03, 0.22), Vector2(0.0, 0.3)], 4)
+		b.box("paper_red", Vector3(x, 2.15, 0.05), Vector3(0.1, 0.08, 0.1))
+	b.instance(root, "Rack")
+	Kit.solid(root, Vector3(0, 0.9, 0), Vector3(2.2, 1.8, 0.4))
+
+# ---------------------------------------------------------------- trees
+func _foliage_mat(tex: String, backlight: Color) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://scripts/foliage.gdshader")
+	sm.set_shader_parameter("albedo_tex", load(tex))
+	sm.set_shader_parameter("backlight", backlight)
+	return sm
+
+func _tree(p: Vector3, blossom: bool) -> void:
+	var b := Kit.Batch.new()
+	var trunk_h := rng.randf_range(2.4, 3.2) if blossom else rng.randf_range(3.5, 5.0)
+	var lean := Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))
+	var top := p + Vector3(0, trunk_h, 0) + lean
+	_branch(b, p, top, 0.32 if blossom else 0.38, 0.2)
+	var tips := []
+	var n := 6 if blossom else 5
+	for i in n:
+		var a := TAU * i / n + rng.randf_range(-0.3, 0.3)
+		var out := rng.randf_range(1.6, 2.8) * (1.0 if blossom else 0.8)
+		var up := rng.randf_range(0.8, 1.8) if blossom else rng.randf_range(1.5, 3.0)
+		var tip := top + Vector3(cos(a) * out, up, sin(a) * out)
+		_branch(b, top, tip, 0.17, 0.07)
+		tips.append(tip)
+		for k in 2:
+			var a2 := a + rng.randf_range(-0.9, 0.9)
+			var tip2 := tip + Vector3(cos(a2) * rng.randf_range(0.8, 1.6), rng.randf_range(0.2, 1.0), sin(a2) * rng.randf_range(0.8, 1.6))
+			_branch(b, tip, tip2, 0.07, 0.03)
+			tips.append(tip2)
+	b.instance(self, "Tree")
+	# Foliage cards around the branch tips.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for t in tips:
+		var cnt := 6 if blossom else 6
+		for k in cnt:
+			var c: Vector3 = t + Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.5, 0.8), rng.randf_range(-1.0, 1.0))
+			var s := rng.randf_range(1.6, 2.4) * (1.0 if blossom else 1.25)
+			_card(st, c, s)
+	st.generate_tangents()
+	var fm := MeshInstance3D.new()
+	fm.mesh = st.commit()
+	fm.material_override = blossom_mat if blossom else leaf_mat
+	fm.name = "Foliage"
+	add_child(fm)
+	Kit.solid_cyl(self, p, 0.35, 2.5)
+
+func _branch(b: Kit.Batch, a: Vector3, c: Vector3, r0: float, r1: float) -> void:
+	var dir := c - a
+	var length := dir.length()
+	var y := dir / length
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	var z := x.cross(y)
+	var old := b.xf
+	b.xf = Transform3D(Basis(x, y, z), a)
+	b.lathe("bark", Vector3.ZERO, [Vector2(0, -0.05), Vector2(r0, -0.05), Vector2(r0 * 0.9, length * 0.3), Vector2(r1, length + 0.05), Vector2(0, length + 0.05)], 7)
+	b.xf = old
+
+func _card(st: SurfaceTool, c: Vector3, s: float) -> void:
+	# Three crossed quads with random spin.
+	var bs := Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(0, TAU), rng.randf_range(-0.6, 0.6)))
+	for k in 3:
+		var kb := bs * Basis.from_euler([Vector3(0, 0, 0), Vector3(0, PI / 3, 0), Vector3(PI * 0.5, 0, 0)][k])
+		var u := kb.x * s * 0.5
+		var v := kb.y * s * 0.5
+		var n := (c - (c + Vector3(0, -1.5, 0))).normalized()   # rough sphere normal: up and out
+		var pts := [c - u - v, c + u - v, c + u + v, c - u + v]
+		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		for i in [0, 1, 2, 0, 2, 3]:
+			var vn: Vector3 = (pts[i] - c + n * s).normalized()
+			st.set_normal(vn)
+			st.set_uv(uvs[i])
+			st.add_vertex(pts[i])
+
+# ---------------------------------------------------------------- props
+func _prop(parent: Node3D, id: String, pos: Vector3, rot: float, scale: float) -> Node3D:
+	var path := PROPS + id + "/" + id + "_1k.gltf"
+	if not ResourceLoader.exists(path):
+		return null
+	var n: Node3D = load(path).instantiate()
+	n.position = pos
+	n.rotation.y = rot
+	n.scale = Vector3.ONE * scale
+	parent.add_child(n)
+	return n
+
+func _scatter_props() -> void:
+	var items := [
+		["Barrel_01", Vector3(-1.2, 0, -8.4), 0.3], ["Barrel_02", Vector3(-0.3, 0, -8.6), 1.1],
+		["Barrel_01", Vector3(19.0, 0, -6.5), 0.0], ["wooden_crate_01", Vector3(18.6, 0, -8.3), 0.4],
+		["wooden_crate_02", Vector3(-13.2, 0, -7.4), 0.2], ["wooden_crate_01", Vector3(-12.6, 0.6, -7.5), 0.9],
+		["ceramic_pot", Vector3(3.0, 0, -8.3), 0.0], ["ceramic_vase_03", Vector3(3.6, 0, -8.5), 0.5],
+		["antique_ceramic_vase_01", Vector3(8.0, 0, -8.6), 0.0], ["ceramic_vase_01", Vector3(-8.2, 0, -8.3), 0.0],
+		["wooden_bucket_02", Vector3(-12.6, 0, 3.4), 0.0], ["wicker_basket_01", Vector3(-12.8, 0, 4.4), 0.0],
+		["chinese_tea_table", Vector3(-6.0, 0, 3.5), 0.4], ["chinese_stool", Vector3(-6.9, 0, 3.3), 0.2],
+		["chinese_stool", Vector3(-5.1, 0, 3.8), 2.0], ["painted_wooden_bench", Vector3(9.0, 0, 6.5), 1.4],
+		["potted_plant_01", Vector3(0.8, 0, -8.3), 0.0], ["potted_plant_01", Vector3(8.6, 0, -8.5), 1.0],
+		["wooden_lantern_01", Vector3(-6.0, 0.62, 3.5), 0.0],
+		["rock_moss_set_01", Vector3(-20.0, 0, -12.0), 0.0], ["boulder_01", Vector3(20.5, 0, -14.0), 1.0],
+		["rock_moss_set_02", Vector3(-19.5, 0, 12.0), 2.0],
+	]
+	for it in items:
+		_prop(self, it[0], it[1], it[2], 1.0)
+		if not String(it[0]).begins_with("rock") and not String(it[0]).begins_with("boulder") and it[1].y < 0.1:
+			Kit.solid_cyl(self, it[1], 0.35, 0.9)
+	for i in 26:
+		var pos := Vector3(rng.randf_range(-23, 23), 0, rng.randf_range(-20, 18))
+		if absf(pos.x) < 20.5 and pos.z > -16.5 and pos.z < 15.5:
+			pos.x = signf(pos.x) * rng.randf_range(21.5, 23.3)
+		_prop(self, ["grass_medium_01", "grass_medium_02", "fern_02", "shrub_02", "shrub_04"][i % 5], pos, rng.randf_range(0, TAU), rng.randf_range(0.8, 1.3))
+
+func _petals() -> void:
+	var gp := GPUParticles3D.new()
+	gp.amount = 180
+	gp.lifetime = 12.0
+	gp.preprocess = 10.0
+	gp.visibility_aabb = AABB(Vector3(-30, -2, -30), Vector3(60, 16, 60))
+	gp.position = Vector3(0, 4.5, -4)
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(22, 2, 18)
+	pm.gravity = Vector3(0.25, -0.35, 0.1)
+	pm.initial_velocity_min = 0.1
+	pm.initial_velocity_max = 0.4
+	pm.angular_velocity_min = -120
+	pm.angular_velocity_max = 120
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.6
+	pm.turbulence_noise_scale = 3.0
+	pm.scale_min = 0.6
+	pm.scale_max = 1.2
+	gp.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(0.06, 0.06)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/gen/petal.png")
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.4
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.backlight_enabled = true
+	m.backlight = Color(1, 0.7, 0.8)
+	q.material = m
+	gp.draw_pass_1 = q
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(gp)
+
+func _hills() -> void:
+	# Rings of distant ridges, smooth and rounded, faded by fog and haze.
+	var b := Kit.Batch.new()
+	var n := 256
+	var noise := FastNoiseLite.new()
+	noise.seed = 11
+	noise.frequency = 0.45
+	noise.fractal_octaves = 4
+	for ring in 3:
+		var r := 140.0 + ring * 60.0
+		var h0 := 14.0 + ring * 18.0
+		var key: String = ["hills", "hills_far", "hills_far"][ring]
+		var prof: Array = [[0.0, -2.0], [0.35, 0.55], [0.7, 0.9], [1.0, 1.0]]
+		for i in n:
+			var a0 := TAU * i / n
+			var a1 := TAU * (i + 1) / n
+			var hs := []
+			for a in [a0, a1]:
+				var t: float = noise.get_noise_2d(cos(a) * 4.0 + ring * 9.0, sin(a) * 4.0) * 0.5 + 0.5
+				hs.append(h0 * (0.3 + 1.2 * t * t))
+			for k in 3:
+				var f0: float = prof[k][0]
+				var f1: float = prof[k + 1][0]
+				var pts := []
+				for j in 2:
+					var a: float = [a0, a1][j]
+					var hy: float = hs[j]
+					var d := Vector3(cos(a), 0, sin(a))
+					pts.append([d * (r + f0 * 40.0) + Vector3.UP * (prof[k][1] if k == 0 else hy * prof[k][1]), d * (r + f1 * 40.0) + Vector3.UP * hy * prof[k + 1][1]])
+				var nn := -Vector3(cos((a0 + a1) * 0.5), -1.2 + k * 0.5, sin((a0 + a1) * 0.5)).normalized()
+				b.quad(key, [pts[0][0], pts[1][0], pts[1][1], pts[0][1]], [nn, nn, nn, nn], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
+	var mi := b.instance(self, "Hills")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

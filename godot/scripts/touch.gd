@@ -1,0 +1,84 @@
+extends Control
+## On-screen joystick, attack and dodge buttons, and drag-to-look for phones.
+
+signal look(delta: Vector2)
+signal attack
+signal dodge
+
+var move := Vector2.ZERO
+var stick_id := -1
+var look_id := -1
+var stick_origin := Vector2.ZERO
+var stick_pos := Vector2.ZERO
+var buttons := {}   # name -> [centre, radius, label]
+var pressed_btn := {}
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _layout() -> void:
+	var s := size
+	var u := minf(s.x, s.y)
+	buttons = {
+		"attack": [Vector2(s.x - u * 0.2, s.y - u * 0.22), u * 0.11, "攻"],
+		"dodge": [Vector2(s.x - u * 0.42, s.y - u * 0.13), u * 0.075, "闪"],
+	}
+
+func _input(e: InputEvent) -> void:
+	if not visible:
+		return
+	_layout()
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			for nm in buttons:
+				var bt: Array = buttons[nm]
+				if e.position.distance_to(bt[0]) < bt[1] * 1.25:
+					pressed_btn[e.index] = nm
+					emit_signal(nm)
+					queue_redraw()
+					get_viewport().set_input_as_handled()
+					return
+			if e.position.x < size.x * 0.42 and stick_id < 0:
+				stick_id = e.index
+				stick_origin = e.position
+				stick_pos = e.position
+			elif look_id < 0:
+				look_id = e.index
+		else:
+			if e.index == stick_id:
+				stick_id = -1
+				move = Vector2.ZERO
+			if e.index == look_id:
+				look_id = -1
+			pressed_btn.erase(e.index)
+		queue_redraw()
+	elif e is InputEventScreenDrag:
+		if e.index == stick_id:
+			var r := minf(size.x, size.y) * 0.12
+			var d: Vector2 = e.position - stick_origin
+			if d.length() > r:
+				stick_origin += d - d.normalized() * r   # the base follows the thumb
+			stick_pos = e.position
+			move = ((stick_pos - stick_origin) / r).limit_length(1.0)
+			queue_redraw()
+		elif e.index == look_id:
+			look.emit(e.relative * 1.4)
+
+func _draw() -> void:
+	_layout()
+	var u := minf(size.x, size.y)
+	var base := stick_origin if stick_id >= 0 else Vector2(u * 0.24, size.y - u * 0.24)
+	var knob := stick_pos if stick_id >= 0 else base
+	draw_circle(base, u * 0.12, Color(0, 0, 0, 0.22))
+	draw_arc(base, u * 0.12, 0, TAU, 48, Color(1, 0.9, 0.7, 0.35), 2.0, true)
+	draw_circle(knob, u * 0.05, Color(1, 0.92, 0.75, 0.45))
+	var font := get_theme_default_font()
+	for nm in buttons:
+		var bt: Array = buttons[nm]
+		var on := pressed_btn.values().has(nm)
+		draw_circle(bt[0], bt[1], Color(0.35, 0.05, 0.03, 0.62 if on else 0.42))
+		draw_arc(bt[0], bt[1], 0, TAU, 48, Color(0.95, 0.75, 0.38, 0.8), 2.5, true)
+		var fs := int(bt[1] * 0.9)
+		var tsz := font.get_string_size(bt[2], HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+		draw_string(font, bt[0] + Vector2(-tsz.x * 0.5, tsz.y * 0.32), bt[2], HORIZONTAL_ALIGNMENT_CENTER, -1, fs, Color(1, 0.92, 0.78))

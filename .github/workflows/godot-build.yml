@@ -1,0 +1,137 @@
+name: Godot - build game and screenshots
+on:
+  workflow_dispatch:
+  push:
+    branches: [godot]
+    paths: ["godot/**", ".github/workflows/godot-build.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: godot-build
+  cancel-in-progress: true
+env:
+  GODOT_VERSION: "4.6.3"
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Software Vulkan (lavapipe) and a virtual screen
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers xvfb libgl1 > /dev/null
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Import
+        run: timeout 1200 godot --headless --path godot --import || true
+      - name: Render review shots (Forward+, high and phone settings)
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: |
+          mkdir -p shots
+          timeout 1500 xvfb-run -a -s "-screen 0 1600x900x24" godot --path godot --resolution 1600x900 -- --shots=$PWD/shots/high --quality=2 2>&1 | grep -vE "ALSA|^\s*$" | tail -40 || true
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --path godot --rendering-method mobile --resolution 1280x720 -- --shots=$PWD/shots/phone --quality=1 2>&1 | grep -vE "ALSA|^\s*$" | tail -20 || true
+          ls -R shots
+      - name: Publish shots to the godot-shots branch
+        run: |
+          cd shots
+          git init -q -b godot-shots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "Shots from ${GITHUB_SHA}" > README.md
+          git add -A && git commit -qm "Shots for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:godot-shots
+
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Cache export templates
+        id: tcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-templates-${{ env.GODOT_VERSION }}
+      - name: Get export templates
+        if: steps.tcache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          D=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $D
+          unzip -q -j t.tpz "templates/version.txt" "templates/windows_release_x86_64.exe" "templates/windows_debug_x86_64.exe" \
+            "templates/linux_release.x86_64" "templates/linux_debug.x86_64" "templates/macos.zip" \
+            "templates/android_release.apk" "templates/android_debug.apk" -d $D
+          ls -la $D
+          rm t.tpz
+      - name: Android signing (debug key) and SDK paths
+        run: |
+          keytool -genkeypair -v -keystore $HOME/debug.keystore -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          mkdir -p ~/.config/godot
+          V=$(echo $GODOT_VERSION | cut -d. -f1,2)
+          cat > ~/.config/godot/editor_settings-$V.tres <<EOS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOS
+          sed -i 's/^          //' ~/.config/godot/editor_settings-$V.tres
+          cat ~/.config/godot/editor_settings-$V.tres
+      - name: Import
+        run: timeout 1200 godot --headless --path godot --import || true
+      - name: Export
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build/windows build/macos build/linux build/android
+          set +e
+          godot --headless --path godot --export-release "Windows" ../build/windows/QingchuanJianying.exe; echo "windows: $?"
+          godot --headless --path godot --export-release "Linux" ../build/linux/QingchuanJianying.x86_64; echo "linux: $?"
+          godot --headless --path godot --export-release "macOS" ../build/macos/QingchuanJianying-mac.zip; echo "macos: $?"
+          godot --headless --path godot --export-debug "Android" ../build/android/QingchuanJianying.apk; echo "android: $?"
+          ls -laR build
+      - name: Package
+        run: |
+          cd build
+          (cd windows && zip -q -r ../QingchuanJianying-Windows.zip .) || true
+          (cd linux && zip -q -r ../QingchuanJianying-Linux.zip .) || true
+          cp macos/QingchuanJianying-mac.zip QingchuanJianying-Mac.zip || true
+          cp android/QingchuanJianying.apk QingchuanJianying-Android.apk || true
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qingchuan-godot-builds
+          path: |
+            build/QingchuanJianying-Windows.zip
+            build/QingchuanJianying-Mac.zip
+            build/QingchuanJianying-Android.apk
+            build/QingchuanJianying-Linux.zip
+      - name: Update the "godot-preview" pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build
+          FILES=$(ls QingchuanJianying-* 2>/dev/null)
+          NOTES="青川剑影 Godot 版试玩包（自动生成，提交 ${GITHUB_SHA::7}）。Windows：解压后运行 exe。Mac：解压后右键点 App 选「打开」。安卓：下载 APK 安装。"
+          if gh release view godot-preview > /dev/null 2>&1; then
+            gh release edit godot-preview --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release upload godot-preview $FILES --clobber
+          else
+            gh release create godot-preview $FILES --prerelease --title "青川剑影 Godot 试玩版" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
