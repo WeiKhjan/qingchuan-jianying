@@ -1,6 +1,9 @@
 name: Build Android APK
+# The browser game wrapped as an app. Changes to the Godot project do not need this build.
 on:
   push:
+    branches: [main]
+    paths-ignore: ["godot/**", ".github/workflows/godot-*.yml"]
   workflow_dispatch:
 jobs:
   build:

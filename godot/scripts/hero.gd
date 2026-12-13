@@ -1,10 +1,22 @@
-extends CharacterBody3D
+extends Actor
 ## The player: a dressed swordsman (see WuxiaBody) with a straight sword.
+
+signal hit_landed(target: Actor, amount: int)
+
+enum State { MOVE, ATTACK, DODGE }
 
 const WALK := 2.2
 const RUN := 4.8
 const SPRINT := 7.6
 const GRAVITY := 22.0
+
+## The three-hit sword combo: playback speed, forward lunge, damage multiplier,
+## reach in metres, arc in degrees, and when the blade lands (part of the clip).
+const COMBO := [
+	{"speed": 1.2, "push": 3.0, "dmg": 1.0, "reach": 2.2, "arc": 140.0, "hit": 0.32},
+	{"speed": 1.4, "push": 3.4, "dmg": 1.1, "reach": 2.3, "arc": 150.0, "hit": 0.3},
+	{"speed": 1.0, "push": 4.6, "dmg": 1.6, "reach": 2.7, "arc": 120.0, "hit": 0.36},
+]
 
 var model: Node3D
 var anim: AnimationPlayer
@@ -12,14 +24,19 @@ var skel: Skeleton3D
 var cam_yaw := 0.0
 var touch_move := Vector2.ZERO   # set by the touch layer
 var touch_sprint := false
-var state := "move"
+var state: State = State.MOVE
 var state_t := 0.0
 var combo := 0
 var queued_attack := false
+var hit_done := false
 var dodge_dir := Vector3.ZERO
 var cur_anim := ""
+var controls_on := true          # false while a menu or dialogue is open
 
 func _ready() -> void:
+	team = "hero"
+	max_hp = int(Game.state.get("mhp", 130))
+	hp = int(Game.state.get("hp", max_hp))
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.32
@@ -70,12 +87,15 @@ func _play(a: String, blend := 0.18, speed := 1.0) -> void:
 	anim.play(a, blend, speed)
 
 func _input_vec() -> Vector2:
+	if not controls_on:
+		return Vector2.ZERO
 	var v := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
 	if touch_move.length() > 0.05:
 		v = touch_move
 	return v.limit_length(1.0)
 
 func _physics_process(dt: float) -> void:
+	tick_actor(dt)
 	state_t += dt
 	var iv := _input_vec()
 	var wish := Vector3(iv.x, 0, iv.y).rotated(Vector3.UP, cam_yaw)
@@ -83,12 +103,13 @@ func _physics_process(dt: float) -> void:
 		velocity.y -= GRAVITY * dt
 	else:
 		velocity.y = -0.5
-	if Input.is_action_just_pressed("attack"):
-		_attack()
-	if Input.is_action_just_pressed("dodge"):
-		_dodge(wish)
+	if controls_on:
+		if Input.is_action_just_pressed("attack"):
+			press_attack()
+		if Input.is_action_just_pressed("dodge"):
+			press_dodge(wish)
 	match state:
-		"move":
+		State.MOVE:
 			var sprint := Input.is_action_pressed("sprint") or touch_sprint or iv.length() > 0.96
 			var spd := 0.0
 			if iv.length() > 0.08:
@@ -107,50 +128,75 @@ func _physics_process(dt: float) -> void:
 				_play("Walk", 0.2)
 			else:
 				_play("Sword_Idle", 0.25)
-		"attack":
+		State.ATTACK:
+			var c: Dictionary = COMBO[combo - 1]
 			var fwd := model.global_basis.z
-			var push := 3.2 if state_t < 0.22 else 0.0
+			var push: float = c["push"] if state_t < 0.2 else 0.0
 			velocity.x = fwd.x * push
 			velocity.z = fwd.z * push
 			var dur := anim.current_animation_length / maxf(0.01, anim.get_playing_speed())
+			if not hit_done and state_t >= dur * float(c["hit"]):
+				hit_done = true
+				_strike(c)
 			if queued_attack and state_t > dur * 0.55:
 				queued_attack = false
-				_attack(true)
+				_start_attack()
 			elif state_t > dur * 0.92:
-				state = "move"
+				state = State.MOVE
 				combo = 0
-		"dodge":
+		State.DODGE:
 			var k := maxf(0.0, 1.0 - state_t / 0.65)
 			velocity.x = dodge_dir.x * 8.5 * k
 			velocity.z = dodge_dir.z * 8.5 * k
 			if state_t > 0.7:
-				state = "move"
+				state = State.MOVE
 	move_and_slide()
 
-func _attack(chain := false) -> void:
-	if state == "attack" and not chain:
+## Everything in front of the blade takes the hit.
+func _strike(c: Dictionary) -> void:
+	var fwd := model.global_basis.z
+	var base := Game.attack()
+	for a in Actor.in_arc(get_tree(), self, global_position, fwd, c["reach"], c["arc"]):
+		var dmg := int(round(base * float(c["dmg"]) * randf_range(0.9, 1.1)))
+		var dealt := a.take_hit(dmg, self)
+		if dealt > 0:
+			hit_landed.emit(a, dealt)
+
+func press_attack() -> void:
+	if state == State.DODGE:
+		return
+	if state == State.ATTACK:
 		queued_attack = true
 		return
-	if state == "dodge":
-		return
+	_start_attack()
+
+func _start_attack() -> void:
 	# Face where the stick points, if it points anywhere.
 	var iv := _input_vec()
 	if iv.length() > 0.2:
 		var wish := Vector3(iv.x, 0, iv.y).rotated(Vector3.UP, cam_yaw)
 		model.rotation.y = atan2(wish.x, wish.z)
-	state = "attack"
+	state = State.ATTACK
 	state_t = 0.0
-	combo = (combo % 3) + 1
+	hit_done = false
+	combo = (combo % COMBO.size()) + 1
 	cur_anim = ""
-	var clip := "Sword_Attack" if combo != 2 else "Punch_Cross"
-	_play(clip, 0.08, 1.35 if combo == 3 else 1.15)
+	# One sword clip at three tempos until more sword animations are added.
+	anim.stop()
+	_play("Sword_Attack", 0.06, COMBO[combo - 1]["speed"])
 
-func _dodge(wish: Vector3) -> void:
-	if state == "dodge":
+func press_dodge(wish: Vector3) -> void:
+	if state == State.DODGE:
 		return
 	dodge_dir = wish.normalized() if wish.length() > 0.1 else model.global_basis.z
 	model.rotation.y = atan2(dodge_dir.x, dodge_dir.z)
-	state = "dodge"
+	state = State.DODGE
 	state_t = 0.0
+	queued_attack = false
+	combo = 0
+	invulnerable = 0.36
 	cur_anim = ""
 	_play("Roll", 0.08, 1.25)
+
+func _on_hurt(_amount: int, _from: Node3D) -> void:
+	Game.state["hp"] = hp

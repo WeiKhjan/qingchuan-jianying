@@ -12,6 +12,12 @@ var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
 var buttons := {}   # name -> [centre, radius, label]
 var pressed_btn := {}
+var safe := Vector4.ZERO   # left, top, right, bottom insets (notch, home bar) in canvas units
+var talk_mode := false:    # the attack button reads 谈 when someone is in reach
+	set(v):
+		if v != talk_mode:
+			talk_mode = v
+			queue_redraw()
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -20,9 +26,11 @@ func _ready() -> void:
 func _layout() -> void:
 	var s := size
 	var u := minf(s.x, s.y)
+	var r := s.x - safe.z
+	var b := s.y - safe.w
 	buttons = {
-		"attack": [Vector2(s.x - u * 0.2, s.y - u * 0.22), u * 0.11, "攻"],
-		"dodge": [Vector2(s.x - u * 0.42, s.y - u * 0.13), u * 0.075, "闪"],
+		"attack": [Vector2(r - u * 0.2, b - u * 0.22), u * 0.11, "谈" if talk_mode else "攻"],
+		"dodge": [Vector2(r - u * 0.42, b - u * 0.13), u * 0.08, "闪"],
 	}
 
 func _input(e: InputEvent) -> void:
@@ -68,7 +76,7 @@ func _input(e: InputEvent) -> void:
 func _draw() -> void:
 	_layout()
 	var u := minf(size.x, size.y)
-	var base := stick_origin if stick_id >= 0 else Vector2(u * 0.24, size.y - u * 0.24)
+	var base := stick_origin if stick_id >= 0 else Vector2(safe.x + u * 0.24, size.y - safe.w - u * 0.24)
 	var knob := stick_pos if stick_id >= 0 else base
 	draw_circle(base, u * 0.12, Color(0, 0, 0, 0.22))
 	draw_arc(base, u * 0.12, 0, TAU, 48, Color(1, 0.9, 0.7, 0.35), 2.0, true)
@@ -77,7 +85,10 @@ func _draw() -> void:
 	for nm in buttons:
 		var bt: Array = buttons[nm]
 		var on := pressed_btn.values().has(nm)
-		draw_circle(bt[0], bt[1], Color(0.35, 0.05, 0.03, 0.62 if on else 0.42))
+		var fill := Color(0.5, 0.36, 0.08, 0.7) if (talk_mode and nm == "attack") else Color(0.35, 0.05, 0.03, 0.42)
+		if on:
+			fill.a = minf(1.0, fill.a + 0.2)
+		draw_circle(bt[0], bt[1], fill)
 		draw_arc(bt[0], bt[1], 0, TAU, 48, Color(0.95, 0.75, 0.38, 0.8), 2.5, true)
 		var fs := int(bt[1] * 0.9)
 		var tsz := font.get_string_size(bt[2], HORIZONTAL_ALIGNMENT_CENTER, -1, fs)

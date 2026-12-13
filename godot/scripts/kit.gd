@@ -73,7 +73,7 @@ static func mat(key: String) -> Material:
 		"paper", "paper_red":
 			m.emission_enabled = true
 			m.emission = Color(1.0, 0.62, 0.3) if key == "paper" else Color(1.0, 0.3, 0.12)
-			m.emission_energy_multiplier = 2.2
+			m.emission_energy_multiplier = 1.35
 			m.backlight_enabled = true
 			m.backlight = Color(1, 0.6, 0.3)
 		"cloth", "cloth_yellow", "cloth_blue":
@@ -188,6 +188,7 @@ static func solid(parent: Node, c: Vector3, s: Vector3, rot_y := 0.0) -> StaticB
 	sh.size = s
 	cs.shape = sh
 	sb.add_child(cs)
+	sb.collision_layer = Game.L_WORLD
 	sb.position = c
 	sb.rotation.y = rot_y
 	parent.add_child(sb)
@@ -202,5 +203,6 @@ static func solid_cyl(parent: Node, c: Vector3, r: float, h: float) -> void:
 	cs.shape = sh
 	cs.position.y = h * 0.5
 	sb.add_child(cs)
+	sb.collision_layer = Game.L_WORLD
 	sb.position = c
 	parent.add_child(sb)

@@ -7,6 +7,7 @@ config/description="原创武侠动作角色扮演游戏"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.6", "Forward Plus")
 config/icon="res://icon.png"
+config/quit_on_go_back=false
 
 [display]
 window/size/viewport_width=1600
@@ -34,7 +35,14 @@ rendering_device/fallback_to_opengl3=true
 theme/custom_font="res://assets/fonts/MaShanZheng-Regular.ttf"
 
 [autoload]
+Controls="*res://scripts/controls.gd"
 Q="*res://scripts/quality.gd"
+Game="*res://scripts/game.gd"
+
+[layer_names]
+3d_physics/layer_1="world"
+3d_physics/layer_2="actors"
+3d_physics/layer_3="interact"
 
 [importer_defaults]
 texture={

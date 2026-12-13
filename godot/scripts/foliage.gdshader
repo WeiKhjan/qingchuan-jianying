@@ -20,7 +20,8 @@ void vertex() {
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
-	if (c.a < 0.4) { discard; }
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.4;
 	ALBEDO = c.rgb * mix(0.55, 1.0, ao);
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
 	ROUGHNESS = 0.78;

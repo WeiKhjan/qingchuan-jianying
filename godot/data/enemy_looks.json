@@ -1,0 +1,168 @@
+{
+ "bandit": {
+  "robe": 9071162,
+  "trim": 4863008,
+  "hair": 2759184,
+  "band": 12597547,
+  "wep": "blade",
+  "bun": false
+ },
+ "brute": {
+  "robe": 5909034,
+  "trim": 2759188,
+  "hair": 1708048,
+  "bare": true,
+  "armSkin": true,
+  "skin": 14723192,
+  "beard": 1708048,
+  "wep": "club",
+  "bun": false
+ },
+ "disciple": {
+  "robe": 15921902,
+  "trim": 8370392,
+  "hair": 1709080,
+  "wep": "sword"
+ },
+ "cultist": {
+  "robe": 2760499,
+  "trim": 11542586,
+  "hair": 1182742,
+  "mask": 11542586,
+  "wep": "claw",
+  "armSkin": false
+ },
+ "shade": {
+  "robe": 2767450,
+  "trim": 7000319,
+  "hair": 14215408,
+  "wep": "sword",
+  "ghost": true,
+  "long": true,
+  "bun": false
+ },
+ "zhao": {
+  "robe": 5981746,
+  "trim": 2759188,
+  "skin": 14195306,
+  "bare": true,
+  "armSkin": true,
+  "hair": null,
+  "beard": 1708048,
+  "plates": true,
+  "wep": "blade"
+ },
+ "he": {
+  "robe": 16052712,
+  "trim": 6989520,
+  "hair": 15658734,
+  "beard": 15921906,
+  "wep": "sword"
+ },
+ "liu": {
+  "robe": 6957678,
+  "trim": 13646442,
+  "hair": 1182228,
+  "long": true,
+  "pin": 14699114,
+  "wep": "claw"
+ },
+ "jianpo": {
+  "robe": 2372174,
+  "trim": 7000319,
+  "hair": 14677247,
+  "long": true,
+  "bun": false,
+  "wep": "big",
+  "ghost": true
+ },
+ "pirate": {
+  "robe": 3820122,
+  "trim": 1714746,
+  "hair": 1709072,
+  "band": 2775690,
+  "wep": "glaive",
+  "bun": false,
+  "bare": true,
+  "armSkin": true,
+  "skin": 13144160
+ },
+ "escort": {
+  "robe": 9054762,
+  "trim": 15259824,
+  "hat": "helm",
+  "hatC": 5922406,
+  "wep": "spear"
+ },
+ "saber": {
+  "robe": 1981018,
+  "trim": 14207136,
+  "hair": 1314828,
+  "band": 4881056,
+  "wep": "glaive"
+ },
+ "assassin": {
+  "robe": 1447452,
+  "trim": 4868694,
+  "hair": 657934,
+  "mask": 15790316,
+  "wep": "twin",
+  "bun": false
+ },
+ "bronze": {
+  "robe": 11039802,
+  "trim": 14196810,
+  "skin": 13144138,
+  "hair": null,
+  "bare": true,
+  "armSkin": true,
+  "wep": "staff",
+  "scale": 1.15
+ },
+ "monk": {
+  "robe": 13146704,
+  "trim": 9062938,
+  "hair": null,
+  "wep": "staff"
+ },
+ "guimian": {
+  "robe": 1184278,
+  "trim": 12068922,
+  "hair": 657934,
+  "mask": 15263968,
+  "long": true,
+  "wep": "twin"
+ },
+ "shen": {
+  "robe": 15659764,
+  "trim": 3104640,
+  "hair": 1446158,
+  "wep": "sword",
+  "scarf": 3104640,
+  "blade": 15922424
+ },
+ "huo": {
+  "robe": 1981018,
+  "trim": 10143976,
+  "hair": 1709072,
+  "beard": 1709072,
+  "wep": "glaive",
+  "scale": 1.2
+ },
+ "yang": {
+  "robe": 11019818,
+  "trim": 15786176,
+  "hair": 1182732,
+  "long": true,
+  "pin": 15253568,
+  "wep": "spear"
+ },
+ "liaochen": {
+  "robe": 14195258,
+  "trim": 9054746,
+  "hair": null,
+  "beard": 14540253,
+  "wep": "staff",
+  "scale": 1.15
+ }
+}

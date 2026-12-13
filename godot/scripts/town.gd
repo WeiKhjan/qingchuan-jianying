@@ -1,15 +1,20 @@
-extends Node3D
+extends GameArea
 ## 青川镇: the town square, built in code from CC0 Poly Haven materials and props.
 
 const PROPS := "res://assets/polyhaven/models/"
+## Scattered plants stop being drawn past this distance (metres), fading out.
+const GREEN_RANGE := 60.0
 
-var lamp_lights: Array[OmniLight3D] = []
 var rng := RandomNumberGenerator.new()
 var blossom_mat: ShaderMaterial
 var leaf_mat: ShaderMaterial
 var willow_mat: ShaderMaterial
 
 func build() -> void:
+	area_id = "town"
+	display_name = "青川镇"
+	spawn = Vector3(0.5, 0.1, 9.0)
+	spawn_yaw = PI
 	rng.seed = 2026
 	blossom_mat = _foliage_mat("res://assets/gen/blossom.png", Color(1.0, 0.75, 0.82))
 	leaf_mat = _foliage_mat("res://assets/gen/leaves.png", Color(0.6, 0.8, 0.4))
@@ -234,6 +239,25 @@ func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zle
 		var fn := Vector3(0, 0, side)
 		b.quad("wood", [a, c, c + Vector3(0, -thick - 0.08, 0), a + Vector3(0, -thick - 0.08, 0)], [fn, fn, fn, fn],
 			[Vector2(a.x, 0), Vector2(c.x, 0), Vector2(c.x, 0.2), Vector2(a.x, 0.2)])
+	# Rows of raised tiles running down the slope (skipped on low settings).
+	if Q.fine_detail():
+		var step := 0.36
+		var cnt := int(L / step)
+		for r in cnt + 1:
+			var x := -L * 0.5 + (L - cnt * step) * 0.5 + r * step
+			var fi := clampf((x + L * 0.5) / L * nx, 0.0, nx - 0.001)
+			var i0 := int(fi)
+			var ft := fi - i0
+			for j in nz:
+				var pa: Vector3 = (top[i0][j] as Vector3).lerp(top[i0 + 1][j], ft)
+				var pb: Vector3 = (top[i0][j + 1] as Vector3).lerp(top[i0 + 1][j + 1], ft)
+				var d := pb - pa
+				var zb := d.normalized()
+				var xb := Vector3.RIGHT
+				var yb := zb.cross(xb).normalized()
+				if yb.y < 0.0:
+					yb = -yb
+				b.box("roof", (pa + pb) * 0.5 + yb * 0.02, Vector3(0.11, 0.07, d.length() + 0.02), Basis(xb, yb, zb))
 	# Rafter ends under the eave.
 	if main:
 		var k := int(L / 0.45)
@@ -449,14 +473,10 @@ func _well(p: Vector3) -> void:
 	_prop(self, "wooden_bucket_01", p + Vector3(1.4, 0, 0.6), 0.5, 1.0)
 
 func _dummy(p: Vector3) -> void:
-	var b := Kit.Batch.new()
-	b.box("stone", p + Vector3(0, 0.1, 0), Vector3(0.9, 0.2, 0.9))
-	b.cyl("wood_old", p + Vector3(0, 0.2, 0), 0.16, 1.75, 10)
-	for a in [[1.35, 0.5], [1.35, -0.5], [1.0, 0.0]]:
-		b.box("wood_old", p + Vector3(0, a[0], 0) + Basis(Vector3.UP, a[1]) * Vector3(0, 0, 0.28), Vector3(0.07, 0.07, 0.55), Basis(Vector3.UP, a[1]))
-	b.box("wood_old", p + Vector3(0, 0.5, 0.25), Vector3(0.08, 0.5, 0.08), Basis(Vector3.RIGHT, 0.5))
-	b.instance(self, "Dummy")
-	Kit.solid_cyl(self, p, 0.35, 2.0)
+	var d := TrainingDummy.new()
+	d.name = "TrainingDummy"
+	d.position = p
+	add_child(d)
 
 func _rack(p: Vector3, rot: float) -> void:
 	var root := Node3D.new()
@@ -838,12 +858,12 @@ func _clutter() -> void:
 	var items := [
 		["ceramic_vase_02", Vector3(-12.7, 0, -0.6), 0.0], ["ceramic_vase_04", Vector3(-12.6, 0, 0.1), 0.4],
 		["ceramic_pot", Vector3(-12.9, 0, -1.2), 1.0], ["antique_ceramic_vase_01", Vector3(13.2, 0, 7.4), 0.2],
-		["Barrel_02", Vector3(12.3, 0, 7.0), 0.7], ["wooden_crate_02", Vector3(-17.6, 0, -8.2), 0.3],
-		["wooden_crate_01", Vector3(-17.0, 0, -7.0), 1.2], ["Barrel_01", Vector3(-18.4, 0, -6.9), 0.0],
+		["cask", Vector3(12.3, 0, 7.0), 0.7], ["wooden_crate_02", Vector3(-17.6, 0, -8.2), 0.3],
+		["wooden_crate_01", Vector3(-17.0, 0, -7.0), 1.2], ["cask", Vector3(-18.4, 0, -6.9), 0.0],
 		["wooden_bucket_01", Vector3(3.3, 0, 2.6), 0.0], ["wooden_stool_01", Vector3(5.2, 0, 3.6), 0.6],
 		["wooden_stool_02", Vector3(-7.0, 0, 2.5), 0.2], ["chinese_screen_panels", Vector3(-9.6, 0, -8.6), 0.0],
 		["wicker_basket_01", Vector3(-10.4, 0, -7.0), 0.0], ["wicker_basket_01", Vector3(9.4, 0, -6.6), 1.0],
-		["potted_plant_01", Vector3(-12.8, 0, 1.6), 0.0], ["potted_plant_01", Vector3(13.8, 0, -5.8), 2.0],
+		["potted_plant_01", Vector3(-12.8, 0, 1.6), 0.0], ["ceramic_vase_03", Vector3(13.8, 0, -5.8), 2.0],
 		["chinese_console_table", Vector3(-12.6, 0, 6.0), PI * 0.5],
 		["brass_pot_01", Vector3(-6.0, 0.6, 3.25), 0.0], ["wooden_bowl_01", Vector3(-5.7, 0.6, 3.7), 0.0],
 		["food_pears_asian_01", Vector3(-6.4, 0.93, -7.5), 0.0], ["food_pears_asian_01", Vector3(-5.6, 0.93, -7.6), 1.0],
@@ -862,39 +882,63 @@ func _clutter() -> void:
 			1: pos = Vector3(-23.4, 0, rng.randf_range(-19, 18))
 			2: pos = Vector3(23.4, 0, rng.randf_range(-19, 18))
 			_: pos = Vector3([-1, 1][i % 2] * rng.randf_range(6, 22), 0, 18.4)
-		_prop(self, ["grass_medium_01", "grass_medium_02", "fern_02", "moss_01"][i % 4], pos, rng.randf_range(0, TAU), rng.randf_range(0.7, 1.2))
+		_green(["grass_medium_02", "grass_medium_02", "fern_02", "moss_01"][i % 4], pos, rng.randf_range(0, TAU), rng.randf_range(0.7, 1.2))
 	# Meadow outside the south gate, leaving the road clear.
 	for i in 90:
 		var pos := Vector3(rng.randf_range(-38, 38), 0, rng.randf_range(20.5, 46))
 		if absf(pos.x) < 3.2:
 			pos.x += signf(pos.x + 0.01) * 3.5
-		_prop(self, ["grass_medium_01", "grass_medium_02", "shrub_01", "grass_medium_01", "fern_02", "shrub_04"][i % 6], pos, rng.randf_range(0, TAU), rng.randf_range(1.0, 1.8))
+		_green(["grass_medium_02", "fern_02", "shrub_02", "grass_medium_02", "fern_02", "grass_medium_02", "grass_medium_01", "shrub_04"][i % 8], pos, rng.randf_range(0, TAU), rng.randf_range(1.0, 1.8))
 
 func _townsfolk() -> void:
-	# [position, facing, animation, outfit]
+	# [id, name, greeting, position, facing, animation, outfit]
 	var folk := [
-		[Vector3(-6.4, 0, -8.35), 0.05, "Idle", {"robe": Color(0.42, 0.3, 0.2), "inner": Color(0.8, 0.76, 0.66), "trim": Color(0.3, 0.22, 0.14), "apron": Color(0.7, 0.66, 0.56), "sleeve": 0.02}],
-		[Vector3(7.8, 0, -7.75), -0.1, "Idle_Talking", {"robe": Color(0.32, 0.38, 0.3), "trim": Color(0.5, 0.42, 0.28), "sleeve": 0.03}],
-		[Vector3(3.9, 0, 3.4), -2.2, "Idle_Talking", {"robe": Color(0.55, 0.2, 0.18), "inner": Color(0.9, 0.85, 0.78), "trim": Color(0.75, 0.6, 0.3), "sleeve": 0.08}],
-		[Vector3(4.8, 0, 2.2), -0.9, "Idle", {"robe": Color(0.62, 0.6, 0.55), "trim": Color(0.2, 0.25, 0.3), "pants": Color(0.2, 0.22, 0.26), "skirt": false, "sleeve": 0.01}],
-		[Vector3(-7.4, 0, 4.4), 2.6, "Idle", {"robe": Color(0.24, 0.32, 0.36), "trim": Color(0.6, 0.55, 0.42), "sleeve": 0.07}],
-		[Vector3(3.8, 0, 17.4), PI, "Idle", {"robe": Color(0.2, 0.18, 0.16), "trim": Color(0.55, 0.15, 0.1), "hat": true, "bun": false, "skirt": false}],
-		[Vector3(12.3, 0, -4.4), PI * 0.5, "Sword_Idle", {"robe": Color(0.85, 0.84, 0.8), "trim": Color(0.15, 0.15, 0.18), "sash": Color(0.15, 0.15, 0.18), "skirt": false, "sleeve": 0.0}],
+		["qian", "钱掌柜", "客官里面请！喝茶、住店，还是打听点江湖消息？", Vector3(-6.4, 0, -8.35), 0.05, "Idle", {"robe": Color(0.42, 0.3, 0.2), "inner": Color(0.8, 0.76, 0.66), "trim": Color(0.3, 0.22, 0.14), "apron": Color(0.7, 0.66, 0.56), "sleeve": 0.02}],
+		["tea", "茶摊伙计", "新到的明前茶，少侠来一碗？", Vector3(7.8, 0, -7.75), -0.1, "Idle_Talking", {"robe": Color(0.32, 0.38, 0.3), "trim": Color(0.5, 0.42, 0.28), "sleeve": 0.03}],
+		["teller", "说书先生", "话说三年前那个雪夜……且听下回分解。", Vector3(3.9, 0, 3.4), -2.2, "Idle_Talking", {"robe": Color(0.55, 0.2, 0.18), "inner": Color(0.9, 0.85, 0.78), "trim": Color(0.75, 0.6, 0.3), "sleeve": 0.08}],
+		["listener", "镇民", "听说东边竹海最近不太平。", Vector3(4.8, 0, 2.2), -0.9, "Idle", {"robe": Color(0.62, 0.6, 0.55), "trim": Color(0.2, 0.25, 0.3), "pants": Color(0.2, 0.22, 0.26), "skirt": false, "sleeve": 0.01}],
+		["pedlar", "行脚商", "南来北往，青川镇是个歇脚的好地方。", Vector3(-7.4, 0, 4.4), 2.6, "Idle", {"robe": Color(0.24, 0.32, 0.36), "trim": Color(0.6, 0.55, 0.42), "sleeve": 0.07}],
+		["lei", "雷捕头", "少侠面生。镇外的路不好走，多加小心。", Vector3(3.8, 0, 17.4), PI, "Idle", {"robe": Color(0.2, 0.18, 0.16), "trim": Color(0.55, 0.15, 0.1), "hat": true, "bun": false, "skirt": false}],
+		["coach", "武馆教头", "那根木桩随你练手，出剑要快，收剑要稳。", Vector3(12.3, 0, -4.4), PI * 0.5, "Sword_Idle", {"robe": Color(0.85, 0.84, 0.8), "trim": Color(0.15, 0.15, 0.18), "sash": Color(0.15, 0.15, 0.18), "skirt": false, "sleeve": 0.0}],
 	]
 	for f in folk:
-		var npc := WuxiaBody.create(f[3])
-		npc.position = f[0]
-		npc.rotation.y = f[1]
+		var npc := Npc.create(f[0], f[1], f[2], f[6], f[5])
+		npc.position = f[3]
+		npc.rotation.y = f[4]
 		npc.scale = Vector3.ONE * rng.randf_range(0.93, 1.02)
 		add_child(npc)
-		var ap: AnimationPlayer = npc.find_child("AnimationPlayer", true, false)
-		if ap.has_animation(f[2]):
-			ap.play(f[2])
-			ap.seek(rng.randf_range(0.0, ap.current_animation_length), true)
-		Kit.solid_cyl(self, f[0], 0.3, 1.8)
+		if npc.anim and npc.anim.is_playing():
+			npc.anim.seek(rng.randf_range(0.0, npc.anim.current_animation_length), true)
+		npcs.append(npc)
 
 # ---------------------------------------------------------------- props
+var _green_n := 0
+
+## A scattered plant. Fewer are placed on lower settings and on phones; they
+## cast no shadows and are not drawn far away, which is most of the saving.
+func _green(id: String, pos: Vector3, rot: float, scale: float) -> void:
+	_green_n += 1
+	# Deterministic thinning: keep an even share of the plants.
+	var keep := Q.density()
+	if floorf(_green_n * keep) == floorf((_green_n - 1) * keep):
+		return
+	if Q.is_mobile and id.begins_with("shrub"):
+		id = "fern_02"
+	var n := _prop(self, id, pos, rot, scale)
+	if n == null:
+		return
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = GREEN_RANGE
+		mi.visibility_range_end_margin = 8.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+
 func _prop(parent: Node3D, id: String, pos: Vector3, rot: float, scale: float) -> Node3D:
+	if Q.is_mobile and id == "potted_plant_01":
+		id = "ceramic_pot"   # the plant alone is over 100,000 triangles
+	if id == "cask":
+		return _cask(parent, pos, rot, scale)
 	var path := PROPS + id + "/" + id + "_1k.gltf"
 	if not ResourceLoader.exists(path):
 		return null
@@ -902,20 +946,59 @@ func _prop(parent: Node3D, id: String, pos: Vector3, rot: float, scale: float) -
 	n.position = pos
 	n.rotation.y = rot
 	n.scale = Vector3.ONE * scale
+	# The potted plant carries 57,000 triangles of loose pebbles nobody sees.
+	if id == "potted_plant_01":
+		for m in n.find_children("*pebbles*", "MeshInstance3D", true, false):
+			m.free()
+	parent.add_child(n)
+	return n
+
+# A coopered wooden cask. The downloaded barrel props are a modern oil drum
+# and a plastic drum, neither of which belongs in this town.
+func _cask(parent: Node3D, pos: Vector3, rot: float, scale: float) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	n.rotation.y = rot
+	n.scale = Vector3.ONE * scale
+	var widths := [0.30, 0.36, 0.30]
+	for i in 2:
+		var stave := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.height = 0.45
+		cm.radial_segments = 14
+		cm.rings = 1
+		cm.bottom_radius = widths[i]
+		cm.top_radius = widths[i + 1]
+		stave.mesh = cm
+		stave.position.y = 0.225 + 0.45 * i
+		stave.material_override = Kit.mat("wood")
+		n.add_child(stave)
+	for y in [0.1, 0.45, 0.8]:
+		var hoop := MeshInstance3D.new()
+		var hm := CylinderMesh.new()
+		hm.height = 0.05
+		hm.radial_segments = 14
+		var r: float = 0.37 if y == 0.45 else 0.325
+		hm.top_radius = r
+		hm.bottom_radius = r
+		hoop.mesh = hm
+		hoop.position.y = y
+		hoop.material_override = Kit.mat("iron")
+		n.add_child(hoop)
 	parent.add_child(n)
 	return n
 
 func _scatter_props() -> void:
 	var items := [
-		["Barrel_01", Vector3(-1.2, 0, -8.4), 0.3], ["Barrel_02", Vector3(-0.3, 0, -8.6), 1.1],
-		["Barrel_01", Vector3(19.0, 0, -6.5), 0.0], ["wooden_crate_01", Vector3(18.6, 0, -8.3), 0.4],
+		["cask", Vector3(-1.2, 0, -8.4), 0.3], ["cask", Vector3(-0.3, 0, -8.6), 1.1],
+		["cask", Vector3(19.0, 0, -6.5), 0.0], ["wooden_crate_01", Vector3(18.6, 0, -8.3), 0.4],
 		["wooden_crate_02", Vector3(-13.2, 0, -7.4), 0.2], ["wooden_crate_01", Vector3(-12.6, 0.6, -7.5), 0.9],
 		["ceramic_pot", Vector3(3.0, 0, -8.3), 0.0], ["ceramic_vase_03", Vector3(3.6, 0, -8.5), 0.5],
 		["antique_ceramic_vase_01", Vector3(8.0, 0, -8.6), 0.0], ["ceramic_vase_01", Vector3(-8.2, 0, -8.3), 0.0],
 		["wooden_bucket_02", Vector3(-12.6, 0, 3.4), 0.0], ["wicker_basket_01", Vector3(-12.8, 0, 4.4), 0.0],
 		["chinese_tea_table", Vector3(-6.0, 0, 3.5), 0.4], ["chinese_stool", Vector3(-6.9, 0, 3.3), 0.2],
 		["chinese_stool", Vector3(-5.1, 0, 3.8), 2.0], ["painted_wooden_bench", Vector3(9.0, 0, 6.5), 1.4],
-		["potted_plant_01", Vector3(0.8, 0, -8.3), 0.0], ["potted_plant_01", Vector3(8.6, 0, -8.5), 1.0],
+		["potted_plant_01", Vector3(0.8, 0, -8.3), 0.0], ["ceramic_pot", Vector3(8.6, 0, -8.5), 1.0],
 		["wooden_lantern_01", Vector3(-6.0, 0.62, 3.5), 0.0],
 		["rock_moss_set_01", Vector3(-20.0, 0, -12.0), 0.0], ["boulder_01", Vector3(20.5, 0, -14.0), 1.0],
 		["rock_moss_set_02", Vector3(-19.5, 0, 12.0), 2.0],
@@ -928,7 +1011,7 @@ func _scatter_props() -> void:
 		var pos := Vector3(rng.randf_range(-23, 23), 0, rng.randf_range(-20, 18))
 		if absf(pos.x) < 20.5 and pos.z > -16.5 and pos.z < 15.5:
 			pos.x = signf(pos.x) * rng.randf_range(21.5, 23.3)
-		_prop(self, ["grass_medium_01", "grass_medium_02", "fern_02", "shrub_02", "shrub_04"][i % 5], pos, rng.randf_range(0, TAU), rng.randf_range(0.8, 1.3))
+		_green(["grass_medium_02", "grass_medium_02", "fern_02", "shrub_02", "fern_02"][i % 5], pos, rng.randf_range(0, TAU), rng.randf_range(0.8, 1.3))
 
 func _petals() -> void:
 	var gp := GPUParticles3D.new()

@@ -62,8 +62,13 @@ static func _fabric_normal() -> Texture2D:
 	_noise_nrm = t
 	return t
 
+static var _cloth: StandardMaterial3D
+
 static func _cloth_mat() -> StandardMaterial3D:
+	if _cloth:
+		return _cloth
 	var m := StandardMaterial3D.new()
+	_cloth = m
 	m.vertex_color_use_as_albedo = true
 	# Outfit colours are written as sRGB; without this Forward+ and Mobile wash them out.
 	m.vertex_color_is_srgb = true
@@ -85,14 +90,13 @@ static func _bind_index(skin: Skin, skel: Skeleton3D, bone: String) -> int:
 			return i
 	return 0
 
-static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> void:
-	var robe: Color = o.get("robe", Color(0.16, 0.22, 0.3))
-	var inner: Color = o.get("inner", Color(0.86, 0.83, 0.76))
-	var trim: Color = o.get("trim", Color(0.55, 0.42, 0.22))
-	var pants: Color = o.get("pants", robe.darkened(0.35))
-	var boots: Color = o.get("boots", Color(0.07, 0.06, 0.05))
-	var hair: Color = o.get("hair", Color(0.035, 0.03, 0.028))
-	var sleeve: float = o.get("sleeve", 0.05)
+## The garment shell shares its shape with every character, so the slow part
+## (sorting body vertices into garments and copying skin weights) is done once.
+static var _base := {}
+
+static func _garment_base(body: MeshInstance3D) -> Dictionary:
+	if not _base.is_empty():
+		return _base
 	var arrays := body.mesh.surface_get_arrays(0)
 	var P: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var N: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -101,14 +105,9 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	var W = arrays[Mesh.ARRAY_WEIGHTS]
 	var I: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var per: int = (B.size() / P.size()) if P.size() > 0 else 4
-
 	# Classify every body vertex: 0 bare skin, 1 upper garment, 2 trousers, 3 boots, 4 hair.
 	var cls := PackedInt32Array()
 	cls.resize(P.size())
-	var col := PackedColorArray()
-	col.resize(P.size())
-	var off := PackedFloat32Array()
-	off.resize(P.size())
 	for i in P.size():
 		var p := P[i]
 		var ax := absf(p.x)
@@ -130,46 +129,10 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 		if c == 2 and p.y < 0.34:
 			c = 3
 		cls[i] = c
-		var cc := robe
-		var o_ := 0.011
-		match c:
-			1:
-				# Cross-over collar (交领, right over left): a trim band from the
-				# left of the neck down to the right armpit, inner robe in the V.
-				if p.z > 0.02 and p.y > 1.2:
-					var a0 := Vector2(-0.075, 1.52)
-					var a1 := Vector2(0.17, 1.24)
-					var q := Vector2(p.x, p.y)
-					var e := (a1 - a0).normalized()
-					var along := (q - a0).dot(e)
-					var dist := (q - a0).cross(e)               # >0 above-right of the edge
-					if along > -0.02 and along < (a1 - a0).length() + 0.02:
-						if absf(dist) < 0.026:
-							cc = trim
-				if ax > 0.25:
-					var t := clampf((ax - 0.25) / 0.38, 0.0, 1.0)
-					o_ += sleeve * t * t
-					if ax > 0.6:
-						cc = trim
-				if p.y < 1.06 and p.y > 0.99:
-					cc = o.get("sash", trim.darkened(0.2))
-					o_ += 0.008
-			2:
-				cc = pants
-				o_ = 0.014
-			3:
-				cc = boots
-				o_ = 0.01
-			4:
-				cc = hair
-				o_ = 0.009 if p.y < 1.8 else 0.014
-		col[i] = cc
-		off[i] = o_
-
 	var gP := PackedVector3Array()
 	var gN := PackedVector3Array()
 	var gUV := PackedVector2Array()
-	var gC := PackedColorArray()
+	var gCls := PackedInt32Array()
 	var gB := PackedInt32Array()
 	var gW := PackedFloat32Array()
 	var gI := PackedInt32Array()
@@ -178,37 +141,94 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 		var a := I[t]
 		var b := I[t + 1]
 		var c3 := I[t + 2]
-		var ca := cls[a]
-		if ca == 0 or cls[b] == 0 or cls[c3] == 0:
+		if cls[a] == 0 or cls[b] == 0 or cls[c3] == 0:
 			continue
 		for v in [a, b, c3]:
 			if not remap.has(v):
 				remap[v] = gP.size()
-				gP.append(P[v] + N[v] * off[v])
+				gP.append(P[v])
 				gN.append(N[v])
 				gUV.append(UV[v])
-				gC.append(col[v])
+				gCls.append(cls[v])
 				for k in per:
 					gB.append(B[v * per + k])
 					gW.append(W[v * per + k])
 			gI.append(remap[v])
+	_base = {"P": gP, "N": gN, "UV": gUV, "cls": gCls, "B": gB, "W": gW, "I": gI, "per": per}
+	return _base
 
+static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> void:
+	var robe: Color = o.get("robe", Color(0.16, 0.22, 0.3))
+	var trim: Color = o.get("trim", Color(0.55, 0.42, 0.22))
+	var pants: Color = o.get("pants", robe.darkened(0.35))
+	var boots: Color = o.get("boots", Color(0.07, 0.06, 0.05))
+	var hair: Color = o.get("hair", Color(0.035, 0.03, 0.028))
+	var sash: Color = o.get("sash", trim.darkened(0.2))
+	var sleeve: float = o.get("sleeve", 0.05)
+	var skirt: bool = o.get("skirt", true)
+	var base := _garment_base(body)
+	var bP: PackedVector3Array = base["P"]
+	var bN: PackedVector3Array = base["N"]
+	var bC: PackedInt32Array = base["cls"]
+	var gP := PackedVector3Array()
+	gP.resize(bP.size())
+	var gC := PackedColorArray()
+	gC.resize(bP.size())
+	# Cross-over collar (交领, right over left): a trim band from the left of
+	# the neck down to the right armpit.
+	var a0 := Vector2(-0.075, 1.52)
+	var a1 := Vector2(0.17, 1.24)
+	var e := (a1 - a0).normalized()
+	var elen := (a1 - a0).length()
+	for i in bP.size():
+		var p := bP[i]
+		var ax := absf(p.x)
+		var cc := robe
+		var o_ := 0.011
+		match bC[i]:
+			1:
+				if p.z > 0.02 and p.y > 1.2:
+					var q := Vector2(p.x, p.y)
+					var along := (q - a0).dot(e)
+					if along > -0.02 and along < elen + 0.02 and absf((q - a0).cross(e)) < 0.026:
+						cc = trim
+				if ax > 0.25:
+					var t := clampf((ax - 0.25) / 0.38, 0.0, 1.0)
+					o_ += sleeve * t * t
+					if ax > 0.6:
+						cc = trim
+				if p.y < 1.06 and p.y > 0.99:
+					cc = sash
+					o_ += 0.008
+			2:
+				# Under a long robe the thighs take the robe's colour, so a knee
+				# pushing through the hem mid-stride does not show as a dark patch.
+				cc = robe if skirt and p.y > 0.42 else pants
+				o_ = 0.014
+			3:
+				cc = boots
+				o_ = 0.01
+			4:
+				cc = hair
+				o_ = 0.009 if p.y < 1.8 else 0.014
+		gC[i] = cc
+		gP[i] = p + bN[i] * o_
 	var st := ArrayMesh.new()
 	var ga := []
 	ga.resize(Mesh.ARRAY_MAX)
 	ga[Mesh.ARRAY_VERTEX] = gP
-	ga[Mesh.ARRAY_NORMAL] = gN
-	ga[Mesh.ARRAY_TEX_UV] = gUV
+	ga[Mesh.ARRAY_NORMAL] = bN
+	ga[Mesh.ARRAY_TEX_UV] = base["UV"]
 	ga[Mesh.ARRAY_COLOR] = gC
-	ga[Mesh.ARRAY_BONES] = gB
-	ga[Mesh.ARRAY_WEIGHTS] = gW
-	ga[Mesh.ARRAY_INDEX] = gI
-	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
+	ga[Mesh.ARRAY_BONES] = base["B"]
+	ga[Mesh.ARRAY_WEIGHTS] = base["W"]
+	ga[Mesh.ARRAY_INDEX] = base["I"]
+	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if int(base["per"]) == 8 else 0
 	st.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ga, [], {}, flags)
 	st.surface_set_material(0, _cloth_mat())
 	_add_skinned(skel, body, st, "Clothes")
 
-	if o.get("skirt", true):
+	if skirt:
 		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, o.get("apron", Color(0, 0, 0, 0))), "RobeHem")
 	if o.get("bun", true):
 		_bun(skel, hair, trim)
