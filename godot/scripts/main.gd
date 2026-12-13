@@ -87,7 +87,7 @@ func _environment() -> void:
 	env.fog_density = 0.0032
 	env.fog_aerial_perspective = 0.55
 	env.fog_sky_affect = 0.15
-	env.volumetric_fog_density = 0.012
+	env.volumetric_fog_density = 0.0065
 	env.volumetric_fog_albedo = Color(1.0, 0.9, 0.8)
 	env.volumetric_fog_anisotropy = 0.62
 	env.volumetric_fog_length = 48.0
