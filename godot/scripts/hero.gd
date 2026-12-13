@@ -1,5 +1,5 @@
 extends CharacterBody3D
-## The player: Quaternius UAL mannequin (CC0) in a robe colour, with a straight sword.
+## The player: a dressed swordsman (see WuxiaBody) with a straight sword.
 
 const WALK := 2.2
 const RUN := 4.8
@@ -27,88 +27,16 @@ func _ready() -> void:
 	col.shape = cap
 	col.position.y = 0.9
 	add_child(col)
-	model = load("res://assets/chars/mann.glb").instantiate()
+	model = WuxiaBody.create({
+		"robe": Color(0.13, 0.2, 0.3), "inner": Color(0.88, 0.86, 0.8),
+		"trim": Color(0.6, 0.47, 0.24), "pants": Color(0.09, 0.1, 0.13),
+		"sash": Color(0.42, 0.12, 0.1), "sleeve": 0.06,
+	})
 	add_child(model)
 	anim = model.find_child("AnimationPlayer", true, false)
 	skel = model.find_child("Skeleton3D", true, false)
-	for a in ["Idle", "Sword_Idle", "Walk", "Jog_Fwd", "Sprint", "Walk_Formal", "Idle_Talking"]:
-		if anim.has_animation(a):
-			anim.get_animation(a).loop_mode = Animation.LOOP_LINEAR
-	_dress()
 	_attach_sword()
 	_play("Sword_Idle")
-
-func _dress() -> void:
-	var robe := StandardMaterial3D.new()
-	robe.albedo_color = Color(0.16, 0.2, 0.27)
-	robe.roughness = 0.88
-	robe.rim_enabled = true
-	robe.rim = 0.25
-	var trim := StandardMaterial3D.new()
-	trim.albedo_color = Color(0.55, 0.42, 0.22)
-	trim.roughness = 0.5
-	trim.metallic = 0.4
-	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		var m: MeshInstance3D = mi
-		m.set_surface_override_material(0, robe)
-		if m.mesh.get_surface_count() > 1:
-			m.set_surface_override_material(1, trim)
-	_robe_parts(robe, trim)
-
-func _robe_parts(robe: Material, trim: Material) -> void:
-	# A simple long-robe skirt, sash and topknot so the figure reads as a swordsman.
-	if skel == null:
-		return
-	if skel.find_bone("pelvis") >= 0:
-		var at := BoneAttachment3D.new()
-		at.bone_name = "pelvis"
-		skel.add_child(at)
-		var skirt := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.17
-		cm.bottom_radius = 0.3
-		cm.height = 0.62
-		cm.radial_segments = 20
-		cm.cap_top = false
-		cm.cap_bottom = false
-		skirt.mesh = cm
-		var sm: StandardMaterial3D = robe.duplicate()
-		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		skirt.material_override = sm
-		at.add_child(skirt)
-		skirt.position = Vector3(0, -0.24, 0.0)
-		var sash := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 0.15
-		tm.outer_radius = 0.2
-		sash.mesh = tm
-		sash.material_override = trim
-		sash.scale = Vector3(1, 0.6, 0.85)
-		at.add_child(sash)
-		sash.position = Vector3(0, 0.1, 0)
-	if skel.find_bone("Head") >= 0:
-		var ah := BoneAttachment3D.new()
-		ah.bone_name = "Head"
-		skel.add_child(ah)
-		var hair := StandardMaterial3D.new()
-		hair.albedo_color = Color(0.04, 0.035, 0.03)
-		hair.roughness = 0.6
-		var knot := MeshInstance3D.new()
-		var sp := SphereMesh.new()
-		sp.radius = 0.06
-		sp.height = 0.1
-		knot.mesh = sp
-		knot.material_override = hair
-		ah.add_child(knot)
-		knot.position = Vector3(0, 0.2, -0.02)
-		var cap := MeshInstance3D.new()
-		var sp2 := SphereMesh.new()
-		sp2.radius = 0.115
-		sp2.height = 0.16
-		cap.mesh = sp2
-		cap.material_override = hair
-		ah.add_child(cap)
-		cap.position = Vector3(0, 0.12, -0.02)
 
 func _attach_sword() -> void:
 	var bone := ""

@@ -7,11 +7,13 @@ var lamp_lights: Array[OmniLight3D] = []
 var rng := RandomNumberGenerator.new()
 var blossom_mat: ShaderMaterial
 var leaf_mat: ShaderMaterial
+var willow_mat: ShaderMaterial
 
 func build() -> void:
 	rng.seed = 2026
 	blossom_mat = _foliage_mat("res://assets/gen/blossom.png", Color(1.0, 0.75, 0.82))
 	leaf_mat = _foliage_mat("res://assets/gen/leaves.png", Color(0.6, 0.8, 0.4))
+	willow_mat = _foliage_mat("res://assets/gen/willow.png", Color(0.7, 0.85, 0.45))
 	_ground()
 	# Houses around the square (front faces +Z in local space).
 	_house(Vector3(4.5, 0, -12.5), 0.0, 12.0, 7.0, 2, "plaster")
@@ -39,8 +41,12 @@ func build() -> void:
 		_tree(p, true)
 	for p in [Vector3(-26, 0, -22), Vector3(-12, 0, -24), Vector3(2, 0, -25), Vector3(16, 0, -24),
 			Vector3(27, 0, -16), Vector3(28, 0, 2), Vector3(-28, 0, -4), Vector3(-27, 0, 16), Vector3(26, 0, 20)]:
-		_tree(p, false)
+		_tree(p, "broad")
+	for p in [Vector3(-8.5, 0, 22.0), Vector3(8.5, 0, 22.5), Vector3(-30, 0, 6), Vector3(31, 0, -6)]:
+		_tree(p, "willow")
 	_scatter_props()
+	_clutter()
+	_townsfolk()
 	_petals()
 	_hills()
 
@@ -303,7 +309,7 @@ func _walls() -> void:
 	add_child(sign2)
 
 # ---------------------------------------------------------------- lights and lanterns
-func _paper_lantern(parent: Node3D, p: Vector3, r: float, red: bool) -> void:
+func _paper_lantern(parent: Node3D, p: Vector3, r: float, red: bool, lit := true) -> void:
 	var b := Kit.Batch.new()
 	var prof := []
 	for i in 9:
@@ -315,6 +321,8 @@ func _paper_lantern(parent: Node3D, p: Vector3, r: float, red: bool) -> void:
 	b.cyl("iron", p + Vector3(0, -0.02, 0), 0.015, 0.3, 4)
 	var mi := b.instance(parent, "Lantern")
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not lit:
+		return
 	var l := OmniLight3D.new()
 	l.position = p + Vector3(0, -r * 1.2, 0)
 	l.light_color = Color(1.0, 0.55, 0.28) if red else Color(1.0, 0.68, 0.38)
@@ -476,43 +484,79 @@ func _foliage_mat(tex: String, backlight: Color) -> ShaderMaterial:
 	sm.set_shader_parameter("backlight", backlight)
 	return sm
 
-func _tree(p: Vector3, blossom: bool) -> void:
+func _tree(p: Vector3, kind) -> void:
+	# kind: true/"blossom" cherry, false/"broad" broadleaf, "willow" weeping willow.
+	if typeof(kind) == TYPE_BOOL:
+		kind = "blossom" if kind else "broad"
 	var b := Kit.Batch.new()
-	var trunk_h := rng.randf_range(2.4, 3.2) if blossom else rng.randf_range(3.5, 5.0)
-	var lean := Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4))
-	var top := p + Vector3(0, trunk_h, 0) + lean
-	_branch(b, p, top, 0.32 if blossom else 0.38, 0.2)
-	var tips := []
-	var n := 6 if blossom else 5
-	for i in n:
-		var a := TAU * i / n + rng.randf_range(-0.3, 0.3)
-		var out := rng.randf_range(1.6, 2.8) * (1.0 if blossom else 0.8)
-		var up := rng.randf_range(0.8, 1.8) if blossom else rng.randf_range(1.5, 3.0)
-		var tip := top + Vector3(cos(a) * out, up, sin(a) * out)
-		_branch(b, top, tip, 0.17, 0.07)
-		tips.append(tip)
-		for k in 2:
-			var a2 := a + rng.randf_range(-0.9, 0.9)
-			var tip2 := tip + Vector3(cos(a2) * rng.randf_range(0.8, 1.6), rng.randf_range(0.2, 1.0), sin(a2) * rng.randf_range(0.8, 1.6))
-			_branch(b, tip, tip2, 0.07, 0.03)
-			tips.append(tip2)
+	var tips: Array = []
+	var trunk_h: float = {"blossom": rng.randf_range(1.6, 2.2), "broad": rng.randf_range(2.6, 3.6), "willow": rng.randf_range(2.4, 3.0)}[kind]
+	var r0: float = {"blossom": 0.3, "broad": 0.36, "willow": 0.34}[kind]
+	var dir := (Vector3.UP + Vector3(rng.randf_range(-0.18, 0.18), 0, rng.randf_range(-0.18, 0.18))).normalized()
+	_grow(b, tips, p, dir, trunk_h, r0, 0, kind)
 	b.instance(self, "Tree")
-	# Foliage cards around the branch tips.
+	var centre := Vector3.ZERO
+	for t in tips:
+		centre += t[0]
+	centre /= max(1, tips.size())
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var crown_r := 0.0
 	for t in tips:
-		var cnt := 6 if blossom else 6
-		for k in cnt:
-			var c: Vector3 = t + Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.5, 0.8), rng.randf_range(-1.0, 1.0))
-			var s := rng.randf_range(1.6, 2.4) * (1.0 if blossom else 1.25)
-			_card(st, c, s)
+		crown_r = maxf(crown_r, (t[0] - centre).length())
+	for t in tips:
+		var tp: Vector3 = t[0]
+		if kind == "willow":
+			for k in 2:
+				var ang := rng.randf_range(0, TAU)
+				var L := rng.randf_range(2.2, 3.6)
+				_strand(st, tp + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), ang, L, rng.randf_range(0.6, 0.9), centre)
+		else:
+			var cnt := 4 if kind == "blossom" else 5
+			for k in cnt:
+				var c: Vector3 = tp + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.25, 0.45), rng.randf_range(-0.5, 0.5))
+				var sz := rng.randf_range(0.9, 1.45) * (1.0 if kind == "blossom" else 1.15)
+				_card(st, c, sz, centre, crown_r)
 	st.generate_tangents()
 	var fm := MeshInstance3D.new()
 	fm.mesh = st.commit()
-	fm.material_override = blossom_mat if blossom else leaf_mat
+	fm.material_override = {"blossom": blossom_mat, "broad": leaf_mat, "willow": willow_mat}[kind]
 	fm.name = "Foliage"
 	add_child(fm)
 	Kit.solid_cyl(self, p, 0.35, 2.5)
+
+func _grow(b: Kit.Batch, tips: Array, a: Vector3, dir: Vector3, length: float, r: float, depth: int, kind: String) -> void:
+	# A gently bending limb made of a few segments, then 2 to 4 children.
+	var segs := 3 if depth < 2 else 2
+	var pos := a
+	var d := dir
+	var rr := r
+	var r_end := r * 0.62
+	for i in segs:
+		var bend := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)) * (0.22 if depth > 0 else 0.1)
+		if kind == "willow" and depth >= 1:
+			bend += Vector3.DOWN * 0.25 * (depth)      # arching limbs
+		d = (d + bend).normalized()
+		var nxt := pos + d * length / segs
+		var r1 := lerpf(r, r_end, float(i + 1) / segs)
+		_branch(b, pos, nxt, rr, r1)
+		if depth >= 2 and i > 0:
+			tips.append([nxt])
+		pos = nxt
+		rr = r1
+	var max_depth := 3 if kind != "willow" else 3
+	if depth >= max_depth:
+		tips.append([pos])
+		return
+	var n := rng.randi_range(2, 3) if depth > 0 else rng.randi_range(3, 4)
+	var spread: float = {"blossom": 0.95, "broad": 0.6, "willow": 0.8}[kind]
+	var base_ang := rng.randf_range(0, TAU)
+	for k in n:
+		var az := base_ang + TAU * k / n + rng.randf_range(-0.4, 0.4)
+		var side := Vector3(cos(az), 0, sin(az))
+		var cd := (d * (1.0 - spread * 0.6) + side * spread + Vector3.UP * (0.25 if kind == "blossom" else 0.45)).normalized()
+		var cl := length * rng.randf_range(0.62, 0.8) * (1.25 if depth == 0 and kind == "blossom" else 1.0)
+		_grow(b, tips, pos, cd, cl, r_end * rng.randf_range(0.75, 0.95), depth + 1, kind)
 
 func _branch(b: Kit.Batch, a: Vector3, c: Vector3, r0: float, r1: float) -> void:
 	var dir := c - a
@@ -525,21 +569,329 @@ func _branch(b: Kit.Batch, a: Vector3, c: Vector3, r0: float, r1: float) -> void
 	b.lathe("bark", Vector3.ZERO, [Vector2(0, -0.05), Vector2(r0, -0.05), Vector2(r0 * 0.9, length * 0.3), Vector2(r1, length + 0.05), Vector2(0, length + 0.05)], 7)
 	b.xf = old
 
-func _card(st: SurfaceTool, c: Vector3, s: float) -> void:
-	# Three crossed quads with random spin.
-	var bs := Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(0, TAU), rng.randf_range(-0.6, 0.6)))
-	for k in 3:
-		var kb := bs * Basis.from_euler([Vector3(0, 0, 0), Vector3(0, PI / 3, 0), Vector3(PI * 0.5, 0, 0)][k])
+func _card(st: SurfaceTool, c: Vector3, s: float, centre: Vector3, crown_r: float) -> void:
+	# Two crossed quads facing roughly outward from the crown; normals bent
+	# outward like a sphere so the crown shades softly. COLOR.r = ambient
+	# occlusion (darker deep inside and underneath), COLOR.g = sway weight.
+	var out := (c - centre)
+	var depth := clampf(out.length() / maxf(crown_r, 0.5), 0.0, 1.0)
+	out = out.normalized() if out.length() > 0.01 else Vector3.UP
+	var occl := clampf(0.35 + 0.55 * depth + 0.15 * out.y, 0.25, 1.0)
+	var bs := Basis.looking_at(-out + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5)), Vector3.UP)
+	bs = bs * Basis(Vector3.FORWARD, rng.randf_range(0, TAU))
+	for k in 2:
+		var kb := bs * Basis(Vector3.UP, PI * 0.5 * k + rng.randf_range(-0.3, 0.3))
 		var u := kb.x * s * 0.5
 		var v := kb.y * s * 0.5
-		var n := (c - (c + Vector3(0, -1.5, 0))).normalized()   # rough sphere normal: up and out
 		var pts := [c - u - v, c + u - v, c + u + v, c - u + v]
 		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
 		for i in [0, 1, 2, 0, 2, 3]:
-			var vn: Vector3 = (pts[i] - c + n * s).normalized()
+			var vn: Vector3 = ((pts[i] - centre).normalized() * 0.75 + kb.z * 0.25).normalized()
 			st.set_normal(vn)
 			st.set_uv(uvs[i])
+			st.set_color(Color(occl, 1.0, 0, 1))
 			st.add_vertex(pts[i])
+
+func _strand(st: SurfaceTool, top: Vector3, ang: float, L: float, w: float, centre: Vector3) -> void:
+	# A hanging willow curtain: a tall quad that sways most at its tip.
+	var side := Vector3(cos(ang), 0, sin(ang)) * w * 0.5
+	var out := (top - centre)
+	out.y = 0
+	out = out.normalized() if out.length() > 0.01 else Vector3.FORWARD
+	var bottom := top + Vector3.DOWN * L + out * 0.35
+	var pts := [top - side, top + side, bottom + side, bottom - side]
+	var uvs := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	var sway := [0.0, 0.0, 1.0, 1.0]
+	for i in [0, 1, 2, 0, 2, 3]:
+		st.set_normal((out + Vector3.UP * 0.3).normalized())
+		st.set_uv(uvs[i])
+		st.set_color(Color(0.8 if i < 2 else 0.6, sway[i] * 3.0, 0, 1))
+		st.add_vertex(pts[i])
+
+# ---------------------------------------------------------------- town life
+var _burlap: StandardMaterial3D
+
+func _burlap_mat() -> StandardMaterial3D:
+	if _burlap:
+		return _burlap
+	_burlap = StandardMaterial3D.new()
+	_burlap.albedo_color = Color(0.52, 0.48, 0.4)
+	_burlap.roughness = 0.95
+	_burlap.normal_enabled = true
+	_burlap.normal_texture = WuxiaBody._fabric_normal()
+	_burlap.normal_scale = 1.2
+	_burlap.uv1_scale = Vector3(4, 4, 4)
+	return _burlap
+
+func _sack(parent: Node3D, p: Vector3, rot: float, s := 1.0) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.3 * s
+	sm.height = 0.5 * s
+	sm.radial_segments = 14
+	sm.rings = 8
+	mi.mesh = sm
+	mi.material_override = _burlap_mat()
+	mi.position = p + Vector3(0, 0.2 * s, 0)
+	mi.rotation = Vector3(rng.randf_range(-0.15, 0.15), rot, rng.randf_range(-0.15, 0.15))
+	mi.scale = Vector3(1.15, 0.72, 0.8)
+	parent.add_child(mi)
+	# tied neck
+	var tie := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.05 * s
+	cm.bottom_radius = 0.09 * s
+	cm.height = 0.14 * s
+	tie.mesh = cm
+	tie.material_override = _burlap_mat()
+	tie.position = Vector3(0, 0.27, 0)
+	mi.add_child(tie)
+
+func _sack_pile(p: Vector3, rot: float, n: int) -> void:
+	var root := Node3D.new()
+	root.position = p
+	root.rotation.y = rot
+	add_child(root)
+	var spots := [Vector3(0, 0, 0), Vector3(0.55, 0, 0.05), Vector3(-0.5, 0, 0.1), Vector3(0.28, 0.4, 0.04), Vector3(-0.24, 0.4, 0.08), Vector3(0.02, 0.78, 0.06)]
+	for i in mini(n, spots.size()):
+		_sack(root, spots[i], rng.randf_range(-0.4, 0.4))
+	Kit.solid(self, p + Vector3(0, 0.4, 0), Vector3(1.5, 0.8, 0.7), rot)
+
+func _cart(p: Vector3, rot: float) -> void:
+	var root := Node3D.new()
+	root.position = p
+	root.rotation.y = rot
+	add_child(root)
+	var b := Kit.Batch.new()
+	b.box("wood_old", Vector3(0, 0.62, 0), Vector3(1.0, 0.06, 1.7))
+	for sx in [-1.0, 1.0]:
+		b.box("wood_old", Vector3(sx * 0.5, 0.78, 0), Vector3(0.05, 0.3, 1.7))
+		b.box("wood", Vector3(sx * 0.36, 0.58, 1.7), Vector3(0.07, 0.07, 2.0), Basis(Vector3.RIGHT, -0.12))
+	b.box("wood_old", Vector3(0, 0.78, -0.85), Vector3(1.0, 0.3, 0.05))
+	b.box("wood", Vector3(0, 0.5, -0.1), Vector3(1.35, 0.06, 0.06))
+	for sx in [-1.0, 1.0]:
+		# Wheels: build upright around Y, then turn onto the axle with the batch transform.
+		b.xf = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(sx * 0.66, 0.5, -0.1))
+		b.lathe("wood", Vector3.ZERO, [Vector2(0.0, -0.04), Vector2(0.44, -0.04), Vector2(0.5, -0.03), Vector2(0.5, 0.03), Vector2(0.44, 0.04), Vector2(0.0, 0.04)], 18)
+		b.xf = Transform3D.IDENTITY
+		for k in 6:
+			b.box("wood_old", Vector3(sx * 0.69, 0.5, -0.1), Vector3(0.04, 0.9, 0.05), Basis(Vector3.RIGHT, PI * k / 6.0))
+	b.instance(root, "Cart")
+	_sack(root, Vector3(0.1, 0.65, 0.2), 0.3)
+	_sack(root, Vector3(-0.15, 0.65, -0.35), 1.2)
+	_sack(root, Vector3(0.0, 0.98, -0.05), 2.0)
+	Kit.solid(self, p + Vector3(0, 0.6, 0), Vector3(1.4, 1.2, 1.9), rot)
+
+func _banner(p: Vector3, rot: float, text: String, cloth: Color) -> void:
+	# A shop sign: a pole with a hanging cloth panel bearing one character.
+	var root := Node3D.new()
+	root.position = p
+	root.rotation.y = rot
+	root.scale = Vector3.ONE * 1.25
+	add_child(root)
+	var b := Kit.Batch.new()
+	b.cyl("wood", Vector3(0, 1.75, 0), 0.06, 3.5, 8)
+	b.box("wood", Vector3(0.45, 3.35, 0), Vector3(0.95, 0.06, 0.06))
+	b.cyl("iron", Vector3(0.45, 3.35, 0), 0.008, 0.02, 4)
+	b.instance(root, "BannerPole")
+	var m := StandardMaterial3D.new()
+	m.albedo_color = cloth
+	m.roughness = 0.9
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.normal_enabled = true
+	m.normal_texture = WuxiaBody._fabric_normal()
+	m.uv1_scale = Vector3(3, 6, 1)
+	var panel := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(0.55, 1.5)
+	pm.orientation = PlaneMesh.FACE_X
+	pm.subdivide_depth = 6
+	panel.mesh = pm
+	panel.material_override = m
+	panel.position = Vector3(0.62, 2.55, 0)
+	panel.rotation.y = PI * 0.5
+	root.add_child(panel)
+	for side in [1.0, -1.0]:
+		var lb := Label3D.new()
+		lb.text = text
+		lb.font = load("res://assets/fonts/MaShanZheng-Regular.ttf")
+		lb.font_size = 140
+		lb.pixel_size = 0.0026
+		lb.modulate = Color(0.95, 0.9, 0.78) if cloth.get_luminance() < 0.4 else Color(0.12, 0.08, 0.06)
+		lb.outline_size = 0
+		lb.position = Vector3(0.62, 2.6, 0.012 * side)
+		lb.rotation.y = 0.0 if side > 0 else PI
+		lb.shaded = true
+		root.add_child(lb)
+	var trim := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.58, 0.05, 0.03)
+	trim.mesh = bm
+	trim.material_override = Kit.mat("gold")
+	trim.position = Vector3(0.62, 3.3, 0)
+	root.add_child(trim)
+
+func _lantern_string(a: Vector3, c: Vector3, n: int) -> void:
+	# A rope sagging between two points with small paper lanterns hung on it.
+	var b := Kit.Batch.new()
+	var prev := a
+	var pts := []
+	for i in 17:
+		var t := float(i) / 16.0
+		var p := a.lerp(c, t) + Vector3.DOWN * 0.55 * (1.0 - pow(2.0 * t - 1.0, 2.0))
+		pts.append(p)
+	for i in 16:
+		_rope(b, pts[i], pts[i + 1])
+	b.instance(self, "Rope")
+	for k in n:
+		var t := (k + 1.0) / (n + 1.0)
+		var p := a.lerp(c, t) + Vector3.DOWN * 0.55 * (1.0 - pow(2.0 * t - 1.0, 2.0))
+		_paper_lantern(self, p, 0.13, k % 2 == 0, k == n / 2)
+
+func _rope(b: Kit.Batch, a: Vector3, c: Vector3) -> void:
+	var d := c - a
+	var y := d.normalized()
+	var x := y.cross(Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT).normalized()
+	var z := x.cross(y)
+	b.box("dark", (a + c) * 0.5, Vector3(0.02, d.length() + 0.01, 0.02), Basis(x, y, z))
+
+func _laundry(a: Vector3, c: Vector3) -> void:
+	var b := Kit.Batch.new()
+	for p in [a, c]:
+		b.cyl("wood_old", p + Vector3(0, 1.1, 0), 0.05, 2.2, 6)
+	_rope(b, a + Vector3(0, 2.1, 0), c + Vector3(0, 2.1, 0))
+	b.instance(self, "LaundryLine")
+	var cols := [Color(0.82, 0.8, 0.74), Color(0.32, 0.42, 0.55), Color(0.7, 0.36, 0.3), Color(0.86, 0.84, 0.78)]
+	for k in 4:
+		var t := (k + 0.6) / 4.6
+		var p := a.lerp(c, t) + Vector3(0, 2.1 - 0.06 - 0.45, 0)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = cols[k]
+		m.roughness = 0.9
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.normal_enabled = true
+		m.normal_texture = WuxiaBody._fabric_normal()
+		var cl := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(rng.randf_range(0.6, 0.9), 0.9)
+		pm.orientation = PlaneMesh.FACE_Z
+		cl.mesh = pm
+		cl.material_override = m
+		cl.position = p
+		cl.look_at_from_position(p, p + (c - a).normalized().cross(Vector3.UP), Vector3.UP)
+		cl.rotate_object_local(Vector3.UP, PI * 0.5)
+		add_child(cl)
+
+func _bamboo_bundle(p: Vector3, rot: float) -> void:
+	var b := Kit.Batch.new()
+	var basis := Basis(Vector3.UP, rot) * Basis(Vector3.RIGHT, -0.22)
+	for i in 9:
+		var o := Vector3(rng.randf_range(-0.18, 0.18), 0, rng.randf_range(-0.08, 0.08))
+		var h := rng.randf_range(2.6, 3.4)
+		var old := b.xf
+		b.xf = Transform3D(basis, p + Vector3(0, 0, 0))
+		b.cyl("bamboo", o + Vector3(0, h * 0.5, 0), rng.randf_range(0.025, 0.04), h, 6)
+		b.xf = old
+	b.instance(self, "Bamboo")
+
+func _ground_petals(c: Vector3, r: float) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := QuadMesh.new()
+	q.size = Vector2(0.06, 0.06)
+	q.orientation = PlaneMesh.FACE_Y
+	mm.mesh = q
+	mm.instance_count = 260
+	for i in mm.instance_count:
+		var a := rng.randf_range(0, TAU)
+		var d := r * sqrt(rng.randf())
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.7, 1.4)), c + Vector3(cos(a) * d, 0.012, sin(a) * d)))
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/gen/petal.png")
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.4
+	m.albedo_color = Color(1.0, 0.86, 0.9)
+	m.roughness = 0.8
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+func _clutter() -> void:
+	_cart(Vector3(-11.5, 0, 9.8), 0.65)
+	_sack_pile(Vector3(-9.3, 0, -7.2), 0.15, 5)
+	_sack_pile(Vector3(10.4, 0, -7.6), -0.2, 4)
+	_sack_pile(Vector3(-12.4, 0, -2.6), 1.5, 3)
+	_banner(Vector3(-2.4, 0, -8.7), 0.0, "酒", Color(0.62, 0.12, 0.1))
+	_banner(Vector3(5.4, 0, -8.7), 0.0, "茶", Color(0.2, 0.3, 0.42))
+	_banner(Vector3(-12.9, 0, 3.0), -PI * 0.5, "药", Color(0.86, 0.82, 0.7))
+	_banner(Vector3(13.9, 0, -1.4), PI * 0.5, "武", Color(0.14, 0.12, 0.1))
+	_lantern_string(Vector3(-3.6, 3.35, -7.2), Vector3(10.6, 3.35, -7.6), 9)
+	_lantern_string(Vector3(-11.6, 3.35, -4.0), Vector3(-3.6, 3.35, -7.2), 5)
+	_laundry(Vector3(6.0, 0, 13.4), Vector3(10.6, 0, 11.6))
+	_bamboo_bundle(Vector3(-13.0, 0, -5.4), PI * 0.5)
+	_bamboo_bundle(Vector3(19.2, 0, 4.2), -PI * 0.5)
+	for t in [Vector3(-19.5, 0, -14.5), Vector3(12.5, 0, -17.5), Vector3(20.0, 0, -11.5),
+			Vector3(-21.0, 0, 9.5), Vector3(19.5, 0, 14.0), Vector3(-1.5, 0, -18.5), Vector3(-6.5, 0, 13.0)]:
+		_ground_petals(t, 3.2)
+	var items := [
+		["ceramic_vase_02", Vector3(-12.7, 0, -0.6), 0.0], ["ceramic_vase_04", Vector3(-12.6, 0, 0.1), 0.4],
+		["ceramic_pot", Vector3(-12.9, 0, -1.2), 1.0], ["antique_ceramic_vase_01", Vector3(13.2, 0, 7.4), 0.2],
+		["Barrel_02", Vector3(12.3, 0, 7.0), 0.7], ["wooden_crate_02", Vector3(-17.6, 0, -8.2), 0.3],
+		["wooden_crate_01", Vector3(-17.0, 0, -7.0), 1.2], ["Barrel_01", Vector3(-18.4, 0, -6.9), 0.0],
+		["wooden_bucket_01", Vector3(3.3, 0, 2.6), 0.0], ["wooden_stool_01", Vector3(5.2, 0, 3.6), 0.6],
+		["wooden_stool_02", Vector3(-7.0, 0, 2.5), 0.2], ["chinese_screen_panels", Vector3(-9.6, 0, -8.6), 0.0],
+		["wicker_basket_01", Vector3(-10.4, 0, -7.0), 0.0], ["wicker_basket_01", Vector3(9.4, 0, -6.6), 1.0],
+		["potted_plant_01", Vector3(-12.8, 0, 1.6), 0.0], ["potted_plant_01", Vector3(13.8, 0, -5.8), 2.0],
+		["chinese_console_table", Vector3(-12.6, 0, 6.0), PI * 0.5],
+		["brass_pot_01", Vector3(-6.0, 0.6, 3.25), 0.0], ["wooden_bowl_01", Vector3(-5.7, 0.6, 3.7), 0.0],
+		["food_pears_asian_01", Vector3(-6.4, 0.93, -7.5), 0.0], ["food_pears_asian_01", Vector3(-5.6, 0.93, -7.6), 1.0],
+		["wooden_bowl_01", Vector3(7.4, 0.93, -6.9), 0.0], ["ceramic_vase_01", Vector3(8.4, 0.93, -7.0), 0.0],
+	]
+	for it in items:
+		_prop(self, it[0], it[1], it[2], 1.0)
+		if it[1].y < 0.1 and not String(it[0]).begins_with("potted"):
+			Kit.solid_cyl(self, it[1], 0.3, 0.9)
+	# Grass and moss along the inside of the town wall.
+	for i in 40:
+		var side := i % 4
+		var pos: Vector3
+		match side:
+			0: pos = Vector3(rng.randf_range(-22, 22), 0, -19.9)
+			1: pos = Vector3(-23.4, 0, rng.randf_range(-19, 18))
+			2: pos = Vector3(23.4, 0, rng.randf_range(-19, 18))
+			_: pos = Vector3([-1, 1][i % 2] * rng.randf_range(6, 22), 0, 18.4)
+		_prop(self, ["grass_medium_01", "grass_medium_02", "fern_02", "moss_01"][i % 4], pos, rng.randf_range(0, TAU), rng.randf_range(0.7, 1.2))
+	# Meadow outside the south gate, leaving the road clear.
+	for i in 90:
+		var pos := Vector3(rng.randf_range(-38, 38), 0, rng.randf_range(20.5, 46))
+		if absf(pos.x) < 3.2:
+			pos.x += signf(pos.x + 0.01) * 3.5
+		_prop(self, ["grass_medium_01", "grass_medium_02", "shrub_01", "grass_medium_01", "fern_02", "shrub_04"][i % 6], pos, rng.randf_range(0, TAU), rng.randf_range(1.0, 1.8))
+
+func _townsfolk() -> void:
+	# [position, facing, animation, outfit]
+	var folk := [
+		[Vector3(-6.4, 0, -8.35), 0.05, "Idle", {"robe": Color(0.42, 0.3, 0.2), "inner": Color(0.8, 0.76, 0.66), "trim": Color(0.3, 0.22, 0.14), "apron": Color(0.7, 0.66, 0.56), "sleeve": 0.02}],
+		[Vector3(7.8, 0, -7.75), -0.1, "Idle_Talking", {"robe": Color(0.32, 0.38, 0.3), "trim": Color(0.5, 0.42, 0.28), "sleeve": 0.03}],
+		[Vector3(3.9, 0, 3.4), -2.2, "Idle_Talking", {"robe": Color(0.55, 0.2, 0.18), "inner": Color(0.9, 0.85, 0.78), "trim": Color(0.75, 0.6, 0.3), "sleeve": 0.08}],
+		[Vector3(4.8, 0, 2.2), -0.9, "Idle", {"robe": Color(0.62, 0.6, 0.55), "trim": Color(0.2, 0.25, 0.3), "pants": Color(0.2, 0.22, 0.26), "skirt": false, "sleeve": 0.01}],
+		[Vector3(-7.4, 0, 4.4), 2.6, "Idle", {"robe": Color(0.24, 0.32, 0.36), "trim": Color(0.6, 0.55, 0.42), "sleeve": 0.07}],
+		[Vector3(3.8, 0, 17.4), PI, "Idle", {"robe": Color(0.2, 0.18, 0.16), "trim": Color(0.55, 0.15, 0.1), "hat": true, "bun": false, "skirt": false}],
+		[Vector3(12.3, 0, -4.4), PI * 0.5, "Sword_Idle", {"robe": Color(0.85, 0.84, 0.8), "trim": Color(0.15, 0.15, 0.18), "sash": Color(0.15, 0.15, 0.18), "skirt": false, "sleeve": 0.0}],
+	]
+	for f in folk:
+		var npc := WuxiaBody.create(f[3])
+		npc.position = f[0]
+		npc.rotation.y = f[1]
+		npc.scale = Vector3.ONE * rng.randf_range(0.93, 1.02)
+		add_child(npc)
+		var ap: AnimationPlayer = npc.find_child("AnimationPlayer", true, false)
+		if ap.has_animation(f[2]):
+			ap.play(f[2])
+			ap.seek(rng.randf_range(0.0, ap.current_animation_length), true)
+		Kit.solid_cyl(self, f[0], 0.3, 1.8)
 
 # ---------------------------------------------------------------- props
 func _prop(parent: Node3D, id: String, pos: Vector3, rot: float, scale: float) -> Node3D:

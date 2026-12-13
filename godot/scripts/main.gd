@@ -83,8 +83,8 @@ func _environment() -> void:
 	env.sdfgi_min_cell_size = 0.15
 	env.sdfgi_energy = 1.0
 	env.sdfgi_read_sky_light = true
-	env.fog_light_color = Color(0.86, 0.72, 0.58)
-	env.fog_density = 0.0045
+	env.fog_light_color = Color(0.74, 0.74, 0.72)
+	env.fog_density = 0.0032
 	env.fog_aerial_perspective = 0.55
 	env.fog_sky_affect = 0.15
 	env.volumetric_fog_density = 0.012
@@ -212,7 +212,15 @@ func _take_shots() -> void:
 		["hero", Vector3(1.0, 0.0, 5.0), 0.3, Vector3(2.0, 1.55, 7.6), Vector3(0.9, 1.1, 5.0)],
 		["street", Vector3(-6.0, 0.0, 0.0), 2.4, Vector3(-3.0, 1.7, 10.0), Vector3(-12, 2.5, -6)],
 		["gate", Vector3(0.0, 0.0, 12.0), 0.0, Vector3(0.0, 4.0, -6.0), Vector3(0, 2.6, 19)],
+		["portrait", Vector3(1.0, 0.0, 5.0), 0.25, Vector3(1.5, 1.55, 7.1), Vector3(1.0, 1.15, 5.0)],
+		["face", Vector3(1.0, 0.0, 5.0), 0.0, Vector3(1.0, 1.66, 5.75), Vector3(1.0, 1.62, 5.0)],
 	]
+	var only := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--views="):
+			only = a.get_slice("=", 1)
+	if only != "":
+		views = views.filter(func(v): return v[0] in only.split(","))
 	await get_tree().process_frame
 	var cam := Camera3D.new()
 	cam.fov = 58.0

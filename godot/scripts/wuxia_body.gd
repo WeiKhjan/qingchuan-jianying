@@ -1,0 +1,343 @@
+class_name WuxiaBody
+## A dressed wuxia figure: the Quaternius Universal Base Characters body (CC0),
+## driven by the Universal Animation Library clips (same rig, CC0), with
+## clothes generated here from the body mesh so they bend with the skeleton.
+##
+## Outfit keys (all optional):
+##   robe, inner, trim, pants, boots, sash: Color
+##   skirt: bool (long robe hem), sleeve: float (extra sleeve flare in metres)
+##   hair: Color, bun: bool, hat: bool (wide bamboo hat), apron: Color
+
+const BODY := "res://assets/chars/ubc/Superhero_Male_FullBody.gltf"
+const ANIMS := "res://assets/chars/mann.glb"
+
+static var _lib: AnimationLibrary
+static var _noise_nrm: Texture2D
+
+static func create(outfit: Dictionary = {}) -> Node3D:
+	var root: Node3D = load(BODY).instantiate()
+	var skel: Skeleton3D = root.find_child("Skeleton3D", true, false)
+	var body: MeshInstance3D = root.find_child("SuperHero_Male", true, false)
+	var ap := AnimationPlayer.new()
+	ap.name = "AnimationPlayer"
+	root.add_child(ap)
+	ap.root_node = NodePath("..")
+	ap.add_animation_library("", _library())
+	_dress(skel, body, outfit)
+	return root
+
+static func _library() -> AnimationLibrary:
+	if _lib:
+		return _lib
+	_lib = AnimationLibrary.new()
+	var src: Node = load(ANIMS).instantiate()
+	var sap: AnimationPlayer = src.find_child("AnimationPlayer", true, false)
+	# The base body's hips sit a little higher than the mannequin's.
+	var k := 0.9491 / 0.9167
+	for n in sap.get_animation_list():
+		var a: Animation = sap.get_animation(n).duplicate(true)
+		for t in a.get_track_count():
+			if a.track_get_type(t) == Animation.TYPE_POSITION_3D:
+				for i in a.track_get_key_count(t):
+					a.track_set_key_value(t, i, a.track_get_key_value(t, i) * k)
+		if n in ["Idle", "Sword_Idle", "Walk", "Jog_Fwd", "Sprint", "Walk_Formal", "Idle_Talking"]:
+			a.loop_mode = Animation.LOOP_LINEAR
+		_lib.add_animation(n, a)
+	src.free()
+	return _lib
+
+static func _fabric_normal() -> Texture2D:
+	if _noise_nrm:
+		return _noise_nrm
+	var n := FastNoiseLite.new()
+	n.frequency = 0.09
+	n.fractal_octaves = 3
+	var t := NoiseTexture2D.new()
+	t.width = 256
+	t.height = 256
+	t.seamless = true
+	t.as_normal_map = true
+	t.bump_strength = 3.0
+	t.noise = n
+	_noise_nrm = t
+	return t
+
+static func _cloth_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.86
+	m.normal_enabled = true
+	m.normal_texture = _fabric_normal()
+	m.normal_scale = 0.5
+	m.uv1_scale = Vector3(6, 6, 6)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.rim_enabled = true
+	m.rim = 0.18
+	m.rim_tint = 0.6
+	return m
+
+static func _bind_index(skin: Skin, skel: Skeleton3D, bone: String) -> int:
+	var bi := skel.find_bone(bone)
+	for i in skin.get_bind_count():
+		if skin.get_bind_name(i) == bone or skin.get_bind_bone(i) == bi:
+			return i
+	return 0
+
+static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> void:
+	var robe: Color = o.get("robe", Color(0.16, 0.22, 0.3))
+	var inner: Color = o.get("inner", Color(0.86, 0.83, 0.76))
+	var trim: Color = o.get("trim", Color(0.55, 0.42, 0.22))
+	var pants: Color = o.get("pants", robe.darkened(0.35))
+	var boots: Color = o.get("boots", Color(0.07, 0.06, 0.05))
+	var hair: Color = o.get("hair", Color(0.035, 0.03, 0.028))
+	var sleeve: float = o.get("sleeve", 0.05)
+	var arrays := body.mesh.surface_get_arrays(0)
+	var P: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var N: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var UV: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var B = arrays[Mesh.ARRAY_BONES]
+	var W = arrays[Mesh.ARRAY_WEIGHTS]
+	var I: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var per: int = (B.size() / P.size()) if P.size() > 0 else 4
+
+	# Classify every body vertex: 0 bare skin, 1 upper garment, 2 trousers, 3 boots, 4 hair.
+	var cls := PackedInt32Array()
+	cls.resize(P.size())
+	var col := PackedColorArray()
+	col.resize(P.size())
+	var off := PackedFloat32Array()
+	off.resize(P.size())
+	for i in P.size():
+		var p := P[i]
+		var ax := absf(p.x)
+		var c := 0
+		if p.y > 1.715 or (p.y > 1.61 and p.z < -0.01 and ax < 0.11):
+			# Scalp and back of the head; keep the face, ears and neck front bare.
+			if not (p.z > 0.045 and p.y < 1.775) and not (ax > 0.07 and p.y < 1.70 and p.z > -0.04):
+				c = 4
+		elif ax > 0.675 and p.y > 1.2:
+			c = 0                                           # hands
+		elif p.y > 0.98 and (p.y < 1.5 or (p.y < 1.62 and ax > 0.075) or (p.y < 1.56 and p.z < -0.03)):
+			c = 1
+			if p.y > 1.53 and ax < 0.05 and p.z > 0.0:
+				c = 0                                       # throat
+		elif p.y <= 0.98 and p.y > 0.11:
+			c = 2
+		elif p.y <= 0.11:
+			c = 3
+		if c == 2 and p.y < 0.34:
+			c = 3
+		cls[i] = c
+		var cc := robe
+		var o_ := 0.011
+		match c:
+			1:
+				# Cross-over collar (交领, right over left): a trim band from the
+				# left of the neck down to the right armpit, inner robe in the V.
+				if p.z > 0.02 and p.y > 1.2:
+					var a0 := Vector2(-0.075, 1.52)
+					var a1 := Vector2(0.17, 1.24)
+					var q := Vector2(p.x, p.y)
+					var e := (a1 - a0).normalized()
+					var along := (q - a0).dot(e)
+					var dist := (q - a0).cross(e)               # >0 above-right of the edge
+					if along > -0.02 and along < (a1 - a0).length() + 0.02:
+						if absf(dist) < 0.026:
+							cc = trim
+				if ax > 0.25:
+					var t := clampf((ax - 0.25) / 0.38, 0.0, 1.0)
+					o_ += sleeve * t * t
+					if ax > 0.6:
+						cc = trim
+				if p.y < 1.06 and p.y > 0.99:
+					cc = o.get("sash", trim.darkened(0.2))
+					o_ += 0.008
+			2:
+				cc = pants
+				o_ = 0.014
+			3:
+				cc = boots
+				o_ = 0.01
+			4:
+				cc = hair
+				o_ = 0.009 if p.y < 1.8 else 0.014
+		col[i] = cc
+		off[i] = o_
+
+	var gP := PackedVector3Array()
+	var gN := PackedVector3Array()
+	var gUV := PackedVector2Array()
+	var gC := PackedColorArray()
+	var gB := PackedInt32Array()
+	var gW := PackedFloat32Array()
+	var gI := PackedInt32Array()
+	var remap := {}
+	for t in range(0, I.size(), 3):
+		var a := I[t]
+		var b := I[t + 1]
+		var c3 := I[t + 2]
+		var ca := cls[a]
+		if ca == 0 or cls[b] == 0 or cls[c3] == 0:
+			continue
+		for v in [a, b, c3]:
+			if not remap.has(v):
+				remap[v] = gP.size()
+				gP.append(P[v] + N[v] * off[v])
+				gN.append(N[v])
+				gUV.append(UV[v])
+				gC.append(col[v])
+				for k in per:
+					gB.append(B[v * per + k])
+					gW.append(W[v * per + k])
+			gI.append(remap[v])
+
+	var st := ArrayMesh.new()
+	var ga := []
+	ga.resize(Mesh.ARRAY_MAX)
+	ga[Mesh.ARRAY_VERTEX] = gP
+	ga[Mesh.ARRAY_NORMAL] = gN
+	ga[Mesh.ARRAY_TEX_UV] = gUV
+	ga[Mesh.ARRAY_COLOR] = gC
+	ga[Mesh.ARRAY_BONES] = gB
+	ga[Mesh.ARRAY_WEIGHTS] = gW
+	ga[Mesh.ARRAY_INDEX] = gI
+	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
+	st.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ga, [], {}, flags)
+	st.surface_set_material(0, _cloth_mat())
+	_add_skinned(skel, body, st, "Clothes")
+
+	if o.get("skirt", true):
+		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, o.get("apron", Color(0, 0, 0, 0))), "RobeHem")
+	if o.get("bun", true):
+		_bun(skel, hair, trim)
+	if o.get("hat", false):
+		_hat(skel)
+
+static func _add_skinned(skel: Skeleton3D, body: MeshInstance3D, mesh: Mesh, nm: String) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	mi.mesh = mesh
+	skel.add_child(mi)
+	mi.skin = body.skin
+	mi.skeleton = mi.get_path_to(skel)
+	mi.transform = body.transform
+
+## The long hem of the robe below the sash, split at the front, weighted to the
+## pelvis at the top and to each thigh lower down so it swings with the legs.
+static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron: Color) -> ArrayMesh:
+	var bp := _bind_index(skin, skel, "pelvis")
+	var bl := _bind_index(skin, skel, "thigh_l")
+	var br := _bind_index(skin, skel, "thigh_r")
+	var cl := _bind_index(skin, skel, "calf_l")
+	var cr := _bind_index(skin, skel, "calf_r")
+	var segs := 28
+	# Row heights; the pair at 0.9 and 0.905 gives the hem trim a sharp edge.
+	var ts := [0.0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.82, 0.9, 0.905, 1.0]
+	var rows := ts.size()
+	var y0 := 1.02
+	var y1 := 0.36
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var verts := []
+	for r in rows:
+		var t: float = ts[r]
+		var y := lerpf(y0, y1, t)
+		var rx := lerpf(0.175, 0.29, pow(t, 0.8))
+		var rz := lerpf(0.13, 0.22, pow(t, 0.8))
+		var row := []
+		for s in segs + 1:
+			# Leave a small gap at the front centre so the hem parts when walking.
+			var gap := 0.18 * t
+			var a := lerpf(-PI + gap * 0.5, PI - gap * 0.5, float(s) / segs) + PI * 0.5
+			var x := cos(a) * rx
+			var z := sin(a) * rz - 0.03
+			var p := Vector3(x, y, z)
+			var side := clampf(x / 0.12, -1.0, 1.0)
+			var wl := clampf(0.5 + 0.5 * side, 0.0, 1.0)
+			var leg := smoothstep(0.0, 0.55, t)
+			var low := smoothstep(0.55, 1.0, t) * 0.5
+			var c := robe
+			if r >= rows - 2:
+				c = trim
+			if apron.a > 0.0 and z > 0.05 and absf(x) < 0.16 and r < rows - 3:
+				c = apron
+			row.append([p, Vector3(cos(a), 0.15, sin(a)).normalized(), Vector2(float(s) / segs * 3.0, t * 2.0), c,
+				PackedInt32Array([bp, bl, br, cl if x > 0.0 else cr]),
+				PackedFloat32Array([1.0 - leg, leg * wl * (1.0 - low), leg * (1.0 - wl) * (1.0 - low), leg * low])])
+		verts.append(row)
+	for r in rows - 1:
+		for s in segs:
+			var q := [verts[r][s], verts[r][s + 1], verts[r + 1][s + 1], verts[r + 1][s]]
+			for idx in [0, 2, 1, 0, 3, 2]:
+				var v = q[idx]
+				st.set_normal(v[1])
+				st.set_uv(v[2])
+				st.set_color(v[3])
+				st.set_bones(v[4])
+				st.set_weights(v[5])
+				st.add_vertex(v[0])
+	var m := st.commit()
+	m.surface_set_material(0, _cloth_mat())
+	return m
+
+static func _bun(skel: Skeleton3D, hair: Color, trim: Color) -> void:
+	var at := BoneAttachment3D.new()
+	at.bone_name = "Head"
+	skel.add_child(at)
+	var hm := StandardMaterial3D.new()
+	hm.albedo_color = hair
+	hm.roughness = 0.45
+	hm.normal_enabled = true
+	hm.normal_texture = _fabric_normal()
+	hm.uv1_scale = Vector3(3, 8, 1)
+	var bun := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 0.052
+	sp.height = 0.085
+	bun.mesh = sp
+	bun.material_override = hm
+	at.add_child(bun)
+	bun.position = Vector3(0, 0.205, -0.035)
+	var pin := MeshInstance3D.new()
+	var cy := CylinderMesh.new()
+	cy.top_radius = 0.004
+	cy.bottom_radius = 0.004
+	cy.height = 0.16
+	pin.mesh = cy
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = trim.lightened(0.2)
+	gm.metallic = 0.8
+	gm.roughness = 0.3
+	pin.material_override = gm
+	at.add_child(pin)
+	pin.position = Vector3(0, 0.215, -0.035)
+	pin.rotation = Vector3(0, 0, PI * 0.5)
+	var band := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.035
+	tm.outer_radius = 0.047
+	band.mesh = tm
+	band.material_override = gm
+	at.add_child(band)
+	band.position = Vector3(0, 0.18, -0.035)
+
+static func _hat(skel: Skeleton3D) -> void:
+	var at := BoneAttachment3D.new()
+	at.bone_name = "Head"
+	skel.add_child(at)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.62, 0.5, 0.3)
+	m.roughness = 0.9
+	m.normal_enabled = true
+	m.normal_texture = _fabric_normal()
+	m.uv1_scale = Vector3(14, 2, 1)
+	var hat := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.01
+	cm.bottom_radius = 0.3
+	cm.height = 0.13
+	cm.radial_segments = 24
+	hat.mesh = cm
+	hat.material_override = m
+	at.add_child(hat)
+	hat.position = Vector3(0, 0.25, -0.01)
