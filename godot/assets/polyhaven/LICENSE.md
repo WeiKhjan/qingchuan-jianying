@@ -1,0 +1,65 @@
+# Poly Haven assets
+
+All files in this folder come from Poly Haven (https://polyhaven.com) and are
+CC0 1.0 public domain (https://polyhaven.com/license). No attribution required;
+credited here anyway.
+
+- Barrel_01: https://polyhaven.com/a/Barrel_01
+- Barrel_02: https://polyhaven.com/a/Barrel_02
+- Lantern_01: https://polyhaven.com/a/Lantern_01
+- WoodenTable_01: https://polyhaven.com/a/WoodenTable_01
+- aerial_grass_rock: https://polyhaven.com/a/aerial_grass_rock
+- antique_ceramic_vase_01: https://polyhaven.com/a/antique_ceramic_vase_01
+- antique_katana_01: https://polyhaven.com/a/antique_katana_01
+- beam_wall_01: https://polyhaven.com/a/beam_wall_01
+- beige_wall_001: https://polyhaven.com/a/beige_wall_001
+- black_painted_planks: https://polyhaven.com/a/black_painted_planks
+- boulder_01: https://polyhaven.com/a/boulder_01
+- brown_mud_leaves_01: https://polyhaven.com/a/brown_mud_leaves_01
+- castle_wall_slates: https://polyhaven.com/a/castle_wall_slates
+- ceramic_roof_01: https://polyhaven.com/a/ceramic_roof_01
+- ceramic_vase_01: https://polyhaven.com/a/ceramic_vase_01
+- ceramic_vase_02: https://polyhaven.com/a/ceramic_vase_02
+- ceramic_vase_03: https://polyhaven.com/a/ceramic_vase_03
+- ceramic_vase_04: https://polyhaven.com/a/ceramic_vase_04
+- clay_plaster: https://polyhaven.com/a/clay_plaster
+- clay_roof_tiles_02: https://polyhaven.com/a/clay_roof_tiles_02
+- cobblestone_floor_04: https://polyhaven.com/a/cobblestone_floor_04
+- cobblestone_floor_08: https://polyhaven.com/a/cobblestone_floor_08
+- cobblestone_large_01: https://polyhaven.com/a/cobblestone_large_01
+- cobblestone_square: https://polyhaven.com/a/cobblestone_square
+- damaged_plaster: https://polyhaven.com/a/damaged_plaster
+- dark_planks: https://polyhaven.com/a/dark_planks
+- dark_wood: https://polyhaven.com/a/dark_wood
+- forest_ground_04: https://polyhaven.com/a/forest_ground_04
+- forrest_ground_01: https://polyhaven.com/a/forrest_ground_01
+- golden_bay: https://polyhaven.com/a/golden_bay
+- granite_tile_04: https://polyhaven.com/a/granite_tile_04
+- grey_plaster_02: https://polyhaven.com/a/grey_plaster_02
+- grey_roof_tiles: https://polyhaven.com/a/grey_roof_tiles
+- grey_roof_tiles_02: https://polyhaven.com/a/grey_roof_tiles_02
+- japanese_zelkova_bark: https://polyhaven.com/a/japanese_zelkova_bark
+- kiara_1_dawn: https://polyhaven.com/a/kiara_1_dawn
+- kloofendal_43d_clear_puresky: https://polyhaven.com/a/kloofendal_43d_clear_puresky
+- medieval_blocks_02: https://polyhaven.com/a/medieval_blocks_02
+- potted_plant_01: https://polyhaven.com/a/potted_plant_01
+- rock_moss_set_01: https://polyhaven.com/a/rock_moss_set_01
+- rock_moss_set_02: https://polyhaven.com/a/rock_moss_set_02
+- rock_wall_08: https://polyhaven.com/a/rock_wall_08
+- rocky_terrain_02: https://polyhaven.com/a/rocky_terrain_02
+- roof_tiles_14: https://polyhaven.com/a/roof_tiles_14
+- rough_wood: https://polyhaven.com/a/rough_wood
+- sakura_bark: https://polyhaven.com/a/sakura_bark
+- spruit_sunrise: https://polyhaven.com/a/spruit_sunrise
+- stone_wall: https://polyhaven.com/a/stone_wall
+- stone_wall_04: https://polyhaven.com/a/stone_wall_04
+- venice_sunset: https://polyhaven.com/a/venice_sunset
+- weathered_brown_planks: https://polyhaven.com/a/weathered_brown_planks
+- wicker_basket_01: https://polyhaven.com/a/wicker_basket_01
+- wooden_bowl_01: https://polyhaven.com/a/wooden_bowl_01
+- wooden_bucket_01: https://polyhaven.com/a/wooden_bucket_01
+- wooden_bucket_02: https://polyhaven.com/a/wooden_bucket_02
+- wooden_crate_01: https://polyhaven.com/a/wooden_crate_01
+- wooden_crate_02: https://polyhaven.com/a/wooden_crate_02
+- wooden_stool_01: https://polyhaven.com/a/wooden_stool_01
+- wooden_stool_02: https://polyhaven.com/a/wooden_stool_02
