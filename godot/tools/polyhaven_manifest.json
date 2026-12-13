@@ -1,0 +1,252 @@
+{
+ "textures": [
+  {
+   "id": "cobblestone_large_01",
+   "res": "1k"
+  },
+  {
+   "id": "cobblestone_square",
+   "res": "1k"
+  },
+  {
+   "id": "granite_tile_04",
+   "res": "1k"
+  },
+  {
+   "id": "cobblestone_floor_08",
+   "res": "1k"
+  },
+  {
+   "id": "cobblestone_floor_04",
+   "res": "1k"
+  },
+  {
+   "id": "beige_wall_001",
+   "res": "1k"
+  },
+  {
+   "id": "clay_plaster",
+   "res": "1k"
+  },
+  {
+   "id": "grey_plaster_02",
+   "res": "1k"
+  },
+  {
+   "id": "damaged_plaster",
+   "res": "1k"
+  },
+  {
+   "id": "dark_wood",
+   "res": "1k"
+  },
+  {
+   "id": "weathered_brown_planks",
+   "res": "1k"
+  },
+  {
+   "id": "dark_planks",
+   "res": "1k"
+  },
+  {
+   "id": "beam_wall_01",
+   "res": "1k"
+  },
+  {
+   "id": "black_painted_planks",
+   "res": "1k"
+  },
+  {
+   "id": "rough_wood",
+   "res": "1k"
+  },
+  {
+   "id": "grey_roof_tiles",
+   "res": "1k"
+  },
+  {
+   "id": "grey_roof_tiles_02",
+   "res": "1k"
+  },
+  {
+   "id": "roof_tiles_14",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_roof_01",
+   "res": "1k"
+  },
+  {
+   "id": "clay_roof_tiles_02",
+   "res": "1k"
+  },
+  {
+   "id": "sakura_bark",
+   "res": "1k"
+  },
+  {
+   "id": "japanese_zelkova_bark",
+   "res": "1k"
+  },
+  {
+   "id": "stone_wall",
+   "res": "1k"
+  },
+  {
+   "id": "stone_wall_04",
+   "res": "1k"
+  },
+  {
+   "id": "medieval_blocks_02",
+   "res": "1k"
+  },
+  {
+   "id": "castle_wall_slates",
+   "res": "1k"
+  },
+  {
+   "id": "rock_wall_08",
+   "res": "1k"
+  },
+  {
+   "id": "forest_ground_04",
+   "res": "1k"
+  },
+  {
+   "id": "brown_mud_leaves_01",
+   "res": "1k"
+  },
+  {
+   "id": "forrest_ground_01",
+   "res": "1k"
+  },
+  {
+   "id": "aerial_grass_rock",
+   "res": "1k"
+  },
+  {
+   "id": "rocky_terrain_02",
+   "res": "1k"
+  }
+ ],
+ "models": [
+  {
+   "id": "Barrel_01",
+   "res": "1k"
+  },
+  {
+   "id": "Barrel_02",
+   "res": "1k"
+  },
+  {
+   "id": "Lantern_01",
+   "res": "1k"
+  },
+  {
+   "id": "antique_ceramic_vase_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_crate_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_crate_02",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_bucket_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_bucket_02",
+   "res": "1k"
+  },
+  {
+   "id": "wicker_basket_01",
+   "res": "1k"
+  },
+  {
+   "id": "WoodenTable_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_stool_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_stool_02",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_vase_01",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_vase_02",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_vase_03",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_vase_04",
+   "res": "1k"
+  },
+  {
+   "id": "rock_moss_set_01",
+   "res": "1k"
+  },
+  {
+   "id": "rock_moss_set_02",
+   "res": "1k"
+  },
+  {
+   "id": "boulder_01",
+   "res": "1k"
+  },
+  {
+   "id": "potted_plant_01",
+   "res": "1k"
+  },
+  {
+   "id": "antique_katana_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_bowl_01",
+   "res": "1k"
+  },
+  {
+   "id": "clay_pot_01",
+   "res": "1k"
+  },
+  {
+   "id": "japanese_stone_lantern",
+   "res": "1k"
+  }
+ ],
+ "hdris": [
+  {
+   "id": "kiara_1_dawn",
+   "res": "2k"
+  },
+  {
+   "id": "spruit_sunrise",
+   "res": "2k"
+  },
+  {
+   "id": "kloofendal_43d_clear_puresky",
+   "res": "2k"
+  },
+  {
+   "id": "venice_sunset",
+   "res": "2k"
+  },
+  {
+   "id": "golden_bay",
+   "res": "2k"
+  }
+ ]
+}
