@@ -11,8 +11,21 @@ jobs:
       deployments: write
     steps:
       - uses: actions/checkout@v4
+      # Deploy to the Pages project's own production branch, so the live
+      # domain gets the build (a different branch name only makes a preview).
+      - name: Find the production branch
+        id: pb
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          PB=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/qingchuan-jianying" \
+            | jq -r '.result.production_branch // empty')
+          echo "Production branch: ${PB:-main}"
+          echo "branch=${PB:-main}" >> "$GITHUB_OUTPUT"
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy www --project-name=qingchuan-jianying --branch=main --commit-dirty=true
+          command: pages deploy www --project-name=qingchuan-jianying --branch=${{ steps.pb.outputs.branch }} --commit-dirty=true
