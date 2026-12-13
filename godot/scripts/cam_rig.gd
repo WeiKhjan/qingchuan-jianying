@@ -8,6 +8,7 @@ var dist := 4.6
 var arm: SpringArm3D
 var cam: Camera3D
 var dragging := false
+var trauma := 0.0        # screen shake, fades by itself
 
 func _ready() -> void:
 	arm = SpringArm3D.new()
@@ -23,6 +24,9 @@ func _ready() -> void:
 	cam.far = 400.0
 	arm.add_child(cam)
 	cam.current = true
+
+func shake(a: float) -> void:
+	trauma = minf(1.0, trauma + a)
 
 func look(delta: Vector2) -> void:
 	yaw -= delta.x * 0.0055
@@ -47,4 +51,11 @@ func _process(dt: float) -> void:
 		var tp := target.global_position + Vector3(0, 1.45, 0)
 		global_position = global_position.lerp(tp, 1.0 - exp(-10.0 * dt))
 	rotation = Vector3(pitch, yaw, 0)
+	trauma = maxf(0.0, trauma - dt * 2.2)
+	var k := trauma * trauma * 0.22
+	cam.h_offset = randf_range(-k, k)
+	cam.v_offset = randf_range(-k, k)
+	# A phone held upright needs a wider view to see the same fight.
+	var vs := get_viewport().get_visible_rect().size
+	cam.fov = lerpf(cam.fov, 58.0 if vs.x >= vs.y else 82.0, 1.0 - exp(-6.0 * dt))
 	arm.spring_length = lerpf(arm.spring_length, dist, 1.0 - exp(-6.0 * dt))

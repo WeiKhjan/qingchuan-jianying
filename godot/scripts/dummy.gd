@@ -8,6 +8,7 @@ var _mend := 0.0
 
 func _ready() -> void:
 	team = "foe"
+	add_to_group("dummies")
 	max_hp = 400
 	hp = max_hp
 	hit_radius = 0.4

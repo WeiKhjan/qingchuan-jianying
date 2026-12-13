@@ -31,6 +31,38 @@ const MATS := {
 	"bamboo": ["", 1.0, Color(0.56, 0.58, 0.3), 0.55],
 	"dark": ["", 1.0, Color(0.05, 0.045, 0.04), 0.9],
 	"steel": ["", 1.0, Color(0.75, 0.76, 0.78), 0.22],
+	# The wild areas: tinted earth, water, rock and plants.
+	"g_bamboo": ["forrest_ground_01", 3.0, Color(0.5, 0.7, 0.36), -1.0],
+	"g_mountain": ["forrest_ground_01", 3.0, Color(0.62, 0.68, 0.52), -1.0],
+	"g_marsh": ["forrest_ground_01", 3.0, Color(0.32, 0.37, 0.27), -1.0],
+	"g_valley": ["forrest_ground_01", 3.0, Color(0.46, 0.44, 0.5), -1.0],
+	"g_dock": ["forrest_ground_01", 3.0, Color(0.56, 0.68, 0.42), -1.0],
+	"g_temple": ["forrest_ground_01", 3.0, Color(0.62, 0.66, 0.5), -1.0],
+	"g_firefly": ["forrest_ground_01", 3.0, Color(0.22, 0.34, 0.27), -1.0],
+	"dirt": ["forrest_ground_01", 2.2, Color(0.95, 0.82, 0.6), -1.0],
+	"dirt_dark": ["forrest_ground_01", 2.2, Color(0.42, 0.42, 0.36), -1.0],
+	"rock": ["stone_wall", 2.0, Color(0.62, 0.62, 0.64), -1.0],
+	"rock_dark": ["stone_wall", 2.0, Color(0.32, 0.32, 0.36), -1.0],
+	"stele": ["stone_wall", 2.4, Color(0.6, 0.58, 0.68), -1.0],
+	"water": ["", 1.0, Color(0.08, 0.2, 0.25), 0.04],
+	"water_dark": ["", 1.0, Color(0.05, 0.1, 0.12), 0.04],
+	"pine": ["", 1.0, Color(0.1, 0.24, 0.15), 0.9],
+	"teal": ["", 1.0, Color(0.1, 0.27, 0.25), 0.9],
+	"autumn": ["", 1.0, Color(0.75, 0.33, 0.14), 0.9],
+	"deadwood": ["", 1.0, Color(0.2, 0.17, 0.19), 0.95],
+	"bamboo_g": ["", 1.0, Color(0.36, 0.55, 0.25), 0.5],
+	"reed": ["", 1.0, Color(0.62, 0.6, 0.36), 0.9],
+	"tent": ["", 1.0, Color(0.52, 0.4, 0.27), 0.95],
+	"flag_red": ["", 1.0, Color(0.68, 0.16, 0.13), 0.95],
+	"flag_blue": ["", 1.0, Color(0.14, 0.31, 0.48), 0.95],
+	"bronze": ["", 1.0, Color(0.72, 0.54, 0.23), 0.4],
+	"statue": ["stone_wall", 2.0, Color(0.8, 0.79, 0.76), -1.0],
+	"glow_fire": ["", 1.0, Color(1.0, 0.5, 0.16), 1.0],
+	"glow_purple": ["", 1.0, Color(0.75, 0.3, 1.0), 1.0],
+	"glow_blue": ["", 1.0, Color(0.62, 0.95, 1.0), 1.0],
+	"glow_warm": ["", 1.0, Color(1.0, 0.72, 0.38), 1.0],
+	"glow_cyan": ["", 1.0, Color(0.5, 0.9, 1.0), 1.0],
+	"glow_green": ["", 1.0, Color(0.62, 1.0, 0.75), 1.0],
 }
 
 static var _cache := {}
@@ -76,7 +108,16 @@ static func mat(key: String) -> Material:
 			m.emission_energy_multiplier = 1.35
 			m.backlight_enabled = true
 			m.backlight = Color(1, 0.6, 0.3)
-		"cloth", "cloth_yellow", "cloth_blue":
+		"bronze":
+			m.metallic = 0.8
+		"water", "water_dark":
+			m.metallic = 0.25
+			m.metallic_specular = 0.8
+		"glow_fire", "glow_purple", "glow_blue", "glow_warm", "glow_cyan", "glow_green":
+			m.emission_enabled = true
+			m.emission = d[2]
+			m.emission_energy_multiplier = 2.6
+		"cloth", "cloth_yellow", "cloth_blue", "tent", "flag_red", "flag_blue", "reed":
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 			m.backlight_enabled = true
 			m.backlight = d[2] * 0.5

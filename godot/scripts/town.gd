@@ -13,8 +13,23 @@ var willow_mat: ShaderMaterial
 func build() -> void:
 	area_id = "town"
 	display_name = "青川镇"
+	subtitle = "南来北往，江湖人歇脚之地"
 	spawn = Vector3(0.5, 0.1, 9.0)
 	spawn_yaw = PI
+	# The town is walled; the four roads to the rest of the world start outside the south gate.
+	centre = Vector3(0, 0, 25)
+	bounds = Rect2(-31, -21.5, 62, 61.5)
+	mood = {"mode": "gong", "root": 293.7}
+	exits = [
+		{"pos": Vector3(21, 0, 27), "to": "bamboo", "label": "竹海 →"},
+		{"pos": Vector3(-21, 0, 27), "to": "marsh", "label": "← 黑水泽"},
+		{"pos": Vector3(-8, 0, 37), "to": "mountain", "label": "武当山"},
+		{"pos": Vector3(8, 0, 37), "to": "valley", "label": "断碑谷",
+			"cond": func(): return Game.clue_n() >= 2,
+			"msg": func(): return "谷口剑气森然。你需要至少两条线索才能破开封印（已有 %d/3）" % Game.clue_n()},
+	]
+	trig_defs = [{"pos": Vector3(0, 0, 25), "r": 4.0, "key": "shen",
+		"cond": func(): return Game.ev_n() >= 2 and not Game.flag("shen")}]
 	rng.seed = 2026
 	blossom_mat = _foliage_mat("res://assets/gen/blossom.png", Color(1.0, 0.75, 0.82))
 	leaf_mat = _foliage_mat("res://assets/gen/leaves.png", Color(0.6, 0.8, 0.4))
@@ -61,6 +76,11 @@ func _ground() -> void:
 	# Paved square, plus earth beyond it.
 	_plane(b, "floor", Rect2(-21, -17, 42, 33), 0.02)
 	_plane(b, "ground", Rect2(-80, -80, 160, 160), 0.0)
+	# Dirt roads from the gate to the four ways out.
+	for r in [[Vector3(0, 0, 19), Vector3(0, 0, 27), 4.0], [Vector3(0, 0, 26), Vector3(21, 0, 27), 3.2], [Vector3(0, 0, 26), Vector3(-21, 0, 27), 3.2],
+			[Vector3(0, 0, 27), Vector3(-8, 0, 37), 3.0], [Vector3(0, 0, 27), Vector3(8, 0, 37), 3.0]]:
+		var dv: Vector3 = r[1] - r[0]
+		b.box("dirt", (r[0] + r[1]) * 0.5 + Vector3(0, 0.02, 0), Vector3(dv.length() + 1.5, 0.04, r[2]), Basis(Vector3.UP, atan2(-dv.z, dv.x)))
 	# Kerb stones around the paving.
 	for e in [[Vector3(0, 0.08, 16.1), Vector3(42.4, 0.16, 0.35)], [Vector3(-21.1, 0.08, -0.5), Vector3(0.35, 0.16, 33.2)],
 			[Vector3(21.1, 0.08, -0.5), Vector3(0.35, 0.16, 33.2)]]:
@@ -891,25 +911,33 @@ func _clutter() -> void:
 		_green(["grass_medium_02", "fern_02", "shrub_02", "grass_medium_02", "fern_02", "grass_medium_02", "grass_medium_01", "shrub_04"][i % 8], pos, rng.randf_range(0, TAU), rng.randf_range(1.0, 1.8))
 
 func _townsfolk() -> void:
-	# [id, name, greeting, position, facing, animation, outfit]
+	var S := func(): return Game.state
+	# The people the story turns on.
+	add_npc({"id": "qian", "n": "钱掌柜", "pos": Vector3(-6.4, 0, -8.35), "face": 0.05,
+		"outfit": {"robe": Color(0.42, 0.3, 0.2), "inner": Color(0.8, 0.76, 0.66), "trim": Color(0.3, 0.22, 0.14), "apron": Color(0.7, 0.66, 0.56), "sleeve": 0.02},
+		"mark": func(): return Game.flag("q_wine") and not Game.flag("wine") and not Game.has("arc")})
+	add_npc({"id": "lei", "n": "雷捕头", "pos": Vector3(3.8, 0, 17.4), "face": PI,
+		"outfit": {"robe": Color(0.2, 0.18, 0.16), "trim": Color(0.55, 0.15, 0.1), "hat": true, "bun": false, "skirt": false},
+		"mark": func(): return (not Game.flag("q_bandit") and not Game.flag("bandit")) or (str(Game.flag("bandit")) == "fought" and not Game.flag("reward"))})
+	add_npc({"id": "hu", "n": "铁匠阿虎", "pos": Vector3(12.2, 0, 2.6), "face": -PI * 0.5,
+		"look": {"robe": 0x3a3a40, "trim": 0x8a5a2a, "skin": 0xd8a070, "armSkin": true, "bare": true, "band": 0x2a2a2a, "hair": 0x1a1010, "bun": false, "wep": "hammer", "scale": 1.1},
+		"mark": func(): return int(S.call()["sw"]) < 3 and int(S.call()["silver"]) >= [30, 70, 120][int(S.call()["sw"])]})
+	add_npc({"id": "xiu", "n": "绣娘阿秀", "pos": Vector3(-12.2, 0, 1.4), "face": PI * 0.5,
+		"look": {"robe": 0xb04a5a, "trim": 0xf2e2c8, "sash": 0x6a2a3a, "hair": 0x1a1210, "scarf": 0xe8c8a0},
+		"mark": func(): return not Game.flag("xiu")})
+	add_npc({"id": "dou", "n": "小乞丐豆子", "pos": Vector3(-2.6, 0, 6.4), "face": 0.6,
+		"look": {"robe": 0x8d8778, "trim": 0x5a5448, "hair": 0x2a2420, "bun": false, "scale": 0.74},
+		"mark": func(): return not Game.flag("dou")})
+	# Townsfolk who pass the time of day: [id, name, position, facing, animation, outfit]
 	var folk := [
-		["qian", "钱掌柜", "客官里面请！喝茶、住店，还是打听点江湖消息？", Vector3(-6.4, 0, -8.35), 0.05, "Idle", {"robe": Color(0.42, 0.3, 0.2), "inner": Color(0.8, 0.76, 0.66), "trim": Color(0.3, 0.22, 0.14), "apron": Color(0.7, 0.66, 0.56), "sleeve": 0.02}],
-		["tea", "茶摊伙计", "新到的明前茶，少侠来一碗？", Vector3(7.8, 0, -7.75), -0.1, "Idle_Talking", {"robe": Color(0.32, 0.38, 0.3), "trim": Color(0.5, 0.42, 0.28), "sleeve": 0.03}],
-		["teller", "说书先生", "话说三年前那个雪夜……且听下回分解。", Vector3(3.9, 0, 3.4), -2.2, "Idle_Talking", {"robe": Color(0.55, 0.2, 0.18), "inner": Color(0.9, 0.85, 0.78), "trim": Color(0.75, 0.6, 0.3), "sleeve": 0.08}],
-		["listener", "镇民", "听说东边竹海最近不太平。", Vector3(4.8, 0, 2.2), -0.9, "Idle", {"robe": Color(0.62, 0.6, 0.55), "trim": Color(0.2, 0.25, 0.3), "pants": Color(0.2, 0.22, 0.26), "skirt": false, "sleeve": 0.01}],
-		["pedlar", "行脚商", "南来北往，青川镇是个歇脚的好地方。", Vector3(-7.4, 0, 4.4), 2.6, "Idle", {"robe": Color(0.24, 0.32, 0.36), "trim": Color(0.6, 0.55, 0.42), "sleeve": 0.07}],
-		["lei", "雷捕头", "少侠面生。镇外的路不好走，多加小心。", Vector3(3.8, 0, 17.4), PI, "Idle", {"robe": Color(0.2, 0.18, 0.16), "trim": Color(0.55, 0.15, 0.1), "hat": true, "bun": false, "skirt": false}],
-		["coach", "武馆教头", "那根木桩随你练手，出剑要快，收剑要稳。", Vector3(12.3, 0, -4.4), PI * 0.5, "Sword_Idle", {"robe": Color(0.85, 0.84, 0.8), "trim": Color(0.15, 0.15, 0.18), "sash": Color(0.15, 0.15, 0.18), "skirt": false, "sleeve": 0.0}],
+		["tea", "茶摊伙计", Vector3(7.8, 0, -7.75), -0.1, "Idle_Talking", {"robe": Color(0.32, 0.38, 0.3), "trim": Color(0.5, 0.42, 0.28), "sleeve": 0.03}],
+		["teller", "说书先生", Vector3(3.9, 0, 3.4), -2.2, "Idle_Talking", {"robe": Color(0.55, 0.2, 0.18), "inner": Color(0.9, 0.85, 0.78), "trim": Color(0.75, 0.6, 0.3), "sleeve": 0.08}],
+		["listener", "镇民", Vector3(4.8, 0, 2.2), -0.9, "Idle", {"robe": Color(0.62, 0.6, 0.55), "trim": Color(0.2, 0.25, 0.3), "pants": Color(0.2, 0.22, 0.26), "skirt": false, "sleeve": 0.01}],
+		["pedlar", "行脚商", Vector3(-7.4, 0, 4.4), 2.6, "Idle", {"robe": Color(0.24, 0.32, 0.36), "trim": Color(0.6, 0.55, 0.42), "sleeve": 0.07}],
+		["coach", "武馆教头", Vector3(12.3, 0, -4.4), PI * 0.5, "Sword_Idle", {"robe": Color(0.85, 0.84, 0.8), "trim": Color(0.15, 0.15, 0.18), "sash": Color(0.15, 0.15, 0.18), "skirt": false, "sleeve": 0.0}],
 	]
 	for f in folk:
-		var npc := Npc.create(f[0], f[1], f[2], f[6], f[5])
-		npc.position = f[3]
-		npc.rotation.y = f[4]
-		npc.scale = Vector3.ONE * rng.randf_range(0.93, 1.02)
-		add_child(npc)
-		if npc.anim and npc.anim.is_playing():
-			npc.anim.seek(rng.randf_range(0.0, npc.anim.current_animation_length), true)
-		npcs.append(npc)
+		add_npc({"id": f[0], "n": f[1], "pos": f[2], "face": f[3], "clip": f[4], "outfit": f[5]})
 
 # ---------------------------------------------------------------- props
 var _green_n := 0

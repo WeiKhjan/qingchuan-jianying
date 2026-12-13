@@ -3,7 +3,7 @@ extends CharacterBody3D
 ## Anything that can be hit: the hero, enemies, the training dummy.
 ## Subclasses move and animate; this holds health, teams and taking damage.
 
-signal hurt(amount: int, from: Node3D)
+signal got_hurt(amount: int, from: Node3D)
 signal died(actor: Actor)
 
 var team := "foe"       # "hero" or "foe"; actors do not hit their own team
@@ -16,7 +16,7 @@ var dead := false
 func _enter_tree() -> void:
 	add_to_group("actors")
 	collision_layer = Game.L_ACTOR
-	collision_mask = Game.L_WORLD | Game.L_ACTOR
+	collision_mask = Game.L_WORLD
 
 func tick_actor(dt: float) -> void:
 	invulnerable = maxf(0.0, invulnerable - dt)
@@ -27,7 +27,7 @@ func take_hit(amount: int, from: Node3D = null) -> int:
 		return 0
 	amount = maxi(1, amount)
 	hp = maxi(0, hp - amount)
-	hurt.emit(amount, from)
+	got_hurt.emit(amount, from)
 	_on_hurt(amount, from)
 	if hp <= 0:
 		dead = true

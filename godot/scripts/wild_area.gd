@@ -1,0 +1,706 @@
+extends "res://scripts/town.gd"
+## The seven places beyond 青川镇: 竹海, 武当山, 黑水泽, 断碑谷, 临江渡, 少林寺
+## and 峨眉后山. Each has its scenery, its people, its enemy camps, its story
+## triggers and its roads out. main.gd sets area_id before calling build().
+
+var _avoid: Array = []          # [x, z, radius]: keep scattered things out of here
+var _roads: Array = []          # [a, b, width]
+var _boats: Array = []
+var _bell: Node3D
+var _flames: Array = []
+
+static func F() -> Dictionary:
+	return Game.state["f"]
+
+static func S() -> Dictionary:
+	return Game.state
+
+func build() -> void:
+	rng.seed = hash(area_id)
+	leaf_mat = _foliage_mat("res://assets/gen/leaves.png", Color(0.6, 0.8, 0.4))
+	blossom_mat = _foliage_mat("res://assets/gen/blossom.png", Color(1.0, 0.75, 0.82))
+	willow_mat = _foliage_mat("res://assets/gen/willow.png", Color(0.7, 0.85, 0.45))
+	radius = 34.0
+	centre = Vector3.ZERO
+	call("_build_" + area_id)
+	for e in exits:
+		_avoid.append([e["pos"].x, e["pos"].z, 5.0])
+	_hills()
+
+func tick(_dt: float, now: float) -> void:
+	for b in _boats:
+		var n: Node3D = b[0]
+		n.position.y = 0.1 + sin(now * 1.3 + b[1]) * 0.06
+		n.rotation.z = sin(now * 0.9 + b[1]) * 0.04
+	if _bell:
+		_bell.rotation.z = sin(now * 0.8) * 0.03
+	for f in _flames:
+		var m: Node3D = f
+		m.scale = Vector3.ONE * (1.0 + sin(now * 9.0 + m.position.x) * 0.12)
+
+# ---------------------------------------------------------------- helpers
+func _floor(key: String) -> Kit.Batch:
+	var b := Kit.Batch.new()
+	_plane(b, key, Rect2(-90, -90, 180, 180), 0.0)
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = WorldBoundaryShape3D.new()
+	sb.add_child(cs)
+	add_child(sb)
+	return b
+
+func _done(b: Kit.Batch, nm: String, shadows := true) -> MeshInstance3D:
+	var mi := b.instance(self, nm)
+	if not shadows:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+func _ex(x: float, z: float, to: String, label: String, cond := Callable(), msg := Callable()) -> void:
+	var e := {"pos": Vector3(x, 0, z), "to": to, "label": label}
+	if cond.is_valid():
+		e["cond"] = cond
+		e["msg"] = msg
+	exits.append(e)
+
+func _sp(x: float, z: float, ks: Array, cond := Callable()) -> void:
+	var s := {"pos": Vector3(x, 0, z), "ks": ks}
+	if cond.is_valid():
+		s["cond"] = cond
+	spawn_defs.append(s)
+	_avoid.append([x, z, 3.0])
+
+func _tr(x: float, z: float, r: float, key: String, cond: Callable) -> void:
+	trig_defs.append({"pos": Vector3(x, 0, z), "r": r, "key": key, "cond": cond})
+
+func _who(id: String, n: String, x: float, z: float, look: Dictionary, o := {}) -> void:
+	var d := {"id": id, "n": n, "pos": Vector3(x, 0, z), "look": look, "dlg": o.get("dlg", id), "face": o.get("face", 0.0)}
+	for k in ["cond", "mark", "clip"]:
+		if o.has(k):
+			d[k] = o[k]
+	_avoid.append([x, z, 2.5])
+	add_npc(d)
+
+func _look(id: String, extra := {}) -> Dictionary:
+	var l: Dictionary = Game.enemy_looks.get(id, {}).duplicate()
+	l.merge(extra, true)
+	return l
+
+func _path(b: Kit.Batch, x0: float, z0: float, x1: float, z1: float, w: float, key := "dirt") -> void:
+	var a := Vector3(x0, 0, z0)
+	var c := Vector3(x1, 0, z1)
+	var d := c - a
+	b.box(key, (a + c) * 0.5 + Vector3(0, 0.02, 0), Vector3(d.length() + w * 0.5, 0.04, w), Basis(Vector3.UP, atan2(-d.z, d.x)))
+	_roads.append([a, c, w])
+
+func _free(x: float, z: float, margin := 0.6) -> bool:
+	for a in _avoid:
+		if Vector2(x - a[0], z - a[1]).length() < a[2] + margin:
+			return false
+	var p := Vector2(x, z)
+	for r in _roads:
+		var a2 := Vector2(r[0].x, r[0].z)
+		var b2 := Vector2(r[1].x, r[1].z)
+		var t := clampf((p - a2).dot(b2 - a2) / maxf(0.01, (b2 - a2).length_squared()), 0.0, 1.0)
+		if p.distance_to(a2 + (b2 - a2) * t) < r[2] * 0.5 + margin:
+			return false
+	return true
+
+## Calls f(x, z) for n free spots between two distances from the middle.
+func _scatter(n: int, rmin: float, rmax: float, f: Callable, margin := 0.6) -> void:
+	var placed := 0
+	var tries := 0
+	while placed < n and tries < n * 12:
+		tries += 1
+		var a := rng.randf_range(0, TAU)
+		var d := sqrt(rng.randf_range(rmin * rmin, rmax * rmax))
+		var x := cos(a) * d
+		var z := sin(a) * d
+		if _free(x, z, margin):
+			placed += 1
+			f.call(x, z)
+
+func _trees(n: int, rmin: float, rmax: float, kinds: Array) -> void:
+	n = int(n * (0.45 if Q.is_mobile else lerpf(0.6, 1.0, Q.level / 2.0)))
+	_scatter(n, rmin, rmax, func(x, z):
+		_tree(Vector3(x, 0, z), kinds[rng.randi() % kinds.size()])
+		_avoid.append([x, z, 1.6]), 1.2)
+
+## Simple conifers and bare trunks, merged into one mesh.
+func _cones(n: int, rmin: float, rmax: float, leaf: String, bare := false) -> void:
+	var b := Kit.Batch.new()
+	_scatter(n, rmin, rmax, func(x, z):
+		var h := rng.randf_range(4.5, 8.0)
+		var p := Vector3(x, 0, z)
+		if bare:
+			var lean := Vector3(rng.randf_range(-0.2, 0.2), 1, rng.randf_range(-0.2, 0.2)).normalized()
+			_stick(b, "deadwood", p, p + lean * h * 0.7, 0.22, 0.06)
+			for k in 3:
+				var at := p + lean * h * rng.randf_range(0.3, 0.6)
+				var an := rng.randf_range(0, TAU)
+				_stick(b, "deadwood", at, at + Vector3(cos(an), rng.randf_range(0.4, 0.9), sin(an)) * rng.randf_range(0.9, 1.8), 0.09, 0.02)
+		else:
+			b.cyl("bark", p, 0.2, h * 0.4, 6)
+			for k in 3:
+				var y := h * (0.25 + k * 0.22)
+				var r := h * (0.3 - k * 0.07)
+				b.lathe(leaf, p + Vector3(0, y, 0), [Vector2(r, 0), Vector2(0.02, h * 0.36)], 7)
+				b.lathe(leaf, p + Vector3(0, y, 0), [Vector2(0.02, 0), Vector2(r, 0)], 7)
+		if Vector2(x, z).length() < radius + 2.0:
+			Kit.solid_cyl(self, p, 0.3, 2.5)
+		_avoid.append([x, z, 1.2]), 1.0)
+	_done(b, "Conifers")
+
+func _stick(b: Kit.Batch, key: String, a: Vector3, c: Vector3, r0: float, r1: float, seg := 5) -> void:
+	var dir := c - a
+	var y := dir.normalized()
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	var old := b.xf
+	b.xf = Transform3D(Basis(x, y, x.cross(y)), a)
+	b.lathe(key, Vector3.ZERO, [Vector2(r0, 0), Vector2(r1, dir.length()), Vector2(0, dir.length())], seg)
+	b.xf = old
+
+func _bamboo(n: int, rmin: float, rmax: float) -> void:
+	var b := Kit.Batch.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	n = int(n * (0.6 if Q.is_mobile else 1.0))
+	_scatter(n, rmin, rmax, func(x, z):
+		var stalks := rng.randi_range(3, 5)
+		var c := Vector3.ZERO
+		var top := 0.0
+		for k in stalks:
+			var p := Vector3(x + rng.randf_range(-0.6, 0.6), 0, z + rng.randf_range(-0.6, 0.6))
+			var h := rng.randf_range(6.0, 10.0)
+			var tip := p + Vector3(rng.randf_range(-0.7, 0.7), h, rng.randf_range(-0.7, 0.7))
+			_stick(b, "bamboo_g", p, tip, 0.07, 0.03, 5)
+			c += tip
+			top = maxf(top, h)
+		c /= stalks
+		for k in 5:
+			_card(st, c + Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-2.6, 0.4), rng.randf_range(-1.2, 1.2)), rng.randf_range(1.3, 2.0), c + Vector3(0, -1.5, 0), 2.2)
+		if Vector2(x, z).length() < radius + 2.0:
+			Kit.solid_cyl(self, Vector3(x, 0, z), 0.45, 2.5)
+		_avoid.append([x, z, 1.4]), 1.0)
+	_done(b, "Bamboo")
+	st.generate_tangents()
+	var fm := MeshInstance3D.new()
+	fm.mesh = st.commit()
+	fm.material_override = leaf_mat
+	fm.name = "BambooLeaves"
+	add_child(fm)
+
+func _rocks(n: int, rmin: float, rmax: float, key := "rock") -> void:
+	var b := Kit.Batch.new()
+	_scatter(n, rmin, rmax, func(x, z):
+		var s := rng.randf_range(0.5, 1.5)
+		_rock(b, key, Vector3(x, 0, z), s)
+		if Vector2(x, z).length() < radius + 2.0:
+			Kit.solid_cyl(self, Vector3(x, 0, z), s * 0.7, 1.5)
+		_avoid.append([x, z, s]))
+	_done(b, "Rocks")
+
+func _rock(b: Kit.Batch, key: String, p: Vector3, s: float) -> void:
+	var old := b.xf
+	b.xf = Transform3D(Basis(Vector3(rng.randf_range(-0.3, 0.3), 1, rng.randf_range(-0.3, 0.3)).normalized(), rng.randf_range(0, TAU)).scaled(Vector3(1, rng.randf_range(0.6, 1.1), rng.randf_range(0.7, 1.0))), p)
+	b.lathe(key, Vector3(0, -0.2 * s, 0), [Vector2(0.02, 0), Vector2(0.85 * s, 0.1 * s), Vector2(1.0 * s, 0.55 * s), Vector2(0.7 * s, 1.0 * s), Vector2(0.02, 1.2 * s)], 6)
+	b.xf = old
+
+func _plants(n: int, ids: Array) -> void:
+	_scatter(n, 4.0, 40.0, func(x, z):
+		_green(ids[rng.randi() % ids.size()], Vector3(x, 0, z), rng.randf_range(0, TAU), rng.randf_range(0.8, 1.4)), 0.2)
+
+func _pool(b: Kit.Batch, x: float, z: float, r: float, key := "water") -> void:
+	b.lathe(key, Vector3(x, 0.03, z), [Vector2(0.02, 0), Vector2(r, 0)], 20)
+	_avoid.append([x, z, r])
+
+func _glow(b: Kit.Batch, key: String, p: Vector3, r: float) -> void:
+	b.lathe(key, p - Vector3(0, r, 0), [Vector2(0.01, 0), Vector2(r * 0.8, r * 0.5), Vector2(r, r), Vector2(r * 0.8, r * 1.5), Vector2(0.01, r * 2.0)], 8)
+
+func _lamp(p: Vector3, col: Color, energy := 1.6, rng_m := 7.0) -> void:
+	var l := OmniLight3D.new()
+	l.position = p
+	l.light_color = col
+	l.light_energy = energy
+	l.omni_range = rng_m
+	l.omni_attenuation = 1.4
+	add_child(l)
+	lamp_lights.append(l)
+
+func _fire(b: Kit.Batch, x: float, z: float) -> void:
+	for i in 5:
+		b.box("deadwood", Vector3(x, 0.1, z), Vector3(1.2, 0.16, 0.16), Basis(Vector3.UP, i * 1.2))
+	for i in 8:
+		var a := i / 8.0 * TAU
+		_rock(b, "rock", Vector3(x + cos(a) * 0.75, 0, z + sin(a) * 0.75), 0.16)
+	var f := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.0
+	cm.bottom_radius = 0.42
+	cm.height = 1.1
+	cm.radial_segments = 9
+	f.mesh = cm
+	f.material_override = Kit.mat("glow_fire")
+	f.position = Vector3(x, 0.6, z)
+	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(f)
+	_flames.append(f)
+	_lamp(Vector3(x, 1.2, z), Color(1.0, 0.55, 0.25), 2.4, 9.0)
+	Kit.solid_cyl(self, Vector3(x, 0, z), 0.8, 1.0)
+	_avoid.append([x, z, 1.5])
+
+func _tent(b: Kit.Batch, x: float, z: float) -> void:
+	b.lathe("tent", Vector3(x, 0, z), [Vector2(1.8, 0), Vector2(0.03, 2.6)], 8)
+	b.cyl("wood", Vector3(x, 0, z), 0.05, 3.0, 5)
+	Kit.solid_cyl(self, Vector3(x, 0, z), 1.6, 2.0)
+	_avoid.append([x, z, 2.4])
+
+func _sign(text: String, p: Vector3, rot := 0.0, size := 110) -> void:
+	for k in 2:
+		var l := Label3D.new()
+		l.text = text
+		l.font = Fx.font()
+		l.font_size = size
+		l.pixel_size = 0.0045
+		l.modulate = Color(1.0, 0.92, 0.7)
+		l.outline_size = 10
+		l.outline_modulate = Color(0.1, 0.05, 0.03)
+		l.double_sided = false
+		l.position = p + Basis(Vector3.UP, rot) * Vector3(0, 0, 0.04 if k == 0 else -0.04)
+		l.rotation.y = rot + (0.0 if k == 0 else PI)
+		add_child(l)
+
+func _hall(x: float, z: float, w: float, d: float, wall: String, label := "", rot := 0.0, floors := 1) -> void:
+	_house(Vector3(x, 0, z), rot, w, d, floors, wall)
+	_avoid.append([x, z, maxf(w, d) * 0.5 + 1.5])
+	if label != "":
+		_sign(label, Vector3(x, 3.1, z) + Basis(Vector3.UP, rot) * Vector3(0, 0, d * 0.5 + 0.75), rot, 90)
+
+func _gate(b: Kit.Batch, c: Vector3, along_x: bool, half: float, text: String) -> void:
+	for s in [-1.0, 1.0]:
+		var p: Vector3 = c + (Vector3(s * half, 0, 0) if along_x else Vector3(0, 0, s * half))
+		b.cyl("lacquer", p, 0.34, 4.4, 12)
+		Kit.solid_cyl(self, p, 0.45, 4.0)
+	var sz := Vector3(half * 2.0 + 2.0, 0.5, 0.7) if along_x else Vector3(0.7, 0.5, half * 2.0 + 2.0)
+	b.box("roof", c + Vector3(0, 4.55, 0), sz + Vector3(0.6, 0, 0.6) * 0.5)
+	b.box("wood", c + Vector3(0, 4.2, 0), sz)
+	b.box("lacquer", c + Vector3(0, 3.8, 0), sz * Vector3(0.82, 0.6, 0.82))
+	_sign(text, c + Vector3(0, 5.3, 0), 0.0 if along_x else PI * 0.5, 150)
+
+func _motes(col: Color, amount: int, h: float, glow := true, fall := 0.0) -> void:
+	var gp := GPUParticles3D.new()
+	gp.amount = int(amount * (0.5 if Q.is_mobile else 1.0))
+	gp.lifetime = 9.0
+	gp.preprocess = 8.0
+	gp.visibility_aabb = AABB(Vector3(-40, -2, -40), Vector3(80, 16, 80))
+	gp.position = Vector3(0, h * 0.5 + 0.4, 0)
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(34, h * 0.5, 34)
+	pm.gravity = Vector3(0.1, -fall, 0.05)
+	pm.initial_velocity_min = 0.05
+	pm.initial_velocity_max = 0.3
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.8
+	pm.turbulence_noise_scale = 2.5
+	pm.scale_min = 0.6
+	pm.scale_max = 1.3
+	gp.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(0.09, 0.09)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/gen/dot.png" if glow else "res://assets/gen/petal.png")
+	m.albedo_color = col
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if glow else BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if glow:
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	q.material = m
+	gp.draw_pass_1 = q
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(gp)
+
+func _crates(spots: Array) -> void:
+	for s in spots:
+		_prop(self, "wooden_crate_01" if rng.randf() < 0.5 else "wooden_crate_02", Vector3(s[0], 0, s[1]), rng.randf_range(0, TAU), 1.0)
+		Kit.solid_cyl(self, Vector3(s[0], 0, s[1]), 0.5, 0.9)
+		_avoid.append([s[0], s[1], 0.9])
+
+func _statue(x: float, z: float, face: float) -> void:
+	var b := Kit.Batch.new()
+	b.cyl("stone", Vector3(x, 0, z), 0.55, 0.9, 10)
+	b.xf = Transform3D(Basis(Vector3.UP, face), Vector3(x, 0.9, z))
+	b.box("statue", Vector3(0, 0.55, 0), Vector3(0.5, 1.1, 0.3))
+	b.lathe("statue", Vector3(0, 1.12, 0), [Vector2(0.02, 0), Vector2(0.17, 0.08), Vector2(0.18, 0.22), Vector2(0.02, 0.36)], 8)
+	b.box("statue", Vector3(0, 0.75, 0.2), Vector3(0.62, 0.14, 0.14))
+	b.xf = Transform3D.IDENTITY
+	_done(b, "Statue")
+	Kit.solid_cyl(self, Vector3(x, 0, z), 0.7, 2.0)
+	_avoid.append([x, z, 1.2])
+
+# ---------------------------------------------------------------- 竹海
+func _build_bamboo() -> void:
+	display_name = "竹海"
+	subtitle = "风过竹梢，刀光藏在影里"
+	spawn = Vector3(-26, 0.1, 0)
+	spawn_yaw = PI * 0.5
+	mood = {"top": Color(0.3, 0.55, 0.6), "horizon": Color(0.86, 0.92, 0.78), "sun": Color(0.95, 1.0, 0.8), "sun_e": 2.3, "fog": Color(0.78, 0.88, 0.76), "fog_d": 0.006, "mode": "gong", "root": 261.6}
+	_ex(-31, 0, "town", "← 青川镇")
+	_ex(31, 0, "dock", "临江渡 →")
+	var b := _floor("g_bamboo")
+	for p in [[-32, 0, -8, 2, 3.4], [-8, 2, 8, -4, 3.4], [8, -4, 18, -10, 3.4], [-8, 2, -10, -15, 3.0], [8, -4, 22, 8, 3.0], [22, 8, 32, 0, 3.0]]:
+		_path(b, p[0], p[1], p[2], p[3], p[4])
+	_avoid.append_array([[18, -10, 9], [-10, -19, 4.5]])
+	_tent(b, 13, -15)
+	_tent(b, 23, -14)
+	_tent(b, 21, -5)
+	_fire(b, 18, -10)
+	# A palisade around the bandit camp, open toward the road.
+	for i in 12:
+		var a := i / 12.0 * TAU
+		if absf(angle_difference(a, PI * 0.8)) < 0.5:
+			continue
+		var p := Vector3(18 + cos(a) * 8.0, 0, -10 + sin(a) * 8.0)
+		b.cyl("wood_old", p, 0.16, 1.8, 6)
+		Kit.solid_cyl(self, p, 0.3, 1.8)
+	_done(b, "Ground", false)
+	_hall(-10, -21, 4.5, 3.5, "plaster_old")
+	_who("zhu", "竹翁", -10, -17, {"robe": 0x6f8a5a, "trim": 0x3a4a2a, "hair": 0xdddddd, "beard": 0xeeeeee, "hat": "straw", "hatC": 0xa88a4a, "scale": 0.95},
+		{"face": 0.3, "mark": func(): return not Game.has("arc")})
+	_who("zhaoN", "赵铁背", 18, -12, _look("zhao", {"scale": 1.5}), {"cond": func(): return str(F().get("bandit", "")) == "joined"})
+	_who("lansha", "星宿派 蓝砂", -22, -6, {"robe": 0x2a2a4a, "trim": 0x8aff4a, "hair": 0x1a1420, "long": true, "band": 0x4a3a8a, "scarf": 0x3a6a2a},
+		{"face": 0.9, "mark": func(): return int(S()["al"]) < 40 and ((not Game.flag("xx") and int(S()["silver"]) >= 80) or (Game.flag("xx") and not Game.flag("xx2") and int(S()["lv"]) >= 7))})
+	_tr(18, -10, 7, "zhao", func(): return not Game.flag("bandit"))
+	var free := func(): return str(F().get("bandit", "")) != "joined"
+	_sp(-12, 7, ["bandit", "bandit", "bandit"], free)
+	_sp(4, 12, ["bandit", "bandit", "brute"], free)
+	_sp(6, -3, ["bandit", "bandit", "bandit"], free)
+	_sp(24, 6, ["bandit", "brute", "bandit"], free)
+	_sp(-2, -20, ["bandit", "bandit"], free)
+	_bamboo(70, 4, 48)
+	_rocks(10, 6, 30)
+	_plants(40, ["grass_medium_01", "grass_medium_02", "fern_02"])
+	_motes(Color(0.6, 0.8, 0.4), 120, 9.0, false, 0.3)
+
+# ---------------------------------------------------------------- 武当山
+func _build_mountain() -> void:
+	display_name = "武当山"
+	subtitle = "武当道观，太极之源"
+	spawn = Vector3(0, 0.1, 26)
+	spawn_yaw = PI
+	mood = {"top": Color(0.35, 0.5, 0.75), "horizon": Color(0.97, 0.9, 0.88), "sun": Color(1.0, 0.92, 0.8), "sun_e": 2.6, "fog": Color(0.92, 0.9, 0.92), "fog_d": 0.007, "mode": "gong", "root": 329.6}
+	_ex(0, 31, "town", "青川镇")
+	_ex(31, -4, "temple", "少林寺 →")
+	var b := _floor("g_mountain")
+	for i in 9:
+		b.box("stone", Vector3(0, 0.06, 30 - i * 4.2), Vector3(4, 0.12, 3.6))
+	_roads.append([Vector3(0, 0, 32), Vector3(0, 0, -14), 3.6])
+	_path(b, 3, -4, 32, -4, 3.0)
+	_plane(b, "floor", Rect2(-8, -25, 16, 12), 0.05)
+	_avoid.append([0, -19, 10])
+	_gate(b, Vector3(0, 0, -9), true, 3.2, "武当")
+	_done(b, "Ground", false)
+	_hall(0, -28.5, 12, 6, "plaster", "真武殿")
+	_statue(-6, -15, 0.4)
+	_statue(6, -15, -0.4)
+	var ok := func(): return str(F().get("elder", "")) != "enemy"
+	var dis := func(): return str(F().get("elder", "")) != "enemy" and int(S()["al"]) > -25 and int(F().get("spar", 0)) != 1
+	_who("he", "鹤松真人", 0, -19, _look("he", {"scale": 1.15}), {"cond": ok,
+		"mark": func(): return (not Game.has("palm") and int(F().get("spar", 0)) != 1) or Game.sect_ready("武当")})
+	_who("d1", "武当弟子", -4, -15.5, _look("disciple"), {"face": 0.4, "cond": dis, "dlg": "dis"})
+	_who("d2", "武当弟子", 4, -15.5, _look("disciple"), {"face": -0.4, "cond": dis, "dlg": "dis"})
+	_tr(0, -16, 6, "he", func(): return int(S()["al"]) <= -25 and not Game.flag("elder") and not Game.has("palm"))
+	var cult := func(): return str(F().get("cult", "")) != "joined"
+	var foe := func(): return int(S()["al"]) <= -25 or str(F().get("elder", "")) == "enemy"
+	_sp(13, 6, ["cultist", "cultist", "cultist"], cult)
+	_sp(-13, 2, ["cultist", "cultist"], cult)
+	_sp(-8, 16, ["disciple", "disciple"], foe)
+	_sp(9, -6, ["disciple", "disciple", "disciple"], foe)
+	_cones(70, 12, 48, "pine")
+	_rocks(22, 8, 46)
+	_plants(36, ["grass_medium_01", "grass_medium_02", "fern_02"])
+	_motes(Color(1.0, 0.9, 0.65), 90, 7.0)
+
+# ---------------------------------------------------------------- 黑水泽
+func _build_marsh() -> void:
+	display_name = "黑水泽"
+	subtitle = "毒雾弥漫，血蝎教出没"
+	spawn = Vector3(26, 0.1, 0)
+	spawn_yaw = -PI * 0.5
+	mood = {"top": Color(0.16, 0.12, 0.24), "horizon": Color(0.48, 0.42, 0.5), "sun": Color(0.8, 0.7, 0.95), "sun_e": 1.1, "amb": 0.55, "fog": Color(0.36, 0.3, 0.42), "fog_d": 0.016, "mode": "yu", "root": 220.0, "dark": true}
+	_ex(31, 0, "town", "青川镇 →")
+	_ex(-31, 0, "firefly", "← 峨眉后山")
+	var b := _floor("g_marsh")
+	for w in [[8, 14, 4], [-12, 18, 5], [18, -4, 3.5], [-4, -18, 4.5], [-24, -18, 3], [2, 22, 3]]:
+		_pool(b, w[0], w[1], w[2], "water_dark")
+	_path(b, 32, 0, -14, -8, 3.0, "dirt_dark")
+	_path(b, -14, -8, -32, 0, 3.0, "dirt_dark")
+	_avoid.append([-16, -14, 7])
+	# The scorpion altar.
+	b.cyl("rock_dark", Vector3(-16, 0, -14), 5.2, 0.5, 24)
+	for p in [[-20, -18], [-12, -18], [-20, -10.5], [-12, -10.5]]:
+		b.cyl("deadwood", Vector3(p[0], 0, p[1]), 0.36, 3.7, 8)
+		_glow(b, "glow_purple", Vector3(p[0], 4.1, p[1]), 0.3)
+		_lamp(Vector3(p[0], 4.0, p[1]), Color(0.75, 0.3, 1.0), 1.8, 8.0)
+		Kit.solid_cyl(self, Vector3(p[0], 0, p[1]), 0.45, 3.5)
+	_scatter(40, 4, 40, func(x, z): _glow(b, ["glow_cyan", "glow_purple", "glow_green"][rng.randi() % 3], Vector3(x, 0.2, z), rng.randf_range(0.1, 0.2)))
+	_done(b, "Ground", false)
+	var idol := Looks.scorpion(2.4)
+	idol.position = Vector3(-16, 0.5, -16.5)
+	add_child(idol)
+	Kit.solid_cyl(self, Vector3(-16, 0, -16.5), 1.6, 2.0)
+	_who("liu", "柳青萝", -16, -10.5, _look("liu"), {"cond": func(): return str(F().get("cult", "")) != "fought",
+		"mark": func(): return not Game.flag("cult") or Game.sect_ready("血蝎教")})
+	var cult := func(): return str(F().get("cult", "")) != "joined"
+	_sp(12, 8, ["scorpion", "scorpion", "scorpion"])
+	_sp(4, -10, ["scorpion", "scorpion"])
+	_sp(-6, 12, ["scorpion", "scorpion", "scorpion"])
+	_sp(16, -12, ["cultist", "cultist"], cult)
+	_sp(-2, 2, ["cultist", "cultist", "scorpion"], cult)
+	_sp(-22, 6, ["cultist", "cultist", "cultist"], cult)
+	_cones(70, 6, 48, "", true)
+	_rocks(14, 6, 44, "rock_dark")
+	_plants(30, ["grass_medium_01", "fern_02"])
+	_motes(Color(0.7, 1.0, 0.6), 110, 4.0)
+
+# ---------------------------------------------------------------- 断碑谷
+func _build_valley() -> void:
+	display_name = "断碑谷"
+	subtitle = "百年前，断霜刀封于此"
+	spawn = Vector3(0, 0.1, -26)
+	spawn_yaw = 0.0
+	mood = {"top": Color(0.2, 0.16, 0.36), "horizon": Color(0.9, 0.58, 0.46), "sun": Color(1.0, 0.6, 0.42), "sun_e": 1.7, "amb": 0.6, "fog": Color(0.6, 0.47, 0.53), "fog_d": 0.011, "mode": "yu", "root": 196.0, "dark": true}
+	_ex(0, -31, "town", "青川镇")
+	var b := _floor("g_valley")
+	_avoid.append([0, 12, 9])
+	_roads.append([Vector3(0, 0, -32), Vector3(0, 0, 8), 3.0])
+	# The great stele with the frost blade sealed in it.
+	b.box("stele", Vector3(0, 3.4, 15), Vector3(3.2, 7.0, 1.1))
+	b.box("iron", Vector3(0, 6.7, 15), Vector3(1.0, 0.2, 0.8))
+	b.box("glow_blue", Vector3(0, 8.2, 15), Vector3(0.22, 3.4, 0.5))
+	_lamp(Vector3(0, 7.5, 14), Color(0.6, 0.95, 1.0), 2.6, 12.0)
+	Kit.solid(self, Vector3(0, 3.0, 15), Vector3(3.4, 6.0, 1.4))
+	_scatter(26, 6, 30, func(x, z):
+		var h := rng.randf_range(1.2, 3.6)
+		b.box("stele", Vector3(x, h * 0.5 - 0.1, z), Vector3(1.4, h, 0.45), Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis(Vector3.FORWARD, rng.randf_range(-0.25, 0.25)))
+		Kit.solid_cyl(self, Vector3(x, 0, z), 0.7, 2.0)
+		_avoid.append([x, z, 1.5]), 1.5)
+	_done(b, "Ground")
+	_tr(0, 9, 7, "jian", func(): return not Game.flag("vboss"))
+	var seal := func(): return not Game.flag("vboss")
+	_sp(-10, -8, ["shade", "shade"], seal)
+	_sp(10, -2, ["shade", "shade", "shade"], seal)
+	_rocks(40, 26, 48, "rock_dark")
+	_plants(16, ["grass_medium_01"])
+	_motes(Color(1.0, 0.65, 0.4), 100, 8.0)
+
+# ---------------------------------------------------------------- 临江渡
+func _build_dock() -> void:
+	display_name = "临江渡"
+	subtitle = "大江东去，刀枪两家隔岸相望"
+	spawn = Vector3(-26, 0.1, 0)
+	spawn_yaw = PI * 0.5
+	bounds = Rect2(-33, -13.6, 66, 47.0)
+	mood = {"top": Color(0.3, 0.5, 0.72), "horizon": Color(0.94, 0.88, 0.78), "sun": Color(1.0, 0.86, 0.68), "sun_e": 2.5, "fog": Color(0.86, 0.88, 0.85), "fog_d": 0.006, "mode": "gong", "root": 246.9}
+	_ex(-31, 0, "bamboo", "← 竹海")
+	var b := _floor("g_dock")
+	_avoid.append_array([[-16, -6, 8], [14, -6, 8], [0, 6, 4], [22, 10, 6], [-14, 8, 3]])
+	for x in range(-56, 57, 7):
+		_avoid.append([x, -27, 12.5])
+	# The river, the stone bank and the jetty.
+	_plane(b, "water", Rect2(-90, -80, 180, 65.5), 0.05)
+	b.box("stone_blocks", Vector3(0, 0.12, -14.3), Vector3(130, 0.45, 0.9))
+	b.box("wood_old", Vector3(0, 0.32, -21.5), Vector3(3.2, 0.22, 15))
+	for z in [-15.5, -19.5, -23.5, -27.5]:
+		for sd in [-1.0, 1.0]:
+			b.cyl("wood", Vector3(sd * 1.45, -0.4, z), 0.14, 1.8, 6)
+	# Weapon racks: spears for the escorts, sabres for the blade hall.
+	for i in 4:
+		b.cyl("bamboo", Vector3(-11.4 + i * 0.35, 0, -2.6), 0.028, 3.1, 5)
+		b.lathe("steel", Vector3(-11.4 + i * 0.35, 3.1, -2.6), [Vector2(0.06, 0), Vector2(0.01, 0.28)], 5)
+	b.box("wood", Vector3(-10.9, 1.0, -2.6), Vector3(1.7, 0.12, 0.12))
+	for i in 3:
+		b.cyl("iron", Vector3(18.4 + i * 0.5, 0, -2.6), 0.04, 2.9, 5)
+		b.box("steel", Vector3(18.4 + i * 0.5, 3.1, -2.5), Vector3(0.12, 0.75, 0.3))
+	b.box("wood", Vector3(18.9, 1.0, -2.6), Vector3(1.9, 0.12, 0.12))
+	Kit.solid_cyl(self, Vector3(-10.9, 0, -2.6), 0.8, 1.5)
+	Kit.solid_cyl(self, Vector3(18.9, 0, -2.6), 0.9, 1.5)
+	# 孙掌柜's stall.
+	b.box("wood_old", Vector3(0, 0.48, 5.2), Vector3(3.4, 0.95, 1.1))
+	for sd in [-1.0, 1.0]:
+		b.cyl("wood", Vector3(sd * 1.7, 0, 6.2), 0.07, 2.6, 6)
+	b.box("paper_red", Vector3(0, 2.6, 5.8), Vector3(4.0, 0.08, 2.2))
+	b.box("iron", Vector3(-0.9, 1.1, 5.2), Vector3(0.5, 0.3, 0.4))
+	b.box("steel", Vector3(0.6, 1.02, 5.2), Vector3(0.9, 0.12, 0.25), Basis(Vector3.UP, 0.3))
+	Kit.solid(self, Vector3(0, 0.6, 5.2), Vector3(3.6, 1.2, 1.2))
+	# Flags.
+	for f in [[-21.5, -1.5, "flag_red", "镖"], [9.0, -1.5, "flag_blue", "刀"]]:
+		b.cyl("wood", Vector3(f[0], 0, f[1]), 0.08, 5.2, 6)
+		b.box(f[2], Vector3(f[0] + 0.7, 4.0, f[1]), Vector3(1.3, 1.9, 0.05))
+		_sign(f[3], Vector3(f[0] + 0.7, 4.0, f[1]), 0.0, 180)
+		Kit.solid_cyl(self, Vector3(f[0], 0, f[1]), 0.3, 3.0)
+	# Reed beds to the east, where the pirates hide.
+	var reeds := 420 if not Q.is_mobile else 220
+	for i in reeds:
+		var x := rng.randf_range(14.5, 31.0)
+		var z := rng.randf_range(1.0, 22.0)
+		if Vector2(x - 22, z - 10).length() < 3.4 or (absf(z - (x - 22) * 0.8 - 8) < 1.4 and x < 26):
+			continue
+		var top := Vector3(x + rng.randf_range(-0.25, 0.25), rng.randf_range(1.4, 2.5), z + rng.randf_range(-0.25, 0.25))
+		_stick(b, "reed", Vector3(x, 0, z), top, 0.035, 0.01, 3)
+	_done(b, "Ground", false)
+	# Boats moored on the river.
+	for bt in [[-10, -21, 0.12], [11, -23, -0.18], [23, -19, 0.32], [-24, -26, -0.4]]:
+		var g := Node3D.new()
+		g.position = Vector3(bt[0], 0.1, bt[1])
+		g.rotation.y = bt[2]
+		add_child(g)
+		var bb := Kit.Batch.new()
+		bb.box("wood_old", Vector3(0, 0.3, 0), Vector3(5.2, 0.5, 1.5))
+		bb.box("wood", Vector3(2.8, 0.45, 0), Vector3(0.9, 0.5, 1.0), Basis(Vector3.FORWARD, 0.5))
+		bb.box("wood", Vector3(-2.8, 0.45, 0), Vector3(0.9, 0.5, 1.0), Basis(Vector3.FORWARD, -0.5))
+		bb.box("wood", Vector3(0, 0.62, 0.72), Vector3(5.0, 0.3, 0.08))
+		bb.box("wood", Vector3(0, 0.62, -0.72), Vector3(5.0, 0.3, 0.08))
+		var old := bb.xf
+		bb.xf = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-1.2, 0.6, 0))
+		bb.lathe("tent", Vector3.ZERO, [Vector2(0.75, -0.01), Vector2(0.75, 1.9)], 10)
+		bb.xf = old
+		_stick(bb, "bamboo", Vector3(1.6, 0.5, 0.3), Vector3(2.9, 3.2, 0.3), 0.04, 0.03)
+		bb.instance(g, "Boat")
+		_boats.append([g, bt[0] * 0.7])
+	_hall(-16, -6, 9, 6, "plaster", "长缨镖局")
+	_hall(14, -6, 9, 6, "plaster_old", "怒涛刀堂")
+	_crates([[-5, -12], [-5.9, -12.3], [5.5, -12], [6.3, -12.4], [25, -11], [-26, -11.5]])
+	for c in [[4, -11.5], [4.7, -11], [-27, -10], [-3.5, -11.2]]:
+		_cask(self, Vector3(c[0], 0, c[1]), rng.randf_range(0, TAU), 1.0)
+		Kit.solid_cyl(self, Vector3(c[0], 0, c[1]), 0.45, 1.0)
+	for x in [-26.0, -8.0, 8.0, 26.0]:
+		_stone_lantern(Vector3(x, 0, -12.4))
+	_stone_lantern(Vector3(-4, 0, 3))
+	_stone_lantern(Vector3(4, 0, 3))
+	_who("yang", "杨红缨", -16, -1.5, _look("yang"), {"cond": func(): return str(F().get("dock", "")) != "huo",
+		"mark": func(): return not Game.flag("dock") or (Game.flag("reed") and not Game.flag("yangZ")) or Game.sect_ready("杨家枪")})
+	_who("huo", "霍沉舟", 14, -1.5, _look("huo", {"scale": 1.2}), {"cond": func(): return str(F().get("dock", "")) != "yang",
+		"mark": func(): return not Game.flag("dock") or (Game.flag("reed") and not Game.flag("huoZ")) or Game.sect_ready("怒涛刀堂")})
+	_who("yu", "老鱼", 0.6, -12.4, {"robe": 0x6a6a58, "trim": 0x3a3a2e, "hair": 0xcccccc, "beard": 0xdddddd, "hat": "straw", "hatC": 0xa88a4a, "scale": 0.92},
+		{"face": PI, "mark": func(): return str(F().get("dock", "")) == "q" and not Game.flag("yu")})
+	_who("jinglan", "恒山派 静岚师太", -14, 8, {"robe": 0x8a8a90, "trim": 0xe8e4da, "hat": "cap", "hatC": 0x5a5a62, "hair": 0x2a2a2e, "bun": false, "scale": 0.96},
+		{"face": 2.4, "mark": func(): return int(S()["al"]) > -30 and ((not Game.flag("hs") and int(S()["silver"]) >= 30) or (Game.flag("hs") and not Game.flag("hs2") and (Game.flag("reed") or int(S()["lv"]) >= 7)))})
+	_who("sun", "孙掌柜", 0, 6.6, {"robe": 0x7a5a3a, "trim": 0xe8dcc0, "hair": 0x2a1e14, "beard": 0x2a1e14, "hat": "cap", "hatC": 0x3a2a1a}, {"face": PI})
+	_tr(22, 10, 6, "reeds", func(): return Game.flag("yu") and not Game.flag("reed"))
+	var pir := func(): return not Game.flag("reed")
+	_sp(22, -6, ["pirate", "pirate"], pir)
+	_sp(8, 18, ["pirate", "pirate", "pirate"], pir)
+	_sp(-6, 16, ["pirate", "pirate"], pir)
+	_trees(40, 18, 48, ["broad", "broad", "willow"])
+	_rocks(10, 10, 40)
+	_plants(40, ["grass_medium_01", "grass_medium_02", "fern_02"])
+	_motes(Color(1, 1, 0.95), 80, 8.0, false, 0.08)
+
+# ---------------------------------------------------------------- 少林寺
+func _build_temple() -> void:
+	display_name = "少林寺"
+	subtitle = "天下武功出少林"
+	spawn = Vector3(-26, 0.1, 0)
+	spawn_yaw = PI * 0.5
+	mood = {"top": Color(0.34, 0.48, 0.72), "horizon": Color(0.96, 0.89, 0.82), "sun": Color(1.0, 0.84, 0.62), "sun_e": 2.6, "fog": Color(0.92, 0.88, 0.85), "fog_d": 0.006, "mode": "gong", "root": 293.7}
+	_ex(-31, 0, "mountain", "← 武当山")
+	var b := _floor("g_temple")
+	_plane(b, "floor", Rect2(-14, -19, 28, 22), 0.05)
+	_avoid.append([0, -8, 15.5])
+	_path(b, -32, 0, -13, 0, 3.6)
+	_gate(b, Vector3(-12, 0, 0), false, 2.8, "少林寺")
+	# Incense burner.
+	b.lathe("bronze", Vector3(0, 0, -6), [Vector2(0.75, 0), Vector2(0.95, 1.1), Vector2(1.05, 1.1), Vector2(1.05, 1.22), Vector2(0.02, 1.22)], 12)
+	for i in 3:
+		b.cyl("bamboo", Vector3(-0.25 + i * 0.25, 1.2, -6), 0.02, 0.9, 4)
+		_glow(b, "glow_fire", Vector3(-0.25 + i * 0.25, 2.12, -6), 0.045)
+	Kit.solid_cyl(self, Vector3(0, 0, -6), 1.2, 1.3)
+	# Bell tower.
+	var bx := 14.0
+	var bz := -6.0
+	for o in [[-1.7, -1.7], [1.7, -1.7], [-1.7, 1.7], [1.7, 1.7]]:
+		b.cyl("lacquer", Vector3(bx + o[0], 0, bz + o[1]), 0.19, 4.4, 8)
+		Kit.solid_cyl(self, Vector3(bx + o[0], 0, bz + o[1]), 0.3, 4.0)
+	b.box("wood", Vector3(bx, 4.45, bz), Vector3(4.6, 0.3, 4.6))
+	b.lathe("roof", Vector3(bx, 4.6, bz), [Vector2(3.6, 0), Vector2(0.05, 1.7)], 4)
+	b.box("wood", Vector3(bx, 3.05, bz), Vector3(0.1, 0.1, 2.8))
+	# Pagoda.
+	for i in 5:
+		var k := 1.0 - i * 0.14
+		var y := i * 1.45
+		b.box("plaster", Vector3(-15, y + 0.58, -11), Vector3(3.3 * k, 1.15, 3.3 * k))
+		b.lathe("roof", Vector3(-15, y + 1.15, -11), [Vector2(2.7 * k, 0), Vector2(0.9 * k, 0.5)], 4)
+	b.cyl("gold", Vector3(-15, 7.3, -11), 0.08, 1.4, 6)
+	Kit.solid(self, Vector3(-15, 2.0, -11), Vector3(3.6, 4.0, 3.6))
+	# Practice posts.
+	for i in 6:
+		var p := Vector3(8 + (i % 3) * 1.6, 0, 3 + floorf(i / 3.0) * 1.6)
+		b.cyl("wood_old", p, 0.22, 1.8, 8)
+		Kit.solid_cyl(self, p, 0.3, 1.8)
+	_done(b, "Ground")
+	var bell := Kit.Batch.new()
+	bell.lathe("bronze", Vector3(0, -1.25, 0), [Vector2(0.86, 0), Vector2(0.72, 0.12), Vector2(0.62, 0.5), Vector2(0.55, 1.0), Vector2(0.42, 1.2), Vector2(0.02, 1.25)], 16)
+	_bell = bell.instance(self, "Bell")
+	_bell.position = Vector3(bx, 2.95, bz)
+	Kit.solid_cyl(self, Vector3(bx, 0, bz), 1.0, 2.5)
+	for p in [[-5, -1.5], [5, -1.5], [-5, -12], [5, -12]]:
+		_stone_lantern(Vector3(p[0], 0, p[1]))
+	_hall(0, -19.5, 15, 7, "plaster", "大雄宝殿")
+	var ok := func(): return str(F().get("temple", "")) != "enemy"
+	_who("liao", "了尘", 0, -12.6, _look("liaochen", {"scale": 1.15}), {"cond": ok,
+		"mark": func(): return not Game.flag("temple") or str(F().get("temple", "")) == "trial" or Game.sect_ready("少林")})
+	_who("jing", "知客僧净心", -7, -3, _look("monk"), {"face": 0.6, "cond": ok})
+	_who("shami", "小沙弥", 6.5, -2.5, _look("monk", {"scale": 0.72}), {"face": -0.7, "cond": ok})
+	_sp(-6, 8, ["monk", "monk"], func(): return (int(S()["al"]) <= -30 and not Game.flag("atone")) or str(F().get("temple", "")) == "enemy")
+	_sp(10, 6, ["monk", "monk", "monk"], func(): return str(F().get("temple", "")) == "enemy")
+	_trees(14, 17, 27, ["blossom", "broad"])
+	_cones(56, 18, 48, "pine")
+	_rocks(16, 10, 44)
+	_plants(36, ["grass_medium_01", "grass_medium_02", "fern_02"])
+	_motes(Color(0.9, 0.5, 0.2), 110, 9.0, false, 0.4)
+
+# ---------------------------------------------------------------- 峨眉后山
+func _build_firefly() -> void:
+	display_name = "峨眉后山"
+	subtitle = "萤火漫山，峨眉女侠夜巡于此"
+	spawn = Vector3(26, 0.1, 0)
+	spawn_yaw = -PI * 0.5
+	mood = {"top": Color(0.02, 0.04, 0.1), "horizon": Color(0.12, 0.18, 0.28), "sun": Color(0.55, 0.7, 1.0), "sun_e": 0.55, "amb": 0.5, "fog": Color(0.08, 0.13, 0.2), "fog_d": 0.014, "mode": "yu", "root": 207.7, "dark": true, "night": true}
+	_ex(31, 0, "marsh", "黑水泽 →")
+	var b := _floor("g_firefly")
+	_path(b, 32, 0, 6, -2, 3.0, "dirt_dark")
+	_path(b, 6, -2, -12, -9, 3.0, "dirt_dark")
+	_path(b, 6, -2, 14, 14, 2.6, "dirt_dark")
+	_avoid.append_array([[-12, -14, 7], [14, 14, 5]])
+	_pool(b, -2, 9, 3.6, "water_dark")
+	Kit.solid_cyl(self, Vector3(-2, 0, 9), 3.0, 1.0)
+	for i in 9:
+		var a := rng.randf_range(0, TAU)
+		var d := rng.randf_range(0.5, 3.0)
+		b.lathe("teal", Vector3(-2 + cos(a) * d, 0.06, 9 + sin(a) * d * 0.85), [Vector2(0.02, 0), Vector2(rng.randf_range(0.22, 0.34), 0)], 8)
+	for i in 9:
+		var a2 := i / 9.0 * TAU
+		_rock(b, "rock_dark", Vector3(14 + cos(a2) * 4.2, 0, 14 + sin(a2) * 4.2), rng.randf_range(0.45, 0.7))
+	for p in [[0, -4], [8, -1], [-6, -10], [4, 6], [12, 9]]:
+		b.cyl("deadwood", Vector3(p[0], 0, p[1]), 0.06, 2.4, 6)
+		_glow(b, "glow_warm", Vector3(p[0], 2.5, p[1]), 0.28)
+		_lamp(Vector3(p[0], 2.5, p[1]), Color(1.0, 0.7, 0.38), 2.2, 9.0)
+		Kit.solid_cyl(self, Vector3(p[0], 0, p[1]), 0.2, 2.4)
+	_scatter(70, 4, 40, func(x, z): _glow(b, ["glow_cyan", "glow_green", "glow_green"][rng.randi() % 3], Vector3(x, 0.18, z), rng.randf_range(0.08, 0.18)))
+	_done(b, "Ground", false)
+	_hall(-12, -14, 9, 6, "plaster_old", "峨眉派")
+	_who("su", "苏晚萤", -12, -9.5, {"robe": 0xe8eef0, "trim": 0x3a7a6a, "hair": 0x120e10, "long": true, "pin": 0x9affd0, "wep": "twin", "scarf": 0x9fd8c8},
+		{"mark": func(): return (not Game.flag("grove") and str(F().get("face", "")) != "joined" and not Game.flag("q_grove")) or (Game.flag("grove") and not Game.flag("suZ")) or Game.sect_ready("峨眉")})
+	_who("aluo", "阿萝", -3.5, -6, {"robe": 0x3a7a6a, "trim": 0xc8f0d8, "hair": 0x161012, "long": true, "scale": 0.9}, {"face": 0.4})
+	_who("die", "小蝶", -8.6, -8.8, {"robe": 0xf0d8e8, "trim": 0x9a5a8a, "hair": 0x161012, "scale": 0.72}, {"face": -0.5, "cond": func(): return Game.flag("grove")})
+	var cap := func(): return not Game.flag("grove") and str(F().get("face", "")) != "joined"
+	_tr(14, 14, 6, "grove", cap)
+	_sp(6, -2, ["assassin", "assassin"], cap)
+	_sp(-4, 16, ["assassin", "assassin", "assassin"], cap)
+	_cones(50, 13, 46, "teal")
+	_bamboo(18, 22, 46)
+	_rocks(12, 8, 40, "rock_dark")
+	_plants(30, ["grass_medium_01", "fern_02"])
+	_motes(Color(0.85, 1.0, 0.5), 220, 4.5)

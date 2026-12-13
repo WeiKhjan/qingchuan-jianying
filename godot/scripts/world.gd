@@ -1,0 +1,585 @@
+class_name World
+extends Node3D
+## The running fight in the current area: enemies, their spawn points, story
+## triggers, exits, flying sword-qi, poison clouds, loot. One World per area.
+
+signal dialogue(key: String)      # the HUD opens this conversation
+signal travel(to: String)         # the hero walked through an exit
+signal shook(amount: float)
+signal hero_died
+
+var hero: Actor
+var area: GameArea
+var enemies: Array[Enemy] = []
+var fight := {}                   # {"list", "on_clear", "on_fail", "spar", "boss"} while a set fight runs
+var near := 0
+var now := 0.0
+var busy := false                 # a conversation or menu is open: the world holds still
+var transit := false
+var talk_target: Npc
+var combo := 0
+var combo_t := 0.0
+var _projs: Array = []
+var _clouds: Array = []
+var _delays: Array = []
+var _orbs: Array = []
+var _spawns: Array = []
+var _trigs: Array = []
+var _gates: Array = []
+var _pending := {}
+var _gate_cd := 0.0
+var _slow_t := 0.0
+var _slow_s := 1.0
+var _stop_t := 0.0
+var _dead_t := 0.0
+var _book_pending := {}
+var _save_t := 0.0
+
+func setup(a: GameArea, h: Actor) -> void:
+	area = a
+	hero = h
+	for s in a.spawn_defs:
+		var o: Dictionary = s.duplicate()
+		o["done"] = false
+		_spawns.append(o)
+	for t in a.trig_defs:
+		var o2: Dictionary = t.duplicate()
+		o2["armed"] = true
+		_trigs.append(o2)
+	for e in a.exits:
+		_gate(e)
+
+func _gate(e: Dictionary) -> void:
+	var p: Vector3 = e["pos"]
+	var m := Fx.glow(Color(1.0, 0.85, 0.5), 0.2)
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.6
+	cm.bottom_radius = 1.6
+	cm.height = 3.0
+	cm.cap_top = false
+	cm.cap_bottom = false
+	cm.radial_segments = 20
+	mi.mesh = cm
+	mi.material_override = m
+	mi.position = p + Vector3(0, 1.5, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var l := Label3D.new()
+	l.text = str(e["label"])
+	l.font = Fx.font()
+	l.font_size = 96
+	l.pixel_size = 0.006
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.modulate = Color(1.0, 0.94, 0.78)
+	l.outline_size = 16
+	l.outline_modulate = Color(0, 0, 0, 0.8)
+	l.position = p + Vector3(0, 3.6, 0)
+	add_child(l)
+	var g: Dictionary = e.duplicate()
+	g["mat"] = m
+	_gates.append(g)
+
+func frozen() -> bool:
+	return busy or transit or _stop_t > 0.0
+
+func time_scale() -> float:
+	if _slow_t > 0.0:
+		return lerpf(1.0, _slow_s, _slow_t / 0.3) if _slow_t < 0.3 else _slow_s
+	return 1.0
+
+func slowmo(sec: float, scale: float) -> void:
+	_slow_t = sec
+	_slow_s = scale
+
+func hitstop(sec: float) -> void:
+	_stop_t = maxf(_stop_t, sec)
+
+func shake(a: float) -> void:
+	shook.emit(a)
+
+func delay(sec: float, f: Callable) -> void:
+	_delays.append([sec, f])
+
+func alive() -> int:
+	var n := 0
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead:
+			n += 1
+	return n
+
+## Everything the hero can hit: living enemies, plus practice posts.
+func targets() -> Array:
+	var out := []
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead:
+			out.append(e)
+	for n in get_tree().get_nodes_in_group("dummies"):
+		out.append(n)
+	return out
+
+func foes() -> Array[Enemy]:
+	var out: Array[Enemy] = []
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead and not (e.spar and fight.is_empty()):
+			out.append(e)
+	return out
+
+func nearest(reach: float, from := Vector3.INF) -> Node3D:
+	var p: Vector3 = hero.global_position if from == Vector3.INF else from
+	var best: Node3D = null
+	var bd := reach
+	for e in targets():
+		var d: float = Vector2(e.global_position.x - p.x, e.global_position.z - p.z).length() - e.hit_radius
+		if d < bd:
+			bd = d
+			best = e
+	return best
+
+func keep_inside(a: Node3D) -> void:
+	var p := a.global_position
+	if area.bounds.has_area():
+		p.x = clampf(p.x, area.bounds.position.x, area.bounds.end.x)
+		p.z = clampf(p.z, area.bounds.position.y, area.bounds.end.y)
+	else:
+		var d := Vector2(p.x, p.z).length()
+		if d > area.radius:
+			p.x *= area.radius / d
+			p.z *= area.radius / d
+	a.global_position = p
+
+# ---------------------------------------------------------------- enemies and fights
+func spawn_enemy(k: String, at: Vector3, opts := {}) -> Enemy:
+	var e := Enemy.make(k, opts)
+	add_child(e)
+	e.global_position = Vector3(at.x, 0.05, at.z)
+	var to := hero.global_position - e.global_position
+	e.rotation.y = atan2(to.x, to.z)
+	enemies.append(e)
+	if e.elite:
+		Fx.ring(self, at, 2.6, Color(1.0, 0.75, 0.25), 0.5)
+		Game.say("精英「%s」现身：击败必得残页，还可能掉落江湖秘籍" % Game.enemies[k]["n"])
+	Fx.burst(self, at + Vector3(0, 1, 0), 10, Color(0.68, 0.9, 1.0) if e.spar else Color(0.7, 0.55, 1.0), 4.0, 0.5)
+	return e
+
+func start_fight(o: Dictionary) -> void:
+	for id in o.get("hide", []):
+		remove_npc(id)
+	var c: Vector3 = hero.global_position
+	if o.has("x"):
+		c = area.story_point(Vector3(float(o["x"]), 0, float(o["z"])))
+	elif o.has("at"):
+		c = hero.global_position + hero.fwd() * 4.0
+	var list: Array = []
+	var ks: Array = o["ks"]
+	for i in ks.size():
+		var an := float(i) / ks.size() * TAU + 0.4
+		var dd := 0.0 if i == 0 and Game.enemies[ks[i]].has("boss") else randf_range(3.0, 5.0)
+		list.append(spawn_enemy(ks[i], c + Vector3(cos(an) * dd, 0, sin(an) * dd), {"spar": o.get("spar", false)}))
+	fight = {"list": list, "on_clear": o.get("on_clear", ""), "on_fail": o.get("on_fail", ""), "spar": o.get("spar", false)}
+	for e in list:
+		if e.d.has("boss"):
+			fight["boss"] = e
+			if not o.get("spar", false):
+				e.cd = maxf(e.cd, 2.2)
+				for x in list:
+					x.cd = maxf(x.cd, 1.6)
+				slowmo(1.2, 0.4)
+				Sfx.play("warn")
+			break
+	shake(0.3)
+
+## Quietly removes enemies: a kind name, or "!kind" for every kind but that one.
+func kill_quiet(spec: String) -> void:
+	for e in enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		if (spec.begins_with("!") and e.kind != spec.substr(1)) or e.kind == spec:
+			kill_enemy(e, true)
+
+func remove_npc(id: String) -> void:
+	for n in area.npcs.duplicate():
+		if n.npc_id == id:
+			Fx.burst(self, n.global_position + Vector3(0, 1, 0), 10, Color.WHITE, 4.0, 0.4)
+			area.npcs.erase(n)
+			n.queue_free()
+
+## The hero lands a blow. Returns the damage dealt.
+func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}) -> int:
+	if not is_instance_valid(e):
+		return 0
+	if not (e is Enemy):
+		var dealt0: int = (e as Actor).take_hit(int(round(dmg * randf_range(0.9, 1.1))), hero)
+		if dealt0 > 0:
+			combo += 1
+			combo_t = 2.2
+			Sfx.play("hit")
+		return dealt0
+	var en: Enemy = e
+	if en.dead:
+		return 0
+	var crit := randf() < Game.crit()
+	if crit:
+		dmg *= 1.8
+	dmg = maxf(1.0, round(dmg * randf_range(0.9, 1.1)))
+	var col: Color = o.get("col", Color(1.0, 0.94, 0.78))
+	var dealt := en.hit(dmg, kb * (1.0 if o.has("raw_kb") else 1.0), dir, heavy, float(o.get("pb", 1.0)))
+	var top := en.global_position + Vector3(0, 1.9 * en.sc if not en.scorp else 1.0, 0)
+	Fx.number(self, top, str(dealt), Color(1.0, 0.82, 0.4) if crit else Color(1, 0.96, 0.85), 96 if crit else 68)
+	Fx.burst(self, en.global_position + Vector3(0, 1.1 * en.sc if not en.scorp else 0.4, 0), 12 if heavy else 6, Color(1.0, 0.85, 0.5) if crit else col, 9.0 if heavy else 6.0, 0.32)
+	hitstop(float(o.get("hs", 0.07 if heavy else 0.04)))
+	shake(0.42 if heavy else 0.2)
+	combo += 1
+	combo_t = 2.2
+	var st := Game.state
+	st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 3.0)
+	Sfx.play("hit_heavy" if heavy or crit else "hit")
+	if heavy and st.get("vib", true):
+		Input.vibrate_handheld(18)
+	if en.hp <= 0:
+		kill_enemy(en)
+	return dealt
+
+func kill_enemy(e: Enemy, quiet := false) -> void:
+	if e.dead:
+		return
+	var at := e.global_position
+	e.die()
+	if quiet:
+		Fx.burst(self, at + Vector3(0, 1, 0), 10, Color(0.7, 0.55, 1.0), 4.0, 0.5)
+		_check_fight()
+		return
+	var st := Game.state
+	var boss: bool = e.d.has("boss")
+	if not e.spar:
+		st["xp"] = int(st["xp"]) + int(e.d["xp"])
+		var s := 40 if boss else randi_range(1, 4)
+		st["silver"] = int(st["silver"]) + s
+		Fx.number(self, at + Vector3(0, 1.4, 0), "+%d两" % s, Color(1.0, 0.82, 0.25), 56)
+		if not boss and randf() < 0.24:
+			_spawn_orb(at)
+		if Game.drops.has(e.kind) and randf() < 0.25:
+			var pool: Array = Game.drops[e.kind].filter(func(id): return not (id in st["inv"]))
+			if pool.size():
+				Game.give_item(pool.pick_random())
+				Fx.number(self, at + Vector3(0, 2.6, 0), "掉落装备", Color(1, 0.9, 0.5))
+		_loot_books(e, at)
+	hitstop(0.2 if boss else 0.1)
+	shake(0.9 if boss else 0.45)
+	Sfx.play("kill")
+	Fx.burst(self, at + Vector3(0, 1, 0), 40 if boss else 16, Color.WHITE, 10.0 if boss else 7.0, 0.6)
+	if boss:
+		slowmo(1.6, 0.22)
+		Sfx.play("boom")
+		Fx.ring(self, at, 9.0, Color.WHITE, 0.6)
+	if Game.check_level():
+		Fx.ring(self, hero.global_position, 5.0, Color(1.0, 0.88, 0.54), 0.6)
+		Fx.burst(self, hero.global_position + Vector3(0, 1, 0), 40, Color(1.0, 0.94, 0.63), 6.0, 1.0)
+	_check_fight()
+	_save_t = 2.5
+	Game.state_changed.emit()
+
+func _check_fight() -> void:
+	if fight.is_empty():
+		return
+	for e in fight["list"]:
+		if is_instance_valid(e) and not e.dead:
+			return
+	var k: String = fight["on_clear"]
+	fight = {}
+	if k != "":
+		_pending = {"k": k, "t": 1.3}
+
+func _loot_books(e: Enemy, at: Vector3) -> void:
+	var boss: bool = e.d.has("boss")
+	var n := 3 if boss else 2 if e.elite else (1 if randf() < Game.PAGE_RATE else 0)
+	for i in n:
+		delay(0.25 + i * 0.35, func(): give_page(at))
+	var br := Game.BOOK_BOSS if boss else Game.BOOK_ELITE if e.elite else 0.0
+	if br > 0.0 and randf() < br:
+		delay(0.5 + n * 0.35, func(): give_book(at))
+
+func give_page(at: Vector3) -> void:
+	var st := Game.state
+	var cw := Game.wc_cur()
+	var ok := func(k): return Game.slv(k) < 10
+	var main: Array = (st["sk"] + [cw]).filter(ok)
+	var all: Array = st["known"].duplicate()
+	for k in Game.weapon_classes:
+		if k == cw or st["sl"].has(k):
+			all.append(k)
+	all = all.filter(ok)
+	var pool: Array = main if main.size() and randf() < 0.75 else all
+	if pool.is_empty():
+		st["silver"] = int(st["silver"]) + 5
+		Fx.number(self, at + Vector3(0, 2.4, 0), "+5两", Color(1.0, 0.82, 0.25), 56)
+		return
+	var k: String = pool.pick_random()
+	var nm := Game.sk_name(k)
+	Sfx.play("coin")
+	Fx.burst(self, at + Vector3(0, 1.2, 0), 10, Color(1.0, 0.94, 0.7), 4.0, 0.6)
+	Fx.number(self, at + Vector3(0, 2.6, 0), "《%s》残页" % nm, Color(1, 0.9, 0.5), 56)
+	var before := Game.slv(k)
+	Game.sk_xp(k, Game.PAGE_XP)
+	if Game.slv(k) == before and before < 10:
+		var o: Dictionary = st["sl"][k]
+		var left := int(ceil((Game.sneed(int(o["lv"])) - int(o["xp"])) / float(Game.PAGE_XP)))
+		Game.say("拾得《%s》残页　再集 %d 张可突破第%s重" % [nm, left, Game.CN[int(o["lv"]) + 1]])
+	Game.save_game()
+
+func give_book(at: Vector3) -> void:
+	var pool: Array = Game.JH_BOOK.filter(func(k): return not Game.has(k) and not _book_pending.has(k))
+	if pool.is_empty():
+		for i in 3:
+			delay(i * 0.3, func(): give_page(at))
+		Game.say("江湖秘籍都已学会，秘籍化作三张残页")
+		return
+	var k: String = pool.pick_random()
+	_book_pending[k] = true
+	Fx.ring(self, at, 3.2, Color(1.0, 0.82, 0.38), 0.5)
+	Fx.number(self, at + Vector3(0, 3, 0), "江湖秘籍！", Color(1, 0.85, 0.4), 96)
+	slowmo(0.4, 0.4)
+	Game.say("获得江湖秘籍《%s》" % Game.skills[k]["n"])
+	delay(0.9, func():
+		_book_pending.erase(k)
+		Game.learn(k)
+		Game.save_game())
+
+func _spawn_orb(at: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.16
+	sm.height = 0.32
+	sm.radial_segments = 10
+	sm.rings = 6
+	mi.mesh = sm
+	mi.material_override = Fx.glow(Color(0.42, 1.0, 0.6), 0.9)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = at + Vector3(0, 0.6, 0)
+	_orbs.append({"n": mi, "t": 0.0})
+
+func hurt_hero(dmg: float, src: Vector3) -> void:
+	hero.hurt(dmg, src)
+
+func add_proj(q: Dictionary) -> void:
+	var dir: Vector3 = q["dir"]
+	q["hit"] = []
+	q["node"] = Fx.bolt(self, q["pos"], atan2(dir.x, dir.z), float(q.get("w", 1.4)), float(q.get("len", 1.4)), q.get("col", Color.WHITE))
+	_projs.append(q)
+
+func add_cloud(at: Vector3, r: float, sec: float, dps: float) -> void:
+	Fx.ring(self, at, r, Color(0.6, 1.0, 0.35), 0.5)
+	var n := Fx.disc(self, at, r, Color(0.42, 1.0, 0.23), sec, 0.22)
+	_clouds.append({"pos": Vector3(at.x, 0, at.z), "r": r, "t": sec, "dps": dps, "tk": 0.0, "n": n})
+
+# ---------------------------------------------------------------- frame
+func _process(rdt: float) -> void:
+	if _stop_t > 0.0:
+		_stop_t -= rdt
+	if _slow_t > 0.0:
+		_slow_t -= rdt
+	if not _pending.is_empty() and not busy:
+		_pending["t"] -= rdt
+		if _pending["t"] <= 0.0:
+			var k: String = _pending["k"]
+			_pending = {}
+			dialogue.emit(k)
+	if _save_t > 0.0:
+		_save_t -= rdt
+		if _save_t <= 0.0:
+			Game.save_game()
+	if hero and hero.dead:
+		_dead_t += rdt
+		if _dead_t > 1.3 and _dead_t - rdt <= 1.3:
+			hero_died.emit()
+	else:
+		_dead_t = 0.0
+
+func _physics_process(dt: float) -> void:
+	if hero == null or frozen():
+		return
+	dt *= time_scale()
+	now += dt
+	enemies = enemies.filter(func(e): return is_instance_valid(e))
+	combo_t -= dt
+	if combo_t <= 0.0:
+		combo = 0
+	var hp := hero.global_position
+	near = 0
+	for e in enemies:
+		if not e.dead and _d2(e.global_position, hp) < 15.0:
+			near += 1
+	_delays_tick(dt)
+	_projs_tick(dt)
+	_clouds_tick(dt)
+	_separate()
+	if hero.dead:
+		return
+	# Spawn points wake when the hero comes close.
+	for s in _spawns:
+		if s["done"] or (s.has("cond") and not s["cond"].call()):
+			continue
+		var sp: Vector3 = s["pos"]
+		if _d2(sp, hp) < 14.0:
+			s["done"] = true
+			var eli := randf() < Game.ELITE_RATE
+			var ks: Array = s["ks"]
+			for i in ks.size():
+				var an := float(i) / ks.size() * TAU
+				var row: Dictionary = Game.enemies[ks[i]]
+				spawn_enemy(ks[i], sp + Vector3(cos(an) * 2.5, 0, sin(an) * 2.5), {"elite": eli and i == 0 and not row.has("boss") and not row.has("scorp")})
+			shake(0.15)
+	# Story triggers.
+	for t in _trigs:
+		var d := _d2(t["pos"], hp)
+		if not t["armed"]:
+			if d > float(t["r"]) + 2.0:
+				t["armed"] = true
+			continue
+		if d < float(t["r"]) and fight.is_empty() and (not t.has("cond") or t["cond"].call()):
+			t["armed"] = false
+			dialogue.emit(str(t["key"]))
+			return
+	# Who can we talk to?
+	talk_target = null
+	var bd := 2.8
+	for n in area.npcs:
+		if not is_instance_valid(n):
+			continue
+		var d2 := _d2(n.global_position, hp)
+		if d2 < bd:
+			bd = d2
+			talk_target = n
+		n.tick_mark(now)
+	# Exits.
+	_gate_cd -= dt
+	for g in _gates:
+		g["mat"].albedo_color.a = 0.16 + sin(now * 3.0) * 0.05
+		var gp: Vector3 = g["pos"]
+		if _d2(gp, hp) < 2.3 and not transit:
+			if g.has("cond") and not g["cond"].call():
+				if _gate_cd <= 0.0:
+					Game.say(str(g["msg"].call()))
+					_gate_cd = 3.0
+				var back := (area.centre - gp)
+				back.y = 0.0
+				hero.global_position += back.normalized() * 0.5
+			elif fight.is_empty() or fight.get("spar", false) == false and near == 0:
+				travel.emit(str(g["to"]))
+				return
+	# Healing orbs drift toward the hero.
+	for i in range(_orbs.size() - 1, -1, -1):
+		var o: Dictionary = _orbs[i]
+		var n2: MeshInstance3D = o["n"]
+		o["t"] += dt
+		var od := _d2(n2.global_position, hp)
+		if od < 3.5:
+			n2.global_position += (Vector3(hp.x, n2.global_position.y, hp.z) - n2.global_position) * minf(1.0, dt * 6.0)
+		n2.position.y = 0.6 + sin(o["t"] * 5.0) * 0.15
+		if od < 1.0 or o["t"] > 20.0:
+			if od < 1.0:
+				var st := Game.state
+				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + 18.0)
+				st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 10.0)
+				Fx.number(self, hp + Vector3(0, 2, 0), "+18", Color(0.5, 1.0, 0.6), 56)
+				Sfx.play("coin")
+			n2.queue_free()
+			_orbs.remove_at(i)
+	area.tick(dt, now)
+
+static func _d2(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+func _delays_tick(dt: float) -> void:
+	for i in range(_delays.size() - 1, -1, -1):
+		_delays[i][0] -= dt
+		if _delays[i][0] <= 0.0:
+			var f: Callable = _delays[i][1]
+			_delays.remove_at(i)
+			f.call()
+
+func _projs_tick(dt: float) -> void:
+	for i in range(_projs.size() - 1, -1, -1):
+		var q: Dictionary = _projs[i]
+		q["l"] -= dt
+		var pos: Vector3 = q["pos"]
+		var dir: Vector3 = q["dir"]
+		if q.get("home", false):
+			var best: Enemy = null
+			var bd := 13.0
+			for e in foes():
+				if e in q["hit"]:
+					continue
+				var d := _d2(e.global_position, pos)
+				if d < bd:
+					bd = d
+					best = e
+			if best:
+				var want := (best.global_position - pos)
+				want.y = 0.0
+				dir = dir.lerp(want.normalized(), minf(1.0, 9.0 * dt)).normalized()
+			q["sp"] = minf(30.0, float(q["sp"]) + 30.0 * dt)
+		pos += dir * float(q["sp"]) * dt
+		q["pos"] = pos
+		q["dir"] = dir
+		var node: MeshInstance3D = q["node"]
+		node.global_position = pos
+		node.rotation.y = atan2(dir.x, dir.z)
+		if q["own"] == "p":
+			for e in targets():
+				if e in q["hit"]:
+					continue
+				if _d2(e.global_position, pos) < float(q["r"]) + e.hit_radius:
+					q["hit"].append(e)
+					hit(e, float(q["dmg"]), 3.0 if q.get("once", false) else 9.0, dir, false, {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", "")})
+					if q.get("once", false):
+						q["l"] = 0.0
+						break
+		elif _d2(hero.global_position, pos) < float(q["r"]) + 0.4:
+			hurt_hero(float(q["dmg"]), pos - dir)
+			q["l"] = 0.0
+		if q["l"] <= 0.0:
+			node.queue_free()
+			_projs.remove_at(i)
+
+func _clouds_tick(dt: float) -> void:
+	for i in range(_clouds.size() - 1, -1, -1):
+		var c: Dictionary = _clouds[i]
+		c["t"] -= dt
+		c["tk"] -= dt
+		if c["tk"] <= 0.0:
+			c["tk"] = 0.5
+			for e in foes():
+				if _d2(e.global_position, c["pos"]) < float(c["r"]) + e.hit_radius:
+					e.poison(float(c["dps"]), 2.5)
+		if c["t"] <= 0.0:
+			_clouds.remove_at(i)
+
+## Bodies push each other apart gently instead of blocking (the hero can dash through).
+func _separate() -> void:
+	var L: Array[Enemy] = []
+	for e in enemies:
+		if not e.dead:
+			L.append(e)
+	for i in L.size():
+		var a := L[i]
+		for j in range(i + 1, L.size()):
+			var b := L[j]
+			var dv := b.global_position - a.global_position
+			dv.y = 0.0
+			var r := a.hit_radius + b.hit_radius
+			var dl := dv.length()
+			if dl < r and dl > 0.001:
+				var push := dv / dl * (r - dl) * 0.5
+				a.global_position -= push
+				b.global_position += push
+		if hero.passable():
+			continue
+		var hv := hero.global_position - a.global_position
+		hv.y = 0.0
+		var rr := a.hit_radius + 0.45
+		var hl := hv.length()
+		if hl < rr and hl > 0.001:
+			a.global_position -= hv / hl * (rr - hl) * 0.7
+			hero.global_position += hv / hl * (rr - hl) * 0.3

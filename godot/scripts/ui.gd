@@ -1,0 +1,992 @@
+extends CanvasLayer
+## Everything drawn over the 3D view: health and inner-force bars, the skill
+## bar, conversations, the menu (quests, martial arts, gear, status, settings),
+## the world map, and the title, defeat and ending screens.
+
+const GOLD := Color(0.98, 0.9, 0.72)
+const TEXT := Color(1, 0.92, 0.78)
+const DIM := Color(0.8, 0.74, 0.62)
+const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷"}
+# Where each place sits on the world map (columns, rows).
+const WPOS := {"town": [0, 0], "bamboo": [1, 0], "dock": [2, 0], "mountain": [0, -1], "temple": [1, -1], "marsh": [-1, 0], "firefly": [-2, 0], "valley": [0, 1]}
+const LINKS := [["town", "bamboo"], ["bamboo", "dock"], ["town", "mountain"], ["mountain", "temple"], ["town", "marsh"], ["marsh", "firefly"], ["town", "valley"]]
+const TABS := [["q", "江湖事"], ["s", "武学"], ["e", "装备"], ["c", "侠客"], ["o", "设置"]]
+
+var main: Node
+var notes := {}                 # art -> what its 5th and 10th levels add
+var show_fps := false
+var tab := "q"
+var reset_arm := false
+
+var root: Control
+var stats: Control
+var hp_bar: ProgressBar
+var qi_bar: ProgressBar
+var xp_bar: ProgressBar
+var hp_txt: Label
+var qi_txt: Label
+var info: Label
+var top_bar: HBoxContainer
+var fps_label: Label
+var boss_box: Control
+var boss_name: Label
+var boss_bar: ProgressBar
+var banner_l: Label
+var banner_sub: Label
+var toast_l: Label
+var prompt_l: Label
+var help_l: Label
+var overlay: Control
+var red: ColorRect
+var fade_r: ColorRect
+var touch: Control
+var dlg: PanelContainer
+var dlg_name: Label
+var dlg_text: RichTextLabel
+var dlg_opts: VBoxContainer
+var dlg_node := {}
+var dlg_t := 0.0
+var menu: Control
+var menu_body: VBoxContainer
+var menu_scroll: ScrollContainer
+var menu_tabs: HBoxContainer
+var map_ov: Control
+var map_draw: Control
+var title_ov: Control
+var dead_ov: Control
+var end_ov: Control
+var banner_t := 0.0
+var toast_t := 0.0
+var flash := 0.0
+var _toasts: Array[String] = []
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var f := FileAccess.open("res://data/skill_notes.json", FileAccess.READ)
+	if f:
+		var d = JSON.parse_string(f.get_as_text())
+		if d is Dictionary:
+			notes = d
+	root = Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	_build_hud()
+	_build_dialogue()
+	_build_menu()
+	_build_map()
+	_build_screens()
+	fade_r = ColorRect.new()
+	fade_r.color = Color(0.02, 0.015, 0.02, 0.0)
+	fade_r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(fade_r)
+	Game.toast.connect(toast)
+	Game.leveled.connect(func(t): banner(t, ""))
+	Game.ended.connect(show_ending)
+	Game.skills_changed.connect(func(): overlay.queue_redraw())
+	get_viewport().size_changed.connect(layout)
+	layout()
+
+# ---------------------------------------------------------------- small builders
+func label(t: String, fs: int, col := TEXT) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	l.add_theme_constant_override("shadow_offset_x", 2)
+	l.add_theme_constant_override("shadow_offset_y", 2)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func box_style(bg: Color, border: Color, bw := 2, pad := 14, radius := 8) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(bw)
+	sb.set_corner_radius_all(radius)
+	sb.set_content_margin_all(pad)
+	return sb
+
+func button(t: String, cb: Callable, fs := 26, min_size := Vector2(96, 60)) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", fs)
+	b.custom_minimum_size = min_size
+	var sb := box_style(Color(0.22, 0.05, 0.03, 0.62), Color(0.9, 0.7, 0.35, 0.8), 2, 6)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	var sp: StyleBoxFlat = sb.duplicate()
+	sp.bg_color = Color(0.45, 0.14, 0.06, 0.9)
+	var sd: StyleBoxFlat = sb.duplicate()
+	sd.bg_color = Color(0.12, 0.1, 0.1, 0.5)
+	sd.border_color = Color(0.5, 0.45, 0.4, 0.5)
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", sp)
+	b.add_theme_stylebox_override("disabled", sd)
+	b.add_theme_color_override("font_color", TEXT)
+	b.add_theme_color_override("font_hover_color", GOLD)
+	b.add_theme_color_override("font_disabled_color", Color(0.6, 0.56, 0.5))
+	b.pressed.connect(func():
+		Sfx.play("ui")
+		cb.call())
+	return b
+
+func bar(col: Color, h: int) -> ProgressBar:
+	var p := ProgressBar.new()
+	p.show_percentage = false
+	p.custom_minimum_size = Vector2(0, h)
+	p.add_theme_stylebox_override("background", box_style(Color(0.05, 0.03, 0.03, 0.7), Color(0.9, 0.7, 0.35, 0.55), 1, 0, 4))
+	var fg := box_style(col, col.lightened(0.25), 0, 0, 4)
+	p.add_theme_stylebox_override("fill", fg)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+func rich(t: String, fs := 24) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	r.add_theme_font_size_override("normal_font_size", fs)
+	r.add_theme_font_size_override("bold_font_size", fs)
+	r.add_theme_color_override("default_color", TEXT)
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.text = t
+	return r
+
+func screen(alpha := 0.74) -> ColorRect:
+	var c := ColorRect.new()
+	c.color = Color(0.03, 0.02, 0.03, alpha)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	c.visible = false
+	root.add_child(c)
+	return c
+
+func centre_box(parent: Control, sep := 16) -> VBoxContainer:
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	parent.add_child(cc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", sep)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	cc.add_child(v)
+	return v
+
+# ---------------------------------------------------------------- HUD
+func _build_hud() -> void:
+	red = ColorRect.new()
+	red.color = Color(0.7, 0.05, 0.02, 0.0)
+	red.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	red.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(red)
+	overlay = Overlay.new()
+	overlay.ui = self
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(overlay)
+	stats = VBoxContainer.new()
+	stats.add_theme_constant_override("separation", 4)
+	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(stats)
+	info = label("", 24, GOLD)
+	stats.add_child(info)
+	hp_bar = bar(Color(0.78, 0.16, 0.12), 24)
+	stats.add_child(hp_bar)
+	hp_txt = label("", 18)
+	hp_txt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hp_txt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hp_txt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hp_bar.add_child(hp_txt)
+	qi_bar = bar(Color(0.2, 0.5, 0.85), 18)
+	stats.add_child(qi_bar)
+	qi_txt = label("", 15)
+	qi_txt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	qi_txt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	qi_txt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	qi_bar.add_child(qi_txt)
+	xp_bar = bar(Color(0.9, 0.72, 0.3), 7)
+	stats.add_child(xp_bar)
+	top_bar = HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 10)
+	top_bar.alignment = BoxContainer.ALIGNMENT_END
+	root.add_child(top_bar)
+	fps_label = label("", 22, Color(1, 1, 1, 0.8))
+	fps_label.visible = false
+	top_bar.add_child(fps_label)
+	top_bar.add_child(button("地图", open_map))
+	top_bar.add_child(button("志", func(): open_menu("q")))
+	boss_box = VBoxContainer.new()
+	boss_box.visible = false
+	boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(boss_box)
+	boss_name = label("", 28, GOLD)
+	boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_box.add_child(boss_name)
+	boss_bar = bar(Color(0.72, 0.12, 0.3), 16)
+	boss_box.add_child(boss_bar)
+	banner_l = label("", 64, GOLD)
+	banner_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_l.modulate.a = 0.0
+	root.add_child(banner_l)
+	banner_sub = label("", 26, TEXT)
+	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_sub.modulate.a = 0.0
+	root.add_child(banner_sub)
+	toast_l = label("", 26)
+	toast_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	toast_l.modulate.a = 0.0
+	toast_l.add_theme_stylebox_override("normal", box_style(Color(0.05, 0.03, 0.03, 0.72), Color(0.9, 0.7, 0.35, 0.6), 1, 12, 6))
+	root.add_child(toast_l)
+	prompt_l = label("", 24)
+	prompt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_l.visible = false
+	root.add_child(prompt_l)
+	help_l = label("WASD 移动 · Shift 疾跑 · J/左键 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志", 22, Color(1, 0.95, 0.85, 0.7))
+	help_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(help_l)
+	touch = Control.new()
+	touch.set_script(load("res://scripts/touch.gd"))
+	root.add_child(touch)
+	touch.visible = DisplayServer.is_touchscreen_available()
+
+## Keeps HUD pieces clear of notches, rounded corners and the home bar.
+func safe() -> Vector4:
+	var win := Vector2(DisplayServer.window_get_size())
+	var vp := get_viewport().get_visible_rect().size
+	if win.x < 1.0 or win.y < 1.0:
+		return Vector4.ZERO
+	var k := vp / win
+	var r := Rect2(DisplayServer.get_display_safe_area())
+	if not Q.is_mobile or r.size.x < 1.0:
+		return Vector4.ZERO
+	return Vector4(maxf(0.0, r.position.x) * k.x, maxf(0.0, r.position.y) * k.y,
+		maxf(0.0, win.x - r.end.x) * k.x, maxf(0.0, win.y - r.end.y) * k.y)
+
+func layout() -> void:
+	if root == null or toast_l == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var s := safe()
+	stats.position = Vector2(s.x + 16, s.y + 12)
+	stats.size = Vector2(clampf(vp.x * 0.3, 240, 380), 0)
+	top_bar.size = Vector2.ZERO
+	top_bar.position = Vector2(vp.x - s.z - 14 - top_bar.get_combined_minimum_size().x, s.y + 12)
+	boss_box.size = Vector2(minf(560, vp.x * 0.5), 0)
+	boss_box.position = Vector2((vp.x - boss_box.size.x) * 0.5, s.y + (16 if vp.x > 1100 else 130))
+	banner_l.size = Vector2(vp.x, 0)
+	banner_l.position = Vector2(0, vp.y * 0.2)
+	banner_sub.size = Vector2(vp.x, 0)
+	banner_sub.position = Vector2(0, vp.y * 0.2 + 84)
+	toast_l.size = Vector2(minf(760, vp.x * 0.8), 0)
+	toast_l.position = Vector2((vp.x - toast_l.size.x) * 0.5, s.y + vp.y * 0.36)
+	prompt_l.size = Vector2(vp.x, 0)
+	prompt_l.position = Vector2(0, vp.y * 0.66)
+	help_l.size = Vector2(vp.x, 0)
+	help_l.position = Vector2(0, vp.y - s.w - 30)
+	help_l.visible = not touch.visible and vp.x > 1200
+	touch.safe = s
+	touch.queue_redraw()
+	var w := minf(vp.x - s.x - s.z - 32, 1040)
+	dlg.size = Vector2(w, 0)
+	dlg.position = Vector2((vp.x - w) * 0.5, vp.y - s.w - dlg.get_combined_minimum_size().y - (24 if not touch.visible else 12))
+
+func banner(t: String, sub: String) -> void:
+	banner_l.text = t
+	banner_sub.text = sub
+	banner_t = 3.6
+
+func toast(t: String) -> void:
+	if toast_t > 0.6 and toast_l.text != t:
+		_toasts.append(t)
+		return
+	toast_l.text = t
+	toast_l.size.y = 0
+	toast_t = 3.2
+
+func blocking() -> bool:
+	return dlg.visible or menu.visible or map_ov.visible or title_ov.visible or dead_ov.visible or end_ov.visible
+
+func hurt_flash() -> void:
+	flash = 1.0
+
+func _process(dt: float) -> void:
+	var st := Game.state
+	if st.is_empty():
+		return
+	hp_bar.max_value = float(st["mhp"])
+	hp_bar.value = float(st["hp"])
+	hp_txt.text = "%d / %d" % [ceili(float(st["hp"])), int(st["mhp"])]
+	qi_bar.max_value = float(st["mqi"])
+	qi_bar.value = float(st["qi"])
+	qi_txt.text = "内力 %d" % ceili(float(st["qi"]))
+	xp_bar.max_value = Game.need_xp()
+	xp_bar.value = int(st["xp"])
+	info.text = "修为 %d　银 %d　药 %d" % [int(st["lv"]), int(st["silver"]), int(st["pot"])]
+	if show_fps:
+		fps_label.text = "%d 帧" % int(round(Q.fps))
+	banner_t -= dt
+	var ba := clampf(minf(banner_t / 1.2, (3.6 - banner_t) / 0.8), 0.0, 1.0)
+	banner_l.modulate.a = ba
+	banner_sub.modulate.a = ba
+	toast_t -= dt
+	toast_l.modulate.a = clampf(toast_t / 0.4, 0.0, 1.0)
+	if toast_t <= 0.0 and _toasts.size():
+		toast(_toasts.pop_front())
+	flash = maxf(0.0, flash - dt * 3.0)
+	var low := float(st["hp"]) < float(st["mhp"]) * 0.25 and float(st["hp"]) > 0.0 and not blocking()
+	red.color.a = maxf(flash * 0.3, (0.1 + sin(Time.get_ticks_msec() * 0.006) * 0.05) if low else 0.0)
+	var W: World = main.world
+	var hud_on := not (title_ov.visible or end_ov.visible)
+	stats.visible = hud_on
+	top_bar.visible = hud_on and not dlg.visible and not menu.visible and not map_ov.visible and not dead_ov.visible
+	overlay.visible = hud_on and not blocking()
+	touch.modulate.a = 1.0 if not blocking() else 0.0
+	touch.active = not blocking()
+	if W:
+		var boss = W.fight.get("boss")
+		var on: bool = boss != null and is_instance_valid(boss) and not boss.dead and hud_on
+		boss_box.visible = on
+		if on:
+			boss_name.text = str(boss.d["n"])
+			boss_bar.max_value = boss.max_hp
+			boss_bar.value = boss.hp
+		var n: Npc = W.talk_target if W.fight.is_empty() and not blocking() else null
+		touch.talk_mode = n != null
+		prompt_l.visible = n != null and not touch.visible
+		if n:
+			prompt_l.text = "按 E 与%s交谈" % n.display_name
+		for p in main.area.npcs:
+			if is_instance_valid(p):
+				p.set_highlight(p == n)
+	overlay.queue_redraw()
+	if dlg.visible and dlg_text.visible_characters >= 0:
+		dlg_t += dt * 55.0
+		if int(dlg_t) >= dlg_text.get_total_character_count():
+			dlg_text.visible_characters = -1
+			_dlg_options()
+		else:
+			dlg_text.visible_characters = int(dlg_t)
+
+## Skill slots (keyboard players), the hit counter and arrows toward enemies out of view.
+class Overlay extends Control:
+	var ui: CanvasLayer
+
+	func _draw() -> void:
+		var main: Node = ui.main
+		if main == null or main.hero == null or main.world == null:
+			return
+		var font := get_theme_default_font()
+		var st := Game.state
+		var hero = main.hero
+		var W: World = main.world
+		var s: Vector4 = ui.safe()
+		if W.combo >= 2:
+			var t := "%d 连" % W.combo
+			var fs := 44 + mini(W.combo, 30)
+			var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			draw_string_outline(font, Vector2(size.x - s.z - w - 40, size.y * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0, 0, 0, 0.6))
+			draw_string(font, Vector2(size.x - s.z - w - 40, size.y * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.85, 0.45))
+		# Arrows toward enemies that are off screen.
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			var c := size * 0.5
+			for e in W.enemies:
+				if not is_instance_valid(e) or e.dead:
+					continue
+				var p: Vector3 = e.global_position + Vector3(0, 1, 0)
+				var sp := cam.unproject_position(p)
+				var behind := cam.is_position_behind(p)
+				if not behind and Rect2(Vector2.ZERO, size).has_point(sp):
+					continue
+				var dir := (sp - c).normalized()
+				if behind:
+					dir = -dir
+				var edge := c + dir * (minf(size.x, size.y) * 0.5 - 46.0)
+				var side := Vector2(-dir.y, dir.x)
+				draw_colored_polygon(PackedVector2Array([edge + dir * 16, edge - dir * 8 + side * 11, edge - dir * 8 - side * 11]), Color(1.0, 0.3, 0.2, 0.8))
+		_minimap(main, W, s)
+		if ui.touch.visible:
+			return
+		# Skill slots.
+		var keys := ["U", "I", "O", "L"]
+		var n: int = st["sk"].size()
+		var slot := 76.0
+		var gap := 10.0
+		var total := (n + 2) * (slot + gap)
+		var x := (size.x - total) * 0.5
+		var y := size.y - s.w - slot - 44
+		for i in n + 2:
+			var r := Rect2(x + i * (slot + gap), y, slot, slot)
+			var nm := ""
+			var key := ""
+			var cd := 0.0
+			var cdm := 1.0
+			var dim := false
+			var col := Color(0.9, 0.7, 0.35)
+			if i < n:
+				var k: String = st["sk"][i]
+				nm = str(Game.skills[k].get("g", str(Game.skills[k]["n"]).substr(0, 1)))
+				key = keys[i]
+				cd = float(hero.cds.get(k, 0.0))
+				cdm = Game.sk_cd(k)
+				dim = float(st["qi"]) < Game.sk_q(k)
+				col = Game.col(int(Game.SKCOL.get(k, 0xffe0a0)))
+			elif i == n:
+				nm = "药"
+				key = "H"
+				dim = int(st["pot"]) <= 0
+				col = Color(0.5, 1.0, 0.6)
+			else:
+				nm = "换"
+				key = "Q"
+				dim = Game.owned_weapons().size() < 2
+			draw_rect(r, Color(0.08, 0.04, 0.03, 0.7))
+			draw_rect(r, Color(col, 0.35 if dim else 0.9), false, 2.0)
+			var fs2 := 34
+			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
+			draw_string(font, r.position + Vector2((slot - tw) * 0.5, slot * 0.62), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.94, 0.8, 0.4 if dim else 1.0))
+			draw_string(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.7))
+			if i == n:
+				draw_string(font, r.position + Vector2(slot - 20, slot - 8), str(int(st["pot"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
+			if cd > 0.0:
+				draw_rect(Rect2(r.position, Vector2(slot, slot * clampf(cd / cdm, 0.0, 1.0))), Color(0, 0, 0, 0.62))
+				var ct := "%.1f" % cd
+				var cw := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+				draw_string(font, r.position + Vector2((slot - cw) * 0.5, slot - 8), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
+
+	## A small round map of this area: ways out (gold), people (white, gold when
+	## they have something new to say), enemies (red) and the hero (arrow).
+	func _minimap(main: Node, W: World, s: Vector4) -> void:
+		var R := 74.0
+		var c := Vector2(size.x - s.z - R - 16, s.y + 96 + R)
+		var area: GameArea = main.area
+		var mid := Vector3.ZERO
+		var span := area.radius + 4.0
+		if area.bounds.has_area():
+			var bc := area.bounds.get_center()
+			mid = Vector3(bc.x, 0, bc.y)
+			span = maxf(area.bounds.size.x, area.bounds.size.y) * 0.5 + 2.0
+		var k := R / span
+		draw_circle(c, R, Color(0.04, 0.03, 0.05, 0.55))
+		draw_arc(c, R, 0, TAU, 48, Color(0.9, 0.7, 0.35, 0.7), 2.0, true)
+		var at := func(p: Vector3) -> Vector2:
+			return c + (Vector2(p.x - mid.x, p.z - mid.z) * k).limit_length(R - 4.0)
+		for e in area.exits:
+			var q: Vector2 = at.call(e["pos"])
+			draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), Color(1.0, 0.82, 0.4))
+		for n in area.npcs:
+			if is_instance_valid(n):
+				var hot: bool = n.mark.is_valid() and n.mark.call()
+				draw_circle(at.call(n.global_position), 4.0 if hot else 3.0, Color(1.0, 0.85, 0.3) if hot else Color(0.9, 0.9, 0.9, 0.8))
+		for e in W.enemies:
+			if is_instance_valid(e) and not e.dead:
+				draw_circle(at.call(e.global_position), 3.5, Color(1.0, 0.3, 0.22))
+		var hp: Vector2 = at.call(main.hero.global_position)
+		var f: float = main.hero.facing
+		var d := Vector2(sin(f), cos(f))
+		var sd := Vector2(-d.y, d.x)
+		draw_colored_polygon(PackedVector2Array([hp + d * 8, hp - d * 5 + sd * 5, hp - d * 5 - sd * 5]), Color(0.55, 0.85, 1.0))
+
+# ---------------------------------------------------------------- conversations
+func _build_dialogue() -> void:
+	dlg = PanelContainer.new()
+	dlg.add_theme_stylebox_override("panel", box_style(Color(0.06, 0.035, 0.03, 0.92), Color(0.9, 0.7, 0.35, 0.85), 2, 20, 10))
+	dlg.visible = false
+	root.add_child(dlg)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	dlg.add_child(v)
+	dlg_name = label("", 30, GOLD)
+	v.add_child(dlg_name)
+	dlg_text = rich("", 26)
+	dlg_text.custom_minimum_size = Vector2(0, 76)
+	v.add_child(dlg_text)
+	dlg_opts = VBoxContainer.new()
+	dlg_opts.add_theme_constant_override("separation", 8)
+	v.add_child(dlg_opts)
+	dlg.gui_input.connect(func(e: InputEvent):
+		if (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed):
+			_dlg_skip())
+
+func open_dialogue(key: String) -> void:
+	var n := Story.node(key)
+	if n.is_empty():
+		close_dialogue()
+		return
+	dlg_node = n
+	dlg_name.text = str(n["n"])
+	dlg_text.text = str(n["t"])
+	dlg_text.visible_characters = 0
+	dlg_t = 0.0
+	for c in dlg_opts.get_children():
+		c.queue_free()
+	dlg.visible = true
+	layout.call_deferred()
+
+func _dlg_skip() -> void:
+	if dlg_text.visible_characters >= 0:
+		dlg_t = 1e6
+
+func _dlg_options() -> void:
+	var opts: Array = dlg_node.get("o", [])
+	if opts.is_empty():
+		opts = [{"t": "（离开）", "go": "", "a": []}]
+	for i in opts.size():
+		var o: Dictionary = opts[i]
+		var b := button("%d　%s" % [i + 1, str(o["t"])], func(): _dlg_choose(o), 24, Vector2(0, 54))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		dlg_opts.add_child(b)
+	layout.call_deferred()
+
+func _dlg_choose(o: Dictionary) -> void:
+	# Close first: an action may start a fight or open the ending.
+	var go := str(o.get("go", ""))
+	if go == "":
+		close_dialogue()
+	Story.run(o.get("a", []))
+	if go != "":
+		open_dialogue(go)
+
+func close_dialogue() -> void:
+	if not dlg.visible:
+		return
+	dlg.visible = false
+	dlg_node = {}
+	Game.save_game()
+
+# ---------------------------------------------------------------- menu
+func _build_menu() -> void:
+	menu = screen(0.8)
+	var m := MarginContainer.new()
+	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for k in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + k, 28)
+	menu.add_child(m)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	m.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	v.add_child(head)
+	menu_tabs = HBoxContainer.new()
+	menu_tabs.add_theme_constant_override("separation", 8)
+	menu_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(menu_tabs)
+	for t in TABS:
+		var id: String = t[0]
+		var b := button(t[1], func(): open_menu(id), 26, Vector2(92, 60))
+		b.set_meta("tab", id)
+		menu_tabs.add_child(b)
+	head.add_child(button("关闭", close_menu))
+	menu_scroll = ScrollContainer.new()
+	menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(menu_scroll)
+	menu_body = VBoxContainer.new()
+	menu_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_body.add_theme_constant_override("separation", 10)
+	menu_scroll.add_child(menu_body)
+
+func open_menu(t := "q") -> void:
+	if title_ov.visible or dead_ov.visible or end_ov.visible or dlg.visible:
+		return
+	map_ov.visible = false
+	tab = t
+	menu.visible = true
+	get_tree().paused = true
+	_render_menu()
+
+func close_menu() -> void:
+	menu.visible = false
+	reset_arm = false
+	get_tree().paused = false
+	Game.save_game()
+
+func _head(t: String) -> void:
+	var l := label(t, 28, GOLD)
+	menu_body.add_child(l)
+
+func _row(t: String, btn: Button = null, fs := 22) -> void:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", box_style(Color(0.1, 0.06, 0.05, 0.6), Color(0.9, 0.7, 0.35, 0.25), 1, 10, 6))
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	p.add_child(h)
+	h.add_child(rich(t, fs))
+	if btn:
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(btn)
+	menu_body.add_child(p)
+
+func _hint(t: String) -> void:
+	menu_body.add_child(rich("[color=#b8ad98]%s[/color]" % t, 20))
+
+func _art_row(k: String, desc: String, cost: int, btn: Button, tag: String) -> void:
+	var l := Game.slv(k)
+	var o: Dictionary = Game.state["sl"].get(k, {"lv": 1, "xp": 0})
+	var prog := "已练至最高重"
+	if l < 10:
+		var left := ceili((Game.sneed(l) - int(o["xp"])) / float(Game.PAGE_XP))
+		prog = "再集 %d 张残页突破第%s重" % [left, Game.CN[l + 1]]
+	var t := "[b][color=#ffe6b8]%s[/color][/b]%s　第%s重 · %s%s\n[color=#b8ad98]%s\n%s\n%s[/color]" % [
+		Game.sk_name(k), ("  [color=#9fd8ff]%s[/color]" % tag) if tag != "" else "", Game.CN[l], Game.SKT[l - 1],
+		("　内力 %d" % cost) if cost > 0 else "", prog, desc, str(notes.get(k, ""))]
+	_row(t, btn)
+
+func _render_menu() -> void:
+	for b in menu_tabs.get_children():
+		b.modulate = Color(1, 1, 1) if b.get_meta("tab") == tab else Color(0.7, 0.7, 0.7)
+	for c in menu_body.get_children():
+		menu_body.remove_child(c)
+		c.queue_free()
+	var st := Game.state
+	match tab:
+		"q":
+			_head("江湖事")
+			var qs := Story.quests()
+			if qs.is_empty():
+				_hint("还没有要办的事。和镇上的人聊聊。")
+			for q in qs:
+				_row(("[color=#8f8676]✓ %s[/color]" if q["d"] else "[color=#ffe6b8]◆[/color] %s") % str(q["t"]))
+			var cl: Array = st["clues"].map(func(k): return Game.CLUE[k])
+			_head("线索（%d/3）" % cl.size())
+			_row("、".join(cl) if cl.size() else "暂无")
+			if st["ev"].size():
+				_head("证据（%d/3）" % st["ev"].size())
+				_row("、".join(st["ev"].map(func(k): return Game.EVD[k])))
+		"s":
+			var cw := Game.wc_cur()
+			_head("兵器武学")
+			_art_row(cw, str(Game.weapon_classes[cw].get("tx", "")), 0, null, "")
+			_row("[b][color=#ffe6b8]翻滚[/color][/b]　翻滚中不受伤害；在敌人出招瞬间翻滚，可触发「身法」慢动作并回复内力。")
+			for k in Game.weapon_classes:
+				if k != cw and st["sl"].has(k):
+					_hint("%s　第%s重（换上%s时生效）" % [Game.sk_name(k), Game.CN[Game.slv(k)], str(Game.weapon_classes[k]["n"])])
+			var full: bool = st["sk"].size() >= 4
+			_head("招式栏（%d/4）" % st["sk"].size())
+			if st["sk"].is_empty():
+				_hint("招式栏是空的，从下面装上武学。")
+			for k in st["sk"]:
+				var kk: String = k
+				_art_row(kk, str(Game.skills[kk]["tx"]), Game.sk_q(kk), button("卸下", func():
+					st["sk"].erase(kk)
+					Game.skills_changed.emit()
+					Game.save_game()
+					_render_menu()), Game.sk_cat(kk))
+			var off: Array = st["known"].filter(func(k): return not (k in st["sk"]))
+			if off.size():
+				_head("未装上的武学")
+			for k in off:
+				var kk2: String = k
+				var b := button("装上", func():
+					if st["sk"].size() < 4 and not (kk2 in st["sk"]):
+						st["sk"].append(kk2)
+						Game.skills_changed.emit()
+						Game.save_game()
+					_render_menu())
+				b.disabled = full
+				_art_row(kk2, str(Game.skills[kk2]["tx"]), Game.sk_q(kk2), b, Game.sk_cat(kk2))
+			if full and off.size():
+				_hint("招式栏已满，先卸下一招再装上。")
+			var got := Game.JH_BOOK.filter(func(k): return Game.has(k)).size()
+			_head("江湖秘籍（%d/%d）" % [got, Game.JH_BOOK.size()])
+			_row("　".join(Game.JH_BOOK.map(func(k): return str(Game.skills[k]["n"]) if Game.has(k) else "？？？")))
+			_head("门派传承")
+			var any := false
+			for sec in Game.sects["arts"]:
+				var arts: Array = Game.sects["arts"][sec]
+				if not Game.has(arts[0]):
+					continue
+				any = true
+				var lv := Game.sect_lvs(sec)
+				var parts: Array = []
+				for i in arts.size():
+					parts.append(str(Game.skills[arts[i]]["n"]) if Game.has(arts[i]) else "修为%d后向%s请教" % [int(lv[i]), str(Game.sects["masters"][sec])])
+				_row("[b]%s[/b]　%s" % [sec, " · ".join(parts)])
+			if not any:
+				_hint("拜入门派、完成师门的事，就能学到门派武学。每个门派有两到三门武学。")
+			_hint("武学靠「秘籍残页」精进：小怪有 %d%% 机会掉落残页，精英必掉 2 张，首领必掉 3 张；残页多半落在招式栏里的武学和手上兵器的武学上。每突破一重威力更强、内力消耗更少；第五重与第十重还会领悟新变化。" % int(Game.PAGE_RATE * 100))
+			_hint("江湖秘籍不分门派，人人可学：首领有 %d%% 机会掉落，精英有 %d%%。精英带金色血条，偶尔混在敌群里出现。" % [int(Game.BOOK_BOSS * 100), int(Game.BOOK_ELITE * 100)])
+		"e":
+			_row("攻击 [b]%d[/b]　防御 [b]%d[/b]　会心 [b]%d%%[/b]　气血 [b]%d[/b]　内力 [b]%d[/b]" % [Game.attack(), Game.defense(), int(round(Game.crit() * 100)), int(st["mhp"]), int(st["mqi"])], null, 24)
+			for sl in Game.SLOTS:
+				var slot: String = sl[0]
+				var cur = st["eq"].get(slot)
+				_head(sl[1])
+				for id in st["inv"]:
+					var it: Dictionary = Game.gear.get(id, {})
+					if it.get("s", "") != slot:
+						continue
+					var iid: String = id
+					var r := int(it.get("r", 1))
+					var t := "[b][color=#%s]%s[/color][/b]  [color=#%s]%s[/color]　%s%s" % [Game.RARC[r].to_html(false), str(it["n"]), Game.RARC[r].to_html(false), Game.RAR[r], Game.stat_txt(it), _cmp(iid, cur)]
+					if iid == cur:
+						_row(t + "\n[color=#b8ad98]%s[/color]" % str(it.get("tx", "")), _tag("已装备"))
+					else:
+						_row(t, button("换上", func():
+							Game.equip(iid)
+							_render_menu()))
+				if (slot == "head" or slot == "acc") and cur != null:
+					_row("不戴", button("卸下", func():
+						Game.unequip(slot)
+						_render_menu()))
+			_hint("铁铺的阿虎和布庄的阿秀有装备出售，江湖中的强敌也会留下好东西。")
+		"c":
+			_head("侠客")
+			_row("修为：[b]%d[/b]（%d/%d）" % [int(st["lv"]), int(st["xp"]), Game.need_xp()])
+			_row("气血：%d / %d　　内力：%d / %d" % [ceili(float(st["hp"])), int(st["mhp"]), ceili(float(st["qi"])), int(st["mqi"])])
+			_row("攻击：%d（长剑打磨 %d/3）　防御：%d　会心：%d%%" % [Game.attack(), int(st["sw"]), Game.defense(), int(round(Game.crit() * 100))])
+			_row("银两：%d　　金创药：%d" % [int(st["silver"]), int(st["pot"])])
+			_row("名声：[b]%s[/b]（%d）" % [Game.align_name(), int(st["al"])])
+			if str(st.get("ended", "")) != "":
+				_row("已达成结局：[b]%s[/b]" % Story.ENDS[st["ended"]][0])
+		"o":
+			_head("声音与震动")
+			var h := HFlowContainer.new()
+			h.add_theme_constant_override("h_separation", 10)
+			h.add_theme_constant_override("v_separation", 10)
+			menu_body.add_child(h)
+			for o in [["mus", "音乐"], ["snd", "音效"], ["vib", "震动"]]:
+				var key: String = o[0]
+				h.add_child(button("%s：%s" % [o[1], "开" if st.get(key, true) else "关"], func():
+					st[key] = not st.get(key, true)
+					Sfx.refresh()
+					if key == "vib" and st[key]:
+						Input.vibrate_handheld(30)
+					Game.save_game()
+					_render_menu(), 26, Vector2(190, 64)))
+			_head("画面")
+			var h2 := HFlowContainer.new()
+			h2.add_theme_constant_override("h_separation", 10)
+			h2.add_theme_constant_override("v_separation", 10)
+			menu_body.add_child(h2)
+			h2.add_child(button("画质：" + Q.NAMES[Q.level], func():
+				Q.cycle()
+				_render_menu(), 26, Vector2(190, 64)))
+			h2.add_child(button("显示帧率：" + ("开" if show_fps else "关"), func():
+				toggle_fps()
+				_render_menu(), 26, Vector2(190, 64)))
+			if not Q.is_mobile:
+				h2.add_child(button("全屏 / 窗口", main.toggle_full, 26, Vector2(190, 64)))
+			_head("存档")
+			_hint("进度会在换地图、打完一场架、升级和对话结束后自动保存。")
+			var h3 := HFlowContainer.new()
+			h3.add_theme_constant_override("h_separation", 10)
+			menu_body.add_child(h3)
+			h3.add_child(button("确定重来？进度会清空" if reset_arm else "重新开始", func():
+				if reset_arm:
+					reset_arm = false
+					close_menu()
+					main.new_game()
+				else:
+					reset_arm = true
+					_render_menu(), 26, Vector2(190, 64)))
+			if not OS.has_feature("web"):
+				h3.add_child(button("退出游戏", func():
+					Game.save_game()
+					get_tree().quit(), 26, Vector2(190, 64)))
+
+func _tag(t: String) -> Button:
+	var b := button(t, func(): pass)
+	b.disabled = true
+	return b
+
+## How an item compares with what is worn, e.g. "攻+3 防-1".
+func _cmp(id: String, cur) -> String:
+	if cur == null or id == cur:
+		return ""
+	var a: Dictionary = Game.gear[id]
+	var b: Dictionary = Game.gear.get(str(cur), {})
+	var out := ""
+	for p in [["atk", "攻"], ["def", "防"], ["hp", "血"], ["qi", "内"], ["crit", "暴"]]:
+		var d := float(a.get(p[0], 0)) - float(b.get(p[0], 0))
+		if d == 0.0:
+			continue
+		var v := ("%d%%" % int(round(absf(d) * 100))) if p[0] == "crit" else str(int(absf(d)))
+		out += "  [color=#%s]%s%s%s[/color]" % ["7ad08a" if d > 0 else "e07a6a", p[1], "+" if d > 0 else "-", v]
+	return out
+
+func toggle_fps() -> void:
+	show_fps = not show_fps
+	fps_label.visible = show_fps
+	layout.call_deferred()
+
+# ---------------------------------------------------------------- world map
+func _build_map() -> void:
+	map_ov = screen(0.84)
+	map_draw = Control.new()
+	map_draw.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_draw.draw.connect(_draw_map)
+	map_ov.add_child(map_draw)
+
+func open_map() -> void:
+	if blocking() and not menu.visible:
+		return
+	menu.visible = false
+	for c in map_ov.get_children():
+		if c != map_draw:
+			c.queue_free()
+	var vp := get_viewport().get_visible_rect().size
+	var t := label("江湖舆图", 48, GOLD)
+	t.position = Vector2(32, 24)
+	map_ov.add_child(t)
+	var cb := button("关闭", close_map)
+	cb.position = Vector2(vp.x - 140, 24)
+	map_ov.add_child(cb)
+	var cur: String = main.area.area_id
+	var in_fight: bool = not main.world.fight.is_empty() or main.world.near > 0
+	for id in WPOS:
+		var seen: bool = id == cur or Game.flag("v_" + id)
+		var aid: String = id
+		var b := button(AREA_NAMES[id] if seen else "？？？", func():
+			close_map()
+			if aid != cur:
+				main.go(aid, ""), 26, Vector2(150, 64))
+		b.disabled = not seen or (in_fight and id != cur)
+		if id == cur:
+			b.modulate = Color(1.0, 0.9, 0.6)
+			b.text = "◆ " + b.text
+		b.position = _map_pos(id, vp) - Vector2(75, 32)
+		map_ov.add_child(b)
+	var hint := label("身边有敌人时不能赶路" if in_fight else "点选去过的地方，即可前往", 22, DIM)
+	hint.position = Vector2(32, vp.y - 60)
+	map_ov.add_child(hint)
+	map_ov.visible = true
+	get_tree().paused = true
+	map_draw.queue_redraw()
+
+func _map_pos(id: String, vp: Vector2) -> Vector2:
+	var step := Vector2(minf(vp.x / 5.6, 250), minf(vp.y / 4.2, 170))
+	return vp * 0.5 + Vector2(WPOS[id][0] * step.x, WPOS[id][1] * step.y)
+
+func _draw_map() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	for l in LINKS:
+		map_draw.draw_line(_map_pos(l[0], vp), _map_pos(l[1], vp), Color(0.9, 0.7, 0.35, 0.5), 3.0, true)
+
+func close_map() -> void:
+	map_ov.visible = false
+	get_tree().paused = false
+
+# ---------------------------------------------------------------- title, defeat, ending
+func _build_screens() -> void:
+	title_ov = screen(0.55)
+	dead_ov = screen(0.7)
+	end_ov = screen(0.86)
+
+func _fill(ov: Control) -> VBoxContainer:
+	for c in ov.get_children():
+		c.queue_free()
+	return centre_box(ov)
+
+func show_title() -> void:
+	var v := _fill(title_ov)
+	var t := label("青川剑影", 120, GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var s := label("一柄剑，一块玉佩，一段未了的师门旧事", 28)
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(s)
+	v.add_child(Control.new())
+	var big := Vector2(340, 72)
+	if main.had_save:
+		v.add_child(button("继续江湖（修为 %d · %s）" % [int(Game.state["lv"]), AREA_NAMES.get(str(Game.state["area"]), "")], func():
+			title_ov.visible = false
+			main.begin(false), 30, big))
+	v.add_child(button("重新开始" if main.had_save else "踏入江湖", func():
+		title_ov.visible = false
+		main.begin(true), 30, big))
+	v.add_child(button("画质：" + Q.NAMES[Q.level], func():
+		Q.cycle()
+		show_title(), 30, big))
+	title_ov.visible = true
+
+func show_dead() -> void:
+	var v := _fill(dead_ov)
+	var t := label("胜败乃兵家常事", 72, Color(0.9, 0.3, 0.25))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var lose := int(int(Game.state["silver"]) * 0.1)
+	var s := label("原地再战会丢下一成银两（%d 两）" % lose, 24, DIM)
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(s)
+	var big := Vector2(340, 72)
+	v.add_child(button("原地再战", func():
+		dead_ov.visible = false
+		main.retry(false), 30, big))
+	v.add_child(button("回镇疗伤", func():
+		dead_ov.visible = false
+		main.retry(true), 30, big))
+	dead_ov.visible = true
+
+func show_ending(key: String) -> void:
+	close_dialogue()
+	var v := _fill(end_ov)
+	var vp := get_viewport().get_visible_rect().size
+	var e: Array = Story.ENDS.get(key, ["江湖浪子", ""])
+	var t := label("结局 · " + str(e[0]), 76, GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var body := rich(str(e[1]) + Story.epilogue(), 26)
+	body.custom_minimum_size = Vector2(minf(vp.x - 80, 900), 0)
+	v.add_child(body)
+	var big := Vector2(340, 72)
+	v.add_child(button("继续闯荡", func(): end_ov.visible = false, 30, big))
+	v.add_child(button("重新开始", func():
+		end_ov.visible = false
+		main.new_game(), 30, big))
+	end_ov.visible = true
+
+func fade(to: float, sec: float) -> void:
+	var tw := create_tween()
+	tw.tween_property(fade_r, "color:a", to, sec)
+	await tw.finished
+
+# ---------------------------------------------------------------- keys
+func _unhandled_input(e: InputEvent) -> void:
+	if dlg.visible:
+		if e is InputEventKey and e.pressed and not e.echo:
+			var n: int = e.physical_keycode - KEY_1
+			if dlg_text.visible_characters >= 0:
+				_dlg_skip()
+			elif n >= 0 and n < dlg_opts.get_child_count():
+				(dlg_opts.get_child(n) as Button).pressed.emit()
+			elif (e.is_action("interact") or e.is_action("attack") or e.physical_keycode == KEY_ENTER) and dlg_opts.get_child_count() == 1:
+				(dlg_opts.get_child(0) as Button).pressed.emit()
+			get_viewport().set_input_as_handled()
+		elif e.is_action_pressed("interact") or e.is_action_pressed("attack"):
+			if dlg_text.visible_characters >= 0:
+				_dlg_skip()
+			elif dlg_opts.get_child_count() == 1:
+				(dlg_opts.get_child(0) as Button).pressed.emit()
+			get_viewport().set_input_as_handled()
+		return
+	if e.is_action_pressed("pause"):
+		back()
+	elif e.is_action_pressed("map"):
+		if map_ov.visible:
+			close_map()
+		else:
+			open_map()
+	elif e.is_action_pressed("show_fps"):
+		toggle_fps()
+
+## Esc and the phone's back button: close what is open, or open the menu.
+func back() -> void:
+	if map_ov.visible:
+		close_map()
+	elif menu.visible:
+		close_menu()
+	elif dlg.visible:
+		_dlg_skip()
+	elif not blocking():
+		open_menu("q")

@@ -2,30 +2,48 @@
 
 用 Godot 4.6 打开本文件夹即可运行（第一次打开会导入素材，需要几分钟）。
 
+## 现在有什么
+
+网页版的整个游戏已经移植过来：八个地区（青川镇、竹海、武当山、黑水泽、断碑谷、临江渡、少林寺、峨眉后山）、
+21 种敌人和首领、六类兵器的连招、25 门武学（含第五重、第十重的变化）、八个门派、全部剧情对话和九个结局、
+商店、装备、残页与秘籍、任务志、世界地图、存档。
+
 ## 结构
 
 | 文件 | 作用 |
 | --- | --- |
-| `scripts/main.gd` | 载入当前地区、主角、镜头、光照和界面（暂停菜单、提示、帧率） |
-| `scripts/game.gd` | 自动加载 `Game`：存档、数据表、全局信号、碰撞层 |
+| `scripts/main.gd` | 载入地区、主角、镜头、天空和光照，负责在地区之间赶路 |
+| `scripts/ui.gd` | 界面：血条内力条、招式栏、对话、志（江湖事、武学、装备、侠客、设置）、地图、标题、战败、结局 |
+| `scripts/game.gd` | 自动加载 `Game`：存档、数据表、规则（攻防、升级、武学重数、装备、名声） |
+| `scripts/story.gd` | `Story`：全部对话、商店、任务志、结局 |
+| `scripts/world.gd` | `World`：一个地区里正在进行的战斗（敌人、刷怪点、剧情触发、出口、掉落） |
+| `scripts/hero.gd` | 主角：移动、六类兵器连招、翻滚与「身法」、25 门武学 |
+| `scripts/enemy.gd` | `Enemy`：敌人的行动、出招预警、精英、首领 |
+| `scripts/area.gd` | `GameArea`：地区的基类（出口、人物、刷怪点、触发点、天色） |
+| `scripts/town.gd` | 青川镇 |
+| `scripts/wild_area.gd` | 镇外的七个地区 |
+| `scripts/npc.gd` | `Npc`：能交谈的人物，头顶「！」表示有新话要说 |
+| `scripts/looks.gd`, `wuxia_body.gd` | 人物服装和兵器模型 |
+| `scripts/fx.gd`, `kit.gd` | 招式光效、飘字；建模工具和材质 |
+| `scripts/audio.gd` | 自动加载 `Sfx`：音效和背景音乐，全部由代码生成，没有音频文件 |
+| `scripts/touch.gd` | 手机上的摇杆和按钮（攻、闪、四个招式、药、换兵器） |
 | `scripts/quality.gd` | 自动加载 `Q`：画质三档，手机和电脑各一套，帧率低时自动降档 |
 | `scripts/controls.gd` | 自动加载 `Controls`：键盘、鼠标、手柄的按键 |
-| `scripts/actor.gd` | `Actor`：所有能挨打的东西（主角、敌人、木桩）的血量和受击 |
-| `scripts/hero.gd` | 主角：移动、三段剑招、翻滚 |
-| `scripts/area.gd` | `GameArea`：地区的基类 |
-| `scripts/town.gd` | 青川镇 |
-| `scripts/npc.gd` | `Npc`：镇民（编号、名字、台词） |
-| `scripts/dummy.gd` | 武馆木桩，可以练剑 |
-| `scripts/wuxia_body.gd`, `kit.gd`, `fx.gd` | 人物服装、建模工具、飘字 |
+| `scripts/dummy.gd` | 武馆木桩，可以练招 |
 | `data/*.json` | 从网页版导出的武学、兵器、装备、敌人数据 |
 
-## 接下来移植时
+## 操作
 
-- **新地区**：新建脚本继承 `GameArea`，在 `build()` 里搭场景并设置 `spawn`，再加进 `main.gd` 的 `AREAS`。
-- **敌人**：继承 `Actor`，`team = "foe"`，数值读 `Game.enemies[编号]`。主角的剑已经会打中所有别队的 `Actor`。
-- **武学**：数值在 `Game.skills`，冷却和内力消耗沿用网页版字段（`cd`、`q`）。
-- **更新数据表**：改完 `web-version.html` 后运行
+- 电脑：WASD 移动，Shift 疾跑，J 或鼠标左键出招，空格翻滚，U I O L 四个招式，H 金创药，Q 换兵器，E 交谈，M 地图，Esc 打开「志」。
+- 手机：左下摇杆，右下「攻」「闪」和招式按钮，拖动屏幕转视角；横屏竖屏都可以。
+
+## 改内容
+
+- **新地区**：在 `wild_area.gd` 里加一个 `_build_<编号>()`，再加进 `main.gd` 的 `AREAS` 和 `ui.gd` 的地图表。
+- **对话**：在 `story.gd` 的 `node()` 里加一条；选项的动作见文件开头的说明。
+- **敌人、武学、装备的数值**：改完 `web-version.html` 后运行
   `node godot/tools/extract_web_data.js web-version.html godot/data`
+- **不看标题直接进某个地区**（调试用）：`godot --path godot -- --area=bamboo`
 
 ## 画质与性能
 
