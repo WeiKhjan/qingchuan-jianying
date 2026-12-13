@@ -65,10 +65,12 @@ static func _fabric_normal() -> Texture2D:
 static func _cloth_mat() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
+	# Outfit colours are written as sRGB; without this Forward+ and Mobile wash them out.
+	m.vertex_color_is_srgb = true
 	m.roughness = 0.86
 	m.normal_enabled = true
 	m.normal_texture = _fabric_normal()
-	m.normal_scale = 0.5
+	m.normal_scale = 0.3
 	m.uv1_scale = Vector3(6, 6, 6)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.rim_enabled = true
