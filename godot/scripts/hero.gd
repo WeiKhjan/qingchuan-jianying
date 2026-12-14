@@ -489,9 +489,8 @@ func _use_skill(i: int) -> void:
 			_replay(clip, 0.22)
 		else:
 			_replay(clip, float(cast["d"]) * 1.15)
-	# The higher the level, the grander it looks.
-	if L >= 4:
-		Fx.ring(W, global_position, 1.6 + L * 0.22, GOLD if L >= 10 else Game.col(Game.SKCOL.get(k, 0xffffff)), 0.45)
+	# Each art's own seal, emblem and name; it grows more complete with the art's level.
+	SkillFx.cast(W, self, k, L, facing, 0.3 if k == "dash" else float(cast.get("d", 0.6)))
 	if L >= 10 and randf() < 0.35:
 		Fx.number(W, global_position + Vector3(0, 3.1, 0), "化境", GOLD, 96)
 	Game.skills_changed.emit()

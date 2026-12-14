@@ -390,7 +390,7 @@ func _take_shots() -> void:
 	views.append(["ui_fight", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_dlg", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_menu", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
-	for extra in ["ui_gear", "ui_char", "ui_quest", "ui_fx"]:
+	for extra in ["ui_gear", "ui_char", "ui_quest", "ui_fx", "ui_sk"]:
 		views.append([extra, hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_map", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	var only := ""
@@ -451,6 +451,24 @@ func _take_shots() -> void:
 				ui.dlg_t = 1e6
 				Game.state["hp"] = Game.state["mhp"]
 				await get_tree().process_frame
+			if String(v[0]).begins_with("ui_sk"):
+				# One art's signature effect, part-way through. --art=ID --lv=N choose which.
+				world.kill_quiet("!none")
+				var art := "palm"
+				var lv := 10
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("--art="):
+						art = a.substr(6)
+					if a.begins_with("--lv="):
+						lv = int(a.substr(5))
+				for i in 4:
+					await get_tree().process_frame
+				Engine.time_scale = 0.05
+				SkillFx.cast(world, hero, art, lv, hero.facing, 0.8)
+				var el2 := 0.0
+				while el2 < 0.45:
+					await get_tree().process_frame
+					el2 += get_process_delta_time()
 			if v[0] == "ui_fx":
 				# A blow landing on one enemy straight ahead, caught part-way through
 				# (slowed right down, because the test renderer is far below real time).
