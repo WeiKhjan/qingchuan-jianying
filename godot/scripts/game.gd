@@ -31,6 +31,12 @@ const PAGE_XP := 10
 const BOOK_BOSS := 0.5
 const BOOK_ELITE := 0.2
 const ELITE_RATE := 0.12
+## How tough enemies are, by the 难度 setting: [health, damage, wind-up time, rest between attacks].
+const DIFF_NAMES := ["从容", "江湖", "宗师"]
+const DIFF := [[1.0, 1.0, 1.0, 1.0], [1.4, 1.3, 0.88, 0.75], [1.9, 1.7, 0.78, 0.6]]
+
+func diff() -> int:
+	return clampi(int(state.get("diff", 1)), 0, 2)
 const SECT_LV := {"恒山": [0, 7], "星宿": [0, 7]}
 const SECT_LV0 := [0, 5, 9]
 const SKCOL := {"dash": 0x9fe8ff, "arc": 0xbff6ff, "palm": 0x9fdcff, "claw": 0xff3a5a, "tide": 0xffc070, "star": 0xff8a5a, "bell": 0xffd060, "fly": 0x9affd0, "lie": 0xffb870, "xuan": 0xffe0a0, "zhi": 0xe8dcff, "gui": 0x8affb0, "chun": 0x8affc8, "lian": 0xffd860, "dupalm": 0x8aff4a, "duwu": 0x9aff5a, "liuyun": 0xbff6ff, "chunyang": 0xfff0b0, "fuhu": 0xffc060, "fanyin": 0xffd860, "qingying": 0x9affd0, "hanyue": 0xcfeeff, "xiegou": 0xff3a5a, "juanchao": 0x6ac8ff, "qianxing": 0xff8a5a}

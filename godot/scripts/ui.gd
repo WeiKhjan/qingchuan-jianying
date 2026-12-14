@@ -6,10 +6,10 @@ extends CanvasLayer
 const GOLD := Color(0.98, 0.9, 0.72)
 const TEXT := Color(1, 0.92, 0.78)
 const DIM := Color(0.8, 0.74, 0.62)
-const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷"}
+const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷", "cave": "试剑洞"}
 # Where each place sits on the world map (columns, rows).
-const WPOS := {"town": [0, 0], "bamboo": [1, 0], "dock": [2, 0], "mountain": [0, -1], "temple": [1, -1], "marsh": [-1, 0], "firefly": [-2, 0], "valley": [0, 1]}
-const LINKS := [["town", "bamboo"], ["bamboo", "dock"], ["town", "mountain"], ["mountain", "temple"], ["town", "marsh"], ["marsh", "firefly"], ["town", "valley"]]
+const WPOS := {"town": [0, 0], "bamboo": [1, 0], "dock": [2, 0], "mountain": [0, -1], "temple": [1, -1], "marsh": [-1, 0], "firefly": [-2, 0], "valley": [0, 1], "cave": [1, 1]}
+const LINKS := [["town", "bamboo"], ["bamboo", "dock"], ["town", "mountain"], ["mountain", "temple"], ["town", "marsh"], ["marsh", "firefly"], ["town", "valley"], ["bamboo", "cave"]]
 const TABS := [["q", "江湖事"], ["s", "武学"], ["e", "装备"], ["c", "侠客"], ["o", "设置"]]
 
 var main: Node
@@ -1114,6 +1114,15 @@ func _render_menu() -> void:
 					_hint("鼠标转动视角（不用按键） · 左键出招 · 右键施展选中的武学 · 滚轮切换武学 · 1 2 3 4 直接施展 · WASD 移动 · 空格翻滚 · Shift 疾跑 · F 金创药 · Q 换兵器 · E 交谈")
 				else:
 					_hint("方向键 ← → 转动视角，↑ ↓ 俯仰，- = 拉远拉近 · WASD 移动 · J 出招 · 空格/K 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈（也可按住鼠标右键拖动视角）")
+			_head("难度")
+			var hd := _flow()
+			for i in Game.DIFF_NAMES.size():
+				var di: int = i
+				hd.add_child(button(("● " if Game.diff() == di else "○ ") + str(Game.DIFF_NAMES[di]), func():
+					st["diff"] = di
+					Game.save_game()
+					_render_menu(), 26, Vector2(170, 64)))
+			_hint(["敌人照旧：血少、出手慢，适合只想看故事。", "敌人更耐打、下手更重、出招更快（默认）。", "敌人血量近两倍、伤害大增、几乎不给喘息，留给高手。"][Game.diff()] + " 改动对之后出现的敌人生效。")
 			_head("声音与震动")
 			var h := HFlowContainer.new()
 			h.add_theme_constant_override("h_separation", 10)

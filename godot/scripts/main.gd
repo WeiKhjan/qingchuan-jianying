@@ -8,7 +8,7 @@ const AREAS := {
 	"bamboo": "res://scripts/wild_area.gd", "mountain": "res://scripts/wild_area.gd",
 	"marsh": "res://scripts/wild_area.gd", "valley": "res://scripts/wild_area.gd",
 	"dock": "res://scripts/wild_area.gd", "temple": "res://scripts/wild_area.gd",
-	"firefly": "res://scripts/wild_area.gd",
+	"firefly": "res://scripts/wild_area.gd", "cave": "res://scripts/wild_area.gd",
 }
 ## The look of the sky, sun and haze when an area does not say otherwise.
 const MOOD := {"top": Color(0.26, 0.4, 0.64), "horizon": Color(0.93, 0.74, 0.55), "sun": Color(1.0, 0.8, 0.6), "sun_e": 2.6,
@@ -101,7 +101,7 @@ func new_game() -> void:
 	had_save = true
 	# Starting over clears the story, not the player's settings.
 	var keep := {}
-	for k in ["snd", "mus", "vib", "ctl"]:
+	for k in ["snd", "mus", "vib", "ctl", "diff"]:
 		if Game.state.has(k):
 			keep[k] = Game.state[k]
 	Game.new_game()

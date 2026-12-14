@@ -62,8 +62,9 @@ func _ex(x: float, z: float, to: String, label: String, cond := Callable(), msg 
 		e["msg"] = msg
 	exits.append(e)
 
-func _sp(x: float, z: float, ks: Array, cond := Callable()) -> void:
+func _sp(x: float, z: float, ks: Array, cond := Callable(), extra := {}) -> void:
 	var s := {"pos": Vector3(x, 0, z), "ks": ks}
+	s.merge(extra)
 	if cond.is_valid():
 		s["cond"] = cond
 	spawn_defs.append(s)
@@ -348,8 +349,9 @@ func _build_bamboo() -> void:
 	mood = {"top": Color(0.3, 0.55, 0.6), "horizon": Color(0.86, 0.92, 0.78), "sun": Color(0.95, 1.0, 0.8), "sun_e": 2.3, "fog": Color(0.78, 0.88, 0.76), "fog_d": 0.006, "mode": "gong", "root": 261.6}
 	_ex(-31, 0, "town", "← 青川镇")
 	_ex(31, 0, "dock", "临江渡 →")
+	_ex(0, 31, "cave", "试剑洞")
 	var b := _floor("g_bamboo")
-	for p in [[-32, 0, -8, 2, 3.4], [-8, 2, 8, -4, 3.4], [8, -4, 18, -10, 3.4], [-8, 2, -10, -15, 3.0], [8, -4, 22, 8, 3.0], [22, 8, 32, 0, 3.0]]:
+	for p in [[4, 12, 0, 33, 3.0], [-32, 0, -8, 2, 3.4], [-8, 2, 8, -4, 3.4], [8, -4, 18, -10, 3.4], [-8, 2, -10, -15, 3.0], [8, -4, 22, 8, 3.0], [22, 8, 32, 0, 3.0]]:
 		_path(b, p[0], p[1], p[2], p[3], p[4])
 	_avoid.append_array([[18, -10, 9], [-10, -19, 4.5]])
 	_tent(b, 13, -15)
@@ -382,6 +384,70 @@ func _build_bamboo() -> void:
 	_rocks(10, 6, 30)
 	_plants(40, ["grass_medium_01", "grass_medium_02", "fern_02"])
 	_motes(Color(0.6, 0.8, 0.4), 120, 9.0, false, 0.3)
+
+# ---------------------------------------------------------------- 试剑洞
+## A training cave under the bamboo sea. Its enemies come back a few seconds
+## after each group is beaten, grow with the hero's level, and drop manual
+## pages far more often than enemies outside. Three chambers, each harder.
+func _build_cave() -> void:
+	display_name = "试剑洞"
+	subtitle = "洞中敌人杀之不尽 · 越往深处越凶，残页也越多"
+	radius = 31.0
+	spawn = Vector3(0, 0.1, 24)
+	spawn_yaw = PI
+	mood = {"top": Color(0.02, 0.02, 0.05), "horizon": Color(0.06, 0.07, 0.12), "sun": Color(0.5, 0.6, 1.0), "sun_e": 0.35, "amb": 1.5,
+		"fog": Color(0.05, 0.06, 0.1), "fog_d": 0.006, "mode": "yu", "root": 174.6, "dark": false, "night": true}
+	_ex(0, 29, "bamboo", "竹海")
+	var b := _floor("rock_dark")
+	for p in [[0, 30, 0, 14, 3.2], [0, 14, -11, -3, 3.0], [0, 14, 11, -3, 3.0], [-11, -3, 0, -19, 3.0], [11, -3, 0, -19, 3.0]]:
+		_path(b, p[0], p[1], p[2], p[3], p[4], "dirt_dark")
+	# The cave wall: a ring of great stone teeth, and pillars between the chambers.
+	for i in 44:
+		var a := i / 44.0 * TAU
+		var r := 30.0 + rng.randf_range(-1.0, 1.5)
+		var p := Vector3(cos(a) * r, 0, sin(a) * r)
+		var h := rng.randf_range(7.0, 13.0)
+		b.lathe("rock_dark", p, [Vector2(0.02, -0.5), Vector2(3.4, 0.0), Vector2(2.8, h * 0.5), Vector2(1.2, h * 0.85), Vector2(0.02, h)], 7)
+	for q in [[0, 4, 2.2], [-19, 8, 1.8], [19, 8, 1.8], [-20, -14, 2.0], [20, -14, 2.0], [0, -8, 1.6], [-6, 22, 1.4], [6, 22, 1.4]]:
+		var p2 := Vector3(q[0], 0, q[1])
+		var h2 := rng.randf_range(8.0, 12.0)
+		b.lathe("rock_dark", p2, [Vector2(0.02, -0.3), Vector2(q[2], 0.0), Vector2(q[2] * 0.6, h2 * 0.5), Vector2(q[2] * 0.9, h2)], 7)
+		Kit.solid_cyl(self, p2, q[2] * 0.9, 4.0)
+		_avoid.append([q[0], q[1], q[2] + 1.0])
+	# Glowing crystals mark each chamber: blue outside, green in the middle, purple at the heart.
+	for c in [[0, 14, "glow_blue", Color(0.5, 0.8, 1.0)], [-11, -3, "glow_green", Color(0.5, 1.0, 0.6)], [11, -3, "glow_green", Color(0.5, 1.0, 0.6)], [0, -19, "glow_purple", Color(0.8, 0.45, 1.0)]]:
+		for i in 5:
+			var a2 := i / 5.0 * TAU + rng.randf()
+			var cp := Vector3(c[0] + cos(a2) * 8.5, 0, c[1] + sin(a2) * 8.5)
+			var ch := rng.randf_range(0.8, 1.8)
+			var lean := Basis(Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.1, 0.4))
+			var old := b.xf
+			b.xf = Transform3D(lean, cp)
+			b.lathe(c[2], Vector3.ZERO, [Vector2(0.02, 0), Vector2(0.22, 0.15), Vector2(0.18, ch * 0.8), Vector2(0.02, ch)], 5)
+			b.xf = old
+		_lamp(Vector3(c[0], 3.2, c[1]), c[3], 3.4, 18.0)
+	_lamp(Vector3(0, 3.0, 25), Color(1.0, 0.8, 0.55), 2.0, 11.0)
+	_fire(b, 3.5, 24.5)
+	_done(b, "Ground", false)
+	_sign("外洞", Vector3(0, 3.6, 20), PI, 90)
+	_sign("中洞", Vector3(-6, 3.6, 5), PI * 0.75, 90)
+	_sign("中洞", Vector3(6, 3.6, 5), -PI * 0.75, 90)
+	_sign("深洞", Vector3(0, 3.6, -12), PI, 90)
+	# Outer chamber: about as strong as the hero. Middle: stronger. Heart: strongest, often an elite.
+	# Groups return within a few seconds of being beaten, so there is always something to fight.
+	var outer := {"again": 2.5, "mul": 1.0, "pages": 0.5, "elite": 0.1}
+	var mid := {"again": 3.0, "mul": 1.45, "pages": 0.65, "elite": 0.2}
+	var deep := {"again": 3.5, "mul": 2.0, "pages": 0.85, "elite": 0.45}
+	_sp(-4, 9, ["shade", "shade", "scorpion"], Callable(), outer)
+	_sp(5, 6, ["scorpion", "shade", "scorpion"], Callable(), outer)
+	_sp(-13, -1, ["shade", "assassin", "shade"], Callable(), mid)
+	_sp(-9, -7, ["cultist", "shade", "cultist"], Callable(), mid)
+	_sp(13, -1, ["bronze", "shade", "cultist"], Callable(), mid)
+	_sp(9, -7, ["assassin", "shade", "assassin"], Callable(), mid)
+	_sp(-3, -18, ["shade", "assassin", "bronze", "shade"], Callable(), deep)
+	_sp(4, -22, ["bronze", "assassin", "shade", "assassin"], Callable(), deep)
+	_rocks(26, 5, 28, "rock_dark")
+	_motes(Color(0.5, 0.7, 1.0), 90, 6.0, true)
 
 # ---------------------------------------------------------------- 武当山
 func _build_mountain() -> void:

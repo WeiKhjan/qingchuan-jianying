@@ -34,6 +34,7 @@ var bar_bg: Sprite3D
 var bar_fg: Sprite3D
 var cur_anim := ""
 var _meshes: Array = []
+var page_rate := -1.0    # chance to drop a manual page; below 0 = the usual chance
 var _flash_t := 0.0
 var _lean: Tween
 static var _flash_mat: StandardMaterial3D
@@ -56,6 +57,19 @@ static func make(k: String, opts := {}) -> Enemy:
 			if at.has("d"):
 				at["d"] = int(round(float(at["d"]) * 1.3))
 	e.spar = opts.get("spar", false)
+	# Difficulty, and the extra strength of training-cave enemies, on top of the base numbers.
+	var df: Array = Game.DIFF[Game.diff()] if not e.spar else Game.DIFF[0]
+	var hp_mul := float(df[0]) * float(opts.get("hp_mul", 1.0))
+	var dmg_mul := float(df[1]) * float(opts.get("dmg_mul", 1.0))
+	e.d["hp"] = int(round(float(e.d["hp"]) * hp_mul))
+	e.d["xp"] = int(round(float(e.d["xp"]) * float(opts.get("xp_mul", 1.0))))
+	for at in e.d["atks"]:
+		if at.has("d"):
+			at["d"] = int(round(float(at["d"]) * dmg_mul))
+		if at.has("w"):
+			at["w"] = float(at["w"]) * float(df[2])
+		at["rec"] = float(at.get("rec", 0.6)) * float(df[3])
+	e.page_rate = float(opts.get("pages", -1.0))
 	e.scorp = e.d.has("scorp")
 	e.max_hp = int(e.d["hp"])
 	e.hp = e.max_hp

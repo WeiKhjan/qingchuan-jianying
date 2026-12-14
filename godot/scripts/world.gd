@@ -299,7 +299,7 @@ func _check_fight() -> void:
 
 func _loot_books(e: Enemy, at: Vector3) -> void:
 	var boss: bool = e.d.has("boss")
-	var n := 3 if boss else 2 if e.elite else (1 if randf() < Game.PAGE_RATE else 0)
+	var n := 3 if boss else 2 if e.elite else (1 if randf() < (e.page_rate if e.page_rate >= 0.0 else Game.PAGE_RATE) else 0)
 	for i in n:
 		delay(0.25 + i * 0.35, func(): give_page(at))
 	var br := Game.BOOK_BOSS if boss else Game.BOOK_ELITE if e.elite else 0.0
@@ -425,17 +425,34 @@ func _physics_process(dt: float) -> void:
 		return
 	# Spawn points wake when the hero comes close.
 	for s in _spawns:
+		if s["done"] and s.has("again"):
+			# Training grounds: once the group is beaten, a new one comes after a short rest.
+			var left: Array = s.get("mobs", []).filter(func(m): return is_instance_valid(m) and not m.dead)
+			if left.is_empty():
+				s["wait"] = float(s.get("wait", s["again"])) - dt
+				if float(s["wait"]) <= 0.0:
+					s["done"] = false
+					s.erase("wait")
 		if s["done"] or (s.has("cond") and not s["cond"].call()):
 			continue
 		var sp: Vector3 = s["pos"]
 		if _d2(sp, hp) < 14.0:
 			s["done"] = true
-			var eli := randf() < Game.ELITE_RATE
+			var eli := randf() < float(s.get("elite", Game.ELITE_RATE))
 			var ks: Array = s["ks"]
+			var opts := {}
+			if s.has("mul"):
+				# Cave enemies keep pace with the hero, so the cave stays worth fighting in.
+				var lv := float(Game.state["lv"]) - 1.0
+				var mul := float(s["mul"])
+				opts = {"hp_mul": mul * (1.0 + lv * 0.12), "dmg_mul": (0.85 + mul * 0.15) * (1.0 + lv * 0.06), "xp_mul": mul * (1.0 + lv * 0.1), "pages": float(s.get("pages", Game.PAGE_RATE))}
+			s["mobs"] = []
 			for i in ks.size():
 				var an := float(i) / ks.size() * TAU
 				var row: Dictionary = Game.enemies[ks[i]]
-				spawn_enemy(ks[i], sp + Vector3(cos(an) * 2.5, 0, sin(an) * 2.5), {"elite": eli and i == 0 and not row.has("boss") and not row.has("scorp")})
+				var o: Dictionary = opts.duplicate()
+				o["elite"] = eli and i == 0 and not row.has("boss") and not row.has("scorp")
+				s["mobs"].append(spawn_enemy(ks[i], sp + Vector3(cos(an) * 2.5, 0, sin(an) * 2.5), o))
 			shake(0.15)
 	# Story triggers.
 	for t in _trigs:
