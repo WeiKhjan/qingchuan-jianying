@@ -96,6 +96,10 @@ static func arm(skel: Skeleton3D, wep: String) -> void:
 	if r == "":
 		return
 	_hold(skel, r, weapon(wep), "WepR", wep)
+	if wep == "talon":
+		var l2 := bone(skel, HAND_L)
+		if l2 != "":
+			_hold(skel, l2, weapon("talon"), "WepL", "talon")
 	if wep == "twin":
 		var l := bone(skel, HAND_L)
 		if l != "":
@@ -149,6 +153,14 @@ static func weapon(kind: String) -> Mesh:
 			b.box("steel", Vector3(0, 0.85, 0), Vector3(0.09, 1.4, 0.012))
 			b.box("gold", Vector3(0, 0.13, 0), Vector3(0.22, 0.04, 0.05))
 			b.cyl("dark", Vector3(0, -0.14, 0), 0.02, 0.26, 8)
+		"talon":
+			# A plate over the back of the hand with three blades reaching past the knuckles.
+			b.box("dark", Vector3(0, 0.02, 0.035), Vector3(0.11, 0.13, 0.02))
+			b.box("gold", Vector3(0, 0.085, 0.035), Vector3(0.12, 0.02, 0.026))
+			for i in 3:
+				var x := (i - 1) * 0.038
+				b.box("steel", Vector3(x, 0.23, 0.04), Vector3(0.02, 0.3, 0.01))
+				b.lathe("steel", Vector3(x, 0.38, 0.04), [Vector2(0.0, 0.0), Vector2(0.014, 0.0), Vector2(0.0, 0.08)], 4)
 		"short":
 			b.box("steel", Vector3(0, 0.38, 0), Vector3(0.03, 0.5, 0.007))
 			b.box("gold", Vector3(0, 0.12, 0), Vector3(0.1, 0.03, 0.04))

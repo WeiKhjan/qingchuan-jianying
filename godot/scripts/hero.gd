@@ -33,6 +33,12 @@ const COMBOS := {
 		{"d": 0.44, "h": 0.17, "dm": 1.0, "kb": 10, "ang": 210, "r": 3.4, "fx": "slash"},
 		{"d": 0.8, "h": 0.3, "dm": 0.5, "kb": 5, "ang": 360, "r": 3.1, "fx": "spin", "hits": 3},
 		{"d": 0.7, "h": 0.36, "dm": 2.0, "kb": 18, "ang": 360, "r": 3.4, "hv": true, "fx": "slam", "fin": true}],
+	"talon": [
+		{"d": 0.26, "h": 0.1, "dm": 0.65, "kb": 3, "ang": 130, "r": 2.3, "fx": "slash"},
+		{"d": 0.26, "h": 0.1, "dm": 0.65, "kb": 3, "ang": 130, "r": 2.3, "fx": "slash"},
+		{"d": 0.3, "h": 0.12, "dm": 0.8, "kb": 4, "ang": 130, "r": 2.4, "fx": "slash"},
+		{"d": 0.34, "h": 0.13, "dm": 0.9, "kb": 5, "ang": 150, "r": 2.4, "fx": "slash"},
+		{"d": 0.56, "h": 0.28, "dm": 2.0, "kb": 12, "ang": 100, "r": 3.0, "hv": true, "fx": "slam", "fin": true}],
 	"twin": [
 		{"d": 0.3, "h": 0.12, "dm": 0.75, "kb": 4, "ang": 150, "r": 2.7, "fx": "slash"},
 		{"d": 0.3, "h": 0.12, "dm": 0.75, "kb": 4, "ang": 150, "r": 2.7, "fx": "slash"},
@@ -277,6 +283,17 @@ func _finisher() -> void:
 		"staff":
 			Fx.ring(W, p, 6.5, col, 0.45)
 			_ring_hit(p, 6.0, 0.9 * m, 16.0, false, wc, col)
+		"talon":
+			# A tearing swipe that feeds on what it hits.
+			Fx.slash(W, p, facing, 3.2, 2.2, col, 0.22, 1.0, 0.5)
+			Fx.slash(W, p, facing, 3.2, 2.2, col, 0.22, 1.2, -0.5, true)
+			var got := _cone_hit(3.2, 0.2, 0.9 * m, 7.0, false, wc, col)
+			if got.size():
+				var st := Game.state
+				var heal := float(st["mhp"]) * 0.03 * mini(3, got.size())
+				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + heal)
+				Fx.number(W, p + Vector3(0, 2.2, 0), "+%d" % int(heal), Color(0.5, 1.0, 0.6))
+				Game.state_changed.emit()
 		"twin":
 			for da in [-0.35, 0.0, 0.35]:
 				var a: float = facing + da
@@ -1013,6 +1030,17 @@ func _orbs_tick(dt: float) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if not controls_on or e.is_echo():
 		return
+	if Controls.mouse_mode() and e is InputEventMouseButton and e.pressed:
+		# Right button: the chosen art. Wheel: choose among the arts on the bar.
+		var n: int = Game.state["sk"].size()
+		if e.button_index == MOUSE_BUTTON_RIGHT:
+			if n > 0:
+				want_skill = clampi(Game.sel_skill, 0, n - 1)
+			return
+		if n > 0 and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			Game.sel_skill = posmod(clampi(Game.sel_skill, 0, n - 1) + (1 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), n)
+			Sfx.play("ui")
+			return
 	if e.is_action_pressed("attack"):
 		want_attack = true
 	elif e.is_action_pressed("dodge"):

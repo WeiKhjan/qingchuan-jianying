@@ -48,6 +48,8 @@ var sect_of := {}      # art -> sect name
 var world              # the World node of the area being played (set by main.gd)
 var hero_buff := 0.0   # attack bonus from 金莲护法, set by the hero
 
+var sel_skill := 0     # which art on the bar the right mouse button uses (keyboard-and-mouse play)
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	skills = _table("skills")

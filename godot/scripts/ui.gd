@@ -301,6 +301,7 @@ func layout() -> void:
 	help_l.size = Vector2(vp.x, 0)
 	help_l.position = Vector2(0, vp.y - s.w - 30)
 	help_l.visible = not touch.visible and vp.x > 1200
+	_help_text()
 	touch.safe = s
 	touch.queue_redraw()
 	var w := minf(vp.x - s.x - s.z - 32, 1040)
@@ -319,6 +320,13 @@ func toast(t: String) -> void:
 	toast_l.text = t
 	toast_l.size.y = 0
 	toast_t = 3.2
+
+## The line of key hints at the foot of the screen, for the chosen way of playing.
+func _help_text() -> void:
+	if Controls.mouse_mode():
+		help_l.text = "WASD 移动 · 鼠标 视角 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
+	else:
+		help_l.text = "WASD 移动 · 方向键 视角 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
 
 func blocking() -> bool:
 	return dlg.visible or menu.visible or map_ov.visible or title_ov.visible or dead_ov.visible or end_ov.visible
@@ -425,8 +433,10 @@ class Overlay extends Control:
 		if ui.touch.visible:
 			return
 		# Skill slots.
-		var keys := ["U", "I", "O", "L"]
+		var mm: bool = Controls.mouse_mode()
+		var keys := ["1", "2", "3", "4"] if mm else ["U", "I", "O", "L"]
 		var n: int = st["sk"].size()
+		var pick := clampi(Game.sel_skill, 0, maxi(0, n - 1))
 		var slot := 76.0
 		var gap := 10.0
 		var total := (n + 2) * (slot + gap)
@@ -450,13 +460,17 @@ class Overlay extends Control:
 				col = Game.col(int(Game.SKCOL.get(k, 0xffe0a0)))
 			elif i == n:
 				nm = "药"
-				key = "H"
+				key = "F" if mm else "H"
 				dim = int(st["pot"]) <= 0
 				col = Color(0.5, 1.0, 0.6)
 			else:
 				nm = "换"
 				key = "Q"
 				dim = Game.owned_weapons().size() < 2
+			if mm and i < n and i == pick:
+				# The art the right mouse button will use: raised, with a gold frame.
+				r.position.y -= 10.0
+				draw_rect(r.grow(5.0), Color(1.0, 0.86, 0.45, 0.95), false, 3.0)
 			draw_rect(r, Color(0.08, 0.04, 0.03, 0.7))
 			draw_rect(r, Color(col, 0.35 if dim else 0.9), false, 2.0)
 			var fs2 := 34
@@ -1085,6 +1099,21 @@ func _render_menu() -> void:
 			if str(st.get("ended", "")) != "":
 				_row("已达成结局：[b]%s[/b]" % Story.ENDS[st["ended"]][0])
 		"o":
+			if not Q.is_mobile:
+				_head("操作")
+				var hc := _flow()
+				for o in [["kb", "纯键盘"], ["mouse", "键盘 + 鼠标"]]:
+					var id: String = o[0]
+					var b := button(("● " if Controls.mode() == id else "○ ") + str(o[1]), func():
+						st["ctl"] = id
+						Game.save_game()
+						_help_text()
+						_render_menu(), 26, Vector2(230, 64))
+					hc.add_child(b)
+				if Controls.mouse_mode():
+					_hint("鼠标转动视角（不用按键） · 左键出招 · 右键施展选中的武学 · 滚轮切换武学 · 1 2 3 4 直接施展 · WASD 移动 · 空格翻滚 · Shift 疾跑 · F 金创药 · Q 换兵器 · E 交谈")
+				else:
+					_hint("方向键 ← → 转动视角，↑ ↓ 俯仰，- = 拉远拉近 · WASD 移动 · J 出招 · 空格/K 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈（也可按住鼠标右键拖动视角）")
 			_head("声音与震动")
 			var h := HFlowContainer.new()
 			h.add_theme_constant_override("h_separation", 10)

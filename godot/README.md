@@ -60,3 +60,13 @@
 - `ANDROID_KEYSTORE_BASE64`：密钥库文件的 base64
 - `ANDROID_KEYSTORE_USER`：别名
 - `ANDROID_KEYSTORE_PASSWORD`：密码
+
+## Godot-only content
+
+The files in `data/` were first extracted from the browser game by
+`tools/extract_web_data.js`. A few things have since been added by hand and
+exist only in the Godot version: the claw weapon class `talon` (血蝎爪法) in
+`data/weapon_classes.json`, its weapons `w15` 精铁爪 and `w16` 血蝎爪 in
+`data/gear.json`, and its entry in `data/skill_notes.json` and `data/drops.json`.
+Running the extractor again would overwrite these files, so re-add those
+entries afterwards (or add them to the browser game first).

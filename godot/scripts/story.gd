@@ -27,7 +27,7 @@ const ENDS := {
 	"wander": ["江湖浪子", "你看了断霜最后一眼，转身走出山谷。刀留在碑里，你的故事，还在路上。"],
 }
 const SHOPS := {
-	"shopHu": ["铁匠阿虎", ["w1", "w5", "w8", "w10", "b2", "a2"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！"],
+	"shopHu": ["铁匠阿虎", ["w1", "w5", "w8", "w10", "w15", "b2", "a2"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！"],
 	"shopXiu": ["绣娘阿秀", ["b1", "h2", "h3"], "新到的料子，穿上精神！看中哪件，阿秀替你换上。"],
 	"sun": ["孙掌柜", ["w6", "w8", "b5", "h5"], "刀枪剑戟，镖局刀堂用剩的好货都在我这儿，公道价！"],
 	"jing": ["知客僧净心", ["w10", "b6", "a4"], "阿弥陀佛，这些是寺里的旧物，结个善缘。"],
@@ -295,14 +295,14 @@ static func node(k: String) -> Dictionary:
 			if f.get("cult") == "joined":
 				return _n("柳青萝", "断霜就在断碑谷。教主在等你的好消息，别让他失望。")
 			return _n("柳青萝", "哟，好俊的少侠。血蝎教求才若渴，你若肯入教，我便传你「噬血爪」——以敌之血，养己之身。", [
-				_o("入教（邪）", "liuJoin", [["flag", "cult", "joined"], ["align", -20], ["learn", "claw"], ["clue", "poison"], ["item", "b4"], ["kill", "cultist"]]),
+				_o("入教（邪）", "liuJoin", [["flag", "cult", "joined"], ["align", -20], ["learn", "claw"], ["clue", "poison"], ["item", "w16"], ["item", "b4"], ["kill", "cultist"]]),
 				_o("邪魔歪道，看剑！", "", [["fight", {"ks": ["liu", "cultist", "cultist"], "x": -16, "z": -8, "on_clear": "liuWin", "hide": ["liu"]}]]),
 				_o("告辞")])
 		"liuJoin":
 			return _n("柳青萝", "乖。这瓶「蝎王毒」能腐蚀断碑谷的剑气封印。教主要你替他取回断霜。")
 		"liuWin":
-			run([["flag", "cult", "fought"], ["clue", "poison"], ["align", 10], ["item", "a3"]])
-			return _n("旁白", "柳青萝踉跄退入毒雾，只留下一句「你会后悔的」。一只青瓷小瓶滚到你脚边——是蝎王毒，旁边还有一条染血的剑穗。")
+			run([["flag", "cult", "fought"], ["clue", "poison"], ["align", 10], ["item", "a3"], ["item", "w16"]])
+			return _n("旁白", "柳青萝踉跄退入毒雾，只留下一句「你会后悔的」。一只青瓷小瓶滚到你脚边——是蝎王毒，旁边还有一条染血的剑穗，和她脱手落下的一对血蝎爪。")
 		"yang":
 			var z3 := _lesson("杨家枪", "yang")
 			if not z3.is_empty():

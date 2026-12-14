@@ -99,7 +99,13 @@ func begin(fresh: bool) -> void:
 
 func new_game() -> void:
 	had_save = true
+	# Starting over clears the story, not the player's settings.
+	var keep := {}
+	for k in ["snd", "mus", "vib", "ctl"]:
+		if Game.state.has(k):
+			keep[k] = Game.state[k]
 	Game.new_game()
+	Game.state.merge(keep, true)
 	hero.revive()
 	hero.cds = {}
 	await go("town", "")
@@ -356,6 +362,12 @@ func _process(_dt: float) -> void:
 	world.busy = block
 	hero.controls_on = not block and not moving
 	hero.cam_yaw = rig.yaw
+	# Keyboard-and-mouse play hides the pointer while fighting and frees it for menus and talk.
+	if shots_dir == "":
+		var cap: bool = Controls.mouse_mode() and not block and not ui.touch.visible and not moving
+		var want := Input.MOUSE_MODE_CAPTURED if cap else Input.MOUSE_MODE_VISIBLE
+		if Input.mouse_mode != want:
+			Input.mouse_mode = want
 	hero.touch_move = ui.touch.move if ui.touch.visible and not block else Vector2.ZERO
 
 # ---------------------------------------------------------------- screenshots for review

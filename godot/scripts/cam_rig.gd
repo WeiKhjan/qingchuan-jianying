@@ -36,6 +36,13 @@ func look(delta: Vector2) -> void:
 	pitch = clampf(pitch - delta.y * 0.004, -1.15, 0.35)
 
 func _unhandled_input(e: InputEvent) -> void:
+	if Controls.mouse_mode():
+		# The pointer is hidden and every mouse movement turns the view.
+		# (The right button and the wheel belong to the arts in this mode.)
+		dragging = false
+		if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			look(e.relative * 0.6)
+		return
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_RIGHT:
 			dragging = e.pressed
@@ -50,6 +57,13 @@ func _process(dt: float) -> void:
 	var rs := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 	if rs.length() > 0.2:
 		look(rs * 600.0 * dt)
+	# Arrow keys turn and tilt the view; - and = move it out and in.
+	if not get_tree().paused:
+		var kx := Input.get_axis("cam_left", "cam_right")
+		var ky := Input.get_axis("cam_up", "cam_down")
+		if kx != 0.0 or ky != 0.0:
+			look(Vector2(kx * 420.0, ky * 300.0) * dt)
+		dist = clampf(dist + Input.get_axis("cam_in", "cam_out") * 4.0 * dt, 2.4, 8.0)
 	if target:
 		var tp := target.global_position + Vector3(0, 1.45, 0)
 		global_position = global_position.lerp(tp, 1.0 - exp(-10.0 * dt))
