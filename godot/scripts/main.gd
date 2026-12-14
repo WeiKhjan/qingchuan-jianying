@@ -192,7 +192,7 @@ func _apply_mood() -> void:
 	env.volumetric_fog_density = 0.0065 if not dark else 0.012
 	cloud_mat.set_shader_parameter("lit", (m["horizon"] as Color).lightened(0.25) if not m["night"] else Color(0.2, 0.26, 0.38))
 	cloud_mat.set_shader_parameter("shade", (m["top"] as Color).lerp(m["horizon"], 0.5))
-	Sfx.music(str(m["mode"]), float(m["root"]))
+	Sfx.music(str(m["mode"]), float(m["root"]), str(area.area_id))
 
 ## A phone held upright gets larger text and buttons.
 func _fit_screen() -> void:

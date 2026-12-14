@@ -1,7 +1,9 @@
 extends Node
-## Sound effects and background music, all generated in code (no audio files).
-## (Autoload "Sfx".) Sfx.play("hit") plays a short sound; Sfx.music("gong")
-## starts the area's tune. Both respect the player's sound and music switches.
+## Sound effects and background music. (Autoload "Sfx".)
+## Sfx.play("hit") plays a short sound; Sfx.music("gong", 293.7, "town") starts
+## the area's music. Both respect the player's sound and music switches.
+## Recorded sounds in assets/audio are used where they exist (see CREDITS.md);
+## anything missing falls back to a sound generated in code.
 
 const RATE := 32000
 # name: [start Hz, end Hz, seconds, noise share 0..1, volume, wave ("sin", "saw", "sq")]
@@ -68,7 +70,29 @@ const METAL := [1.0, 2.32, 3.86, 5.31, 6.94]   # the uneven overtones of a struc
 # Five-note scales: 宫 (bright) and 羽 (dark), as ratios of the root.
 const SCALES := {"gong": [1.0, 1.125, 1.25, 1.5, 1.6875, 2.0], "yu": [1.0, 1.2, 1.3333, 1.5, 1.8, 2.0]}
 
+# Recorded sounds: name -> loudness in dB. Files are assets/audio/sfx/<name>_<n>.wav.
+const SAMPLES := {
+	"swing": -7.0, "swing_heavy": -5.0, "thrust": -7.0, "slash": -8.0, "slash_heavy": -6.0, "stab": -8.0,
+	"dodge": -8.0, "hit": -3.0, "hit_heavy": -1.0, "hurt": -2.0, "kill": 0.0, "boom": 0.0, "cut": -13.0,
+	"clang": -6.0, "parry": -5.0, "skill": -6.0, "coin": -9.0, "ui": -12.0,
+}
+# An edged weapon sings through the air and bites; a staff or a fist does not.
+const EDGED := ["sword", "blade", "glaive", "twin", "talon"]
+const EDGED_SWAP := {"swing": "slash", "swing_heavy": "slash_heavy", "thrust": "stab"}
+# Music: track -> loudness in dB. Files are assets/audio/music/<track>.ogg.
+const TRACKS := {"town": -7.0, "wild": -6.5, "dark": -6.0, "battle": -5.0, "boss": -5.0}
+
 var _streams := {}
+var _real := {}          # names that have recorded sounds
+var _tracks := {}        # loaded music
+var _players: Array[AudioStreamPlayer] = []   # two, so one tune can fade into the next
+var _on := -1            # which of the two is sounding
+var _fades: Array = [null, null]
+var _playing := ""       # the track that is sounding
+var _base := ""          # the area's own track
+var _combat := 0         # 0 calm, 1 fight, 2 boss
+var _hold := 0.0         # seconds the fight music lingers after the last enemy
+var _pos := {}           # where each area track was left, to pick it up again
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
 var _music: AudioStreamPlayer
@@ -89,6 +113,7 @@ func _ready() -> void:
 	add_child(_music)
 	for k in DEFS:
 		_streams[k] = [_tone(DEFS[k])]
+	_load_recorded()
 	_bus()
 	# The layered sounds take a moment to work out, so they are made in the background.
 	_maker = Thread.new()
@@ -107,6 +132,7 @@ func _bus() -> void:
 	var i := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(i, "Fx")
 	AudioServer.set_bus_send(i, "Master")
+	AudioServer.set_bus_volume_db(i, -8.5)   # recorded blows are loud; keep them under the limiter
 	var rv := AudioEffectReverb.new()
 	rv.room_size = 0.35
 	rv.damping = 0.7
@@ -120,8 +146,35 @@ func _bus() -> void:
 	for p in _pool:
 		p.bus = "Fx"
 
+## Recorded sounds and music, where the files exist.
+func _load_recorded() -> void:
+	for k in SAMPLES:
+		var list := []
+		for i in range(1, 9):
+			var path := "res://assets/audio/sfx/%s_%d.wav" % [k, i]
+			if not ResourceLoader.exists(path):
+				break
+			list.append(load(path))
+		if not list.is_empty():
+			_streams[k] = list
+			_real[k] = true
+	for t in TRACKS:
+		var path := "res://assets/audio/music/%s.ogg" % t
+		if ResourceLoader.exists(path):
+			var st = load(path)
+			if st is AudioStreamOggVorbis:
+				st.loop = true
+			_tracks[t] = st
+	for i in 2:
+		var p := AudioStreamPlayer.new()
+		p.volume_db = -60.0
+		add_child(p)
+		_players.append(p)
+
 func _make_layered() -> void:
 	for k in LAYERED:
+		if _real.has(k):
+			continue
 		var d: Array = LAYERED[k]
 		var list := []
 		for v in int(d[3]):
@@ -234,7 +287,14 @@ func _tone(d: Array) -> AudioStreamWAV:
 	return _wav(out)
 
 func play(nm: String) -> void:
-	if not _streams.has(nm) or not Game.state.get("snd", true):
+	if not Game.state.get("snd", true):
+		return
+	if Game.state.has("eq") and Game.wc_cur() in EDGED:
+		if EDGED_SWAP.has(nm) and _real.has(EDGED_SWAP[nm]):
+			nm = EDGED_SWAP[nm]
+		elif (nm == "hit" or nm == "hit_heavy") and _real.has("cut"):
+			play("cut")
+	if not _streams.has(nm):
 		return
 	# The same sound many times in one frame would only get louder.
 	var now := Time.get_ticks_msec()
@@ -250,12 +310,19 @@ func play(nm: String) -> void:
 	_last_v[nm] = v
 	p.stream = list[v]
 	p.pitch_scale = randf_range(0.95, 1.05)
-	p.volume_db = randf_range(-1.5, 0.0)
+	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0)
 	p.play()
 
-## Starts the tune for an area: a slow plucked melody over a low drone.
-## One tune is made per scale and then played higher or lower for each place.
-func music(mode: String, root: float) -> void:
+## Starts the music for an area. With recorded music the town, the open
+## country and the dark places each have their own piece; without it, a
+## plucked tune is made in the given scale ("gong" bright, "yu" dark).
+func music(mode: String, root: float, area := "") -> void:
+	if not _tracks.is_empty():
+		_base = "town" if area == "town" else ("dark" if mode == "yu" else "wild")
+		if not _tracks.has(_base):
+			_base = _tracks.keys()[0]
+		refresh()
+		return
 	if not SCALES.has(mode):
 		mode = "gong"
 	if mode != _tune:
@@ -266,7 +333,68 @@ func music(mode: String, root: float) -> void:
 	_music.pitch_scale = root / 261.6
 	refresh()
 
+## Told by the world how the fight stands: 0 calm, 1 enemies close, 2 a boss.
+## The fight music lingers a few seconds after the last enemy falls.
+func combat(level: int) -> void:
+	if level > 0:
+		_combat = level
+		_hold = 4.0
+
+func _process(dt: float) -> void:
+	if _tracks.is_empty():
+		return
+	if _hold > 0.0:
+		_hold -= dt
+		if _hold <= 0.0:
+			_combat = 0
+	var want := _want()
+	if want != _playing and Game.state.get("mus", true):
+		_switch(want)
+
+func _want() -> String:
+	if _combat >= 2 and _tracks.has("boss"):
+		return "boss"
+	if _combat >= 1 and _tracks.has("battle"):
+		return "battle"
+	return _base
+
+## Fades the sounding track out and the wanted one in.
+func _switch(want: String) -> void:
+	if _on >= 0:
+		var old := _players[_on]
+		if _playing != "" and _playing != "battle" and _playing != "boss":
+			_pos[_playing] = old.get_playback_position()
+		_fade(_on, -60.0, 1.1, true)
+	_playing = want
+	if want == "":
+		_on = -1
+		return
+	_on = (_on + 1) % 2 if _on >= 0 else 0
+	var p := _players[_on]
+	p.stream = _tracks[want]
+	p.volume_db = -40.0
+	var fight := want == "battle" or want == "boss"
+	p.play(0.0 if fight else float(_pos.get(want, 0.0)))
+	_fade(_on, float(TRACKS[want]), 0.35 if fight else 1.2, false)
+
+func _fade(i: int, to_db: float, secs: float, then_stop: bool) -> void:
+	if _fades[i] != null and _fades[i].is_valid():
+		_fades[i].kill()
+	var tw := create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_property(_players[i], "volume_db", to_db, secs)
+	if then_stop:
+		tw.tween_callback(_players[i].stop)
+	_fades[i] = tw
+
 func refresh() -> void:
+	if not _tracks.is_empty():
+		if not Game.state.get("mus", true):
+			for p in _players:
+				p.stop()
+			_playing = ""
+			_on = -1
+		return
 	var on: bool = Game.state.get("mus", true) and _music.stream != null
 	if on and not _music.playing:
 		_music.play()

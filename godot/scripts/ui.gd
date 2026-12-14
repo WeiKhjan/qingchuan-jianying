@@ -1149,6 +1149,7 @@ func _render_menu() -> void:
 						Input.vibrate_handheld(30)
 					Game.save_game()
 					_render_menu(), 26, Vector2(190, 64)))
+			_hint("配乐：Kevin MacLeod（incompetech.com），以 CC BY 4.0 授权使用。音效取自 OpenGameArt 的 CC0 素材。")
 			_head("画面")
 			var h2 := HFlowContainer.new()
 			h2.add_theme_constant_override("h_separation", 10)

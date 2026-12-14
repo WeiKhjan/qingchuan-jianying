@@ -12,6 +12,7 @@ signal hero_hurt
 var hero: Actor
 var area: GameArea
 var enemies: Array[Enemy] = []
+var _mus_t := 0.0
 var fight := {}                   # {"list", "on_clear", "on_fail", "spar", "boss"} while a set fight runs
 var near := 0
 var now := 0.0
@@ -393,6 +394,16 @@ func _process(rdt: float) -> void:
 	for e in enemies:
 		if is_instance_valid(e) and e.anim:
 			e.anim.speed_scale = asp
+	# Tell the music how the fight stands.
+	_mus_t -= rdt
+	if _mus_t <= 0.0:
+		_mus_t = 0.3
+		var lvl := 0
+		if hero and not hero.dead:
+			for e in enemies:
+				if is_instance_valid(e) and not e.dead and e.global_position.distance_to(hero.global_position) < 18.0:
+					lvl = maxi(lvl, 2 if e.d.has("boss") and not e.spar else 1)
+		Sfx.combat(lvl)
 	if _stop_t > 0.0:
 		_stop_t -= rdt
 	if _slow_t > 0.0:

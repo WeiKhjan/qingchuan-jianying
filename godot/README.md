@@ -25,7 +25,7 @@
 | `scripts/npc.gd` | `Npc`：能交谈的人物，头顶「！」表示有新话要说 |
 | `scripts/looks.gd`, `wuxia_body.gd` | 人物服装和兵器模型 |
 | `scripts/fx.gd`, `kit.gd` | 招式光效、飘字；建模工具和材质 |
-| `scripts/audio.gd` | 自动加载 `Sfx`：音效和背景音乐，全部由代码生成，没有音频文件 |
+| `scripts/audio.gd` | 自动加载 `Sfx`：音效和背景音乐。用 `assets/audio` 里的录音（出处见 `CREDITS.md`），缺的由代码生成；战斗和首领战会切换配乐 |
 | `scripts/touch.gd` | 手机上的摇杆和按钮（攻、闪、四个招式、药、换兵器） |
 | `scripts/quality.gd` | 自动加载 `Q`：画质三档，手机和电脑各一套，帧率低时自动降档 |
 | `scripts/controls.gd` | 自动加载 `Controls`：键盘、鼠标、手柄的按键 |
