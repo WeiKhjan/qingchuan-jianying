@@ -27,6 +27,9 @@ func _ready() -> void:
 
 func shake(a: float) -> void:
 	trauma = minf(1.0, trauma + a)
+	# A heavy blow also kicks the view out a little; it eases back by itself.
+	if a >= 0.5:
+		cam.fov += minf(4.0, a * 4.0)
 
 func look(delta: Vector2) -> void:
 	yaw -= delta.x * 0.0055

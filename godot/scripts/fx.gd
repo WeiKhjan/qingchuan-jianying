@@ -6,6 +6,9 @@ class_name Fx
 static var _ring_mesh: Mesh
 static var _disc_mesh: Mesh
 static var _font: Font
+static var _slash_sh: Shader
+static var _star: Mesh
+static var _soft: Texture2D
 
 static func font() -> Font:
 	if _font == null:
@@ -42,8 +45,11 @@ static func sector(r0: float, r1: float, half: float, seg := 14) -> ArrayMesh:
 		var a1 := -half + 2.0 * half * (i + 1) / seg
 		var p := [Vector3(sin(a0) * r0, 0, cos(a0) * r0), Vector3(sin(a1) * r0, 0, cos(a1) * r0),
 			Vector3(sin(a1) * r1, 0, cos(a1) * r1), Vector3(sin(a0) * r1, 0, cos(a0) * r1)]
+		# UV: u runs along the arc, v from the inner edge (0) to the outer (1).
+		var uv := [Vector2(float(i) / seg, 0), Vector2(float(i + 1) / seg, 0), Vector2(float(i + 1) / seg, 1), Vector2(float(i) / seg, 1)]
 		for j in [0, 1, 2, 0, 2, 3]:
 			st.set_normal(Vector3.UP)
+			st.set_uv(uv[j])
 			st.add_vertex(p[j])
 	return st.commit()
 
@@ -99,16 +105,38 @@ static func disc(parent: Node, at: Vector3, r: float, col: Color, life: float, a
 	tw.tween_callback(mi.queue_free)
 	return mi
 
-## The sweep of a blade: an arc at chest height that widens and fades.
-static func slash(parent: Node, at: Vector3, face: float, r: float, arc: float, col: Color, life := 0.2, y := 1.05) -> void:
-	var m := glow(col, 0.85)
-	var mi := _mi(parent, sector(r * 0.55, r, minf(PI, arc * 0.5), 12), m, Vector3(at.x, y, at.z))
-	mi.rotation.y = face
-	mi.scale = Vector3.ONE * 0.75
+## The sweep of a blade: a crescent that is drawn from one end to the other,
+## bright along its outer edge and fading behind, tilted like the cut itself.
+static func slash(parent: Node, at: Vector3, face: float, r: float, arc: float, col: Color, life := 0.2, y := 1.05, tilt := 0.0, flip := false) -> void:
+	if _slash_sh == null:
+		_slash_sh = Shader.new()
+		_slash_sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+uniform vec4 col : source_color = vec4(1.0);
+uniform float t = 0.0;
+uniform float flip = 0.0;
+void fragment() {
+	float u = mix(UV.x, 1.0 - UV.x, flip);
+	float v = UV.y;
+	float head = t * 1.7;
+	float band = smoothstep(head - 0.95, head, u) * (1.0 - smoothstep(head, head + 0.03, u));
+	float edge = pow(v, 2.2) * (1.0 - smoothstep(0.93, 1.0, v));
+	float taper = pow(sin(clamp(u, 0.0, 1.0) * 3.14159), 0.6);
+	float a = band * edge * taper * (1.0 - t * t);
+	ALBEDO = mix(col.rgb, vec3(1.0), pow(v, 5.0) * 0.85) * 2.4;
+	ALPHA = clamp(a * col.a * 1.5, 0.0, 1.0);
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = _slash_sh
+	m.set_shader_parameter("col", Color(col.r, col.g, col.b, 0.95))
+	m.set_shader_parameter("flip", 1.0 if flip else 0.0)
+	var mi := _mi(parent, sector(r * 0.35, r, minf(PI, arc * 0.5), 20), m, Vector3(at.x, y, at.z))
+	mi.basis = Basis(Vector3.UP, face) * Basis(Vector3.BACK, tilt)
+	mi.scale = Vector3.ONE * 0.9
 	var tw := mi.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3.ONE * 1.08, life).set_ease(Tween.EASE_OUT)
-	tw.tween_property(m, "albedo_color:a", 0.0, life)
+	tw.tween_property(mi, "scale", Vector3.ONE * 1.06, life * 1.5).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float): m.set_shader_parameter("t", v), 0.0, 1.0, life * 1.5)
 	tw.chain().tween_callback(mi.queue_free)
 
 ## A straight band along `face`, used for thrusts, beams and hook lines.
@@ -126,8 +154,9 @@ static func beam(parent: Node, at: Vector3, face: float, length: float, width: f
 	tw.tween_property(m, "albedo_color:a", 0.0, life)
 	tw.chain().tween_callback(mi.queue_free)
 
-## A puff of sparks.
-static func burst(parent: Node, at: Vector3, n: int, col: Color, speed := 5.0, life := 0.5, up := 1.0) -> void:
+## Sparks: thin streaks that fly out, fall and die away. `dir` aims them
+## (zero = every direction); add = false gives solid droplets instead of light.
+static func burst(parent: Node, at: Vector3, n: int, col: Color, speed := 5.0, life := 0.5, up := 1.0, dir := Vector3.ZERO, add := true) -> void:
 	if Q.is_mobile:
 		n = maxi(2, n / 2)
 	var p := CPUParticles3D.new()
@@ -135,17 +164,30 @@ static func burst(parent: Node, at: Vector3, n: int, col: Color, speed := 5.0, l
 	p.one_shot = true
 	p.explosiveness = 1.0
 	p.lifetime = life
-	p.direction = Vector3(0, 1, 0)
-	p.spread = 180.0 if up <= 1.0 else 60.0
-	p.initial_velocity_min = speed * 0.4
+	p.lifetime_randomness = 0.5
+	if dir.length() > 0.01:
+		p.direction = (dir.normalized() + Vector3(0, 0.45, 0)).normalized()
+		p.spread = 38.0
+	else:
+		p.direction = Vector3(0, 1, 0)
+		p.spread = 180.0 if up <= 1.0 else 60.0
+	p.initial_velocity_min = speed * 0.35
 	p.initial_velocity_max = speed
-	p.gravity = Vector3(0, -6.0, 0)
+	p.gravity = Vector3(0, -9.0, 0)
+	p.damping_min = 1.0
+	p.damping_max = 2.5
 	p.scale_amount_min = 0.5
-	p.scale_amount_max = 1.0
+	p.scale_amount_max = 1.2
+	var cv := Curve.new()
+	cv.add_point(Vector2(0, 1))
+	cv.add_point(Vector2(1, 0.1))
+	p.scale_amount_curve = cv
+	p.set_particle_flag(CPUParticles3D.PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY, true)
 	var q := QuadMesh.new()
-	q.size = Vector2(0.09, 0.09)
-	var m := glow(col, 1.0)
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	q.size = Vector2(0.05, 0.36) if add else Vector2(0.06, 0.14)
+	var m := glow(col, 1.0, add)
+	if add:
+		m.albedo_color = Color(col.r * 1.8, col.g * 1.8, col.b * 1.8, 1.0)
 	q.material = m
 	p.mesh = q
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -153,6 +195,109 @@ static func burst(parent: Node, at: Vector3, n: int, col: Color, speed := 5.0, l
 	p.global_position = at
 	p.emitting = true
 	p.get_tree().create_timer(life + 0.3, false).timeout.connect(p.queue_free)
+
+## The flash where a blow lands: a star of light, sparks thrown along the
+## blow, and (on heavy blows, not on phones) a brief light on the surroundings.
+static func impact(parent: Node, at: Vector3, dir: Vector3, col: Color, heavy := false) -> void:
+	if _star == null:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for k in 3:
+			var bs := Basis(Vector3(0.3, 1, 0.2).normalized(), k * PI / 3.0) * Basis(Vector3.RIGHT, k * 1.1)
+			var x := bs.x * 0.5
+			var yv := bs.y * 0.06
+			for q in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
+				st.add_vertex(x * q[0] * (1.0 if q[1] < 0 else 1.0) + yv * q[1])
+		_star = st.commit()
+	var m := glow(Color(1.0, 0.97, 0.9).lerp(col, 0.35), 1.0)
+	m.albedo_color = Color(m.albedo_color.r * 2.2, m.albedo_color.g * 2.2, m.albedo_color.b * 2.2, 1.0)
+	var mi := _mi(parent, _star, m, at)
+	mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+	var s0 := 1.5 if heavy else 0.9
+	mi.scale = Vector3.ONE * s0 * 0.4
+	var tw := mi.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * s0 * 1.5, 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.16).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
+	_flare(parent, at, col, 1.5 if heavy else 0.9)
+	burst(parent, at, 14 if heavy else 7, Color(1.0, 0.86, 0.55).lerp(col, 0.3), 11.0 if heavy else 7.5, 0.34, 1.0, dir)
+	if heavy and not Q.is_mobile:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.85, 0.6).lerp(col, 0.4)
+		l.light_energy = 3.0
+		l.omni_range = 5.0
+		parent.add_child(l)
+		l.global_position = at
+		var lt := l.create_tween()
+		lt.tween_property(l, "light_energy", 0.0, 0.16)
+		lt.tween_callback(l.queue_free)
+
+## A soft round glow that swells and fades in an instant, always facing the camera.
+static func _flare(parent: Node, at: Vector3, col: Color, size: float) -> void:
+	if _soft == null:
+		_soft = load("res://assets/gen/dot.png")
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	var m := glow(Color(1.0, 0.95, 0.85).lerp(col, 0.4), 0.9)
+	m.albedo_texture = _soft
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = true
+	var mi := _mi(parent, q, m, at)
+	mi.scale = Vector3.ONE * size * 0.5
+	var tw := mi.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * size * 1.5, 0.16).set_ease(Tween.EASE_OUT)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.16).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
+
+## A soft cloud of dust kicked up from the ground (rolls, slams, bodies falling).
+static func dust(parent: Node, at: Vector3, n := 6, col := Color(0.72, 0.66, 0.56), spread := 1.0) -> void:
+	if _soft == null:
+		_soft = load("res://assets/gen/dot.png")
+	var p := CPUParticles3D.new()
+	p.amount = maxi(2, n / 2 if Q.is_mobile else n)
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.lifetime = 0.9
+	p.lifetime_randomness = 0.4
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.25 * spread
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 85.0
+	p.flatness = 0.7
+	p.initial_velocity_min = 0.6 * spread
+	p.initial_velocity_max = 2.2 * spread
+	p.gravity = Vector3(0, 0.5, 0)
+	p.damping_min = 2.0
+	p.damping_max = 3.5
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 1.5
+	var cv := Curve.new()
+	cv.add_point(Vector2(0, 0.35))
+	cv.add_point(Vector2(1, 1.0))
+	p.scale_amount_curve = cv
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0.5))
+	g.set_color(1, Color(1, 1, 1, 0.0))
+	p.color_ramp = g
+	var q := QuadMesh.new()
+	q.size = Vector2(0.9, 0.9)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _soft
+	m.albedo_color = col
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	q.material = m
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	p.global_position = Vector3(at.x, 0.2, at.z)
+	p.emitting = true
+	p.get_tree().create_timer(1.4, false).timeout.connect(p.queue_free)
 
 ## A glowing blade of energy that flies forward (returned so the caller moves it).
 static func bolt(parent: Node, at: Vector3, face: float, width: float, length: float, col: Color) -> MeshInstance3D:

@@ -97,7 +97,7 @@ func apply_viewport(vp: Viewport) -> void:
 	else:
 		vp.msaa_3d = Viewport.MSAA_2X if level >= 1 else Viewport.MSAA_DISABLED
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if level >= 1 else Viewport.SCREEN_SPACE_AA_DISABLED
-	vp.use_taa = forward_plus and level == 2 and not is_mobile
+	vp.use_taa = false   # MSAA + FXAA already smooth the edges; a third pass only blurred the picture
 	# Distant and small meshes switch to their lighter versions sooner on phones.
 	vp.mesh_lod_threshold = ([6.0, 4.0, 2.0] if is_mobile else [3.0, 1.5, 1.0])[level]
 	vp.positional_shadow_atlas_size = ([0, 1024, 2048] if is_mobile else [1024, 2048, 4096])[level]
@@ -110,9 +110,11 @@ func apply_viewport(vp: Viewport) -> void:
 func apply_env(env: Environment) -> void:
 	var hi := level == 2
 	var mid := level >= 1
-	env.sdfgi_enabled = forward_plus and hi and not is_mobile
+	# Real-time global illumination and screen-space bounce light are left off: on a real
+	# graphics card they lit every upward face with raw sky light and washed the town out.
+	env.sdfgi_enabled = false
 	env.ssao_enabled = forward_plus and mid and not is_mobile
-	env.ssil_enabled = forward_plus and hi and not is_mobile
+	env.ssil_enabled = false
 	env.ssr_enabled = false
 	env.volumetric_fog_enabled = forward_plus and mid and not is_mobile
 	env.glow_enabled = mid or not is_mobile

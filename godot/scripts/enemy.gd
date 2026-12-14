@@ -33,6 +33,10 @@ var hook := {}              # being dragged by 蝎尾钩
 var bar_bg: Sprite3D
 var bar_fg: Sprite3D
 var cur_anim := ""
+var _meshes: Array = []
+var _flash_t := 0.0
+var _lean: Tween
+static var _flash_mat: StandardMaterial3D
 
 static func make(k: String, opts := {}) -> Enemy:
 	var e := Enemy.new()
@@ -143,6 +147,7 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 			Sfx.play("parry")
 		else:
 			kb *= 0.12
+			Sfx.play("clang")
 	else:
 		stun = 0.55 if heavy else 0.32
 		if st == "wind":
@@ -150,6 +155,7 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 			cd = maxf(cd, 0.35)
 		dash = {}
 	kvel += dir * kb
+	_flinch(dir, heavy)
 	if bar_fg:
 		bar_bg.visible = true
 		bar_fg.visible = true
@@ -157,6 +163,32 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 		cur_anim = ""
 		_play("Hit_Chest", 0.05, 1.4)
 	return n
+
+## Flesh-and-blood enemies bleed; spirits, bronze men and sparring partners do not.
+func bleeds() -> bool:
+	return not spar and not scorp and not d.has("armor") and not Game.enemy_looks.get(kind, {}).get("ghost", false)
+
+## The body flashes white for an instant and rocks back from the blow.
+func _flinch(dir: Vector3, heavy: bool) -> void:
+	if _flash_mat == null:
+		_flash_mat = Fx.glow(Color(1, 0.96, 0.9), 0.3, false)
+	if _meshes.is_empty():
+		for m in body.find_children("*", "MeshInstance3D", true, false):
+			_meshes.append(m)
+	for m in _meshes:
+		if is_instance_valid(m):
+			(m as MeshInstance3D).material_overlay = _flash_mat
+	_flash_t = 0.09 if heavy else 0.06
+	# Lean away from the blow, then recover.
+	var local := global_transform.basis.inverse() * dir
+	var k := 0.38 if heavy else 0.2
+	if d.has("armor"):
+		k *= 0.4
+	if _lean:
+		_lean.kill()
+	_lean = create_tween()
+	_lean.tween_property(body, "rotation", Vector3(-local.z * k, 0, local.x * k) if scorp else Vector3(local.z * k, 0, -local.x * k), 0.05)
+	_lean.tween_property(body, "rotation", Vector3.ZERO, 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 
 func _interrupt() -> void:
 	st = "chase"
@@ -213,7 +245,15 @@ func _physics_process(dt: float) -> void:
 	dt *= W.time_scale()
 	if dt <= 0.0:
 		return
+	if _flash_t > 0.0:
+		_flash_t -= dt
+		if _flash_t <= 0.0:
+			for m in _meshes:
+				if is_instance_valid(m):
+					(m as MeshInstance3D).material_overlay = null
 	if dead:
+		if dt_dead < 0.55 and dt_dead + dt >= 0.55 and not scorp:
+			Fx.dust(W, global_position, 7, Color(0.62, 0.56, 0.48), 1.2 * sc)
 		dt_dead += dt
 		kvel *= exp(-dt * 5.0)
 		if dt_dead > 0.9:

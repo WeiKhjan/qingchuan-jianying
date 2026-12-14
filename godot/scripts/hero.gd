@@ -85,6 +85,8 @@ var want_attack := false
 var want_dodge := false
 var want_skill := -1
 
+var _swing_n := 0
+
 func _ready() -> void:
 	team = "hero"
 	collision_mask = Game.L_WORLD
@@ -220,8 +222,11 @@ func _strike_fx(c: Dictionary) -> void:
 	var p := global_position
 	match c["fx"]:
 		"slash":
-			Fx.slash(W, p, facing, float(c["r"]) + 0.15, deg_to_rad(float(c["ang"])) * 0.9, col)
-			Sfx.play("swing")
+			# Alternate the cut left and right, on a slant, so a combo reads as separate strokes.
+			_swing_n += 1
+			var odd := _swing_n % 2 == 1
+			Fx.slash(W, p, facing, float(c["r"]) + 0.15, deg_to_rad(float(c["ang"])) * 0.9, col, 0.2, 1.05, (0.42 if odd else -0.42) * (1.4 if c.get("hv", false) else 1.0), odd)
+			Sfx.play("swing_heavy" if c.get("hv", false) else "swing")
 		"thrust":
 			Fx.beam(W, p + f * 0.6, facing, float(c["r"]) - 0.3, 0.28, col, 0.16)
 			Sfx.play("thrust")
@@ -238,7 +243,8 @@ func _strike_fx(c: Dictionary) -> void:
 			var ip := p + f * R
 			Fx.slash(W, p, facing, float(c["r"]), 0.9, col, 0.2)
 			Fx.ring(W, ip, 5.4 if wc == "glaive" else 4.6 if wc == "staff" else 4.0, col, 0.45)
-			Fx.burst(W, ip + Vector3(0, 0.25, 0), 20, Color(0.72, 0.66, 0.56), 6.0, 0.7)
+			Fx.burst(W, ip + Vector3(0, 0.25, 0), 14, Color(0.72, 0.66, 0.56), 6.0, 0.6, 1.4, Vector3.ZERO, false)
+			Fx.dust(W, ip, 10, Color(0.62, 0.56, 0.48), 2.2)
 			W.shake(0.8 if wc == "glaive" else 0.55)
 			Sfx.play("boom")
 	if c.get("fin", false) and Game.slv(Game.wc_cur()) >= 5:
@@ -345,6 +351,11 @@ func hurt(dmg: float, src: Vector3) -> void:
 	W.shake(0.5)
 	W.hitstop(0.07)
 	Sfx.play("hurt")
+	var from := global_position - src
+	from.y = 0.0
+	Fx.impact(W, global_position + Vector3(0, 1.2, 0), from.normalized(), Color(1.0, 0.5, 0.4), dmg > float(st.get("mhp", 100)) * 0.15)
+	Fx.burst(W, global_position + Vector3(0, 1.2, 0), 6, Color(0.55, 0.04, 0.03), 4.0, 0.5, 1.0, from.normalized(), false)
+	W.hero_hurt.emit()
 	if st.get("vib", true):
 		Input.vibrate_handheld(40)
 	var away := global_position - src
@@ -1080,6 +1091,7 @@ func _physics_process(rdt: float) -> void:
 			rcd = 0.55
 			perf = false
 			Sfx.play("dodge")
+			Fx.dust(Game.world, global_position, 5, Color(0.62, 0.56, 0.48), 0.7)
 			_replay("Roll", 0.42)
 	if want_skill >= 0:
 		_use_skill(want_skill)

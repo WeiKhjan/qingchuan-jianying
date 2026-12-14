@@ -142,6 +142,7 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	world.travel.connect(func(to): go(to, area.area_id))
 	world.dialogue.connect(func(key): ui.open_dialogue(key))
 	world.shook.connect(func(a): rig.shake(a))
+	world.hero_hurt.connect(ui.hurt_flash)
 	world.hero_died.connect(func(): ui.show_dead())
 	Game.state["area"] = id
 	Game.state["from"] = from
@@ -385,9 +386,12 @@ func _take_shots() -> void:
 		views = wild[area.area_id]
 	# Views of the screen as the player sees it (HUD, a conversation, the menu).
 	views.append(["ui_hud", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	views.append(["ui_title", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_fight", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_dlg", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_menu", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	for extra in ["ui_gear", "ui_char", "ui_quest", "ui_fx"]:
+		views.append([extra, hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_map", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	var only := ""
 	for a in OS.get_cmdline_user_args():
@@ -413,7 +417,9 @@ func _take_shots() -> void:
 			rig.set_process(true)
 			Game.state["sk"] = ["dash", "arc", "palm", "bell"]
 			Game.state["known"] = Game.state["sk"].duplicate()
+			ui.title_ov.visible = false
 			match v[0]:
+				"ui_title": ui.show_title()
 				"ui_fight":
 					world.start_fight({"ks": ["zhao", "bandit"], "at": 1})
 					world.spawn_enemy("brute", hero.global_position + hero.fwd() * 3.0 + Vector3(1.5, 0, 0), {"elite": true})
@@ -425,14 +431,42 @@ func _take_shots() -> void:
 				"ui_menu":
 					ui.close_dialogue()
 					ui.open_menu("s")
+				"ui_gear":
+					for id in ["w1", "w6", "h2", "b1", "a2"]:
+						if not (id in Game.state["inv"]):
+							Game.state["inv"].append(id)
+					ui.open_menu("e")
+				"ui_char":
+					ui.open_menu("c")
+				"ui_quest":
+					ui.open_menu("q")
 				"ui_map":
 					ui.close_menu()
 					ui.open_map()
-			for i in (45 if v[0] == "ui_fight" else 20):
+			var settle := 45 if v[0] == "ui_fight" else 20
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--frames="):
+					settle = int(a.substr(9))   # let lighting that builds up over time settle
+			for i in settle:
 				ui.dlg_t = 1e6
 				Game.state["hp"] = Game.state["mhp"]
 				await get_tree().process_frame
+			if v[0] == "ui_fx":
+				# A blow landing on one enemy straight ahead, caught part-way through
+				# (slowed right down, because the test renderer is far below real time).
+				world.kill_quiet("!none")
+				var e: Enemy = world.spawn_enemy("bandit", hero.global_position + hero.fwd() * 2.0, {})
+				for i in 6:
+					await get_tree().process_frame
+				Engine.time_scale = 0.05
+				hero._strike_fx({"fx": "slash", "r": 2.6, "ang": 130, "hv": true})
+				world.hit(e, 30.0, 4.0, hero.fwd(), true, {"sk": "sword"})
+				var el := 0.0
+				while el < 0.07:
+					await get_tree().process_frame
+					el += get_process_delta_time()
 			get_viewport().get_texture().get_image().save_png(shots_dir.path_join(v[0] + ".png"))
+			Engine.time_scale = 1.0
 			print("SHOT ", v[0])
 			continue
 		hero.global_position = v[1]

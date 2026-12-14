@@ -7,6 +7,7 @@ signal dialogue(key: String)      # the HUD opens this conversation
 signal travel(to: String)         # the hero walked through an exit
 signal shook(amount: float)
 signal hero_died
+signal hero_hurt
 
 var hero: Actor
 var area: GameArea
@@ -211,6 +212,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	if not (e is Enemy):
 		var dealt0: int = (e as Actor).take_hit(int(round(dmg * randf_range(0.9, 1.1))), hero)
 		if dealt0 > 0:
+			Fx.impact(self, e.global_position + Vector3(0, 1.2, 0) - dir * 0.3, dir, o.get("col", Color(1.0, 0.94, 0.78)), heavy)
 			combo += 1
 			combo_t = 2.2
 			Sfx.play("hit")
@@ -226,7 +228,12 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	var dealt := en.hit(dmg, kb * (1.0 if o.has("raw_kb") else 1.0), dir, heavy, float(o.get("pb", 1.0)))
 	var top := en.global_position + Vector3(0, 1.9 * en.sc if not en.scorp else 1.0, 0)
 	Fx.number(self, top, str(dealt), Color(1.0, 0.82, 0.4) if crit else Color(1, 0.96, 0.85), 96 if crit else 68)
-	Fx.burst(self, en.global_position + Vector3(0, 1.1 * en.sc if not en.scorp else 0.4, 0), 12 if heavy else 6, Color(1.0, 0.85, 0.5) if crit else col, 9.0 if heavy else 6.0, 0.32)
+	var mid := en.global_position + Vector3(0, 1.15 * en.sc if not en.scorp else 0.4, 0) - dir * en.hit_radius * 0.6
+	Fx.impact(self, mid, dir, Color(1.0, 0.85, 0.5) if crit else col, heavy or crit)
+	if en.bleeds():
+		Fx.burst(self, mid, 9 if heavy or crit else 4, Color(0.55, 0.04, 0.03), 5.5 if heavy else 3.5, 0.5, 1.0, dir, false)
+	if heavy:
+		Fx.dust(self, en.global_position, 5)
 	hitstop(float(o.get("hs", 0.07 if heavy else 0.04)))
 	shake(0.42 if heavy else 0.2)
 	combo += 1

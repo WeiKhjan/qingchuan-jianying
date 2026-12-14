@@ -17,6 +17,14 @@ var notes := {}                 # art -> what its 5th and 10th levels add
 var show_fps := false
 var tab := "q"
 var reset_arm := false
+var sel_art := ""               # the art shown in the detail panel of the 武学 tab
+var sel_item := ""              # the item shown in the detail panel of the 装备 tab
+var sel_slot := "wep"
+var show_help := false
+const SECT_COL := {"武当": Color("8fd0c0"), "少林": Color("f0c060"), "峨眉": Color("f09ac0"), "血蝎教": Color("d06a6a"),
+	"怒涛刀堂": Color("6ab0ff"), "杨家枪": Color("ff9a5a"), "恒山": Color("b8a0f0"), "星宿": Color("9ad06a")}
+const JH_COL := Color("9fd8ff")
+const SLOT_GLYPH := {"wep": "兵", "body": "衣", "head": "冠", "acc": "佩"}
 
 var root: Control
 var stats: Control
@@ -50,6 +58,9 @@ var menu: Control
 var menu_body: VBoxContainer
 var menu_scroll: ScrollContainer
 var menu_tabs: HBoxContainer
+var menu_split: BoxContainer
+var menu_side: PanelContainer
+var menu_side_body: VBoxContainer
 var map_ov: Control
 var map_draw: Control
 var title_ov: Control
@@ -585,10 +596,27 @@ func _build_menu() -> void:
 		b.set_meta("tab", id)
 		menu_tabs.add_child(b)
 	head.add_child(button("关闭", close_menu))
+	# The list on one side, the details of whatever is picked on the other
+	# (side by side on a wide screen, stacked on an upright phone).
+	menu_split = BoxContainer.new()
+	menu_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	menu_split.add_theme_constant_override("separation", 14)
+	v.add_child(menu_split)
 	menu_scroll = ScrollContainer.new()
 	menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	menu_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	v.add_child(menu_scroll)
+	menu_split.add_child(menu_scroll)
+	menu_side = PanelContainer.new()
+	menu_side.add_theme_stylebox_override("panel", box_style(Color(0.1, 0.06, 0.05, 0.82), Color(0.9, 0.7, 0.35, 0.5), 2, 18, 10))
+	menu_split.add_child(menu_side)
+	var ss := ScrollContainer.new()
+	ss.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	menu_side.add_child(ss)
+	menu_side_body = VBoxContainer.new()
+	menu_side_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_side_body.add_theme_constant_override("separation", 12)
+	ss.add_child(menu_side_body)
 	menu_body = VBoxContainer.new()
 	menu_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	menu_body.add_theme_constant_override("separation", 10)
@@ -629,17 +657,281 @@ func _row(t: String, btn: Button = null, fs := 22) -> void:
 func _hint(t: String) -> void:
 	menu_body.add_child(rich("[color=#b8ad98]%s[/color]" % t, 20))
 
-func _art_row(k: String, desc: String, cost: int, btn: Button, tag: String) -> void:
+## A round seal with one character in it: the picture for an art or an item.
+class Glyph extends Control:
+	var ch := ""
+	var col := Color.WHITE
+	var dim := false
+	func _init(c: String, k: Color, size := 64.0, d := false) -> void:
+		ch = c
+		col = k
+		dim = d
+		custom_minimum_size = Vector2(size, size)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	func _draw() -> void:
+		var r := minf(size.x, size.y) * 0.5
+		var c := size * 0.5
+		var k := Color(0.45, 0.42, 0.4) if dim else col
+		draw_circle(c, r - 1.0, Color(k.r * 0.22, k.g * 0.22, k.b * 0.22, 0.95))
+		draw_arc(c, r - 2.5, 0.0, TAU, 48, Color(k.r, k.g, k.b, 0.5 if dim else 0.95), 3.0, true)
+		draw_arc(c, r - 7.0, 0.0, TAU, 48, Color(k.r, k.g, k.b, 0.25), 1.0, true)
+		var f := get_theme_default_font()
+		var fs := int(r * 1.05)
+		var w := f.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(f, Vector2(c.x - w * 0.5, c.y + fs * 0.36), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, k.lightened(0.35) if not dim else k)
+
+## One picture tile: seal, name, a short line under it, and (for arts) how far
+## the next level is. `on` marks the tile now shown in the detail panel.
+func tile(glyph: String, col: Color, title: String, sub: String, on: bool, cb: Callable, prog := -1.0, badge := "", dim := false) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(150, 168)
+	var sb := box_style(Color(0.12, 0.07, 0.06, 0.78), Color(0.9, 0.7, 0.35, 0.22), 1, 8, 10)
+	var so := box_style(Color(0.3, 0.12, 0.06, 0.92), GOLD, 3, 8, 10)
+	b.add_theme_stylebox_override("normal", so if on else sb)
+	b.add_theme_stylebox_override("hover", so if on else sb)
+	b.add_theme_stylebox_override("pressed", so)
+	b.add_theme_stylebox_override("disabled", sb)
+	b.pressed.connect(func():
+		Sfx.play("ui")
+		cb.call())
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 4)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	v.add_child(Glyph.new(glyph, col, 70.0, dim))
+	var t := label(title, 21, Color(0.62, 0.58, 0.52) if dim else TEXT)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.clip_text = true
+	v.add_child(t)
+	var u := label(sub, 17, Color(0.55, 0.52, 0.47) if dim else DIM)
+	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	u.clip_text = true
+	v.add_child(u)
+	if prog >= 0.0:
+		var pb := bar(col.darkened(0.1), 6)
+		pb.max_value = 1.0
+		pb.value = prog
+		v.add_child(pb)
+	if badge != "":
+		var bl := label(badge, 16, Color(0.1, 0.06, 0.04))
+		bl.add_theme_constant_override("shadow_offset_x", 0)
+		bl.add_theme_constant_override("shadow_offset_y", 0)
+		var bp := PanelContainer.new()
+		bp.add_theme_stylebox_override("panel", box_style(GOLD, GOLD, 0, 3, 6))
+		bp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bp.position = Vector2(6, 6)
+		bp.add_child(bl)
+		b.add_child(bp)
+	return b
+
+## A wrapping row of tiles in the list.
+func _flow(parent: Control = null) -> HFlowContainer:
+	var h := HFlowContainer.new()
+	h.add_theme_constant_override("h_separation", 10)
+	h.add_theme_constant_override("v_separation", 10)
+	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(parent if parent else menu_body).add_child(h)
+	return h
+
+## A small labelled number, e.g. 攻击 24.
+func chip(name: String, value: String, col := GOLD) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", box_style(Color(0.14, 0.08, 0.06, 0.8), Color(col.r, col.g, col.b, 0.45), 1, 10, 8))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	p.add_child(v)
+	var a := label(name, 17, DIM)
+	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(a)
+	var b := label(value, 26, col)
+	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(b)
+	p.custom_minimum_size = Vector2(104, 0)
+	return p
+
+## A named bar with numbers at its end, e.g. 气血 ▓▓▓░ 96/130.
+func _meter(name: String, cur: float, top: float, col: Color, parent: Control = null) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	var a := label(name, 22, DIM)
+	a.custom_minimum_size = Vector2(70, 0)
+	h.add_child(a)
+	var pb := bar(col, 16)
+	pb.max_value = maxf(1.0, top)
+	pb.value = cur
+	pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(pb)
+	var n := label("%d / %d" % [int(cur), int(top)], 20)
+	n.custom_minimum_size = Vector2(110, 0)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(n)
+	(parent if parent else menu_body).add_child(h)
+
+func _art_col(k: String) -> Color:
+	if Game.weapon_classes.has(k) or k == "roll":
+		return GOLD
+	return SECT_COL.get(str(Game.sect_of.get(k, "")), JH_COL)
+
+func _art_glyph(k: String) -> String:
+	if k == "roll":
+		return "滚"
+	if Game.weapon_classes.has(k):
+		return str(Game.weapon_classes[k]["n"])
+	return str(Game.skills[k].get("g", str(Game.skills[k]["n"]).substr(0, 1)))
+
+## How far an art is toward its next level, 0..1 (1 at the top level).
+func _art_prog(k: String) -> float:
 	var l := Game.slv(k)
+	if l >= 10:
+		return 1.0
 	var o: Dictionary = Game.state["sl"].get(k, {"lv": 1, "xp": 0})
-	var prog := "已练至最高重"
+	return clampf(float(o["xp"]) / Game.sneed(l), 0.0, 1.0)
+
+func _art_tile(k: String, badge := "") -> Button:
+	var kk := k
+	return tile(_art_glyph(k), _art_col(k), Game.sk_name(k), "第%s重" % Game.CN[Game.slv(k)], sel_art == k, func():
+		sel_art = kk
+		_render_menu(), _art_prog(k), badge)
+
+## Fills the detail panel for the art picked in the 武学 tab.
+func _art_detail() -> void:
+	var st := Game.state
+	var k := sel_art
+	var sb := menu_side_body
+	var col := _art_col(k) if k == "roll" or Game.weapon_classes.has(k) or Game.skills.has(k) else GOLD
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	sb.add_child(top)
+	top.add_child(Glyph.new(_art_glyph(k), col, 84.0))
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_child(tv)
+	if k == "roll":
+		tv.add_child(label("翻滚", 32, GOLD))
+		tv.add_child(label("身法", 20, DIM))
+		sb.add_child(rich("翻滚时不受伤害。\n\n在敌人出招的一瞬间翻滚，会触发[color=#ffe6b8]「身法」[/color]：时间放慢，并回复内力。", 22))
+		return
+	var known: bool = Game.weapon_classes.has(k) or Game.has(k)
+	tv.add_child(label(Game.sk_name(k), 32, GOLD))
+	var is_w: bool = Game.weapon_classes.has(k)
+	tv.add_child(label("兵器武学" if is_w else Game.sk_cat(k), 20, col))
+	if not known:
+		var how := "江湖秘籍：击败首领或精英有机会得到。"
+		if Game.sect_of.has(k):
+			var sec := str(Game.sect_of[k])
+			var arts: Array = Game.sects["arts"][sec]
+			var i := arts.find(k)
+			how = "拜入%s后，修为到 %d 时向%s请教。" % [sec, int(Game.sect_lvs(sec)[i]), str(Game.sects["masters"][sec])] if i > 0 else "拜入%s即可学到。" % sec
+		sb.add_child(rich("[color=#b8ad98]尚未学会。[/color]\n" + how, 22))
+		return
+	var l := Game.slv(k)
+	var o: Dictionary = st["sl"].get(k, {"lv": 1, "xp": 0})
+	sb.add_child(label("第%s重 · %s" % [Game.CN[l], Game.SKT[l - 1]], 24))
 	if l < 10:
-		var left := ceili((Game.sneed(l) - int(o["xp"])) / float(Game.PAGE_XP))
-		prog = "再集 %d 张残页突破第%s重" % [left, Game.CN[l + 1]]
-	var t := "[b][color=#ffe6b8]%s[/color][/b]%s　第%s重 · %s%s\n[color=#b8ad98]%s\n%s\n%s[/color]" % [
-		Game.sk_name(k), ("  [color=#9fd8ff]%s[/color]" % tag) if tag != "" else "", Game.CN[l], Game.SKT[l - 1],
-		("　内力 %d" % cost) if cost > 0 else "", prog, desc, str(notes.get(k, ""))]
-	_row(t, btn)
+		var need := ceili(Game.sneed(l) / float(Game.PAGE_XP))
+		var have := mini(need, floori(int(o["xp"]) / float(Game.PAGE_XP)))
+		_meter("残页", have, need, col, sb)
+	else:
+		sb.add_child(label("已练至最高重", 20, DIM))
+	if not is_w:
+		var ch := HBoxContainer.new()
+		ch.add_theme_constant_override("separation", 10)
+		sb.add_child(ch)
+		ch.add_child(chip("内力", str(Game.sk_q(k)), Color("6ab0ff")))
+		ch.add_child(chip("调息", "%.1f 秒" % Game.sk_cd(k), Color("c8c0b0")))
+		ch.add_child(chip("威力", "%d%%" % int(round(Game.sk_mul(k) * 100)), Color("ff9a5a")))
+	sb.add_child(rich(str((Game.weapon_classes[k] if is_w else Game.skills[k]).get("tx", "")), 22))
+	# What the fifth and tenth levels add: lit once reached.
+	for part in str(notes.get(k, "")).split("　", false):
+		var at := 5 if part.begins_with("第五重") else 10
+		var txt := part.get_slice("：", 1) if "：" in part else part
+		var got := l >= at
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		sb.add_child(h)
+		h.add_child(Glyph.new(Game.CN[at], GOLD, 40.0, not got))
+		h.add_child(rich(("[color=#ffe6b8]%s[/color]" if got else "[color=#8f8676]%s（未领悟）[/color]") % txt, 20))
+	if is_w:
+		if k != Game.wc_cur():
+			sb.add_child(rich("[color=#b8ad98]换上%s时生效。[/color]" % str(Game.weapon_classes[k]["n"]), 20))
+		return
+	var kk := k
+	if k in st["sk"]:
+		sb.add_child(button("从招式栏卸下", func():
+			st["sk"].erase(kk)
+			Game.skills_changed.emit()
+			Game.save_game()
+			_render_menu(), 26, Vector2(0, 64)))
+	else:
+		var full: bool = st["sk"].size() >= 4
+		var b := button("装上招式栏", func():
+			if st["sk"].size() < 4 and not (kk in st["sk"]):
+				st["sk"].append(kk)
+				Game.skills_changed.emit()
+				Game.save_game()
+			_render_menu(), 26, Vector2(0, 64))
+		b.disabled = full
+		sb.add_child(b)
+		if full:
+			sb.add_child(rich("[color=#b8ad98]招式栏已满，先卸下一招。[/color]", 20))
+
+## The seal character for an item: a weapon shows its kind (剑, 刀 ...).
+func _item_glyph(it: Dictionary) -> String:
+	if it.get("s", "") == "wep":
+		return str(Game.weapon_classes[str(it.get("look", {}).get("wep", "sword"))]["n"])
+	return str(SLOT_GLYPH.get(str(it.get("s", "")), "物"))
+
+## Fills the detail panel for the item picked in the 装备 tab.
+func _item_detail() -> void:
+	var st := Game.state
+	var sb := menu_side_body
+	var it: Dictionary = Game.gear.get(sel_item, {})
+	if it.is_empty():
+		sb.add_child(rich("[color=#b8ad98]这一格是空的。\n从左边的行囊里挑一件换上。[/color]", 22))
+		return
+	var slot := str(it.get("s", ""))
+	var cur = st["eq"].get(slot)
+	var r := int(it.get("r", 1))
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	sb.add_child(top)
+	top.add_child(Glyph.new(_item_glyph(it), Game.RARC[r], 84.0))
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_child(tv)
+	tv.add_child(label(str(it["n"]), 30, Game.RARC[r]))
+	tv.add_child(label(Game.RAR[r], 20, Game.RARC[r]))
+	var ch := _flow(sb)
+	for p in [["atk", "攻击"], ["def", "防御"], ["hp", "气血"], ["qi", "内力"], ["crit", "会心"]]:
+		if not it.has(p[0]):
+			continue
+		var val := ("+%d%%" % int(round(float(it[p[0]]) * 100))) if p[0] == "crit" else "+%d" % int(it[p[0]])
+		ch.add_child(chip(p[1], val))
+	if slot == "wep":
+		ch.add_child(chip("兵器", str(Game.weapon_classes[str(it.get("look", {}).get("wep", "sword"))]["n"]), Color("c8c0b0")))
+	var c := _cmp(sel_item, cur)
+	if c != "":
+		sb.add_child(rich("[color=#b8ad98]与身上的相比[/color]" + c, 22))
+	sb.add_child(rich("[color=#b8ad98]%s[/color]" % str(it.get("tx", "")), 21))
+	var iid := sel_item
+	if iid == cur:
+		if slot == "head" or slot == "acc":
+			sb.add_child(button("卸下", func():
+				Game.unequip(slot)
+				_render_menu(), 26, Vector2(0, 64)))
+		else:
+			sb.add_child(_tag("已装备"))
+	else:
+		sb.add_child(button("换上", func():
+			Game.equip(iid)
+			_render_menu(), 26, Vector2(0, 64)))
 
 func _render_menu() -> void:
 	for b in menu_tabs.get_children():
@@ -647,6 +939,16 @@ func _render_menu() -> void:
 	for c in menu_body.get_children():
 		menu_body.remove_child(c)
 		c.queue_free()
+	for c in menu_side_body.get_children():
+		menu_side_body.remove_child(c)
+		c.queue_free()
+	var vs := root.size
+	var tall := vs.y > vs.x
+	menu_split.vertical = tall
+	menu_side.visible = tab == "s" or tab == "e"
+	menu_side.custom_minimum_size = Vector2(0, vs.y * 0.36) if tall else Vector2(clampf(vs.x * 0.32, 360.0, 520.0), 0)
+	var keep := menu_scroll.scroll_vertical
+	(func(): menu_scroll.scroll_vertical = keep).call_deferred()
 	var st := Game.state
 	match tab:
 		"q":
@@ -656,96 +958,130 @@ func _render_menu() -> void:
 				_hint("还没有要办的事。和镇上的人聊聊。")
 			for q in qs:
 				_row(("[color=#8f8676]✓ %s[/color]" if q["d"] else "[color=#ffe6b8]◆[/color] %s") % str(q["t"]))
-			var cl: Array = st["clues"].map(func(k): return Game.CLUE[k])
-			_head("线索（%d/3）" % cl.size())
-			_row("、".join(cl) if cl.size() else "暂无")
+			_head("线索（%d/3）" % st["clues"].size())
+			var cf := _flow()
+			for k in Game.CLUE:
+				var got: bool = k in st["clues"]
+				var b := tile({"map": "图", "token": "令", "poison": "毒"}[k], Color("f0c060"), str(Game.CLUE[k]) if got else "？？？", "已得" if got else "未寻得", false, func(): pass, -1.0, "", not got)
+				b.custom_minimum_size.x = 190
+				cf.add_child(b)
 			if st["ev"].size():
 				_head("证据（%d/3）" % st["ev"].size())
-				_row("、".join(st["ev"].map(func(k): return Game.EVD[k])))
+				var ef := _flow()
+				for k in Game.EVD:
+					var got2: bool = k in st["ev"]
+					var b2 := tile({"mask": "面", "letter": "信", "brand": "牌"}[k], Color("d06a6a"), str(Game.EVD[k]) if got2 else "？？？", "已得" if got2 else "未寻得", false, func(): pass, -1.0, "", not got2)
+					b2.custom_minimum_size.x = 190
+					ef.add_child(b2)
 		"s":
 			var cw := Game.wc_cur()
-			_head("兵器武学")
-			_art_row(cw, str(Game.weapon_classes[cw].get("tx", "")), 0, null, "")
-			_row("[b][color=#ffe6b8]翻滚[/color][/b]　翻滚中不受伤害；在敌人出招瞬间翻滚，可触发「身法」慢动作并回复内力。")
-			for k in Game.weapon_classes:
-				if k != cw and st["sl"].has(k):
-					_hint("%s　第%s重（换上%s时生效）" % [Game.sk_name(k), Game.CN[Game.slv(k)], str(Game.weapon_classes[k]["n"])])
-			var full: bool = st["sk"].size() >= 4
+			if sel_art == "":
+				sel_art = str(st["sk"][0]) if st["sk"].size() else cw
 			_head("招式栏（%d/4）" % st["sk"].size())
-			if st["sk"].is_empty():
-				_hint("招式栏是空的，从下面装上武学。")
-			for k in st["sk"]:
-				var kk: String = k
-				_art_row(kk, str(Game.skills[kk]["tx"]), Game.sk_q(kk), button("卸下", func():
-					st["sk"].erase(kk)
-					Game.skills_changed.emit()
-					Game.save_game()
-					_render_menu()), Game.sk_cat(kk))
+			var bar_f := _flow()
+			var keys := ["一", "二", "三", "四"] if Q.is_mobile else ["U", "I", "O", "L"]
+			for i in 4:
+				if i < st["sk"].size():
+					bar_f.add_child(_art_tile(str(st["sk"][i]), keys[i]))
+				else:
+					bar_f.add_child(tile("空", Color(0.6, 0.55, 0.5), "空位", "从下面装上", false, func(): pass, -1.0, keys[i], true))
 			var off: Array = st["known"].filter(func(k): return not (k in st["sk"]))
 			if off.size():
 				_head("未装上的武学")
-			for k in off:
-				var kk2: String = k
-				var b := button("装上", func():
-					if st["sk"].size() < 4 and not (kk2 in st["sk"]):
-						st["sk"].append(kk2)
-						Game.skills_changed.emit()
-						Game.save_game()
-					_render_menu())
-				b.disabled = full
-				_art_row(kk2, str(Game.skills[kk2]["tx"]), Game.sk_q(kk2), b, Game.sk_cat(kk2))
-			if full and off.size():
-				_hint("招式栏已满，先卸下一招再装上。")
+				var off_f := _flow()
+				for k in off:
+					off_f.add_child(_art_tile(str(k)))
+			_head("兵器与身法")
+			var w_f := _flow()
+			w_f.add_child(_art_tile(cw, "在用"))
+			for k in Game.weapon_classes:
+				if k != cw and st["sl"].has(k):
+					w_f.add_child(_art_tile(str(k)))
+			w_f.add_child(tile("滚", GOLD, "翻滚", "身法", sel_art == "roll", func():
+				sel_art = "roll"
+				_render_menu()))
+			# What is still out there to learn: lit seals are learned, grey ones are not.
 			var got := Game.JH_BOOK.filter(func(k): return Game.has(k)).size()
 			_head("江湖秘籍（%d/%d）" % [got, Game.JH_BOOK.size()])
-			_row("　".join(Game.JH_BOOK.map(func(k): return str(Game.skills[k]["n"]) if Game.has(k) else "？？？")))
-			_head("门派传承")
-			var any := false
+			var jh_f := _flow()
+			for k in Game.JH_BOOK:
+				jh_f.add_child(_lore_tile(str(k)))
 			for sec in Game.sects["arts"]:
 				var arts: Array = Game.sects["arts"][sec]
 				if not Game.has(arts[0]):
 					continue
-				any = true
-				var lv := Game.sect_lvs(sec)
-				var parts: Array = []
-				for i in arts.size():
-					parts.append(str(Game.skills[arts[i]]["n"]) if Game.has(arts[i]) else "修为%d后向%s请教" % [int(lv[i]), str(Game.sects["masters"][sec])])
-				_row("[b]%s[/b]　%s" % [sec, " · ".join(parts)])
-			if not any:
-				_hint("拜入门派、完成师门的事，就能学到门派武学。每个门派有两到三门武学。")
-			_hint("武学靠「秘籍残页」精进：小怪有 %d%% 机会掉落残页，精英必掉 2 张，首领必掉 3 张；残页多半落在招式栏里的武学和手上兵器的武学上。每突破一重威力更强、内力消耗更少；第五重与第十重还会领悟新变化。" % int(Game.PAGE_RATE * 100))
-			_hint("江湖秘籍不分门派，人人可学：首领有 %d%% 机会掉落，精英有 %d%%。精英带金色血条，偶尔混在敌群里出现。" % [int(Game.BOOK_BOSS * 100), int(Game.BOOK_ELITE * 100)])
+				_head("门派 · %s" % sec)
+				var s_f := _flow()
+				for k in arts:
+					s_f.add_child(_lore_tile(str(k)))
+			menu_body.add_child(button("收起说明" if show_help else "？ 武学怎样精进", func():
+				show_help = not show_help
+				_render_menu(), 22, Vector2(0, 52)))
+			if show_help:
+				_hint("武学靠「秘籍残页」精进：小怪有 %d%% 机会掉落，精英必掉 2 张，首领必掉 3 张，多半落在招式栏里的武学和手上兵器的武学上。" % int(Game.PAGE_RATE * 100))
+				_hint("每突破一重威力更强、内力消耗更少；第五重与第十重会领悟新变化。")
+				_hint("江湖秘籍人人可学：首领有 %d%% 机会掉落，精英有 %d%%（精英带金色血条）。门派武学要拜入门派、完成师门的事才能学到。" % [int(Game.BOOK_BOSS * 100), int(Game.BOOK_ELITE * 100)])
+			_art_detail()
 		"e":
-			_row("攻击 [b]%d[/b]　防御 [b]%d[/b]　会心 [b]%d%%[/b]　气血 [b]%d[/b]　内力 [b]%d[/b]" % [Game.attack(), Game.defense(), int(round(Game.crit() * 100)), int(st["mhp"]), int(st["mqi"])], null, 24)
+			var cf2 := _flow()
+			cf2.add_child(chip("攻击", str(Game.attack()), Color("ff9a5a")))
+			cf2.add_child(chip("防御", str(Game.defense()), Color("8fd0c0")))
+			cf2.add_child(chip("会心", "%d%%" % int(round(Game.crit() * 100)), Color("f0c060")))
+			cf2.add_child(chip("气血", str(int(st["mhp"])), Color("e07a6a")))
+			cf2.add_child(chip("内力", str(int(st["mqi"])), Color("6ab0ff")))
+			_head("身上")
+			var worn := _flow()
 			for sl in Game.SLOTS:
 				var slot: String = sl[0]
 				var cur = st["eq"].get(slot)
-				_head(sl[1])
-				for id in st["inv"]:
-					var it: Dictionary = Game.gear.get(id, {})
-					if it.get("s", "") != slot:
-						continue
-					var iid: String = id
-					var r := int(it.get("r", 1))
-					var t := "[b][color=#%s]%s[/color][/b]  [color=#%s]%s[/color]　%s%s" % [Game.RARC[r].to_html(false), str(it["n"]), Game.RARC[r].to_html(false), Game.RAR[r], Game.stat_txt(it), _cmp(iid, cur)]
-					if iid == cur:
-						_row(t + "\n[color=#b8ad98]%s[/color]" % str(it.get("tx", "")), _tag("已装备"))
-					else:
-						_row(t, button("换上", func():
-							Game.equip(iid)
-							_render_menu()))
-				if (slot == "head" or slot == "acc") and cur != null:
-					_row("不戴", button("卸下", func():
-						Game.unequip(slot)
-						_render_menu()))
+				var it0: Dictionary = Game.gear.get(str(cur), {}) if cur != null else {}
+				worn.add_child(tile(_item_glyph(it0) if not it0.is_empty() else str(SLOT_GLYPH[slot]), Game.RARC[int(it0.get("r", 1))] if not it0.is_empty() else Color(0.6, 0.55, 0.5),
+					str(it0.get("n", "未佩戴")), str(sl[1]), sel_slot == slot, func():
+						sel_slot = slot
+						sel_item = str(cur) if cur != null else ""
+						_render_menu(), -1.0, "", it0.is_empty()))
+			var cur_s = st["eq"].get(sel_slot)
+			if sel_item == "" and cur_s != null:
+				sel_item = str(cur_s)
+			var bag: Array = st["inv"].filter(func(id): return Game.gear.get(id, {}).get("s", "") == sel_slot)
+			var sname := ""
+			for sl in Game.SLOTS:
+				if sl[0] == sel_slot:
+					sname = sl[1]
+			_head("行囊 · %s（%d）" % [sname, bag.size()])
+			if bag.is_empty():
+				_hint("还没有这一类的东西。")
+			var bag_f := _flow()
+			for id in bag:
+				var iid: String = id
+				var it: Dictionary = Game.gear[iid]
+				var r := int(it.get("r", 1))
+				bag_f.add_child(tile(_item_glyph(it), Game.RARC[r], str(it["n"]), Game.stat_txt(it), sel_item == iid, func():
+					sel_item = iid
+					_render_menu(), -1.0, "已装备" if iid == cur_s else _better(iid, cur_s)))
 			_hint("铁铺的阿虎和布庄的阿秀有装备出售，江湖中的强敌也会留下好东西。")
+			_item_detail()
 		"c":
-			_head("侠客")
-			_row("修为：[b]%d[/b]（%d/%d）" % [int(st["lv"]), int(st["xp"]), Game.need_xp()])
-			_row("气血：%d / %d　　内力：%d / %d" % [ceili(float(st["hp"])), int(st["mhp"]), ceili(float(st["qi"])), int(st["mqi"])])
-			_row("攻击：%d（长剑打磨 %d/3）　防御：%d　会心：%d%%" % [Game.attack(), int(st["sw"]), Game.defense(), int(round(Game.crit() * 100))])
-			_row("银两：%d　　金创药：%d" % [int(st["silver"]), int(st["pot"])])
-			_row("名声：[b]%s[/b]（%d）" % [Game.align_name(), int(st["al"])])
+			var hh := HBoxContainer.new()
+			hh.add_theme_constant_override("separation", 16)
+			menu_body.add_child(hh)
+			hh.add_child(Glyph.new("侠", GOLD, 96.0))
+			var hv := VBoxContainer.new()
+			hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hv.alignment = BoxContainer.ALIGNMENT_CENTER
+			hh.add_child(hv)
+			hv.add_child(label("修为 %d" % int(st["lv"]), 32, GOLD))
+			hv.add_child(label("名声：%s（%d）" % [Game.align_name(), int(st["al"])], 22, DIM))
+			_meter("修为", float(st["xp"]), float(Game.need_xp()), Color("f0c060"))
+			_meter("气血", ceilf(float(st["hp"])), float(st["mhp"]), Color("c8483c"))
+			_meter("内力", ceilf(float(st["qi"])), float(st["mqi"]), Color("4a8ad8"))
+			var sf := _flow()
+			sf.add_child(chip("攻击", str(Game.attack()), Color("ff9a5a")))
+			sf.add_child(chip("防御", str(Game.defense()), Color("8fd0c0")))
+			sf.add_child(chip("会心", "%d%%" % int(round(Game.crit() * 100)), Color("f0c060")))
+			sf.add_child(chip("长剑打磨", "%d / 3" % int(st["sw"]), Color("c8c0b0")))
+			sf.add_child(chip("银两", str(int(st["silver"]))))
+			sf.add_child(chip("金创药", str(int(st["pot"])), Color("7ad08a")))
 			if str(st.get("ended", "")) != "":
 				_row("已达成结局：[b]%s[/b]" % Story.ENDS[st["ended"]][0])
 		"o":
@@ -793,6 +1129,26 @@ func _render_menu() -> void:
 				h3.add_child(button("退出游戏", func():
 					Game.save_game()
 					get_tree().quit(), 26, Vector2(190, 64)))
+
+## A tile for an art in the "still to learn" lists: grey until learned.
+func _lore_tile(k: String) -> Button:
+	if Game.has(k):
+		return _art_tile(k)
+	var kk := k
+	return tile("？", _art_col(k), "？？？", "未学会", sel_art == k, func():
+		sel_art = kk
+		_render_menu(), -1.0, "", true)
+
+## "更好" when a bag item beats what is worn overall, else "".
+func _better(id: String, cur) -> String:
+	if cur == null:
+		return "更好"
+	var a: Dictionary = Game.gear[id]
+	var b: Dictionary = Game.gear.get(str(cur), {})
+	var sc := 0.0
+	for p in [["atk", 1.0], ["def", 1.0], ["hp", 0.12], ["qi", 0.1], ["crit", 60.0]]:
+		sc += (float(a.get(p[0], 0)) - float(b.get(p[0], 0))) * float(p[1])
+	return "更好" if sc > 0.01 else ""
 
 func _tag(t: String) -> Button:
 	var b := button(t, func(): pass)
