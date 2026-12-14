@@ -28,6 +28,7 @@ gzip -6 -c $TMP/s3tc/index.wasm | split -b 20M -d -a 2 - $OUT/d/wasm.
 N=$(ls $OUT/d/wasm.* | wc -l)
 MAN="{$MAN\"wasm\":{\"n\":$N,\"size\":$SIZE}}"
 cp $TMP/s3tc/index.js $TMP/s3tc/*.worklet.js $TMP/s3tc/*.png $OUT/
+cp tools/web/og.jpg $OUT/   # the picture shown when the link is shared
 python3 - "$TMP/s3tc/index.html" "$OUT/index.html" "$MAN" <<'PY'
 import re, sys
 src, dst, man = sys.argv[1:4]
@@ -35,6 +36,8 @@ h = open(src, encoding="utf-8").read()
 shim = open("tools/web_shim.js", encoding="utf-8").read().replace("/*MANIFEST*/null", man)
 assert '<script src="index.js"></script>' in h
 h = h.replace('<script src="index.js"></script>', "<script>\n" + shim + "</script>\n\t\t<script src=\"index.js\"></script>")
+assert "</title>" in h
+h = h.replace("</title>", "</title>\n" + open("tools/web/head.html", encoding="utf-8").read().rstrip("\n"), 1)
 h, n = re.subn(r'"fileSizes":\{[^}]*\}', '"fileSizes":window.__QC.sizes', h)
 assert n == 1
 open(dst, "w", encoding="utf-8").write(h)
