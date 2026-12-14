@@ -22,7 +22,7 @@ var _grace := 6.0   # seconds to ignore after a start or a change (shader compil
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	is_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios")
+	is_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 	forward_plus = RenderingServer.get_current_rendering_method() == "forward_plus"
 	level = 1 if is_mobile else 2
 	var cfg := ConfigFile.new()

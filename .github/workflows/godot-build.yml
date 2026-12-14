@@ -185,3 +185,42 @@ jobs:
           else
             gh release create godot-preview $FILES --prerelease --title "青川剑影 Godot 试玩版" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
+
+  # The browser version, on its own Cloudflare Pages project (the original browser game keeps its site).
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Cache the web export template
+        id: wcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ env.GODOT_VERSION }}
+      - name: Get the web export template
+        if: steps.wcache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          D=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $D
+          unzip -q -j t.tpz "templates/version.txt" "templates/web_nothreads_release.zip" "templates/web_nothreads_debug.zip" -d $D
+          rm t.tpz
+      - name: Import
+        run: timeout 1200 godot --headless --path godot --import
+      - name: Leave unused assets out
+        run: python3 godot/tools/set_export_filter.py
+      - name: Build the site
+        run: |
+          cd godot && GODOT=godot tools/web_build.sh
+          ls -la ../build/site ../build/site/d
+      - name: Deploy to Cloudflare Pages
+        if: github.ref_name == 'godot'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy build/site --project-name=qingchuan-jianying-3d --branch=main --commit-dirty=true
