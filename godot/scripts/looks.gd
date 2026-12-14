@@ -52,6 +52,9 @@ static func bone(skel: Skeleton3D, names: Array) -> String:
 static func body(look: Dictionary) -> Node3D:
 	var root := WuxiaBody.create(outfit(look))
 	var skel: Skeleton3D = root.find_child("Skeleton3D", true, false)
+	var hr := HitReact.new()
+	hr.name = "HitReact"
+	skel.add_child(hr)
 	arm(skel, str(look.get("wep", "")))
 	if look.get("mask") != null:
 		_mask(skel, _c(look.get("mask"), Color.WHITE))

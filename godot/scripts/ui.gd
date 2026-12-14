@@ -6,10 +6,10 @@ extends CanvasLayer
 const GOLD := Color(0.98, 0.9, 0.72)
 const TEXT := Color(1, 0.92, 0.78)
 const DIM := Color(0.8, 0.74, 0.62)
-const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷", "cave": "试剑洞"}
+const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷", "cave": "试剑洞", "cliff": "鬼哭崖"}
 # Where each place sits on the world map (columns, rows).
-const WPOS := {"town": [0, 0], "bamboo": [1, 0], "dock": [2, 0], "mountain": [0, -1], "temple": [1, -1], "marsh": [-1, 0], "firefly": [-2, 0], "valley": [0, 1], "cave": [1, 1]}
-const LINKS := [["town", "bamboo"], ["bamboo", "dock"], ["town", "mountain"], ["mountain", "temple"], ["town", "marsh"], ["marsh", "firefly"], ["town", "valley"], ["bamboo", "cave"]]
+const WPOS := {"town": [0, 0], "bamboo": [1, 0], "dock": [2, 0], "mountain": [0, -1], "temple": [1, -1], "marsh": [-1, 0], "firefly": [-2, 0], "valley": [0, 1], "cave": [1, 1], "cliff": [-1, 1]}
+const LINKS := [["town", "bamboo"], ["bamboo", "dock"], ["town", "mountain"], ["mountain", "temple"], ["town", "marsh"], ["marsh", "firefly"], ["town", "valley"], ["bamboo", "cave"], ["marsh", "cliff"]]
 const TABS := [["q", "江湖事"], ["s", "武学"], ["e", "装备"], ["c", "侠客"], ["o", "设置"]]
 
 var main: Node

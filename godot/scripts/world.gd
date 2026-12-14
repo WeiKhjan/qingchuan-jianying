@@ -234,7 +234,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 		Fx.burst(self, mid, 9 if heavy or crit else 4, Color(0.55, 0.04, 0.03), 5.5 if heavy else 3.5, 0.5, 1.0, dir, false)
 	if heavy:
 		Fx.dust(self, en.global_position, 5)
-	hitstop(float(o.get("hs", 0.07 if heavy else 0.04)))
+	hitstop(float(o.get("hs", 0.09 if heavy else 0.05)))
 	shake(0.42 if heavy else 0.2)
 	combo += 1
 	combo_t = 2.2
@@ -259,6 +259,10 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 	var st := Game.state
 	var boss: bool = e.d.has("boss")
 	if not e.spar:
+		# Kill counts feed the bounty board.
+		if not st.has("kc"):
+			st["kc"] = {}
+		st["kc"][e.kind] = int(st["kc"].get(e.kind, 0)) + 1
 		st["xp"] = int(st["xp"]) + int(e.d["xp"])
 		var s := 40 if boss else randi_range(1, 4)
 		st["silver"] = int(st["silver"]) + s
@@ -382,6 +386,13 @@ func add_cloud(at: Vector3, r: float, sec: float, dps: float) -> void:
 
 # ---------------------------------------------------------------- frame
 func _process(rdt: float) -> void:
+	# Bodies freeze with the world on a hit, and slow with it in slow motion.
+	var asp := 0.0 if _stop_t > 0.0 else time_scale()
+	if hero and hero.anim:
+		hero.anim.speed_scale = asp
+	for e in enemies:
+		if is_instance_valid(e) and e.anim:
+			e.anim.speed_scale = asp
 	if _stop_t > 0.0:
 		_stop_t -= rdt
 	if _slow_t > 0.0:

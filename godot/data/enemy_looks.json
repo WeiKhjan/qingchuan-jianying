@@ -164,5 +164,32 @@
   "beard": 14540253,
   "wep": "staff",
   "scale": 1.15
+ },
+ "zuoshi": {
+  "robe": 1315864,
+  "trim": 9051164,
+  "hair": 657934,
+  "mask": 1579036,
+  "long": true,
+  "wep": "twin",
+  "scale": 1.12
+ },
+ "wuxiang": {
+  "robe": 2758712,
+  "trim": 13148224,
+  "hair": 10132128,
+  "long": true,
+  "wep": "sword",
+  "blade": 9051178,
+  "scale": 1.15
+ },
+ "jianchi": {
+  "robe": 6974052,
+  "trim": 3815990,
+  "hair": 15263976,
+  "long": true,
+  "bun": false,
+  "wep": "sword",
+  "blade": 10123866
  }
 }

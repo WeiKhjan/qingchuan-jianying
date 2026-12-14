@@ -92,6 +92,16 @@ var want_dodge := false
 var want_skill := -1
 
 var _swing_n := 0
+var react: HitReact
+var stagger := 0.0          # seconds of reeling from a blow: no attacking, no walking
+var down := 0.0             # seconds left of a knockdown
+var _rising := false
+var _air := 9.0
+var _flash_t := 0.0
+var _meshes: Array = []
+static var _hurt_mat: StandardMaterial3D
+const DOWN_T := 1.15
+const RISE_T := 0.45
 
 func _ready() -> void:
 	team = "hero"
@@ -115,6 +125,10 @@ func rebuild() -> void:
 	model.rotation.y = facing
 	anim = model.find_child("AnimationPlayer", true, false)
 	skel = model.find_child("Skeleton3D", true, false)
+	react = model.find_child("HitReact", true, false)
+	_meshes.clear()
+	stagger = 0.0
+	down = 0.0
 	cur_anim = ""
 	atk = -1
 	last_i = -1
@@ -141,7 +155,7 @@ func passable() -> bool:
 	return roll > 0.0 or not dashing.is_empty()
 
 func busy() -> bool:
-	return roll > 0.0 or not dashing.is_empty() or not cast.is_empty() or dead
+	return roll > 0.0 or not dashing.is_empty() or not cast.is_empty() or dead or down > 0.0 or stagger > 0.0
 
 func _combo() -> Array:
 	return COMBOS.get(Game.wc_cur(), COMBOS["sword"])
@@ -392,9 +406,27 @@ func hurt(dmg: float, src: Vector3) -> void:
 	atk = -1
 	cast = {}
 	spin = 0.0
-	cur_anim = ""
-	_play("Hit_Chest", 0.05, 1.5)
+	dashing = {}
+	roll = 0.0
+	var big: bool = dmg > float(st.get("mhp", 100)) * 0.17
+	if react:
+		react.kick(away.normalized(), 0.6 if big else 0.38)
+	_red_flash()
+	if big:
+		# A heavy blow throws the hero down; rolling once on the ground gets up early.
+		down = DOWN_T
+		_rising = false
+		_air = 0.0
+		stagger = 0.0
+		kvel += away.normalized() * 5.0
+		invulnerable = DOWN_T + 0.35
+		_replay("Death01", 2.4 / 2.3)
+	else:
+		stagger = 0.3
+		_replay("Hit_Head" if randf() < 0.4 else "Hit_Chest", 0.3)
 	if float(st["hp"]) <= 0.0:
+		down = 0.0
+		stagger = 0.0
 		if W.fight.get("spar", false):
 			st["hp"] = maxf(1.0, round(float(st["mhp"]) * 0.3))
 			var k: String = W.fight.get("on_fail", "")
@@ -413,8 +445,23 @@ func hurt(dmg: float, src: Vector3) -> void:
 			_play("Death01", 0.08)
 	Game.state_changed.emit()
 
+## The body flushes red for an instant when struck.
+func _red_flash() -> void:
+	if _hurt_mat == null:
+		_hurt_mat = Fx.glow(Color(1.0, 0.3, 0.22), 0.14, false)
+	if _meshes.is_empty():
+		for m in model.find_children("*", "MeshInstance3D", true, false):
+			_meshes.append(m)
+	for m in _meshes:
+		if is_instance_valid(m):
+			(m as MeshInstance3D).material_overlay = _hurt_mat
+	_flash_t = 0.1
+
 ## Stands the hero back up (after a retry or a rest in town).
 func revive() -> void:
+	down = 0.0
+	stagger = 0.0
+	model.position.y = 0.0
 	dead = false
 	invulnerable = 1.0
 	atk = -1
@@ -1114,6 +1161,43 @@ func _physics_process(rdt: float) -> void:
 			Fx.number(W, global_position + Vector3(0, 2.2, 0), "+%d" % int(round(float(regen["per"]) * 0.6)), Color(0.5, 1.0, 0.6), 48)
 		if regen["t"] <= 0.0:
 			regen = {}
+	if _flash_t > 0.0:
+		_flash_t -= dt
+		if _flash_t <= 0.0:
+			for m in _meshes:
+				if is_instance_valid(m):
+					(m as MeshInstance3D).material_overlay = null
+	if down > 0.0 or stagger > 0.0:
+		# Reeling or on the ground: no blows, no walking. A roll breaks out of it.
+		want_attack = false
+		want_skill = -1
+		var can_roll := rcd <= 0.0 and (down <= 0.0 or down < DOWN_T - 0.4)
+		if want_dodge and can_roll:
+			down = 0.0
+			stagger = 0.0
+			model.position.y = 0.0
+		else:
+			want_dodge = false
+			stagger = maxf(0.0, stagger - dt)
+			if down > 0.0:
+				down -= dt
+				if _air < 0.34:
+					_air += dt
+					model.position.y = maxf(0.0, sin(_air / 0.34 * PI)) * 0.3
+				if not _rising and down <= RISE_T:
+					_rising = true
+					model.position.y = 0.0
+					anim.play("Death01", 0.05, -anim.current_animation_position / (RISE_T - 0.08))
+			if down <= 0.0 and stagger <= 0.0:
+				cur_anim = ""
+			_orbs_tick(dt)
+			model.rotation.y = facing
+			kvel *= exp(-dt * 8.0)
+			velocity = kvel * W.time_scale()
+			velocity.y = 0.0 if is_on_floor() else -9.0
+			move_and_slide()
+			W.keep_inside(self)
+			return
 	if want_dodge:
 		want_dodge = false
 		if rcd <= 0.0 and dashing.is_empty():
@@ -1202,8 +1286,6 @@ func _physics_process(rdt: float) -> void:
 		_play("Sword_Idle", 0.2)
 	_orbs_tick(dt)
 	model.rotation.y = facing + spin
-	# Blink while the hurt grace period lasts.
-	model.visible = not (invulnerable > 0.0 and roll <= 0.0 and dashing.is_empty() and cast.is_empty() and int(W.now * 20.0) % 2 == 0)
 	kvel *= exp(-dt * 8.0)
 	velocity = (mv + kvel) * W.time_scale()
 	velocity.y = 0.0 if is_on_floor() else -9.0

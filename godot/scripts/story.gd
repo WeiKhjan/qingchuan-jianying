@@ -23,7 +23,7 @@ const ENDS := {
 	"demon": ["一代魔头", "断霜认你为主。从此江湖人提起你的名字，都要压低声音。"],
 	"lost": ["刀下亡魂", "断霜的寒气顺着手臂爬上心头，你的意识渐渐模糊……这把刀，从不认心存犹豫的人。"],
 	"reunion": ["师门重圆", "合璧的玉佩落进碑心，断霜的寒气一点点散尽。一个月后，青川镇外的草庐里又飘起了炊烟——沈断云带着阿蘅回来了，师兄弟二人在师父坟前，各敬了一碗酒。"],
-	"faceless": ["无面之主", "你握住断霜，沈断云在你身后戴上了鬼面。无面堂的旧堂主死在当夜，从此江湖上多了一个没有脸的名字——没人知道，那是两个人。"],
+	"faceless": ["无面之主", "你握住断霜，沈断云在你身后戴上了鬼面。无面堂的旧堂主已死在鬼哭崖，从此江湖上多了一个没有脸的名字——没人知道，那是两个人。"],
 	"wander": ["江湖浪子", "你看了断霜最后一眼，转身走出山谷。刀留在碑里，你的故事，还在路上。"],
 }
 const SHOPS := {
@@ -41,6 +41,12 @@ const CHAT := {
 	"pedlar": ["行脚商", "南来北往，青川镇是个歇脚的好地方。出了镇口，四条路通四方。"],
 	"coach": ["武馆教头", "那根木桩随你练手。出剑要快，收剑要稳；敌人抬手的一瞬翻滚，便是「身法」。"],
 }
+## 雷捕头's bounty board: [enemy kind, how many, silver, why].
+const BOUNTY := [
+	["scorpion", 8, 50, "黑水泽的毒蝎伤了好几个采药人"],
+	["shade", 8, 80, "断碑谷和试剑洞里的剑影夜里游荡到了镇外"],
+	["assassin", 10, 120, "无面堂的刺客在各处杀人灭口"],
+]
 static var shop_of := {}
 
 static func F() -> Dictionary:
@@ -72,6 +78,7 @@ static func run(acts: Array) -> void:
 			"learn": Game.learn(a[1])
 			"toast": Game.say(a[1])
 			"heal": Game.heal_full()
+			"atk": st["atk"] = int(st["atk"]) + int(a[1])
 			"fight": Game.world.start_fight(a[1])
 			"kill": Game.world.kill_quiet(a[1])
 			"end": ending(a[1])
@@ -110,6 +117,26 @@ static func _lesson(sec: String, back: String) -> Dictionary:
 	var n := Game.sect_next(sec)
 	return _n(str(Game.sects["masters"][sec]), LESSON[n["k"]], [_o("拜谢师父", back, [["learn", n["k"]], ["align", -3 if sec == "血蝎教" else 2]])])
 
+static func _kills(kind: String) -> int:
+	return int(S().get("kc", {}).get(kind, 0))
+
+## 雷捕头's standing bounties, one at a time.
+static func _bounty() -> Dictionary:
+	var f := F()
+	var i := int(f.get("bty_i", 0))
+	if i >= BOUNTY.size():
+		return _n("雷捕头", "悬赏榜都让你揭完了。青川镇有你在，是福气。")
+	var b: Array = BOUNTY[i]
+	var nm: String = Game.enemies[b[0]]["n"]
+	if not f.get("bty_on"):
+		return _n("雷捕头", "镇上太平多了，可外头还不安生：%s。官府悬赏——除掉%d个「%s」，赏银%d两。" % [b[3], b[1], nm, b[2]], [
+			_o("揭榜", "", [["flag", "bty_on", 1], ["flag", "bty_base", _kills(b[0])], ["toast", "悬赏：除掉%d个「%s」" % [b[1], nm]]]),
+			_o("改日再说")])
+	var have := _kills(b[0]) - int(f.get("bty_base", 0))
+	if have >= int(b[1]):
+		return _n("雷捕头", "干得漂亮！%d个，一个不少。这是赏银。" % int(b[1]), [_o("领赏", "lei", [["flag", "bty_on", 0], ["flag", "bty_i", i + 1], ["gain", b[2]], ["align", 3]])])
+	return _n("雷捕头", "「%s」还差 %d 个。小心行事。" % [nm, int(b[1]) - have])
+
 static func node(k: String) -> Dictionary:
 	var f := F()
 	var st := S()
@@ -135,7 +162,7 @@ static func node(k: String) -> Dictionary:
 			if f.get("bandit") == "joined":
 				return _n("雷捕头", "有人看见你跟山贼称兄道弟……哼，别让我抓住把柄。")
 			if f.get("reward"):
-				return _n("雷捕头", "镇上太平多了。听说北边武当山的武当派最近也不安生，有黑衣人在山里转悠。")
+				return _bounty()
 			if f.get("q_bandit"):
 				return _n("雷捕头", "竹海就在镇子东边。山贼人多，别逞强，打不过就回茶馆歇歇。")
 			return _n("雷捕头", "少侠面生。东边竹海有伙山贼，头目叫赵铁背，劫了好几趟商队。你若能摆平他，官府赏银五十两。", [_o("包在我身上", "", [["flag", "q_bandit", 1], ["toast", "新的江湖事：竹海山贼"]]), _o("与我无关")])
@@ -169,7 +196,13 @@ static func node(k: String) -> Dictionary:
 			return _n("钱掌柜", "哎哟，银子不够啊客官。竹海的山贼身上倒是常有些碎银……")
 		"rumor":
 			var t := ""
-			if Game.clue_n() >= 2:
+			if f.get("hall") == "done":
+				t = "鬼哭崖的事，一夜之间传遍了江湖。客官，断碑谷那把刀……您打算怎么办？"
+			elif f.get("shen"):
+				t = "鬼哭崖？那地方在黑水泽南边，雾瘴后面。去过的人没有回来的——听说上崖的人，都要留下一张脸。"
+			elif f.get("stele"):
+				t = "要双玉合璧？那另外半块在谁手里……客官不妨查查那些戴鬼面的人：临江渡、少林寺、峨眉后山，最近都有他们的影子。"
+			elif Game.clue_n() >= 2:
 				t = "看你这神色，是要去南边断碑谷了？那地方阴风阵阵，据说守碑的不是活人。多保重。"
 			elif not f.get("q_wine") and not Game.has("arc"):
 				t = "竹海深处住着个竹翁，武功深不可测，就是嗜酒如命。另外——百年前有位铸剑师在南边断碑谷封了一把凶刀「断霜」，谷口有剑气封着。"
@@ -181,6 +214,8 @@ static func node(k: String) -> Dictionary:
 		"hu":
 			var sw := int(st["sw"])
 			var shop := _o("看看兵器铠甲", "shopHu")
+			if int(f.get("ore", 0)) == 1:
+				return _n("铁匠阿虎", "这、这是寒潭玄铁！我打了半辈子铁，头一回见到真东西。少侠信得过我，我把它融进你的兵刃里——分文不取！", [_o("有劳阿虎", "", [["flag", "ore", 2], ["atk", 8], ["toast", "寒潭玄铁入刃：攻击 +8"]]), shop, _o("下次再说")])
 			if sw >= 3:
 				return _n("铁匠阿虎", "这把剑我已经磨到头了，再磨就要断了。要不看看我新打的家伙？", [shop, _o("告辞")])
 			return _n("铁匠阿虎", "叮叮当当——要打磨兵器？你这把剑还能再锋利些。", [_o("打磨长剑（%d两，攻击+4）" % [30, 70, 120][sw], "hu2"), shop, _o("下次再说")])
@@ -431,17 +466,69 @@ static func node(k: String) -> Dictionary:
 		"shenFight":
 			return _n("沈断云", "那就让师兄看看，这三年你学了些什么！", [_o("来吧！", "", [["fight", {"ks": ["shen", "assassin", "assassin"], "at": "shen", "on_clear": "shenWin"}]])])
 		"shenAlly":
-			return _n("沈断云", "好师弟。断碑谷里的剑魄，我一个人破不了。你取断霜，我去换阿蘅回来——到时候，无面堂就是我们兄弟的。")
+			return _n("沈断云", "好师弟。断碑谷的碑心要双玉合璧，我那半块在堂主阎无相手里——他从来信不过我。黑水泽南边的鬼哭崖，就是无面堂总舵。我们一起上崖送他上路，救出阿蘅，再取断霜。到那时，无面堂就是我们兄弟的。", [_o("走", "", [["toast", "新的去处：穿过黑水泽，南下鬼哭崖"]])])
 		"shenWin":
 			return _n("沈断云", "（他单膝跪地，半张鬼面碎落）……你赢了。动手吧，我欠师父一条命。", [
-				_o("饶他，一起救阿蘅", "shenSpare", [["flag", "shen", "spared"], ["align", 15], ["item", "a7"]]),
+				_o("饶他，一起救阿蘅", "shenSpare", [["flag", "shen", "spared"], ["align", 15]]),
 				_o("替师父清理门户", "shenKill", [["flag", "shen", "killed"], ["align", -5], ["item", "w14"]])])
 		"shenSpare":
-			return _n("沈断云", "（他从怀里取出另外半块玉佩，与你的合在一起）这是师父给我的那一半……两块合璧，封印才能重铸。去断碑谷吧，我去找阿蘅。")
+			return _n("沈断云", "（他苦笑着摊开空空的手掌）师父给我的那半块玉佩，三年前就被堂主阎无相收走了，连同阿蘅，都押在黑水泽南边的鬼哭崖——无面堂的总舵。双玉合璧，封印才能重铸。师弟，我先去探路……鬼哭崖上见。", [_o("鬼哭崖见", "", [["toast", "新的去处：穿过黑水泽，南下鬼哭崖"]])])
 		"shenKill":
-			return _n("旁白", "沈断云倒在老槐树下，手里还攥着一柄细长的剑。剑脊上刻着两个字：断云。你分不清，心里那一下抽痛，是恨还是别的什么。")
+			return _n("旁白", "沈断云倒在老槐树下，手里还攥着一柄细长的剑。剑脊上刻着两个字：断云。他怀里没有玉佩，只有一张染血的地图——黑水泽以南，鬼哭崖——和半句没写完的话：「阿蘅，哥哥对不起……」你分不清，心里那一下抽痛，是恨还是别的什么。", [_o("（收起地图）", "", [["toast", "新的去处：穿过黑水泽，南下鬼哭崖"]])])
 		"jian":
+			if f.get("hall") != "done":
+				if f.get("shen"):
+					f["stele"] = 1
+					return _n("旁白", "巨碑纹丝不动，断霜的寒光隔着石头一明一暗。碑心要双玉合璧——另外半块玉佩，还在鬼哭崖。")
+				if f.get("stele"):
+					return _n("旁白", "碑面上的八个字冷冷地对着你：「双玉合璧，方启碑心」。另外半块玉佩的下落，得从无面堂查起。")
+				return _n("旁白", "谷心的巨碑上，断霜的寒光隔着石头透出来。你破开了外层的剑气，碑面却又浮出八个字：「双玉合璧，方启碑心」。你掏出师父留下的玉佩——只有半块。", [_o("（另外半块在谁手里？）", "stele2")])
 			return _n("剑魄", "（残碑之间，一缕剑意凝成人形，目光寒如霜雪）百年了……又一个为断霜而来的人。拔剑吧，让我看看你配不配。", [_o("请赐教！", "", [["fight", {"ks": ["jianpo"], "x": 0, "z": 8, "on_clear": "jianWin"}]]), _o("（暂且退下）")])
+		"stele2":
+			run([["flag", "stele", 1], ["toast", "新的江湖事：追查无面堂"]])
+			return _n("旁白", "碑前的泥地上有新鲜的脚印，还有一小片碎裂的白瓷——戴鬼面的人比你先到过，同样无功而返。他们手里，一定有另外半块玉佩的线索。临江渡、少林寺、峨眉后山，都有人见过他们。")
+		"jianchi":
+			if f.get("jianchi"):
+				return _n("独孤残", "去吧。剑是用来走路的，不是用来困住自己的。老夫在这洞里，再坐四十年也无妨。")
+			return _n("独孤残", "（洞底石台上盘坐着一个乱发老人，膝上横着一柄锈剑）四十年了。洞里那些影子，都是老夫坐出来的剑意……你能砍到这里，手上有点东西。来，陪老夫过几招。", [
+				_o("请前辈指教！", "", [["fight", {"ks": ["jianchi"], "x": 0, "z": -25, "on_clear": "jianchiWin", "hide": ["jianchi"]}]]),
+				_o("（暂且退下）")])
+		"jianchiWin":
+			run([["flag", "jianchi", 1], ["flag", "ore", 1], ["gain", 80], ["align", 3], ["toast", "获得寒潭玄铁：回青川镇找铁匠阿虎"]])
+			return _n("独孤残", "（老人收剑大笑，笑声震得洞顶落下碎石）痛快！四十年没人接得住老夫十招。石台下压着一块寒潭玄铁，老夫用不上了，拿去打把好兵刃。")
+		"zuoshi":
+			return _n("阴九", "（山道中段，一个戴黑瓷面具的高个子拄着双刀拦在路中）堂主有令：上崖的人，先留下一张脸。" + ("……沈断云带来的人？他的人，一样要验。" if f.get("shen") == "ally" else ""), [
+				_o("让开！", "", [["fight", {"ks": ["zuoshi", "assassin", "assassin"], "x": -4.5, "z": 1, "on_clear": "zuoshiWin", "hide": ["zuoshi"]}]]),
+				_o("（暂且退下）")])
+		"zuoshiWin":
+			run([["flag", "zuoshi", 1], ["gain", 60]])
+			return _n("旁白", "左使的面具裂成两半，底下是一张被烙去了五官的脸。无面堂的人，原来都是这样被「留下」的。崖顶的石殿里，亮着一盏灯。")
+		"wuxiang":
+			return _n("阎无相", "（石殿前，一个没戴面具的中年人负手望着云海。那张脸，和师父竟有三分相像）你来了。你师父没提过吧——他有个不成器的师弟。断霜是我们师兄弟一同寻到的：他要封，我要用。三年前那一夜，他到死都攥着那半块玉佩。", [_o("是你杀了师父。", "wuxiang2"), _o("（暂且退下）")])
+		"wuxiang2":
+			var t2 := "断云那孩子倒是孝顺，为了妹妹什么都肯做。可惜他不知道，我从没打算放人。"
+			if f.get("shen") == "killed":
+				t2 = "断云死在你手里？好，好，同门相残——你比你师父更像我。"
+			elif f.get("shen") == "ally":
+				t2 = "（沈断云从你身后走出，摘下了鬼面）「堂主，三年了。阿蘅的账，师父的账，今天一起算。」阎无相大笑：养不熟的狼崽子，还带回来一头。"
+			return _n("阎无相", t2 + "来吧，让我看看师兄教出来的徒弟，配不配替他报仇。", [
+				_o("拔剑！", "", [["fight", {"ks": ["wuxiang", "assassin", "assassin"], "x": 0, "z": 17, "on_clear": "wuxiangWin", "hide": ["wuxiang"]}]])])
+		"wuxiangWin":
+			run([["flag", "hall", "done"], ["item", "a8"], ["item", "a7"], ["gain", 120], ["align", -5 if f.get("shen") == "ally" else 8]])
+			return _n("旁白", "阎无相靠着石柱滑坐下去，笑得咳出血来：「断霜……不认心里有鬼的人。你去试试。」他松开手，另外半块青玉佩滚到你脚边。两块玉佩合在一起，严丝合缝。石殿后的铁牢里，有人轻轻敲了敲栏杆。", [_o("（走向铁牢）", "aheng")])
+		"aheng":
+			var done := [["toast", "双玉已合璧：回断碑谷，了结断霜"]]
+			if f.get("aheng"):
+				return _n("阿蘅", {"home": "哥哥说，等你回来，我们三个一起给师父上坟。", "truth": "这把剑我替他收着。谢谢你没有骗我。", "lie": "很远的地方……是多远呢？他会写信吗？", "ally": "哥变了。你也是。我认不出你们了。"}[str(f.get("aheng"))])
+			if f.get("shen") == "spared":
+				return _n("阿蘅", "（铁牢里的姑娘抬起头，眉眼和大师兄一模一样）你是……哥哥常说的小师弟？（崖道上传来急促的脚步声。沈断云浑身是伤地冲上石阶，隔着栏杆握住她的手，很久说不出话）", [_o("师兄，带她回家。断霜的事，我去了结。", "", [["flag", "aheng", "home"], ["align", 5]] + done)])
+			if f.get("shen") == "killed":
+				return _n("阿蘅", "（铁牢里的姑娘抬起头，眉眼和大师兄一模一样）你认识我哥哥吗？他叫沈断云。他说过，一定会来接我的。", [
+					_o("（把断云剑交给她，说出实情）", "ahengTruth", [["flag", "aheng", "truth"], ["align", 6]] + done),
+					_o("他去了很远的地方，托我来接你。", "", [["flag", "aheng", "lie"], ["align", -2]] + done)])
+			return _n("阿蘅", "（沈断云一刀劈开牢锁，阿蘅却往后缩了一步）哥……你脸上的面具，和他们的一模一样。", [_o("（沉默）", "", [["flag", "aheng", "ally"]] + done)])
+		"ahengTruth":
+			return _n("阿蘅", "（她没有哭，只是把那柄细长的剑抱在怀里，很久）……他终究是来了。")
 		"jianWin":
 			run([["flag", "vboss", 1], ["item", "w4"]])
 			return _n("旁白", "剑魄化作点点寒光散去。断碑之上，断霜刀缓缓升起，寒气逼人。你怀中的半块玉佩，忽然微微发烫。", [
@@ -480,7 +567,13 @@ static func epilogue() -> String:
 	elif f.get("face") == "joined":
 		L.append("峨眉后山：峨眉派封了山门，萤火照不到的地方，多了几座新坟。")
 	if f.get("shen") == "killed":
-		L.append("沈断云：老槐树下立了一块无字碑。")
+		L.append("沈断云：老槐树下立了一块无字碑。" + ("每年清明，都有一个姑娘抱着一柄细剑来上香。" if f.get("aheng") == "truth" else ""))
+	if f.get("aheng") == "lie":
+		L.append("阿蘅：她在青川镇的茶馆里做了伙计，逢人就问有没有远方来的信。")
+	elif f.get("aheng") == "ally":
+		L.append("阿蘅：有人说她独自下了鬼哭崖，再没有回头。")
+	if f.get("jianchi"):
+		L.append("试剑洞：洞里的剑影少了许多。樵夫说，夜里常听见洞底有人大笑。")
 	if f.get("dou") == "kind":
 		L.append("豆子：后来真的进了武当派，逢人就说是一位大侠救了他。")
 	return "\n\n" + "\n".join(L) if L.size() else ""
@@ -540,12 +633,29 @@ static func quests() -> Array:
 		add.call({"spared": "你饶了大师兄沈断云", "killed": "你亲手了结了沈断云", "ally": "你与沈断云结盟"}[f.get("shen")], true)
 	elif Game.ev_n() >= 2:
 		add.call("证据都指向一个人……回青川镇")
-	elif Game.ev_n() > 0:
-		add.call("追查无面堂（证据 %d/3，集齐两样即可）" % Game.ev_n())
+	elif Game.ev_n() > 0 or f.get("stele"):
+		add.call("追查无面堂：临江渡、少林寺、峨眉后山（证据 %d/3，集齐两样即可）" % Game.ev_n())
+	if f.get("hall") == "done":
+		add.call("直捣鬼哭崖，无面堂主阎无相伏诛", true)
+	elif f.get("zuoshi"):
+		add.call("登上鬼哭崖顶的石殿，找阎无相了结师仇")
+	elif f.get("shen"):
+		add.call("穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵")
 	if f.get("vboss"):
 		add.call("断碑谷之事已有了结局", true)
+	elif f.get("hall") == "done":
+		add.call("双玉已合璧：回南边断碑谷，了结断霜")
+	elif f.get("stele"):
+		add.call("碑心需双玉合璧——找出另外半块玉佩的下落")
+	elif Game.clue_n() >= 2:
+		add.call("线索已够：前往南边断碑谷")
 	else:
 		add.call("集齐线索，进入南边断碑谷（%d/3，至少需要2）" % Game.clue_n())
+	if f.get("bty_on"):
+		var b: Array = BOUNTY[mini(int(f.get("bty_i", 0)), BOUNTY.size() - 1)]
+		add.call("悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [Game.enemies[b[0]]["n"], mini(int(b[1]), _kills(b[0]) - int(f.get("bty_base", 0))), int(b[1])])
+	if int(f.get("ore", 0)) == 1:
+		add.call("把寒潭玄铁带给青川镇的铁匠阿虎")
 	if not f.get("q_bandit") and not f.get("bandit"):
 		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息", "d": false})
 	return q

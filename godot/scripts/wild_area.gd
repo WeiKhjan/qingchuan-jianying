@@ -446,8 +446,89 @@ func _build_cave() -> void:
 	_sp(9, -7, ["assassin", "shade", "assassin"], Callable(), mid)
 	_sp(-3, -18, ["shade", "assassin", "bronze", "shade"], Callable(), deep)
 	_sp(4, -22, ["bronze", "assassin", "shade", "assassin"], Callable(), deep)
+	# The old swordsman at the very bottom of the cave.
+	var b2 := Kit.Batch.new()
+	b2.cyl("rock_dark", Vector3(0, 0, -27), 2.2, 0.5, 12)
+	_done(b2, "Dais", false)
+	_lamp(Vector3(0, 3.0, -26), Color(1.0, 0.85, 0.6), 2.2, 9.0)
+	_who("jianchi", "独孤残", 0, -26.2, _look("jianchi"), {"face": 0.0, "mark": func(): return not Game.flag("jianchi")})
 	_rocks(26, 5, 28, "rock_dark")
 	_motes(Color(0.5, 0.7, 1.0), 90, 6.0, true)
+
+# ---------------------------------------------------------------- 鬼哭崖
+func _build_cliff() -> void:
+	display_name = "鬼哭崖"
+	subtitle = "无面堂总舵 · 上崖的人，都要留下一张脸"
+	spawn = Vector3(0, 0.1, -26)
+	spawn_yaw = 0.0
+	mood = {"top": Color(0.1, 0.06, 0.12), "horizon": Color(0.62, 0.22, 0.2), "sun": Color(1.0, 0.55, 0.45), "sun_e": 1.9, "amb": 1.3,
+		"fog": Color(0.3, 0.16, 0.2), "fog_d": 0.012, "mode": "yu", "root": 164.8, "dark": true}
+	_ex(0, -31, "marsh", "黑水泽")
+	var b := _floor("rock_dark")
+	_path(b, 0, -32, 0, -12, 3.2, "dirt_dark")
+	_path(b, 0, -12, -5, 0, 3.0, "dirt_dark")
+	_path(b, -5, 0, 0, 12, 3.0, "dirt_dark")
+	_path(b, 0, 12, 0, 20, 3.4, "dirt_dark")
+	# Jagged cliffs on both sides of the way up.
+	for i in 30:
+		var z := -30.0 + i * 2.1
+		for sd in [-1.0, 1.0]:
+			var x: float = sd * (17.0 + rng.randf_range(-2.0, 3.0) - maxf(0.0, z) * 0.12)
+			var h := rng.randf_range(6.0, 14.0)
+			b.lathe("rock_dark", Vector3(x, 0, z), [Vector2(0.02, -0.5), Vector2(3.6, 0.0), Vector2(2.6, h * 0.5), Vector2(1.0, h * 0.85), Vector2(0.02, h)], 6)
+			Kit.solid_cyl(self, Vector3(x, 0, z), 3.0, 5.0)
+			_avoid.append([x, z, 4.0])
+	# The gate: two posts, a beam, torches, and white masks hung on the beam.
+	for sd in [-1.0, 1.0]:
+		b.cyl("deadwood", Vector3(sd * 3.4, 0, -13), 0.4, 6.0, 8)
+		Kit.solid_cyl(self, Vector3(sd * 3.4, 0, -13), 0.5, 4.0)
+		_fire(b, sd * 5.2, -12.0)
+		_avoid.append([sd * 3.4, -13, 1.5])
+	b.box("deadwood", Vector3(0, 5.8, -13), Vector3(8.2, 0.5, 0.5))
+	for i in 5:
+		b.box("plaster", Vector3(-2.4 + i * 1.2, 5.0 - (i % 2) * 0.25, -13), Vector3(0.36, 0.46, 0.08))
+	# Banners along the path.
+	for q in [[-8.5, -5], [3.0, 5], [-3.2, 9]]:
+		b.cyl("deadwood", Vector3(q[0], 0, q[1]), 0.12, 5.0, 6)
+		b.box("flag_red", Vector3(q[0] + 0.7, 3.9, q[1]), Vector3(1.3, 2.0, 0.06))
+		_avoid.append([q[0], q[1], 1.2])
+	# The stone hall at the top, and the iron cage behind it.
+	b.box("stele", Vector3(0, 0.02, 23), Vector3(20, 0.12, 9))
+	for sd in [-1.0, 1.0]:
+		for zz in [20.0, 26.0]:
+			b.cyl("rock_dark", Vector3(sd * 6.5, 0.0, zz), 0.55, 6.6, 10)
+			Kit.solid_cyl(self, Vector3(sd * 6.5, 0, zz), 0.65, 5.0)
+		_fire(b, sd * 4.0, 19.0)
+	b.box("roof", Vector3(0, 6.9, 23), Vector3(16.5, 0.7, 9.5))
+	b.box("rock_dark", Vector3(0, 3.5, 27.6), Vector3(15, 6.5, 0.8))
+	Kit.solid(self, Vector3(0, 3.0, 27.6), Vector3(15, 6.0, 1.0))
+	b.box("glow_purple", Vector3(0, 4.2, 27.1), Vector3(1.6, 2.2, 0.1))
+	_lamp(Vector3(0, 4.5, 24), Color(0.85, 0.45, 1.0), 2.6, 14.0)
+	for i in 8:
+		b.cyl("iron", Vector3(8.0 + (i % 4) * 0.8, 0.0, 21.0 if i < 4 else 23.6), 0.05, 2.8, 5)
+	_avoid.append([0, 23, 12])
+	_lamp(Vector3(0, 4.0, -11), Color(1.0, 0.55, 0.3), 2.2, 12.0)
+	_lamp(Vector3(-4, 4.0, 2), Color(1.0, 0.45, 0.35), 2.0, 12.0)
+	_lamp(Vector3(0, 4.0, 12), Color(1.0, 0.5, 0.35), 2.2, 13.0)
+	_lamp(Vector3(0, 4.0, -22), Color(1.0, 0.55, 0.4), 1.8, 12.0)
+	_done(b, "Ground")
+	_sign("无面堂", Vector3(0, 7.0, -13), PI, 120)
+	# The left envoy holds the middle of the path, the master waits at the hall.
+	_who("zuoshi", "阴九", -4.5, 1.0, _look("zuoshi"), {"face": PI, "cond": func(): return not Game.flag("zuoshi")})
+	_tr(-4.5, 0, 5.5, "zuoshi", func(): return not Game.flag("zuoshi"))
+	_who("wuxiang", "阎无相", 0, 20.5, _look("wuxiang"), {"face": PI, "cond": func(): return str(F().get("hall", "")) != "done"})
+	_tr(0, 16.5, 5.0, "wuxiang", func(): return Game.flag("zuoshi") != null and str(F().get("hall", "")) != "done")
+	_who("aheng", "阿蘅", 9.2, 22.3, {"robe": 0xd8dce8, "trim": 0x6a7a9a, "hair": 0x15110e, "scale": 0.86}, {"face": -1.2,
+		"cond": func(): return str(F().get("hall", "")) == "done", "mark": func(): return not Game.flag("aheng")})
+	var hall := func(): return str(F().get("hall", "")) != "done"
+	var grp := {"mul": 0.85}
+	_sp(-5, -19, ["assassin", "assassin", "cultist"], hall, grp)
+	_sp(5, -8, ["assassin", "brute", "assassin"], hall, grp)
+	_sp(4, 7, ["assassin", "assassin", "assassin"], hall, grp)
+	_sp(-6, 13, ["assassin", "bronze", "assassin"], hall, grp)
+	_rocks(30, 6, 30, "rock_dark")
+	_cones(26, 8, 40, "", true)
+	_motes(Color(1.0, 0.4, 0.3), 90, 7.0)
 
 # ---------------------------------------------------------------- 武当山
 func _build_mountain() -> void:
@@ -497,7 +578,10 @@ func _build_marsh() -> void:
 	mood = {"top": Color(0.16, 0.12, 0.24), "horizon": Color(0.48, 0.42, 0.5), "sun": Color(0.8, 0.7, 0.95), "sun_e": 1.6, "amb": 0.9, "fog": Color(0.36, 0.3, 0.42), "fog_d": 0.016, "mode": "yu", "root": 220.0, "dark": true}
 	_ex(31, 0, "town", "青川镇 →")
 	_ex(-31, 0, "firefly", "← 峨眉后山")
+	_ex(0, 31, "cliff", "鬼哭崖", func(): return Game.flag("shen") != null,
+		func(): return "泽南雾瘴深重，辨不清路。（先查清无面堂的底细）")
 	var b := _floor("g_marsh")
+	_path(b, 0, 2, 0, 32, 2.6, "dirt_dark")
 	for w in [[8, 14, 4], [-12, 18, 5], [18, -4, 3.5], [-4, -18, 4.5], [-24, -18, 3], [2, 22, 3]]:
 		_pool(b, w[0], w[1], w[2], "water_dark")
 	_path(b, 32, 0, -14, -8, 3.0, "dirt_dark")
@@ -553,10 +637,12 @@ func _build_valley() -> void:
 		Kit.solid_cyl(self, Vector3(x, 0, z), 0.7, 2.0)
 		_avoid.append([x, z, 1.5]), 1.5)
 	_done(b, "Ground")
-	_tr(0, 9, 7, "jian", func(): return not Game.flag("vboss"))
+	# The stele speaks once on the first visit, then stays silent until both halves of the jade are in hand.
+	_tr(0, 9, 7, "jian", func(): return not Game.flag("vboss") and (not Game.flag("stele") or str(F().get("hall", "")) == "done"))
 	var seal := func(): return not Game.flag("vboss")
 	_sp(-10, -8, ["shade", "shade"], seal)
 	_sp(10, -2, ["shade", "shade", "shade"], seal)
+	_sp(-8, 6, ["shade", "shade", "shade"], func(): return Game.flag("stele") != null and not Game.flag("vboss"), {"mul": 0.9})
 	_rocks(40, 26, 48, "rock_dark")
 	_plants(16, ["grass_medium_01"])
 	_motes(Color(1.0, 0.65, 0.4), 100, 8.0)

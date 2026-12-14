@@ -68,5 +68,8 @@ The files in `data/` were first extracted from the browser game by
 exist only in the Godot version: the claw weapon class `talon` (血蝎爪法) in
 `data/weapon_classes.json`, its weapons `w15` 精铁爪 and `w16` 血蝎爪 in
 `data/gear.json`, and its entry in `data/skill_notes.json` and `data/drops.json`.
+The longer story is Godot-only too: the bosses `zuoshi`, `wuxiang` and `jianchi`
+in `data/enemies.json` and `data/enemy_looks.json`, the accessory `a8` 无相令 in
+`data/gear.json`, the area 鬼哭崖 (`cliff`), and the new scenes in `scripts/story.gd`.
 Running the extractor again would overwrite these files, so re-add those
 entries afterwards (or add them to the browser game first).

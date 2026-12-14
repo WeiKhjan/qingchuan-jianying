@@ -37,6 +37,12 @@ var _meshes: Array = []
 var page_rate := -1.0    # chance to drop a manual page; below 0 = the usual chance
 var _flash_t := 0.0
 var _lean: Tween
+var react: HitReact
+var down := 0.0             # seconds left of a knockdown (falling, lying, getting up)
+var _rising := false
+var _air := 0.0             # seconds since being launched off the feet
+const DOWN_T := 1.35
+const RISE_T := 0.5
 static var _flash_mat: StandardMaterial3D
 
 static func make(k: String, opts := {}) -> Enemy:
@@ -93,6 +99,7 @@ func _ready() -> void:
 	else:
 		body = Looks.body(Game.enemy_looks.get(kind, {}))
 		anim = body.find_child("AnimationPlayer", true, false)
+		react = body.find_child("HitReact", true, false)
 	body.scale = Vector3.ONE * sc
 	add_child(body)
 	if not d.has("boss"):
@@ -132,8 +139,32 @@ func _play(nm: String, blend := 0.15, speed := 1.0) -> void:
 	cur_anim = nm
 	anim.play(nm, blend, speed)
 
+## Plays a clip from its first frame even when it is already playing.
+func _replay(nm: String, blend := 0.05, speed := 1.0) -> void:
+	if anim == null or not anim.has_animation(nm):
+		return
+	cur_anim = nm
+	anim.play(nm, blend, speed)
+	anim.seek(0.0, true)
+
 func face() -> float:
 	return rotation.y
+
+## Can this enemy be knocked off its feet?
+func floors() -> bool:
+	return not scorp and not d.has("armor") and not d.has("boss") and not d.has("float") and anim != null
+
+func _process(_dt: float) -> void:
+	# While the world holds its breath on a hit, the struck body shudders in place.
+	var W = Game.world
+	if W == null or body == null or d.has("float") or scorp:
+		return
+	if W._stop_t > 0.0 and _flash_t > 0.0 and not dead:
+		body.position.x = randf_range(-0.035, 0.035)
+		body.position.z = randf_range(-0.035, 0.035)
+	elif body.position.x != 0.0 or body.position.z != 0.0:
+		body.position.x = 0.0
+		body.position.z = 0.0
 
 func fwd() -> Vector3:
 	return Vector3(sin(rotation.y), 0, cos(rotation.y))
@@ -170,12 +201,25 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 		dash = {}
 	kvel += dir * kb
 	_flinch(dir, heavy)
+	if react:
+		react.kick(dir, (0.55 if heavy else 0.32) * (0.35 if d.has("armor") else 1.0))
 	if bar_fg:
 		bar_bg.visible = true
 		bar_fg.visible = true
-	if stun > 0.0 and not scorp:
-		cur_anim = ""
-		_play("Hit_Chest", 0.05, 1.4)
+	if hp <= 0:
+		# The killing blow throws the body the way it was struck.
+		kvel += dir * (7.0 if heavy else 3.5)
+		_air = 0.0 if heavy and floors() else 9.0
+	elif heavy and floors() and kb >= 5.0 and hook.is_empty():
+		# A heavy blow takes it off its feet: thrown back, down, then up again.
+		down = DOWN_T
+		_rising = false
+		_air = 0.0
+		stun = maxf(stun, DOWN_T)
+		kvel += dir * kb * 0.35
+		_replay("Death01", 0.06, 2.3)
+	elif stun > 0.0 and not scorp and down <= 0.0:
+		_replay("Hit_Head" if heavy or randf() < 0.35 else "Hit_Chest", 0.04, 1.3)
 	return n
 
 ## Flesh-and-blood enemies bleed; spirits, bronze men and sparring partners do not.
@@ -185,7 +229,7 @@ func bleeds() -> bool:
 ## The body flashes white for an instant and rocks back from the blow.
 func _flinch(dir: Vector3, heavy: bool) -> void:
 	if _flash_mat == null:
-		_flash_mat = Fx.glow(Color(1, 0.96, 0.9), 0.3, false)
+		_flash_mat = Fx.glow(Color(1, 0.96, 0.9), 0.22, false)
 	if _meshes.is_empty():
 		for m in body.find_children("*", "MeshInstance3D", true, false):
 			_meshes.append(m)
@@ -195,7 +239,7 @@ func _flinch(dir: Vector3, heavy: bool) -> void:
 	_flash_t = 0.09 if heavy else 0.06
 	# Lean away from the blow, then recover.
 	var local := global_transform.basis.inverse() * dir
-	var k := 0.38 if heavy else 0.2
+	var k := 0.2 if heavy else 0.1
 	if d.has("armor"):
 		k *= 0.4
 	if _lean:
@@ -233,8 +277,10 @@ func die() -> void:
 		bar_bg.visible = false
 		bar_fg.visible = false
 	collision_layer = 0
+	if down > 0.0 and not _rising:
+		return   # already falling: let the same fall finish
 	cur_anim = ""
-	_play("Death01", 0.08, 1.2)
+	_play("Death01", 0.08, 1.5)
 
 func _pick(dist: float) -> Dictionary:
 	var ok := []
@@ -269,7 +315,15 @@ func _physics_process(dt: float) -> void:
 		if dt_dead < 0.55 and dt_dead + dt >= 0.55 and not scorp:
 			Fx.dust(W, global_position, 7, Color(0.62, 0.56, 0.48), 1.2 * sc)
 		dt_dead += dt
-		kvel *= exp(-dt * 5.0)
+		kvel *= exp(-dt * 4.0)
+		if _air < 0.34 and not scorp and not d.has("float"):
+			_air += dt
+			body.position.y = maxf(0.0, sin(_air / 0.34 * PI)) * 0.3
+		if dt_dead < 0.8:
+			velocity = kvel
+			velocity.y = 0.0 if is_on_floor() else -9.0
+			move_and_slide()
+			W.keep_inside(self)
 		if dt_dead > 0.9:
 			body.position.y -= dt * 1.2
 		if scorp:
@@ -297,7 +351,19 @@ func _physics_process(dt: float) -> void:
 		pass
 	elif stun > 0.0:
 		stun -= dt
+		if down > 0.0:
+			down -= dt
+			if _air < 0.34:
+				_air += dt
+				body.position.y = maxf(0.0, sin(_air / 0.34 * PI)) * 0.3
+			if not _rising and down <= RISE_T:
+				_rising = true
+				body.position.y = 0.0
+				anim.play("Death01", 0.05, -anim.current_animation_position / (RISE_T - 0.08))
+			if down <= 0.0:
+				stun = minf(stun, 0.0)
 		if stun <= 0.0:
+			down = 0.0
 			cur_anim = ""
 	elif hero.dead:
 		_play("Sword_Idle")
