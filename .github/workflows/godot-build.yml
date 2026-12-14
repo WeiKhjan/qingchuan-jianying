@@ -224,3 +224,11 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy build/site --project-name=qingchuan-jianying-3d --branch=main --commit-dirty=true
+      # The main site (qingchuan-jianying.aitomate.it.com) is the older Pages project; its production branch is "production".
+      - name: Deploy to the main site
+        if: github.ref_name == 'godot'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy build/site --project-name=qingchuan-jianying --branch=production --commit-dirty=true
