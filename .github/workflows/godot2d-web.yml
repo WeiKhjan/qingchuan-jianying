@@ -1,0 +1,48 @@
+name: Godot 2D - build and deploy web
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/godot-2d]
+    paths: ["godot2d/**", ".github/workflows/godot2d-web.yml"]
+concurrency:
+  group: godot2d-web
+  cancel-in-progress: true
+env:
+  GODOT_VERSION: "4.4.1"
+jobs:
+  # The pixel 2D version, on its own Cloudflare Pages project
+  # (qingchuan-jianying-2d.aitomate.it.com). The other sites are not touched.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Cache the web export template
+        id: wcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ env.GODOT_VERSION }}
+      - name: Get the web export template
+        if: steps.wcache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          D=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $D
+          unzip -q -j t.tpz "templates/version.txt" "templates/web_nothreads_release.zip" "templates/web_nothreads_debug.zip" -d $D
+          rm t.tpz
+      - name: Import
+        run: timeout 900 godot --headless --path godot2d --import
+      - name: Build the site
+        run: |
+          cd godot2d && GODOT=godot tools/web_build.sh
+          ls -la ../build2d/site ../build2d/site/d
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy build2d/site --project-name=qingchuan-jianying-2d --branch=main --commit-dirty=true
