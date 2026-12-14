@@ -170,7 +170,16 @@ func press_dodge(_wish_dir := Vector3.ZERO) -> void:
 func press_skill(i: int) -> void:
 	want_skill = i
 
+## The direction the camera looks, as a facing angle.
+func _cam_face() -> float:
+	var f := Vector3(0, 0, -1).rotated(Vector3.UP, cam_yaw)
+	return atan2(f.x, f.z)
+
 func _auto_face() -> void:
+	if Controls.mouse_mode() and controls_on:
+		# Keyboard-and-mouse play: blows go where the camera looks.
+		facing = _cam_face()
+		return
 	var e: Node3D = Game.world.nearest(5.5)
 	if e:
 		var d := e.global_position - global_position
@@ -187,7 +196,8 @@ func _start_atk(i: int) -> void:
 	aq = false
 	_auto_face()
 	var c: Dictionary = _combo()[i]
-	var clip := "Punch_Cross" if c["fx"] == "thrust" else "Sword_Attack"
+	# Long weapons never use the punching clips: the fist would fly out while the weapon hangs behind.
+	var clip := "Punch_Cross" if c["fx"] == "thrust" and not (Game.wc_cur() in Looks.POLE) else "Sword_Attack"
 	_replay(clip, float(c["d"]) * (1.25 if c["fx"] != "slam" else 1.05))
 
 func _press_atk() -> void:
@@ -1181,11 +1191,14 @@ func _physics_process(rdt: float) -> void:
 				atk = -1
 				cur_anim = ""
 	elif w.length() > 0.05:
-		facing = lerp_angle(facing, atan2(w.x, w.z), 1.0 - exp(-dt * 18.0))
+		# Keyboard only: turn to the way you walk. With the mouse: always face where the camera looks.
+		facing = lerp_angle(facing, _cam_face() if Controls.mouse_mode() else atan2(w.x, w.z), 1.0 - exp(-dt * 18.0))
 		mv = w * SPEED
 		var sp := w.length() * SPEED
 		_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 2.6 else "Walk", 0.18)
 	else:
+		if Controls.mouse_mode() and controls_on:
+			facing = lerp_angle(facing, _cam_face(), 1.0 - exp(-dt * 18.0))
 		_play("Sword_Idle", 0.2)
 	_orbs_tick(dt)
 	model.rotation.y = facing + spin

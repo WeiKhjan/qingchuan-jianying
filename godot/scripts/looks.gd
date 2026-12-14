@@ -88,7 +88,7 @@ static func _mask(skel: Skeleton3D, col: Color) -> void:
 ## Removes any weapon in hand and attaches the one named.
 static func arm(skel: Skeleton3D, wep: String) -> void:
 	for c in skel.get_children():
-		if c.name.begins_with("Wep"):
+		if c.name.begins_with("Wep") or c.name.begins_with("GripIK"):
 			c.queue_free()
 	if wep == "" or wep == "claw":
 		return
@@ -119,6 +119,38 @@ static func _hold(skel: Skeleton3D, bone_name: String, mesh: Mesh, nm: String, w
 		grip = -0.25
 	mi.transform = Transform3D(Basis.from_euler(Vector3(0, 0, -PI * 0.5)), Vector3(0.0, grip, 0.02))
 	att.add_child(mi)
+	if wep in POLE:
+		_two_hands(skel, att, mi)
+
+const POLE := ["glaive", "spear", "staff"]
+## How far down the shaft from the right hand the left hand grips (metres).
+const GRIP_GAP := 0.42
+
+## Long weapons are held in both hands: the left hand is pulled onto the shaft
+## below the right, whatever the animation is doing with the right arm.
+## (The animation set only has one-handed clips.)
+static func _two_hands(skel: Skeleton3D, att: BoneAttachment3D, wep_mesh: MeshInstance3D) -> void:
+	if skel.find_bone("upperarm_l") < 0 or skel.find_bone("hand_l") < 0:
+		return
+	var old := skel.get_node_or_null("GripIK")
+	if old:
+		old.name = "GripIK_old"
+		old.queue_free()
+	# A point on the shaft: the weapon's own -Y is toward its butt end.
+	var grip := Node3D.new()
+	grip.name = "GripL"
+	wep_mesh.add_child(grip)
+	grip.position = Vector3(0, -wep_mesh.position.y - GRIP_GAP, 0)
+	var ik := SkeletonIK3D.new()
+	ik.name = "GripIK"
+	ik.root_bone = "upperarm_l"
+	ik.tip_bone = "hand_l"
+	ik.override_tip_basis = false
+	ik.use_magnet = true
+	ik.magnet = Vector3(0.6, -0.3, -0.4)   # keeps the elbow out and down
+	skel.add_child(ik)
+	ik.target_node = ik.get_path_to(grip)
+	ik.start()
 
 ## Weapon meshes point along +Y with the grip at the origin.
 static func weapon(kind: String) -> Mesh:
