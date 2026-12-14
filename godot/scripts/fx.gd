@@ -29,6 +29,9 @@ static func glow(col: Color, alpha := 0.9, add := true) -> StandardMaterial3D:
 
 ## 残影: a glowing copy of a body frozen in its current pose, fading out where it stood.
 static func afterimage(parent: Node, meshes: Array, col: Color, life := 0.38, alpha := 0.42) -> void:
+	# Without a renderer (headless runs) poses cannot be captured.
+	if DisplayServer.get_name() == "headless":
+		return
 	var mat := glow(col, alpha, true)
 	var root := Node3D.new()
 	parent.add_child(root)
@@ -37,7 +40,8 @@ static func afterimage(parent: Node, meshes: Array, col: Color, life := 0.38, al
 		if src == null or not is_instance_valid(src) or not src.is_visible_in_tree() or src.mesh == null:
 			continue
 		var g := MeshInstance3D.new()
-		g.mesh = src.bake_mesh_from_current_skeleton_pose() if src.skin != null else src.mesh
+		# Only meshes really bound to a skeleton can be frozen in their pose; the rest are copied as they are.
+		g.mesh = src.bake_mesh_from_current_skeleton_pose() if src.get_skin_reference() != null else src.mesh
 		if g.mesh == null:
 			g.free()
 			continue
