@@ -98,6 +98,7 @@ var down := 0.0             # seconds left of a knockdown
 var _rising := false
 var _air := 9.0
 var _flash_t := 0.0
+var _ghost_t := 0.0         # time until the next 残影
 var _meshes: Array = []
 static var _hurt_mat: StandardMaterial3D
 const DOWN_T := 1.15
@@ -1286,6 +1287,20 @@ func _physics_process(rdt: float) -> void:
 		_play("Sword_Idle", 0.2)
 	_orbs_tick(dt)
 	model.rotation.y = facing + spin
+	# 残影: martial arts and the dodge leave fading copies of the body behind.
+	if not cast.is_empty() or not dashing.is_empty() or roll > 0.0:
+		_ghost_t -= dt
+		if _ghost_t <= 0.0 and Q.level > 0:
+			var fast := not dashing.is_empty() or roll > 0.0
+			_ghost_t = 0.045 if fast else 0.09
+			if _meshes.is_empty():
+				for m in model.find_children("*", "MeshInstance3D", true, false):
+					_meshes.append(m)
+			var gk: String = cast.get("k", "dash")
+			var gc: Color = Game.col(int(SkillFx.LOOK[gk][0])) if SkillFx.LOOK.has(gk) else Color(0.62, 0.9, 1.0)
+			Fx.afterimage(W, _meshes, Color(0.75, 0.9, 1.0) if roll > 0.0 else gc, 0.3 if fast else 0.42, 0.3 if roll > 0.0 else 0.42 if velocity.length() > 1.5 or spin != 0.0 else 0.2)
+	else:
+		_ghost_t = 0.0
 	kvel *= exp(-dt * 8.0)
 	velocity = (mv + kvel) * W.time_scale()
 	velocity.y = 0.0 if is_on_floor() else -9.0

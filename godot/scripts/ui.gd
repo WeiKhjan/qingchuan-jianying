@@ -406,7 +406,7 @@ class Overlay extends Control:
 		var W: World = main.world
 		var s: Vector4 = ui.safe()
 		if W.combo >= 2:
-			var t := "%d 连" % W.combo
+			var t := Lang.t("%d 连" % W.combo)
 			var fs := 44 + mini(W.combo, 30)
 			var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			draw_string_outline(font, Vector2(size.x - s.z - w - 40, size.y * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0, 0, 0, 0.6))
@@ -717,9 +717,11 @@ func tile(glyph: String, col: Color, title: String, sub: String, on: bool, cb: C
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
 	v.add_child(Glyph.new(glyph, col, 70.0, dim))
-	var t := label(title, 21, Color(0.62, 0.58, 0.52) if dim else TEXT)
+	# English names are longer than two or three characters: smaller, and cut with an ellipsis.
+	var t := label(title, 15 if Lang.en else 21, Color(0.62, 0.58, 0.52) if dim else TEXT)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.clip_text = true
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(t)
 	var u := label(sub, 17, Color(0.55, 0.52, 0.47) if dim else DIM)
 	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1114,6 +1116,16 @@ func _render_menu() -> void:
 					_hint("鼠标转动视角（不用按键） · 左键出招 · 右键施展选中的武学 · 滚轮切换武学 · 1 2 3 4 直接施展 · WASD 移动 · 空格翻滚 · Shift 疾跑 · F 金创药 · Q 换兵器 · E 交谈")
 				else:
 					_hint("方向键 ← → 转动视角，↑ ↓ 俯仰，- = 拉远拉近 · WASD 移动 · J 出招 · 空格/K 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈（也可按住鼠标右键拖动视角）")
+			_head("语言 Language")
+			var hl := _flow()
+			for o in [["zh", "中文"], ["en", "English"]]:
+				var lid: String = o[0]
+				var lb := button(("● " if Lang.code() == lid else "○ ") + str(o[1]), func():
+					Lang.set_lang(lid)
+					_help_text()
+					_render_menu(), 26, Vector2(190, 64))
+				lb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+				hl.add_child(lb)
 			_head("难度")
 			var hd := _flow()
 			for i in Game.DIFF_NAMES.size():
@@ -1284,7 +1296,8 @@ func _fill(ov: Control) -> VBoxContainer:
 
 func show_title() -> void:
 	var v := _fill(title_ov)
-	var t := label("青川剑影", 120, GOLD)
+	var t := label("青川剑影", 84 if Lang.en else 120, GOLD)
+	t.add_theme_font_override("font", load("res://assets/fonts/MaShanZheng-Regular.ttf"))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	var s := label("一柄剑，一块玉佩，一段未了的师门旧事", 28)
@@ -1302,6 +1315,11 @@ func show_title() -> void:
 	v.add_child(button("画质：" + Q.NAMES[Q.level], func():
 		Q.cycle()
 		show_title(), 30, big))
+	var lang_b := button("Language: English" if Lang.en else "语言：中文", func():
+		Lang.set_lang("zh" if Lang.en else "en")
+		show_title(), 30, big)
+	lang_b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	v.add_child(lang_b)
 	title_ov.visible = true
 
 func show_dead() -> void:

@@ -140,6 +140,7 @@ func _draw() -> void:
 		if cd > 0.0:
 			draw_circle(bt[0], bt[1], Color(0, 0, 0, 0.45))
 			draw_arc(bt[0], bt[1] * 0.86, -PI * 0.5, -PI * 0.5 + TAU * clampf(cd / cdm, 0.0, 1.0), 32, Color(1, 1, 1, 0.75), 4.0, true)
-		var fs := int(bt[1] * (0.9 if text.length() < 2 else 0.62))
+		text = Lang.t(text)
+		var fs := int(bt[1] * (0.9 if text.length() < 2 else 0.62 if text.length() < 3 else 0.46))
 		var tsz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
 		draw_string(font, bt[0] + Vector2(-tsz.x * 0.5, tsz.y * 0.32), text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs, Color(1, 0.92, 0.78, 0.45 if dim or cd > 0.0 else 1.0))

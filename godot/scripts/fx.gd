@@ -27,6 +27,28 @@ static func glow(col: Color, alpha := 0.9, add := true) -> StandardMaterial3D:
 	m.disable_fog = true
 	return m
 
+## 残影: a glowing copy of a body frozen in its current pose, fading out where it stood.
+static func afterimage(parent: Node, meshes: Array, col: Color, life := 0.38, alpha := 0.42) -> void:
+	var mat := glow(col, alpha, true)
+	var root := Node3D.new()
+	parent.add_child(root)
+	for m in meshes:
+		var src := m as MeshInstance3D
+		if src == null or not is_instance_valid(src) or not src.is_visible_in_tree() or src.mesh == null:
+			continue
+		var g := MeshInstance3D.new()
+		g.mesh = src.bake_mesh_from_current_skeleton_pose() if src.skin != null else src.mesh
+		if g.mesh == null:
+			g.free()
+			continue
+		g.material_override = mat
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(g)
+		g.global_transform = src.global_transform
+	var tw := root.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, life).set_ease(Tween.EASE_IN)
+	tw.tween_callback(root.queue_free)
+
 static func _mi(parent: Node, mesh: Mesh, mat: Material, at: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh

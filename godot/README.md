@@ -73,3 +73,11 @@ in `data/enemies.json` and `data/enemy_looks.json`, the accessory `a8` 无相令
 `data/gear.json`, the area 鬼哭崖 (`cliff`), and the new scenes in `scripts/story.gd`.
 Running the extractor again would overwrite these files, so re-add those
 entries afterwards (or add them to the browser game first).
+
+## Languages
+
+The game's text is written in Chinese in the scripts and data. English lives in
+`data/en.json` (Chinese text -> English) and is applied by `scripts/lang.gd`
+just before text is shown, so new Chinese text only needs a new entry there;
+text with no entry stays Chinese. Players switch on the title screen or in
+志 → 设置. English uses the Caladea typeface (`assets/fonts`, SIL OFL).

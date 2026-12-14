@@ -35,6 +35,7 @@ rendering_device/fallback_to_opengl3=true
 theme/custom_font="res://assets/fonts/MaShanZheng-Regular.ttf"
 
 [autoload]
+Lang="*res://scripts/lang.gd"
 Controls="*res://scripts/controls.gd"
 Q="*res://scripts/quality.gd"
 Game="*res://scripts/game.gd"
