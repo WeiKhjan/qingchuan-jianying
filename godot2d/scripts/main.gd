@@ -1,0 +1,1009 @@
+extends "res://scripts/combat.gd"
+## The world: builds the eight areas (the same layouts as the web version,
+## seen from above), runs the main loop, the camera, keyboard input, NPCs,
+## gates, triggers and spawns. Combat lives in combat.gd, the interface in
+## ui.gd, the story in dlg.gd.
+
+const Prop := preload("res://scripts/prop.gd")
+const FxS := preload("res://scripts/fx.gd")
+const GlowS := preload("res://scripts/glow.gd")
+const UIS := preload("res://scripts/ui.gd")
+const GROUND := preload("res://shaders/ground.gdshader")
+
+var AREA: Dictionary = {}
+var AREA_ID := ""
+var LIGHTS: Array = []
+var AV := {"c": [], "seg": []}
+var SHAPES: Array = []
+var TALL: Array = []
+var gate_cd := 0.0
+var transit := false
+var CAMF := {"on": 0, "x": 0.0, "z": 0.0}
+var cam_w := 0.0
+var cam_wx := 0.0
+var cam_wz := 0.0
+var CINE = null
+var cam_snap := true
+var portrait := false
+
+var box: SubViewportContainer
+var vp: SubViewport
+var cam: Camera2D
+var world: Node2D
+var area_root: Node2D
+var ground: ColorRect
+var decor: Node2D
+var glow_layer: CanvasLayer
+var glow: Node2D
+var modul: CanvasModulate
+var ui: Control
+
+const MODUL := {"town": Color(1.03, 1.0, 0.95), "bamboo": Color(0.97, 1.02, 0.95), "mountain": Color(1.0, 1.0, 1.02), "marsh": Color(0.76, 0.72, 0.9),
+	"valley": Color(0.98, 0.8, 0.82), "dock": Color(0.98, 1.0, 1.03), "temple": Color(1.04, 1.0, 0.93), "firefly": Color(0.5, 0.6, 0.86)}
+
+func _ready() -> void:
+	G.W = self
+	reset_player()
+	box = SubViewportContainer.new()
+	box.stretch = true
+	box.stretch_shrink = 2
+	box.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(box)
+	vp = SubViewport.new()
+	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	vp.snap_2d_transforms_to_pixel = false
+	box.add_child(vp)
+	modul = CanvasModulate.new()
+	vp.add_child(modul)
+	world = Node2D.new()
+	vp.add_child(world)
+	area_root = Node2D.new()
+	world.add_child(area_root)
+	fx_lo = Node2D.new()
+	fx_lo.set_script(FxS)
+	world.add_child(fx_lo)
+	fx_lo.setup(false, self)
+	ents = Node2D.new()
+	ents.y_sort_enabled = true
+	world.add_child(ents)
+	glow_layer = CanvasLayer.new()
+	glow_layer.follow_viewport_enabled = true
+	vp.add_child(glow_layer)
+	glow = Node2D.new()
+	glow.set_script(GlowS)
+	glow_layer.add_child(glow)
+	glow.setup(self)
+	var hi := Node2D.new()
+	glow_layer.add_child(hi)
+	fx_hi = Node2D.new()
+	fx_hi.set_script(FxS)
+	hi.add_child(fx_hi)
+	fx_hi.setup(true, self)
+	cam = Camera2D.new()
+	vp.add_child(cam)
+	cam.make_current()
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	ui = Control.new()
+	ui.set_script(UIS)
+	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(ui)
+	G.U = ui
+	get_viewport().size_changed.connect(_on_resize)
+	_on_resize()
+	G.load_save()
+	load_area("town", null, true)
+	ui.show_title()
+
+func _on_resize() -> void:
+	var s := DisplayServer.window_get_size()
+	var por := float(s.x) / maxf(1.0, float(s.y)) < 0.85
+	if por != portrait:
+		portrait = por
+		get_tree().root.content_scale_size = Vector2i(540, 960) if portrait else Vector2i(960, 540)
+	cam_snap = true
+	if ui:
+		ui.layout()
+
+# ---- seeded random numbers, as the web version's rng() ------------------------------
+static func imul(a: int, b: int) -> int:
+	a &= 0xffffffff
+	b &= 0xffffffff
+	var lo := (a & 0xffff) * b
+	var hi := ((a >> 16) * b) & 0xffff
+	return (lo + (hi << 16)) & 0xffffffff
+
+func rng(seed: int) -> Callable:
+	var st := [seed & 0xffffffff]
+	return func() -> float:
+		st[0] = (st[0] + 0x6D2B79F5) & 0xffffffff
+		var s: int = st[0]
+		var t := imul(s ^ (s >> 15), 1 | s)
+		t = ((t + imul(t ^ (t >> 7), 61 | t)) & 0xffffffff) ^ t
+		return float((t ^ (t >> 14)) & 0xffffffff) / 4294967296.0
+
+# ---- building helpers ----------------------------------------------------------------
+func prop(kind: String, x: float, z: float, p := {}) -> Node2D:
+	var n := Node2D.new()
+	n.set_script(Prop)
+	p.seed = randi() % 1000
+	n.position = Vector2(x * U, z * U)
+	ents.add_child(n)
+	n.setup(kind, p)
+	if n.tall > 30:
+		TALL.append(n)
+	return n
+
+func col_b(x: float, z: float, hw: float, hd: float) -> void:
+	COL.append({"b": true, "x": x, "z": z, "hw": hw, "hd": hd})
+
+func col_c(x: float, z: float, r: float) -> void:
+	COL.append({"x": x, "z": z, "r": r})
+
+func light(x: float, z: float, y: float, r: float, c, o := {}) -> void:
+	var l := {"x": x, "z": z, "y": y, "r": r, "c": D.col(c, o.get("a", 0.8))}
+	l.merge(o)
+	LIGHTS.append(l)
+
+func shape_ell(x: float, z: float, rx: float, rz: float, c, kind: int) -> void:
+	SHAPES.append([Vector4(x, z, rx, rz), D.col(c), kind, Vector2(0, 0)])
+
+func shape_rect(x: float, z: float, hw: float, hd: float, c, kind: int) -> void:
+	SHAPES.append([Vector4(x, z, hw, hd), D.col(c), kind, Vector2(1, 0)])
+
+func path(x1: float, z1: float, x2: float, z2: float, w: float, c) -> void:
+	SHAPES.append([Vector4(x1, z1, x2, z2), D.col(c), 4, Vector2(2, w / 2)])
+	AV.seg.append([x1, z1, x2, z2, w / 2 + 1.2])
+
+func seg_d(px: float, pz: float, s: Array) -> float:
+	var dx: float = s[2] - s[0]
+	var dz: float = s[3] - s[1]
+	var t := clampf(((px - s[0]) * dx + (pz - s[1]) * dz) / maxf(dx * dx + dz * dz, 1e-6), 0, 1)
+	return hyp(px - (s[0] + dx * t), pz - (s[1] + dz * t))
+
+func free_at(x: float, z: float, m := 0.0) -> bool:
+	if hyp(x, z) > AR + 8:
+		return true
+	for c in AV.c:
+		if hyp(x - c[0], z - c[1]) < c[2] + m:
+			return false
+	for s in AV.seg:
+		if seg_d(x, z, s) < s[4] + m:
+			return false
+	for g in AREA.get("exits", []):
+		if hyp(x - g.x, z - g.z) < 5 + m:
+			return false
+	return true
+
+func scatter(r: Callable, n: int, rmin: float, rmax: float, margin: float, fn: Callable) -> void:
+	var k := 0
+	var tries := 0
+	while k < n and tries < n * 30:
+		tries += 1
+		var a: float = r.call() * TAU
+		var d := sqrt(lerpf(rmin * rmin, rmax * rmax, r.call()))
+		var x := cos(a) * d
+		var z := sin(a) * d
+		if free_at(x, z, margin):
+			fn.call(x, z, k)
+			k += 1
+
+func house(x: float, z: float, w: float, d: float, wall, roof, face: int, sign := "") -> void:
+	prop("house", x, z + d / 2 + 0.2, {"w": w, "d": d, "wall": wall, "roof": roof, "face": face, "sign": sign})
+	col_b(x, z, w / 2 + 0.15, d / 2 + 0.15)
+	AV.c.append([x, z, maxf(w, d) / 2 + 1.5])
+	if sign != "":
+		LABELS.append({"x": x, "z": z + d / 2, "y": 2.65, "t": sign, "c": Color("#ffe2a0"), "sign": true})
+
+func lantern(x: float, z: float) -> void:
+	prop("lantern", x, z)
+	light(x + 0.45, z, 2.38, 1.6, 0xff7a3a, {"core": 2.5, "f": 5.0})
+	col_c(x, z, 0.25)
+
+func fire(x: float, z: float) -> void:
+	prop("fire", x, z)
+	light(x, z, 0.6, 3.0, 0xff8a2a, {"core": 3.0, "f": 14.0, "fa": 0.12})
+	FIRES.append({"x": x, "z": z, "y": 0.6, "c": 0xff8a2a})
+	col_c(x, z, 0.8)
+
+func round_trees(r: Callable, n: int, rmin: float, rmax: float, canopy: Array, trunk := 0x6a4a2a) -> void:
+	scatter(r, n, rmin, rmax, 1, func(x, z, _k):
+		var s := rand(0.85, 1.45)
+		var c = canopy[ri(0, canopy.size() - 1)]
+		prop("tree", x, z, {"s": s, "c": c, "trunk": trunk, "blossom": c in [0xd88aa0, 0xe89ab0]})
+		if hyp(x, z) < AR + 1:
+			col_c(x, z, 0.5 * s))
+
+func pines(r: Callable, n: int, rmin: float, rmax: float) -> void:
+	scatter(r, n, rmin, rmax, 1, func(x, z, _k):
+		var s := rand(0.9, 1.6)
+		prop("pine", x, z, {"s": s, "c": [0x3a6046, 0x456c4c, 0x325640, 0x4e7650][ri(0, 3)]})
+		if hyp(x, z) < AR + 1:
+			col_c(x, z, 0.5 * s))
+
+func rocks(r: Callable, n: int, rmin: float, rmax: float, c) -> void:
+	scatter(r, n, rmin, rmax, 1, func(x, z, _k):
+		var s := rand(0.5, 1.6)
+		prop("rock", x, z, {"s": s, "c": c, "sy": rand(0.7, 1.05)})
+		if hyp(x, z) < AR + 1:
+			col_c(x, z, 0.8 * s))
+
+func bamboo(r: Callable, clusters: int, rmin: float, rmax: float) -> void:
+	scatter(r, clusters, rmin, rmax, 2, func(x, z, _k):
+		var inner := hyp(x, z) < AR + 2
+		prop("bamboo", x, z, {"n": ri(6, 11), "h0": 3.2 if inner else 5.5, "h1": 4.8 if inner else 9.5})
+		if hyp(x, z) < AR + 1:
+			col_c(x, z, 1.5))
+
+func dead_trees(r: Callable, n: int, rmin: float, rmax: float) -> void:
+	scatter(r, n, rmin, rmax, 1, func(x, z, _k):
+		var s := rand(0.8, 1.5)
+		prop("dead", x, z, {"s": s, "lean": rand(-0.6, 0.6)})
+		if hyp(x, z) < AR + 1:
+			col_c(x, z, 0.4 * s))
+
+var TUFTS: Array = []
+func grass(r: Callable, n: int, rmin: float, rmax: float, cols: Array, sc := 1.0) -> void:
+	scatter(r, n, rmin, rmax, 0.2, func(x, z, _k):
+		TUFTS.append([x, z, rand(0.6, 1.25) * sc, D.col(cols[ri(0, cols.size() - 1)])]))
+
+func flowers(r: Callable, n: int, rmin: float, rmax: float, cols: Array) -> void:
+	scatter(r, n, rmin, rmax, 0.2, func(x, z, _k):
+		TUFTS.append([x, z, -1.0, D.col(cols[ri(0, cols.size() - 1)])]))
+
+func tent(x: float, z: float, c) -> void:
+	prop("tent", x, z, {"c": c})
+	col_c(x, z, 1.8)
+
+func stele(x: float, z: float, h: float, rz: float) -> void:
+	prop("stele", x, z, {"h": h, "rz": rz, "broken": randf() < 0.5})
+	col_c(x, z, 0.8)
+
+func crates(list: Array) -> void:
+	for q in list:
+		prop("crate", q[0], q[1], {"s": 0.8})
+		col_c(q[0], q[1], 0.6)
+
+func gate(ex: Dictionary) -> void:
+	var d := hyp(ex.x, ex.z)
+	var tx: float = -ex.z / d
+	var tz: float = ex.x / d
+	var locked := D.has_cond(AREA_ID + ".exit." + ex.to) and not D.cond(AREA_ID + ".exit." + ex.to)
+	var gc := D.col(0xff5a5a) if locked else D.col(0xfff0b0)
+	prop("gate", ex.x, ex.z, {"ang": atan2(tz, tx), "half": 2.4, "glow": gc})
+	light(ex.x, ex.z, 1.0, 2.4, 0xff5a5a if locked else 0xfff0b0, {"a": 0.35, "f": 3.0, "fa": 0.15, "core": 0.0})
+	var g := ex.duplicate()
+	GATES.append(g)
+	LABELS.append({"x": ex.x, "z": ex.z, "y": 4.6, "t": ex.lb, "c": Color("#fff1c8"), "gate": true})
+
+var LABELS: Array = []
+var FIRES: Array = []
+
+func npc(def: Dictionary) -> void:
+	var ch := Node2D.new()
+	ch.set_script(Chara)
+	ents.add_child(ch)
+	ch.setup(def.look)
+	var n := def.duplicate()
+	n.ch = ch
+	n.face = def.get("face", 0.0)
+	ch.position = Vector2(n.x * U, n.z * U)
+	ch.face = n.face
+	n.col = {"x": n.x, "z": n.z, "r": 0.55 * float(def.look.get("scale", 1.0))}
+	COL.append(n.col)
+	NPCS.append(n)
+
+func remove_npc(id: String) -> void:
+	for i in range(NPCS.size() - 1, -1, -1):
+		var n: Dictionary = NPCS[i]
+		if n.id == id:
+			n.ch.queue_free()
+			COL.erase(n.col)
+			NPCS.remove_at(i)
+			burst(n.x, 1, n.z, 14, 0xffffff, 4, {"life": 0.4, "gr": 2})
+
+# ---- the eight areas -------------------------------------------------------------------
+func build_town(r: Callable) -> void:
+	shape_ell(0, 0, 9, 9, 0xc8bca4, 1)
+	AV.c.append([0, 0, 10])
+	path(0, 0, 32, 0, 4, 0xd2c094); path(0, 0, -32, 0, 4, 0xd2c094); path(0, 0, 0, -32, 4, 0xd2c094); path(0, 0, 0, 32, 4, 0xd2c094)
+	SHAPES.push_front(SHAPES.pop_back()); SHAPES.push_front(SHAPES.pop_back()); SHAPES.push_front(SHAPES.pop_back()); SHAPES.push_front(SHAPES.pop_back())
+	prop("well", 2.5, -2.5)
+	col_c(2.5, -2.5, 1.3)
+	house(-10, -9.5, 9, 6, 0xf1e6cf, 0x3c4b5c, 1, "茶馆"); house(11, -8.5, 7, 5, 0xd9cbb0, 0x5a3a2a, 1, "铁铺")
+	prop("forge", 15, -5)
+	light(15, -5, 0.6, 2.4, 0xff6a2a, {"f": 9.0, "fa": 0.1})
+	FIRES.append({"x": 15, "z": -5, "y": 0.8, "c": 0xff6a2a})
+	col_c(15, -5, 0.9)
+	prop("anvil", 12.6, -4.2)
+	col_c(12.6, -4.2, 0.6)
+	house(-12, 11, 6, 5, 0xece0c6, 0x4a5462, -1, "布庄"); house(12.5, 11.5, 7, 5, 0xf0e4cc, 0x5a3a2a, -1); house(-21, -12, 6, 6, 0xe8dcc4, 0x3c4b5c, 1)
+	house(21, -13, 6, 5, 0xf1e6cf, 0x4a5462, 1); house(-21, 13, 5, 5, 0xe4d8c0, 0x5a3a2a, -1); house(21, 14, 6, 6, 0xece0c6, 0x3c4b5c, -1)
+	for q in [[5, 3.2], [-5, 3.2], [5, -3.2], [-5, -3.2], [14, 3], [-14, 3], [3, 14], [-3, 14], [3, -14], [-3, -14], [22, 3], [-22, -3]]:
+		lantern(q[0], q[1])
+	crates([[8, -4], [8.8, -4.2], [-6, -6], [-14, -5], [9, 6]])
+	round_trees(r, 60, 26, 46, [0x5f9a4a, 0x6faa52, 0x7ab85a, 0xd88aa0], 0x6a4a2a)
+	round_trees(r, 10, 12, 24, [0x6faa52, 0xe89ab0])
+	grass(r, 560, 3, 46, [0x7a9a4a, 0x8aa850, 0x6a8c40, 0x9aae5a])
+	flowers(r, 60, 3, 40, [0xf6c8d8, 0xffe4ec, 0xfff0a0])
+
+func build_bamboo(r: Callable) -> void:
+	path(-32, 0, -8, 2, 3.4, 0xc8b888); path(-8, 2, 8, -4, 3.4, 0xc8b888); path(8, -4, 18, -10, 3.4, 0xc8b888)
+	path(-8, 2, -10, -15, 3, 0xc8b888); path(8, -4, 22, 8, 3, 0xc8b888); path(22, 8, 32, 0, 3, 0xc8b888)
+	shape_ell(18, -10, 7.6, 7.6, 0xb8a878, 4)
+	AV.c.append_array([[18, -10, 9], [-10, -19, 4.5], [-12, 7, 3], [4, 12, 3], [6, -3, 3], [24, 6, 3], [-22, -6, 3]])
+	tent(13, -15, 0x8a6a4a); tent(23, -14, 0x7a5a3a); tent(21, -5, 0x8a6a4a)
+	fire(18, -10)
+	for i in 12:
+		var a := float(i) / 12 * TAU
+		if absf(ang_d(a, PI * 0.8)) < 0.5:
+			continue
+		var x := 18 + cos(a) * 8
+		var z := -10 + sin(a) * 8
+		prop("log", x, z, {"h": 1.8})
+		col_c(x, z, 0.35)
+	house(-10, -21, 4.5, 3.5, 0xc8b890, 0x6a7a4a, 1)
+	bamboo(r, 70, 4, 48)
+	rocks(r, 10, 6, 30, 0x8a9080)
+	grass(r, 440, 3, 46, [0x6a9a48, 0x7aa850, 0x5a8a40])
+
+func build_mountain(r: Callable) -> void:
+	for i in 9:
+		var z := 30 - i * 4.2
+		shape_rect(0, z, 2, 1.8, 0xc8c0b0 if i % 2 else 0xbab2a2, 1)
+	AV.seg.append([0, 32, 0, -14, 3.4])
+	path(3, -4, 32, -4, 3, 0xbab2a2)
+	shape_rect(0, -19, 8, 6, 0xd0c8b8, 1)
+	AV.c.append([0, -19, 10])
+	prop("arch", 0, -9, {"ang": 0.0, "half": 3.2})
+	for s in [-1, 1]:
+		col_c(s * 3.2, -9, 0.45)
+	LABELS.append({"x": 0, "z": -9, "y": 5.2, "t": "武当", "c": Color("#fff2c8"), "cal": true})
+	house(0, -28, 12, 6, 0xf4ecdc, 0x2f4a4a, 1)
+	for s in [-1, 1]:
+		prop("pedestal", s * 6, -15)
+		var c := Node2D.new()
+		c.set_script(Chara)
+		ents.add_child(c)
+		c.setup({"robe": 0xcfcbc2, "trim": 0xcfcbc2, "hair": 0xc4c0b8, "skin": 0xd2cec6, "beard": 0xc4c0b8, "sash": 0xc4c0b8, "pants": 0xc4c0b8, "wep": "sword", "blade": 0xc4c0b8, "guard": 0xb4b0a8}, false, 0.8)
+		c.position = Vector2(s * 6 * U, -15 * U + 1)
+		c.lift = 0.9
+		c.face = -s * 0.4
+		c.still = true
+		col_c(s * 6, -15, 0.8)
+	pines(r, 70, 12, 48)
+	rocks(r, 22, 8, 46, 0xa0a0a8)
+	grass(r, 400, 3, 46, [0x7a8a5a, 0x8a9a62, 0x6a7a4c])
+
+func build_marsh(r: Callable) -> void:
+	for q in [[8, 14, 4], [-12, 18, 5], [18, -4, 3.5], [-4, -18, 4.5], [-24, -18, 3], [2, 22, 3]]:
+		shape_ell(q[0], q[1], q[2], q[2] * 0.8, 0x16262a, 2)
+	path(32, 0, -14, -8, 3, 0x6a6a52); path(-14, -8, -32, 0, 3, 0x6a6a52)
+	AV.c.append([-16, -14, 7])
+	shape_ell(-16, -14, 5.2, 5.2, 0x5a5560, 1)
+	col_c(-16, -14.5, 0.1)
+	for q in [[-20, -18], [-12, -18], [-20, -10.5], [-12, -10.5]]:
+		prop("torch", q[0], q[1])
+		col_c(q[0], q[1], 0.45)
+		light(q[0], q[1], 4.1, 2.2, 0xc04aff, {"core": 2.5, "f": 12.0, "fa": 0.12})
+		FIRES.append({"x": q[0], "z": q[1], "y": 4.0, "c": 0xc04aff})
+	var sc := Node2D.new()
+	sc.set_script(Chara)
+	ents.add_child(sc)
+	sc.setup({"col": 0x5a5560}, true, 2.4)
+	sc.position = Vector2(-16 * U, -16 * U)
+	sc.still = true
+	sc.face = 0.0
+	col_c(-16, -16, 1.6)
+	scatter(r, 40, 4, 40, 0.5, func(x, z, _k):
+		var c = [0x7ae0ff, 0xc07aff, 0x9affc0][ri(0, 2)]
+		var s := rand(0.15, 0.3)
+		prop("mush", x, z, {"c": c, "s": s})
+		light(x, z, 0.25, 0.7, c, {"a": 0.6, "core": 1.0, "f": 2.0}))
+	dead_trees(r, 70, 6, 48)
+	rocks(r, 14, 6, 44, 0x4a4a50)
+	grass(r, 320, 3, 46, [0x7a8a52, 0x8a9a5a, 0x6e7c4a], 1.4)
+
+func build_valley(r: Callable) -> void:
+	AV.c.append([0, 12, 9])
+	AV.seg.append([0, -32, 0, 8, 3])
+	prop("bigstele", 0, 15.6)
+	col_b(0, 15, 1.7, 0.7)
+	light(0, 15.6, 8.2, 3.0, 0x9ff4ff, {"core": 0.0, "f": 2.0, "fa": 0.1})
+	FIRES.append({"x": 0, "z": 15.6, "y": 7.5, "c": 0x9ff4ff})
+	scatter(r, 26, 6, 30, 1.5, func(x, z, _k): stele(x, z, rand(1.2, 3.6), rand(-0.25, 0.25)))
+	rocks(r, 40, 26, 48, 0x6a6676)
+	grass(r, 180, 3, 46, [0x7a6e5a, 0x8a7a62], 0.9)
+
+func build_dock(r: Callable) -> void:
+	var x := -56.0
+	while x <= 56:
+		AV.c.append([x, -27, 12.5])
+		x += 7
+	AV.c.append_array([[-16, -6, 7], [14, -6, 7], [0, 6, 4], [22, 10, 6], [-14, 8, 3]])
+	shape_rect(0, -36, 65, 22, 0x1d3c48, 2)
+	shape_rect(0, -14.3, 65, 0.45, 0x7a6a56, 1)
+	col_b(-17, -24, 15.3, 9.6); col_b(17, -24, 15.3, 9.6); col_b(0, -31, 2.2, 2.5)
+	shape_rect(0, -21.5, 1.6, 7.5, 0x7a5a3a, 3)
+	for z in [-15.5, -19.5, -23.5, -27.5]:
+		for sd in [-1, 1]:
+			prop("post", sd * 1.45, z)
+	for q in [[-10, -21, 0.12, 0x6a4a2a], [11, -23, -0.18, 0x5a3e24], [23, -19, 0.32, 0x6a4a2a], [-24, -26, -0.4, 0x5a3e24]]:
+		prop("boat", q[0], q[1], {"ry": q[2], "c": q[3], "ph": q[0] * 0.7})
+	house(-16, -6, 9, 6, 0xeadcc4, 0x6a2622, 1, "长缨镖局"); house(14, -6, 9, 6, 0xdcd2bf, 0x23384c, 1, "怒涛刀堂")
+	for q in [[-21.5, -1.5, 0xb02a22, "镖"], [9, -1.5, 0x23507a, "刀"]]:
+		prop("flag", q[0], q[1], {"c": q[2]})
+		col_c(q[0], q[1], 0.3)
+		LABELS.append({"x": q[0] + 0.9, "z": q[1], "y": 4.4, "t": q[3], "c": Color("#fff2c8"), "cal": true, "small": true})
+	prop("rack", -10.9, -2.6, {"n": 4, "kind": "spear", "pole": 0xd8c49a})
+	col_c(-10.9, -2.6, 0.8)
+	prop("rack", 18.9, -2.6, {"n": 3, "kind": "blade", "pole": 0x2a2a34})
+	col_c(18.9, -2.6, 0.9)
+	prop("stall", 0, 5.8)
+	col_b(0, 5.2, 1.8, 0.6)
+	crates([[-5, -12], [-5.9, -12.3], [-5.4, -11.4], [5.5, -12], [6.3, -12.4], [25, -11], [-26, -11.5]])
+	for q in [[4, -11.5], [4.7, -11], [-27, -10], [-3.5, -11.2]]:
+		prop("barrel", q[0], q[1])
+		col_c(q[0], q[1], 0.5)
+	for lx in [-26, -8, 8, 26]:
+		lantern(lx, -12.4)
+	lantern(-4, 3); lantern(4, 3)
+	# reed beds east of the dock, with the path to the hideout kept open
+	for i in 14:
+		var rx := rand(15, 30)
+		var rz := rand(2, 21)
+		if hyp(rx - 22, rz - 10) < 3.4 or (absf(rz - (rx - 22) * 0.8 - 8) < 1.8 and rx < 26):
+			continue
+		prop("reeds", rx, rz, {"n": 30, "w": 3.0, "h": 2.0})
+	round_trees(r, 46, 18, 48, [0x5f8a4a, 0x6a9a52, 0x7aa85a, 0x88b060], 0x5a4030)
+	rocks(r, 10, 10, 40, 0x8a8a80)
+	grass(r, 460, 3, 46, [0x7a9a4a, 0x8aa850, 0x6a8c40])
+
+func build_temple(r: Callable) -> void:
+	shape_rect(0, -8, 14, 11, 0xa89e8c, 1)
+	AV.c.append([0, -8, 15])
+	path(-32, 0, -13, 0, 3.6, 0xbab2a2)
+	prop("arch", -12, 0, {"ang": PI / 2, "half": 2.8})
+	for sd in [-1, 1]:
+		col_c(-12, sd * 2.8, 0.45)
+	LABELS.append({"x": -12, "z": 0, "y": 5.2, "t": "少林寺", "c": Color("#fff2c8"), "cal": true})
+	house(0, -19, 15, 7, 0xe0cca6, 0x3a3434, 1, "大雄宝殿")
+	prop("incense", 0, -6)
+	col_c(0, -6, 1.2)
+	for i in 3:
+		light(-0.25 + i * 0.25, -6, 2.06, 0.5, 0xff7a2a, {"core": 1.0, "f": 7.0})
+	FIRES.append({"x": 0, "z": -6, "y": 2.0, "c": 0xff7a2a})
+	prop("bellp", 14, -4)
+	col_b(14, -6, 2, 2)
+	prop("pagoda", -15, -9.4)
+	col_b(-15, -11, 1.8, 1.8)
+	for q in [[-5, -1.5], [5, -1.5], [-5, -12], [5, -12]]:
+		prop("slantern", q[0], q[1])
+		light(q[0], q[1], 1.45, 1.2, 0xffc070, {"core": 1.5, "f": 4.0})
+		col_c(q[0], q[1], 0.45)
+	for i in 6:
+		var px := 8 + (i % 3) * 1.6
+		var pz := 3 + int(i / 3) * 1.6
+		prop("post", px, pz)
+		col_c(px, pz, 0.3)
+	round_trees(r, 16, 13, 26, [0xc8502a, 0xd86a3a, 0xe0a048, 0xb8402a], 0x5a3a2a)
+	pines(r, 56, 16, 48)
+	rocks(r, 16, 10, 44, 0x9a9a9a)
+	grass(r, 360, 3, 46, [0x7a8a5a, 0x8a9a62, 0x9a8a4c])
+
+func build_firefly(r: Callable) -> void:
+	path(32, 0, 6, -2, 3, 0x3e4a40); path(6, -2, -12, -9, 3, 0x3e4a40); path(6, -2, 14, 14, 2.6, 0x3e4a40)
+	AV.c.append_array([[-12, -14, 7], [-2, 9, 5], [14, 14, 5]])
+	house(-12, -14, 9, 6, 0x4e4660, 0x1e2230, 1, "峨眉派")
+	shape_ell(-2, 9, 3.8, 3.1, 0x0e1e26, 2)
+	col_c(-2, 9, 3.2)
+	for i in 9:
+		var a := rand(0, TAU)
+		var d := rand(0.5, 3)
+		shape_ell(-2 + cos(a) * d * 1.1, 9 + sin(a) * d * 0.85, rand(0.22, 0.34), rand(0.22, 0.34) * 0.8, [0x3a7a4a, 0x4a8a52][ri(0, 1)], 0)
+	for i in 4:
+		var fx := -2 + rand(-2.4, 2.4)
+		var fz := 9 + rand(-2, 2)
+		light(fx, fz, 0.14, 0.5, 0xffd8f0, {"core": 1.2, "a": 0.7})
+	for i in 9:
+		var a := float(i) / 9 * TAU
+		prop("rock", 14 + cos(a) * 4.2, 14 + sin(a) * 4.2, {"s": rand(0.45, 0.7), "c": 0x5a6a6a})
+	for q in [[0, -4], [8, -1], [-6, -10], [4, 6], [12, 9]]:
+		prop("lantern", q[0], q[1])
+		light(q[0] + 0.45, q[1], 2.4, 2.0, 0xffb860, {"core": 2.5, "f": 4.0})
+	scatter(r, 80, 4, 40, 0.5, func(x, z, _k):
+		var c = [0x7ae0ff, 0x9affc0, 0xd8ff7a][ri(0, 2)]
+		prop("mush", x, z, {"c": c, "s": rand(0.12, 0.28)})
+		light(x, z, 0.2, 0.6, c, {"a": 0.7, "core": 1.0, "f": 2.0}))
+	round_trees(r, 56, 13, 46, [0x1e4a4a, 0x245a52, 0x2a6a5a, 0x1a3e48], 0x3a3030)
+	bamboo(r, 18, 22, 46)
+	rocks(r, 12, 8, 40, 0x4a5656)
+	grass(r, 400, 3, 46, [0x2e5a40, 0x3a6a48, 0x24503a], 1.1)
+
+# ---- loading an area ----------------------------------------------------------------
+func unload() -> void:
+	if G.S.f.get("spar") == 1:
+		G.S.f.spar = 0
+	for c in ents.get_children():
+		c.queue_free()
+	for c in area_root.get_children():
+		c.queue_free()
+	P.orb = null
+	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; EN = []; PROJ = []; TELE = []; ORBS = []; FIRES = []
+	LIGHTS = []; LABELS = []; SHAPES = []; TALL = []; TUFTS = []; DELAY = []
+	AV = {"c": [], "seg": []}
+	fight = null
+	pending_dlg = null
+	fx_lo.clear_all()
+	fx_hi.clear_all()
+	player_ch = null
+	if G.U:
+		G.U.boss_bar(null)
+
+func load_area(id: String, from = null, peek := false) -> void:
+	G.S.f["v_" + id] = 1
+	if G.U:
+		G.U.upd_wbtn()
+	unload()
+	var A: Dictionary = D.AREAS[id]
+	AREA = A
+	AREA_ID = id
+	if not peek:
+		G.S.area = id
+	modul.color = MODUL.get(id, Color.WHITE)
+	var r := rng([11, 22, 33, 44, 55, 66, 77, 88][D.AREA_ORDER.find(id)])
+	call("build_" + id, r)
+	for ex in A.exits:
+		gate(ex)
+	_make_ground(A)
+	glow.set_area(id, A)
+	for d in A.get("npcs", []):
+		var key: String = id + ".npc." + d.id + ".cond"
+		if D.cond(key):
+			npc(d)
+	for t in A.get("trig", []):
+		var o: Dictionary = t.duplicate()
+		o.armed = true
+		TRIG.append(o)
+	var si := 0
+	for s in A.get("spawns", []):
+		var o: Dictionary = s.duplicate()
+		o.done = false
+		o.ck = D.spawn_key(id, si)
+		SPAWNS.append(o)
+		si += 1
+	rebuild_player()
+	var sx: float = A.start[0]
+	var sz: float = A.start[1]
+	if from != null:
+		for ex in A.exits:
+			if ex.to == from:
+				var d := hyp(ex.x, ex.z)
+				sx = ex.x - ex.x / d * 5
+				sz = ex.z - ex.z / d * 5
+	if from == "inn":
+		sx = -10.0
+		sz = -2.0
+	P.shield = 0.0
+	CINE = null
+	CAMF.on = 0
+	cam_w = 0.0
+	P.x = sx; P.z = sz
+	P.face = atan2(-sx, -sz)
+	P.kx = 0.0; P.kz = 0.0; P.roll = 0.0; P.dash = null; P.cast = null; P.atk = -1; P.dead = false
+	_sync_p()
+	cam_snap = true
+	A_music_reset()
+	if not peek:
+		if G.U:
+			G.U.banner(A.name, A.sub)
+		G.save()
+
+func A_music_reset() -> void:
+	pass
+
+func rebuild_player() -> void:
+	if player_ch and is_instance_valid(player_ch):
+		player_ch.queue_free()
+	player_ch = Node2D.new()
+	player_ch.set_script(Chara)
+	ents.add_child(player_ch)
+	player_ch.setup(G.player_look())
+	_sync_p()
+
+func _make_ground(A: Dictionary) -> void:
+	for c in area_root.get_children():
+		c.queue_free()
+	ground = ColorRect.new()
+	var half := 82.0 * U
+	ground.position = Vector2(-half, -half)
+	ground.size = Vector2(half * 2, half * 2)
+	var m := ShaderMaterial.new()
+	m.shader = GROUND
+	m.set_shader_parameter("c0", D.col(A.ground))
+	m.set_shader_parameter("c1", D.col(A.edge))
+	m.set_shader_parameter("ar", AR)
+	m.set_shader_parameter("origin", Vector2(-half, -half))
+	m.set_shader_parameter("size", Vector2(half * 2, half * 2))
+	var sa := PackedVector4Array()
+	var sb := PackedVector4Array()
+	var sc := PackedVector2Array()
+	for s in SHAPES.slice(0, 48):
+		sa.append(s[0])
+		var c: Color = s[1]
+		sb.append(Vector4(c.r, c.g, c.b, s[2]))
+		sc.append(s[3])
+	while sa.size() < 48:
+		sa.append(Vector4.ZERO); sb.append(Vector4.ZERO); sc.append(Vector2.ZERO)
+	m.set_shader_parameter("n", mini(48, SHAPES.size()))
+	m.set_shader_parameter("sa", sa)
+	m.set_shader_parameter("sb", sb)
+	m.set_shader_parameter("sc", sc)
+	ground.material = m
+	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	area_root.add_child(ground)
+	decor = Node2D.new()
+	area_root.add_child(decor)
+	decor.draw.connect(_draw_decor)
+	decor.queue_redraw()
+
+func _draw_decor() -> void:
+	for q in TUFTS:
+		var p := Vector2(q[0] * U, q[1] * U).floor()
+		var c: Color = q[3]
+		if q[2] < 0:
+			decor.draw_rect(Rect2(p, Vector2(2, 2)), c)
+			decor.draw_rect(Rect2(p + Vector2(0.5, 2), Vector2(1, 1)), Color(0.3, 0.5, 0.25))
+			continue
+		var h = 2.0 + q[2] * 3.0
+		decor.draw_line(p, p + Vector2(-2, -h * 0.7), c.darkened(0.15), 1)
+		decor.draw_line(p, p + Vector2(0, -h), c, 1)
+		decor.draw_line(p, p + Vector2(2, -h * 0.75), c.lightened(0.1), 1)
+
+# ---- fights -------------------------------------------------------------------------------
+func start_fight(o: Dictionary) -> void:
+	for id in o.get("hide", []):
+		remove_npc(id)
+	var list := []
+	var cx: float = o.get("x", P.x) if o.get("x") != null else P.x
+	var cz: float = o.get("z", P.z) if o.get("z") != null else P.z
+	var ks: Array = o.ks
+	for i in ks.size():
+		var k: String = ks[i]
+		var a := float(i) / ks.size() * TAU + 0.4
+		var d := 0.0 if (i == 0 and D.ED[k].get("boss")) else rand(3, 5)
+		list.append(spawn_enemy(k, cx + cos(a) * d, cz + sin(a) * d, {"spar": o.get("spar")}))
+	fight = {"list": list, "onClear": o.get("onClear"), "spar": o.get("spar"), "onFail": o.get("onFail")}
+	for e in list:
+		if e.d.get("boss"):
+			fight.boss = e
+			if G.U:
+				G.U.boss_bar(e)
+			if not o.get("spar"):
+				boss_intro(e)
+			break
+	shake(0.3)
+
+func boss_intro(b: Dictionary) -> void:
+	if G.U:
+		G.U.boss_card(b.d.n)
+	CINE = {"t": 0.0, "d": 1.9, "e": b}
+	b.cd = maxf(b.cd, 2.2)
+	for e in fight.list:
+		e.cd = maxf(e.cd, 1.6)
+	slowmo(1.5, 0.35)
+	sfx("warn")
+	shake(0.4)
+
+func kill_enemy_ext(e: Dictionary, quiet: bool) -> void:
+	kill_enemy(e, quiet)
+
+# ---- talking, gates, triggers ---------------------------------------------------------------
+func try_talk() -> void:
+	if talk_target and G.U and G.U.dl == null:
+		var n: Dictionary = talk_target
+		n.face = atan2(P.x - n.x, P.z - n.z)
+		n.ch.face = n.face
+		P.face = atan2(n.x - P.x, n.z - P.z)
+		_sync_p()
+		CAMF.on = 1
+		CAMF.x = (P.x + n.x) / 2
+		CAMF.z = (P.z + n.z) / 2
+		G.U.open_dlg(n.dlg)
+		sfx("ui")
+
+func npc_marked(n: Dictionary) -> bool:
+	return D.has_cond(AREA_ID + ".npc." + n.id + ".mark") and D.cond(AREA_ID + ".npc." + n.id + ".mark")
+
+func upd_world(dt: float) -> void:
+	near = 0
+	for e in EN:
+		if not e.dead and hyp(e.x - P.x, e.z - P.z) < 15:
+			near += 1
+	for s in SPAWNS:
+		if s.done or (s.ck != "" and not D.cond(s.ck)):
+			continue
+		if hyp(s.x - P.x, s.z - P.z) < 14:
+			s.done = true
+			var eli := randf() < D.ELITE_RATE
+			var ks: Array = s.ks
+			for i in ks.size():
+				var k: String = ks[i]
+				var a := float(i) / ks.size() * TAU
+				spawn_enemy(k, s.x + cos(a) * 2.5, s.z + sin(a) * 2.5, {"elite": eli and i == 0 and not D.ED[k].get("boss") and not D.ED[k].get("scorp")})
+			shake(0.15)
+	for t in TRIG:
+		var d := hyp(t.x - P.x, t.z - P.z)
+		if not t.armed:
+			if d > t.r + 2:
+				t.armed = true
+			continue
+		if d < t.r and fight == null and D.cond(AREA_ID + ".trig." + t.key):
+			t.armed = false
+			G.U.open_dlg(t.key)
+	talk_target = null
+	var bd := 2.8
+	for n in NPCS:
+		var d := hyp(n.x - P.x, n.z - P.z)
+		if d < bd:
+			bd = d
+			talk_target = n
+	gate_cd -= dt
+	for g in GATES:
+		if hyp(g.x - P.x, g.z - P.z) < 2.3 and not transit:
+			var key: String = AREA_ID + ".exit." + g.to
+			if D.has_cond(key) and not D.cond(key):
+				if gate_cd <= 0:
+					toast(D.exit_msg(AREA_ID, g.to), 3)
+					gate_cd = 3.0
+				var d := hyp(g.x, g.z)
+				P.x -= g.x / d * 0.5
+				P.z -= g.z / d * 0.5
+			else:
+				go_area(g.to)
+	for i in range(ORBS.size() - 1, -1, -1):
+		var o: Dictionary = ORBS[i]
+		o.t += dt
+		var d := hyp(P.x - o.x, P.z - o.z)
+		if d < 3.5:
+			o.x += (P.x - o.x) * dt * 6
+			o.z += (P.z - o.z) * dt * 6
+		if d < 1 or o.t > 20:
+			if d < 1:
+				G.S.hp = minf(G.S.mhp, G.S.hp + 18)
+				G.S.qi = minf(G.S.mqi, G.S.qi + 10)
+				num(P.x, 2, P.z, "+18", "h")
+				sfx("coin")
+				burst(P.x, 1, P.z, 10, 0x6aff9a, 3, {"life": 0.5, "gr": 2})
+			ORBS.remove_at(i)
+	for fi in FIRES:
+		if randf() < dt * 10:
+			burst(fi.x, fi.y + 0.4, fi.z, 1, fi.c, 1, {"life": 0.6, "gr": 3, "sx": 0.2})
+	for c in fx_lo.items:
+		if c.get("follow"):
+			c.x = P.x
+			c.z = P.z
+			c.rot = c.get("rot", 0.0) - (0.05 + (1.0 - c.l / c.m) * 0.12)
+
+func go_area(to: String) -> void:
+	transit = true
+	IN.jx = 0.0
+	IN.jy = 0.0
+	if G.U:
+		G.U.fade(1.0)
+	get_tree().create_timer(0.38).timeout.connect(func():
+		var from: String = G.S.area
+		G.S.from = from
+		load_area(to, from)
+		if G.U:
+			G.U.fade(0.0)
+		transit = false)
+
+# ---- camera -----------------------------------------------------------------------------------
+func upd_cam(rdt: float) -> void:
+	var tgt := Vector2(P.x * U, (P.z - (0.6 if portrait else 0.3)) * U)
+	cam_punch = maxf(0, cam_punch - rdt * 3.2)
+	if cam_snap:
+		cam.position = tgt
+		cam_snap = false
+	else:
+		cam.position = cam.position.lerp(tgt, 1.0 - exp(-rdt * (6 + cam_punch * 14)))
+	trauma = maxf(0, trauma - rdt * 1.6)
+	var s := trauma * trauma * 0.7 * U
+	var fx = null
+	var fz = null
+	var wt := 0.0
+	if CINE != null:
+		CINE.t += rdt
+		var e: Dictionary = CINE.e
+		fx = e.x
+		fz = e.z
+		wt = 1.0 if CINE.t < CINE.d - 0.4 else maxf(0, (CINE.d - CINE.t) / 0.4)
+		if CINE.t >= CINE.d or e.dead:
+			CINE = null
+			if G.U:
+				G.U.boss_card_off()
+	elif CAMF.on and G.U and G.U.state == "play":
+		fx = CAMF.x
+		fz = CAMF.z
+		wt = 1.0
+	cam_w += (wt - cam_w) * (1.0 - exp(-rdt * 4))
+	if fx != null:
+		cam_wx = fx
+		cam_wz = fz
+	var zoom := 1.0 + cam_punch * 0.06
+	var off := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * s
+	if cam_w > 0.002:
+		var k := cam_w * cam_w * (3 - 2 * cam_w)
+		off += (Vector2(cam_wx * U, cam_wz * U) - cam.position) * k
+		zoom *= 1.0 + 0.35 * k
+	cam.offset = off
+	cam.zoom = Vector2(zoom, zoom)
+
+## where a world point shows on the interface layer
+func to_screen(x: float, y: float, z: float) -> Vector2:
+	var wp := Vector2(x * U, (z - y * 0.75) * U)
+	var c := cam.get_screen_center_position()
+	var sz := box.size
+	return (wp - c) * cam.zoom.x * box.stretch_shrink + sz * 0.5 + box.position
+
+# ---- input -----------------------------------------------------------------------------------
+const KEYMAP := {KEY_H: "salve", KEY_J: "atk", KEY_K: "dodge", KEY_SPACE: "dodge", KEY_U: 0, KEY_I: 1, KEY_O: 2, KEY_L: 3, KEY_E: "talk", KEY_Q: "wep"}
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventKey:
+		var k: int = ev.keycode
+		if ev.pressed and not ev.echo:
+			if G.U and G.U.key(k):
+				get_viewport().set_input_as_handled()
+				return
+		IN.keys[k] = ev.pressed
+		if not G.U or G.U.state != "play" or G.U.dl != null:
+			return
+		if ev.pressed and not ev.echo:
+			var a = KEYMAP.get(k)
+			if a == null:
+				return
+			if a is int:
+				IN.skP = a
+			elif a == "atk":
+				IN.atkP = true
+				IN.atkHeld = true
+			elif a == "dodge":
+				IN.dodgeP = true
+			elif a == "salve":
+				use_salve()
+			elif a == "talk":
+				try_talk()
+			elif a == "wep":
+				G.U.cycle_wep()
+		elif not ev.pressed and KEYMAP.get(k) == "atk":
+			IN.atkHeld = false
+
+# ---- game flow -----------------------------------------------------------------------------
+func new_game() -> void:
+	var snd: bool = G.S.snd
+	var mus: bool = G.S.mus
+	var vib: bool = G.S.vib
+	G.S = G.fresh()
+	G.S.snd = snd
+	G.S.mus = mus
+	G.S.vib = vib
+	P.cd = {}
+	if G.U:
+		G.U.build_skills()
+	load_area("town")
+	G.later(0.7, func(): G.U.open_dlg("intro"))
+
+func start_game(cont: bool) -> void:
+	sfx("ui")
+	if cont:
+		G.U.build_skills()
+		load_area("town" if (G.S.area == "valley" and not G.S.f.get("vboss")) else G.S.area)
+	else:
+		new_game()
+
+func retry() -> void:
+	G.heal_full()
+	G.S.silver = int(floor(G.S.silver * 0.9))
+	var fr = G.S.get("from")
+	load_area(G.S.area, fr if fr != null and fr != G.S.area else null)
+	toast("调匀气息，再来一次。", 2.4)
+
+func revive() -> void:
+	G.heal_full()
+	G.S.silver = int(floor(G.S.silver * 0.8))
+	load_area("town", "inn")
+	toast("钱掌柜：客官命大，好好歇着吧。", 3)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if G.U and G.U.state != "title" and not P.get("dead", false):
+			G.save()
+
+# ---- the main loop ----------------------------------------------------------------------------
+func _process(delta: float) -> void:
+	var rdt := minf(0.05, delta)
+	now += rdt
+	var ts := 1.0
+	if slowT > 0:
+		slowT -= rdt
+		ts = lerpf(1.0, slowS, slowT / 0.3) if slowT < 0.3 else slowS
+	var dt := rdt * ts
+	if stopT > 0:
+		stopT -= rdt
+		dt = 0.0
+	salve_cd -= rdt
+	var st: String = G.U.state if G.U else "title"
+	var run: bool = st == "play" and G.U.dl == null and not transit
+	if st == "title":
+		_title_cam(rdt)
+		upd_world_idle(rdt)
+		fx_lo.step(rdt)
+		fx_hi.step(rdt)
+	else:
+		if run and dt > 0:
+			upd_player(dt)
+			FXK = 0.0
+			upd_poison(dt)
+			upd_orbs(dt)
+			for i in range(EN.size() - 1, -1, -1):
+				if i >= EN.size():
+					continue
+				var e: Dictionary = EN[i]
+				if upd_enemy(e, dt):
+					e.ch.queue_free()
+					EN.remove_at(i)
+			separate()
+			upd_proj(dt)
+			upd_delay(dt)
+			upd_world(dt)
+		elif not run and player_ch and not P.dead:
+			player_ch.mv = 0.0
+			player_ch.act = null
+		if dt > 0:
+			fx_lo.step(dt)
+			fx_hi.step(dt)
+			upd_ghosts(dt)
+		impact_v = maxf(0, impact_v - rdt * 5)
+		if P.dead and P.dt > 1.3 and st == "play":
+			G.U.show_ov("dead")
+		if pending_dlg != null and G.U.dl == null and st == "play":
+			pending_dlg.t -= rdt
+			if pending_dlg.t <= 0:
+				var k = pending_dlg.k
+				pending_dlg = null
+				if k:
+					G.U.open_dlg(k)
+		upd_cam(rdt)
+	_occlusion()
+	if G.save_t > 0:
+		G.save_t -= rdt
+		if G.save_t <= 0:
+			G.save()
+	var boss_on = fight != null and fight.get("boss") != null and not fight.get("spar")
+	A.update(rdt, AREA, near > 0 or fight != null, boss_on)
+
+func upd_world_idle(_dt: float) -> void:
+	pass
+
+func _title_cam(rdt: float) -> void:
+	var a := now * 0.08
+	cam.position = Vector2(sin(a) * 10 * U, cos(a) * 6 * U)
+	cam.offset = Vector2.ZERO
+	cam.zoom = Vector2.ONE
+
+## trees and roofs between the camera and the hero turn see-through
+func _occlusion() -> void:
+	if not player_ch:
+		return
+	var pp := player_ch.position + Vector2(0, -12)
+	for n in TALL:
+		if not is_instance_valid(n):
+			continue
+		var behind: bool = n.position.y > player_ch.position.y and n.position.y - n.tall - 10 < pp.y and absf(n.position.x - pp.x) < 30 + n.p.get("w", 0.0) * U * 0.5
+		var target := 0.45 if behind else 1.0
+		n.modulate.a = lerpf(n.modulate.a, target, 0.2)

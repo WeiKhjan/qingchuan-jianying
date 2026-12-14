@@ -1,0 +1,2076 @@
+extends Node
+## Combat, translated from the web version: the hero's combos and all 25
+## martial arts, hits, poise and stagger, poison, loot, levelling, enemy AI,
+## telegraphs and projectiles. The numbers are the original ones. main.gd
+## extends this with areas, input, the camera and the main loop.
+
+const Chara := preload("res://scripts/chara.gd")
+const AR := 34.0
+const U := 16.0
+
+var P := {}
+var EN: Array = []
+var PROJ: Array = []
+var TELE: Array = []
+var ORBS: Array = []
+var CLOUDS: Array = []
+var DELAY: Array = []
+var COL: Array = []
+var NPCS: Array = []
+var GATES: Array = []
+var TRIG: Array = []
+var SPAWNS: Array = []
+var GHOSTS: Array = []
+var fight = null
+var pending_dlg = null
+var near := 0
+var now := 0.0
+var FXK := 0.0
+var IN := {"jx": 0.0, "jy": 0.0, "keys": {}, "dodgeP": false, "skP": -1, "atkP": false, "atkHeld": false}
+var talk_target = null
+var salve_cd := 0.0
+var eid := 0
+var _shock_in := false
+
+# juice
+var stopT := 0.0
+var slowT := 0.0
+var slowS := 1.0
+var trauma := 0.0
+var cam_punch := 0.0
+var impact_v := 0.0
+
+# nodes, set up by main.gd
+var ents: Node2D        # y-sorted layer: characters and props
+var fx_lo: Node         # ground effects
+var fx_hi: Node         # glowing effects
+var player_ch: Node2D = null
+
+func reset_player() -> void:
+	P = {"x": 0.0, "z": 6.0, "face": PI, "kx": 0.0, "kz": 0.0, "atk": -1, "at": 0.0, "ahit": 0, "aq": false, "lastI": -1, "lastT": 0.0,
+		"roll": 0.0, "rdx": 0.0, "rdz": 1.0, "rcd": 0.0, "inv": 0.0, "perf": false, "dash": null, "cast": null, "cd": {}, "combo": 0, "ct": 0.0,
+		"dead": false, "dt": 0.0, "stepT": 0.0, "shield": 0.0, "bellT": 0.0, "buf": null, "regen": null, "regT": 0.0, "orb": null, "fin": null,
+		"bufA": 0.0, "mvN": 0, "gw": 0.0, "ghT": 0.0}
+
+# ---- small helpers -----------------------------------------------------------------
+static func hyp(a: float, b: float) -> float:
+	return sqrt(a * a + b * b)
+
+static func ang_d(a: float, b: float) -> float:
+	var d := fmod(b - a + PI, TAU)
+	if d < 0:
+		d += TAU
+	return d - PI
+
+static func turn(a: float, b: float, k: float) -> float:
+	var d := ang_d(a, b)
+	return a + clampf(d, -k, k)
+
+func rand(a: float, b: float) -> float:
+	return a + randf() * (b - a)
+
+func ri(a: int, b: int) -> int:
+	return randi_range(a, b)
+
+func sc_of(e: Dictionary) -> float:
+	return float(e.d.get("scale", 1.0))
+
+func hitstop(t: float) -> void:
+	stopT = maxf(stopT, t)
+
+func shake(v: float) -> void:
+	trauma = minf(1.0, trauma + v)
+
+func slowmo(t: float, s: float) -> void:
+	slowT = t
+	slowS = s
+
+func punch(v: float) -> void:
+	cam_punch = maxf(cam_punch, v)
+
+func impact(v: float, _ink := 0.0) -> void:
+	impact_v = maxf(impact_v, v)
+
+func flash(v: float) -> void:
+	if G.U:
+		G.U.flash(v)
+
+func buzz(ms: int) -> void:
+	if G.S.get("vib", true) != false:
+		Input.vibrate_handheld(ms)
+
+func num(x: float, y: float, z: float, t, cls := "") -> void:
+	if G.U:
+		G.U.num(x, y, z, str(t), cls)
+
+func toast(t: String, d := 2.4) -> void:
+	G.toast(t, d)
+
+func sfx(n: String) -> void:
+	A.sfx(n)
+
+func later(t: float, f: Callable) -> void:
+	DELAY.append({"t": t, "f": f})
+
+# ---- effects ---------------------------------------------------------------------
+func burst(x: float, y: float, z: float, n: int, col, spd: float, o := {}) -> void:
+	fx_hi.burst(x, y, z, n, D.col(col), spd, o, FXK)
+
+func sparks(x: float, y: float, z: float, n: int, col, spd: float, nx: float, nz: float) -> void:
+	fx_hi.sparks(x, y, z, n, D.col(col), spd, nx, nz)
+
+func slash(x: float, z: float, face: float, r0: float, r1: float, ang: float, col, y := 1.0, dur := 0.16, sweep := 0.0, _tilt := 0.0) -> void:
+	var o := {"k": "slash", "x": x, "z": z, "y": y, "face": face, "r0": r0, "r1": r1, "ang": minf(ang, TAU), "col": D.col(col), "sweep": sweep, "l": dur * (1.0 + FXK * 0.3), "ga": 0.0}
+	if FXK > 0.1:
+		o.r2 = r1 * (1.0 + 0.14 * FXK)
+		o.ga = 0.25 + 0.35 * FXK
+		o.gc = D.col(D.FXGOLD) if FXK >= 0.99 else Color(1, 1, 1)
+	fx_hi.add(o)
+
+func shock(x: float, z: float, r: float, col, dur := 0.35, y := 0.15) -> void:
+	if FXK > 0.3 and not _shock_in:
+		_shock_in = true
+		var k := FXK
+		FXK = 0.0
+		shock(x, z, r * (1.15 + k * 0.3), D.FXGOLD if k >= 0.99 else col, dur * 1.35, y + 0.02)
+		FXK = k
+		_shock_in = false
+	shock_base(x, z, r, col, dur, y)
+
+func shock_base(x: float, z: float, r: float, col, dur := 0.35, y := 0.15) -> void:
+	fx_hi.add({"k": "shock", "x": x, "z": z, "y": y, "r": r, "col": D.col(col), "l": dur})
+
+func crack(x: float, z: float, r: float) -> void:
+	var lines := []
+	var n := 9
+	for i in n:
+		var a := float(i) / n * TAU + randf() * 0.4
+		var rr := 0.12
+		var ln := PackedVector2Array([Vector2(cos(a), sin(a) * 0.9) * rr * U])
+		while rr < r * 0.9:
+			rr += (0.15 + randf() * 0.25) * r * 0.5
+			a += (randf() - 0.5) * 0.5
+			ln.append(Vector2(cos(a), sin(a)) * rr * U)
+		lines.append(ln)
+	fx_lo.add({"k": "crack", "x": x, "z": z, "lines": lines, "l": 1.8})
+
+func ghost(col = 0x9fe8ff) -> void:
+	if not player_ch:
+		return
+	var g: Node2D = null
+	for q in GHOSTS:
+		if q.get_meta("l", 0.0) <= 0:
+			g = q
+			break
+	if g == null:
+		if GHOSTS.size() >= 6:
+			g = GHOSTS[0]
+		else:
+			g = Node2D.new()
+			g.set_script(Chara)
+			var m := CanvasItemMaterial.new()
+			m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+			g.material = m
+			g.still = true
+			fx_hi.get_parent().add_child(g)
+			GHOSTS.append(g)
+	g.setup(player_ch.o)
+	g.face = player_ch.face
+	g.act = player_ch.act
+	g.roll = player_ch.roll
+	g.ph = player_ch.ph
+	g.position = player_ch.position
+	g.self_modulate = D.col(col)
+	g.set_meta("l", 0.32)
+	g.visible = true
+	g.queue_redraw()
+
+func upd_ghosts(dt: float) -> void:
+	for g in GHOSTS:
+		var l: float = g.get_meta("l", 0.0)
+		if l <= 0:
+			continue
+		l -= dt
+		g.set_meta("l", l)
+		g.alpha = maxf(0, l / 0.32) * 0.45
+		g.visible = l > 0
+		g.queue_redraw()
+
+# ---- the hero -------------------------------------------------------------------
+func cur_combo() -> Array:
+	return D.COMBOS.get(G.wc_cur(), D.COMBOS.sword)
+
+func move_vec() -> Array:
+	var x: float = IN.jx
+	var z: float = IN.jy
+	var k: Dictionary = IN.keys
+	if k.get(KEY_A) or k.get(KEY_LEFT): x -= 1
+	if k.get(KEY_D) or k.get(KEY_RIGHT): x += 1
+	if k.get(KEY_W) or k.get(KEY_UP): z -= 1
+	if k.get(KEY_S) or k.get(KEY_DOWN): z += 1
+	var l := hyp(x, z)
+	if l > 1:
+		x /= l
+		z /= l
+	return [x, z, minf(1.0, l)]
+
+func nearest_enemy(r: float):
+	var b = null
+	var bd := r
+	for e in EN:
+		if e.dead:
+			continue
+		var d: float = hyp(e.x - P.x, e.z - P.z) - e.rad
+		if d < bd:
+			bd = d
+			b = e
+	return b
+
+func auto_face() -> void:
+	var e = nearest_enemy(5.5)
+	if e:
+		P.face = atan2(e.x - P.x, e.z - P.z)
+		return
+	var m := move_vec()
+	if m[2] > 0.2:
+		P.face = atan2(m[0], m[1])
+
+func busy() -> bool:
+	return P.roll > 0 or P.dash != null or P.cast != null or P.dead
+
+func start_atk(i: int) -> void:
+	P.atk = i
+	P.at = 0.0
+	P.ahit = 0
+	P.aq = false
+	auto_face()
+
+func press_atk() -> void:
+	if busy():
+		if P.cast != null or P.dash != null:
+			P.bufA = 0.2
+		return
+	if P.atk >= 0:
+		P.aq = true
+		return
+	var CB := cur_combo()
+	if P.lastI >= 0 and P.lastI < CB.size() - 1 and now - P.lastT < 0.32:
+		start_atk(P.lastI + 1)
+	else:
+		start_atk(0)
+
+func do_melee(C: Dictionary) -> int:
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	var half: float = C.ang * PI / 360.0
+	var hit := 0
+	for e in EN.duplicate():
+		if e.dead:
+			continue
+		var dx: float = e.x - P.x
+		var dz: float = e.z - P.z
+		var d := hyp(dx, dz)
+		if d > C.r + e.rad:
+			continue
+		if d > 0.6:
+			var c := (dx * fx + dz * fz) / d
+			if c < cos(half):
+				continue
+		var wc := G.wc_cur()
+		hit_e(e, G.ATK() * C.dm * G.sk_mul(wc), C.kb * G.KBM(), dx / d if d > 0.01 else fx, dz / d if d > 0.01 else fz, C.get("hv", 0), {"sk": wc, "pb": D.WC[wc].get("pb", 1.0), "col": D.WC[wc].col if C.has("fx") else null})
+		hit += 1
+	return hit
+
+## a flying slash or other projectile
+func proj(o: Dictionary) -> void:
+	if not o.has("hit"):
+		o.hit = {}
+	o.colc = D.col(o.get("col", 0xffffff))
+	if not o.has("vis"):
+		o.vis = {"t": "sector", "r0": 0.9, "r1": 1.35, "ang": 1.0}
+	PROJ.append(o)
+
+func sword_wave() -> void:
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	proj({"x": P.x + fx * 1.5, "z": P.z + fz * 1.5, "dx": fx, "dz": fz, "sp": 22.0, "l": 0.45, "r": 1.1, "own": "p", "dmg": G.ATK() * 1.0 * G.sk_mul("sword"), "col": 0xfff6d8, "sk": "sword", "vis": {"t": "sector", "r0": 0.9, "r1": 1.35, "ang": 1.0}})
+
+func strike_fx2(C: Dictionary, Mv: Dictionary, hi: int) -> void:
+	var wc := G.wc_cur()
+	var col = D.WC[wc].col
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	var L := G.slv(wc)
+	var tilt: float = C.get("tilt", Mv.get("tilt", 0.0))
+	match C.fx:
+		"slash":
+			slash(P.x, P.z, P.face, 1.0, C.r + 0.15, C.ang * PI / 180.0 * 0.9, col, 1.05, 0.24 if wc == "glaive" else 0.17, C.get("sw", -1 if tilt else 1), tilt)
+			if wc == "glaive":
+				burst(P.x + fx * 2, 0.2, P.z + fz * 2, 10, 0xc8b898, 5, {"life": 0.5, "gr": -2, "flat": true})
+				shake(0.25)
+		"thrust":
+			var L2: float = C.r + 0.3
+			slash(P.x, P.z, P.face, 0.6, L2, 0.22, col, 1.15, 0.13, 0)
+			var tx = P.x + fx * (L2 - 0.4)
+			var tz = P.z + fz * (L2 - 0.4)
+			var big: bool = C.get("big", 0) == 1
+			sparks(tx, 1.1, tz, 20 if big else 8, col, 14 if big else 10, fx, fz)
+			burst(tx, 1.1, tz, 18 if big else 6, 0xffffff, 8 if big else 5, {"life": 0.25, "dx": fx * 10, "dz": fz * 10, "gr": 0})
+			if big:
+				shock(tx, tz, 2.4, col, 0.3)
+				crack(P.x + fx * 1.5, P.z + fz * 1.5, 1.8)
+				shake(0.5); punch(0.6); impact(0.45); sfx("boom"); buzz(25)
+		"spin":
+			slash(P.x, P.z, P.face + hi * 2.2, 1.0, C.r + 0.1, 3.6, col, 0.95 + hi * 0.2, 0.2, 1.4)
+			burst(P.x, 0.2, P.z, 10, 0xd8c8a8, 4, {"life": 0.45, "gr": 1, "flat": true})
+		"whirl":
+			slash(P.x, P.z, P.face + hi * 1.3, 0.8, C.r, 2.2, col, 1.6 - hi * 0.1, 0.14, 1)
+			burst(P.x, 0.3, P.z, 6, 0xd8c8a8, 4, {"life": 0.4, "gr": 1, "flat": true})
+		"cross":
+			slash(P.x, P.z, P.face, 0.9, C.r + 0.1, 1.6, col, 1.25, 0.17, 1)
+			slash(P.x, P.z, P.face, 0.9, C.r + 0.1, 1.6, col, 1.25, 0.17, -1)
+			sparks(P.x + fx * 1.6, 1.2, P.z + fz * 1.6, 12, col, 11, fx, fz)
+		"slam":
+			var R := 2.3 if wc == "glaive" else (0.4 if wc == "staff" else 1.9)
+			var ix = P.x + fx * R
+			var iz = P.z + fz * R
+			var big2 := wc == "glaive"
+			slash(P.x, P.z, P.face, 0.5, C.r, 0.9, col, 1.0, 0.2, 0)
+			shock(ix, iz, 5.4 if big2 else (4.6 if wc == "staff" else 4.0), col, 0.45)
+			shock(ix, iz, 2.8 if big2 else 2.2, 0xffffff, 0.25)
+			crack(ix, iz, 3.4 if big2 else 2.4)
+			sparks(ix, 0.2, iz, 30 if big2 else 20, col, 13, fx, fz)
+			burst(ix, 0.25, iz, 40 if big2 else 24, 0xb8a890, 6, {"life": 0.7, "gr": -3, "flat": true, "sx": 0.6})
+			shake(0.8 if big2 else 0.55); punch(1.0 if big2 else 0.8); impact(0.7 if big2 else 0.55); flash(0.12); sfx("boom"); buzz(45 if big2 else 30)
+	if C.get("fin", 0) and L >= 5:
+		finisher(wc)
+
+func finisher(wc: String) -> void:
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	var m := G.sk_mul(wc)
+	var col = D.WC[wc].col
+	var wave := func(r0: float, r1: float, ang: float, sp: float, l: float, r: float, dm: float, da := 0.0):
+		var fa: float = P.face + da
+		var dx := sin(fa)
+		var dz := cos(fa)
+		proj({"x": P.x + dx * 1.5, "z": P.z + dz * 1.5, "dx": dx, "dz": dz, "sp": sp, "l": l, "r": r, "own": "p", "dmg": G.ATK() * dm * m, "col": col, "sk": wc, "vis": {"t": "sector", "r0": r0, "r1": r1, "ang": ang}})
+	match wc:
+		"sword":
+			sword_wave()
+		"blade":
+			P.fin = {"t": 0.0, "k": "spin", "d": 0}
+		"glaive":
+			for i in range(1, 6):
+				later(i * 0.07, func():
+					var x: float = P.x + fx * (1.8 + i * 1.3)
+					var z: float = P.z + fz * (1.8 + i * 1.3)
+					shock(x, z, 1.8, col, 0.3); crack(x, z, 1.4); burst(x, 0.3, z, 10, 0xb8a890, 6, {"life": 0.5, "gr": -6, "up": 4})
+					for e in EN.duplicate():
+						if e.dead: continue
+						if hyp(e.x - x, e.z - z) < 1.6 + e.rad:
+							hit_e(e, G.ATK() * 0.8 * m, 6, fx, fz, false, {"col": col, "hs": 0.03, "sk": wc, "pb": 1.6})
+					shake(0.2))
+		"spear":
+			wave.call(0.3, 0.7, 0.5, 28.0, 0.5, 0.9, 1.3)
+		"staff":
+			shock(P.x, P.z, 6.5, col, 0.45)
+			for e in EN.duplicate():
+				if e.dead: continue
+				var dx: float = e.x - P.x
+				var dz: float = e.z - P.z
+				var d := hyp(dx, dz)
+				if d < 6 + e.rad:
+					hit_e(e, G.ATK() * 0.9 * m, 16, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.04, "sk": wc})
+		"twin":
+			for da in [-0.35, 0.0, 0.35]:
+				wave.call(0.5, 0.9, 0.7, 20.0, 0.55, 0.8, 0.7, da)
+
+func strike_fx(C: Dictionary, Mv: Dictionary, hi: int) -> void:
+	if C.has("fx"):
+		strike_fx2(C, Mv, hi)
+		return
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	match C.mv:
+		"c0":
+			slash(P.x, P.z, P.face, 1.0, 2.95, 2.7, 0xfff2d0, 1.05, 0.17, 1)
+		"c1":
+			slash(P.x, P.z, P.face, 1.0, 2.95, 2.5, 0xfff2d0, 1.25, 0.17, -1)
+		"c2":
+			slash(P.x, P.z, P.face + hi * 2.2, 1.0, 3.1, 3.6, 0xfff2d0, 0.95 + hi * 0.2, 0.2, 1.4)
+			burst(P.x, 0.2, P.z, 10, 0xd8c8a8, 4, {"life": 0.45, "gr": 1, "flat": true})
+		_:
+			var ix = P.x + fx * 1.9
+			var iz = P.z + fz * 1.9
+			slash(P.x, P.z, P.face, 0.5, 3.6, 0.9, 0xffe6a8, 1.0, 0.2, 0)
+			shock(ix, iz, 4.2, 0xffe2a0, 0.4); shock(ix, iz, 2.2, 0xffffff, 0.25); crack(ix, iz, 2.4)
+			sparks(ix, 0.2, iz, 22, 0xffd890, 13, fx, fz)
+			burst(ix, 0.25, iz, 26, 0xb8a890, 6, {"life": 0.7, "gr": -3, "flat": true, "sx": 0.6})
+			shake(0.55); punch(0.8); impact(0.55); flash(0.12); sfx("boom"); buzz(30)
+			if G.slv("sword") >= 5:
+				sword_wave()
+
+func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o := {}) -> int:
+	if e.dead:
+		return 0
+	heavy = G.truthy(heavy)
+	var crit := randf() < G.CRIT()
+	if crit:
+		dmg *= 1.8
+	var di := maxi(1, int(round(dmg * rand(0.9, 1.1))))
+	var sc := sc_of(e)
+	e.hp -= di
+	e.flash = 0.11
+	num(e.x, 1.9 * sc, e.z, di, "c" if crit else "")
+	if e.d.get("armor", 0):
+		e.poise += di * (1.6 if heavy else 1.0) * float(o.get("pb", 1.0) if o.get("pb") != null else 1.0)
+		if e.poise >= e.d.poise:
+			e.poise = 0.0
+			e.stun = 1.1
+			e.st = "chase"
+			e.a = null
+			e.dash = null
+			clear_tele(e)
+			num(e.x, 2.6 * sc, e.z, "破防", "t")
+			kb *= 1.4
+			sfx("parry")
+		else:
+			kb *= 0.12
+			sfx("clang")
+	else:
+		e.stun = 0.55 if heavy else 0.32
+		if e.st == "wind":
+			e.st = "chase"
+			e.a = null
+			clear_tele(e)
+			e.cd = maxf(e.cd, 0.35)
+		e.dash = null
+	e.kx += nx * kb
+	e.kz += nz * kb
+	e.flz = -1 if randf() < 0.5 else 1
+	var oc = o.get("col")
+	sparks(e.x, 1.15 * sc, e.z, 18 if heavy else 9, 0xffd27a if crit else (oc if oc != null else 0xfff0c8), 15 if heavy else 10, nx, nz)
+	if heavy:
+		punch(0.45); impact(0.3)
+	if crit:
+		impact(0.22); punch(0.25)
+	var hs: float = o.get("hs", 0.09 if heavy else 0.055)
+	hitstop(hs)
+	shake(0.42 if heavy else 0.2)
+	if heavy:
+		buzz(18)
+	burst(e.x, 1.1 * sc, e.z, 18 if heavy else 10, oc if oc != null else (0xffe070 if crit else 0xfff2c0), 9 if heavy else 6, {"life": 0.32, "dx": nx * 4, "dz": nz * 4, "gr": -14})
+	burst(e.x, 1.1, e.z, 4, 0xff5040, 3, {"life": 0.4, "gr": -10})
+	P.combo += 1
+	P.ct = 2.2
+	G.S.qi = mini(G.S.mqi, G.S.qi + 3)
+	A.hit(heavy or crit)
+	e.hpshow = true
+	if e.hp <= 0:
+		kill_enemy(e)
+	return di
+
+func kill_enemy(e: Dictionary, quiet := false) -> void:
+	if e.dead:
+		return
+	e.dead = true
+	e.dt = 0.0
+	e.a = null
+	e.dash = null
+	clear_tele(e)
+	if quiet:
+		burst(e.x, 1, e.z, 12, 0xb48cff, 4, {"life": 0.5, "gr": 2})
+		check_fight()
+		return
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	if not e.spar:
+		G.S.xp += int(e.d.xp)
+		var s := 40 if boss else ri(1, 4)
+		G.S.silver += s
+		num(e.x, 1.4, e.z, "+" + str(s) + "两", "g")
+		burst(e.x, 1, e.z, 6, 0xffd040, 5, {"life": 0.6, "gr": -12, "up": 4})
+	if not boss and not e.spar and randf() < 0.24:
+		spawn_orb(e.x, e.z)
+	if D.DROPS.has(e.k) and not e.spar and randf() < 0.25:
+		var pool: Array = D.DROPS[e.k].filter(func(id): return not G.S.inv.has(id))
+		if pool.size():
+			G.give_item(pool[ri(0, pool.size() - 1)])
+			num(e.x, 2.6, e.z, "掉落装备", "t")
+	if not e.spar:
+		loot_books(e)
+	hitstop(0.2 if boss else 0.1)
+	shake(0.9 if boss else 0.45)
+	sfx("kill")
+	burst(e.x, 1, e.z, 60 if boss else 22, 0xffffff, 12 if boss else 8, {"life": 0.6, "gr": -6})
+	if boss:
+		slowmo(1.6, 0.22); flash(0.5); impact(1, 0.85); punch(1); sfx("boom"); shock(e.x, e.z, 9, 0xffffff, 0.6)
+	else:
+		punch(0.3)
+	check_level()
+	check_fight()
+	G.save_soon()
+
+# ---- poison --------------------------------------------------------------------------
+func poison_e(e: Dictionary, dps: float, t: float, bod := false) -> void:
+	if e.dead:
+		return
+	var o = e.get("psn")
+	if o and o.dps > dps and o.t > t * 0.5:
+		o.t = maxf(o.t, t)
+		return
+	e.psn = {"dps": dps, "t": t, "tk": 0.5, "bd": bod or (o != null and o.bd)}
+
+func add_cloud(x: float, z: float, r: float, t: float, dps: float) -> void:
+	var c := {"k": "cloud", "x": x, "z": z, "r": r, "t": t, "m0": t, "dps": dps, "tk": 0.0, "pk": 0.0, "l": t}
+	CLOUDS.append(c)
+	fx_lo.add(c)
+	shock_base(x, z, r, 0x9aff5a, 0.5)
+
+func upd_poison(dt: float) -> void:
+	for i in range(CLOUDS.size() - 1, -1, -1):
+		var c: Dictionary = CLOUDS[i]
+		c.t -= dt
+		c.pk -= dt
+		if c.pk <= 0:
+			c.pk = 0.09
+			var a := rand(0, TAU)
+			var rr: float = sqrt(randf()) * c.r
+			burst(c.x + cos(a) * rr, 0.3, c.z + sin(a) * rr, 2, 0x8aff4a, 1.2, {"life": 1.1, "gr": 1.2, "up": 0.8})
+		c.tk -= dt
+		if c.tk <= 0:
+			c.tk = 0.5
+			for e in EN:
+				if e.dead or (e.spar and fight == null):
+					continue
+				if hyp(e.x - c.x, e.z - c.z) < c.r + e.rad:
+					poison_e(e, c.dps, 2.5)
+		if c.t <= 0:
+			CLOUDS.remove_at(i)
+	for e in EN.duplicate():
+		var o = e.get("psn")
+		if o == null or e.dead:
+			continue
+		o.t -= dt
+		o.tk -= dt
+		if o.tk <= 0:
+			o.tk = 0.5
+			var d := maxi(1, int(round(o.dps * 0.5)))
+			e.hp -= d
+			e.flash = 0.06
+			num(e.x, 1.7 * sc_of(e), e.z, d, "v")
+			burst(e.x, 1.2 * sc_of(e), e.z, 4, 0x8aff4a, 1.5, {"life": 0.6, "gr": 1, "up": 1})
+			e.hpshow = true
+			if e.hp <= 0:
+				var x: float = e.x
+				var z: float = e.z
+				var bd: bool = o.bd
+				kill_enemy(e)
+				if bd:
+					add_cloud(x, z, 2.4, 3, o.dps)
+		if o.t <= 0:
+			e.psn = null
+
+# ---- 流云剑阵 ---------------------------------------------------------------------------
+func start_orbs(L: int) -> void:
+	end_orbs(true)
+	P.orb = {"t": 7.0 if L >= 10 else 5.0, "L": L, "a": 0.0, "n": 8 if L >= 5 else 6, "hit": {}, "pk": 0.0}
+
+func end_orbs(quiet := false) -> void:
+	var O = P.orb
+	if O == null:
+		return
+	P.orb = null
+	if not quiet and O.L >= 10:
+		for i in O.n:
+			var a: float = O.a + float(i) / O.n * TAU
+			var fx := cos(a)
+			var fz := sin(a)
+			proj({"x": P.x + fx * 1.9, "z": P.z + fz * 1.9, "dx": fx, "dz": fz, "sp": 22.0, "l": 0.55, "r": 0.9, "own": "p", "dmg": G.ATK() * 1.3 * G.sk_mul("liuyun"), "col": 0xbff6ff, "sk": "liuyun", "vis": {"t": "blade"}})
+
+func upd_orbs(dt: float) -> void:
+	var O = P.orb
+	if O == null:
+		return
+	O.t -= dt
+	O.a += dt * (4.2 if O.L >= 7 else 3.4)
+	var R := 1.9
+	O.pk -= dt
+	if O.pk <= 0:
+		O.pk = 0.08
+		var a: float = O.a + float(randi() % O.n) / O.n * TAU
+		burst(P.x + cos(a) * R, 1.05, P.z + sin(a) * R, 1, 0xbff6ff, 1, {"life": 0.35, "gr": 0})
+	for e in EN.duplicate():
+		if e.dead or (e.spar and fight == null):
+			continue
+		var d := hyp(e.x - P.x, e.z - P.z)
+		if d < R - 0.9 - e.rad or d > R + 0.7 + e.rad:
+			continue
+		var tk: float = O.hit.get(e.id, 0.0)
+		if now < tk:
+			continue
+		O.hit[e.id] = now + 0.35
+		hit_e(e, G.ATK() * (0.6 if O.L >= 5 else 0.5) * G.sk_mul("liuyun"), 3, (e.x - P.x) / maxf(d, 0.001), (e.z - P.z) / maxf(d, 0.001), false, {"col": 0xbff6ff, "hs": 0.02, "sk": "liuyun"})
+	if O.t <= 0 or P.dead:
+		end_orbs(P.dead)
+
+# ---- 纯阳剑罡 / 寒月凝霜 / 蝎尾钩 ------------------------------------------------------------
+func fire_beam(L: int, mul: float) -> void:
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	var ln := 13.0 if L >= 10 else 11.0
+	var w := 1.7 if L >= 5 else 1.2
+	var ox: float = P.x
+	var oz: float = P.z
+	fx_hi.add({"k": "beam", "x": ox, "z": oz, "face": P.face, "len": ln, "w": w, "l": 0.45})
+	sfx("thrust"); sfx("boom"); flash(0.22); shake(0.6); punch(0.7); impact(0.5); buzz(50); hitstop(0.06)
+	for i in range(1, 7):
+		var d := i * ln / 6.0
+		burst(ox + fx * d, 1.15, oz + fz * d, 8, 0xfff0b0, 5, {"life": 0.4, "gr": 0, "dx": fx * 6, "dz": fz * 6})
+	for e in EN.duplicate():
+		if e.dead:
+			continue
+		var dx: float = e.x - ox
+		var dz: float = e.z - oz
+		var along := dx * fx + dz * fz
+		var side := absf(dx * fz - dz * fx)
+		if along < -0.5 or along > ln + 0.4 + e.rad or side > w / 2 + e.rad:
+			continue
+		hit_e(e, G.ATK() * 3.0 * mul * G.sk_mul("chunyang"), 14, fx, fz, true, {"col": 0xfff0b0, "hs": 0.08, "sk": "chunyang"})
+
+func frost_ring(x: float, z: float, R: float, st: float, mul: float) -> void:
+	var col := 0xcfeeff
+	sfx("bell"); sfx("swing"); flash(0.15); shake(0.5); impact(0.4)
+	fx_lo.add({"k": "frost", "x": x, "z": z, "r": R, "l": 1.2})
+	shock(x, z, R, col, 0.5); shock(x, z, R * 0.6, 0xffffff, 0.35)
+	burst(x, 0.3, z, 50, col, 9, {"life": 0.8, "gr": 2, "up": 2, "flat": true})
+	burst(x, 1, z, 24, 0xffffff, 5, {"life": 0.6, "gr": 3})
+	for e in EN.duplicate():
+		if e.dead:
+			continue
+		var dx: float = e.x - x
+		var dz: float = e.z - z
+		var d := hyp(dx, dz)
+		if d > R + e.rad:
+			continue
+		hit_e(e, G.ATK() * 1.3 * mul * G.sk_mul("hanyue"), 3, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.05, "sk": "hanyue"})
+		if not e.dead:
+			e.stun = maxf(e.stun, st * 0.4 if e.d.get("boss", 0) else st)
+			e.st = "chase"; e.a = null; e.dash = null
+			clear_tele(e)
+			burst(e.x, 1, e.z, 14, col, 3, {"life": 1.0, "gr": 1, "up": 1})
+			num(e.x, 2.4 * sc_of(e), e.z, "冻", "t")
+
+func hook_line(tx: float, tz: float) -> void:
+	fx_hi.add({"k": "hook", "x0": P.x, "z0": P.z, "x1": tx, "z1": tz, "l": 0.4})
+
+# ---- loot and levels ---------------------------------------------------------------
+func loot_books(e: Dictionary) -> void:
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	var el: bool = e.get("elite", false)
+	var n := 3 if boss else (2 if el else (1 if randf() < D.PAGE_RATE else 0))
+	var x: float = e.x
+	var z: float = e.z
+	for i in n:
+		later(0.25 + i * 0.35, func(): give_page(x, z))
+	var br: float = D.BOOK_BOSS if boss else (D.BOOK_ELITE if el else 0.0)
+	if br > 0 and randf() < br:
+		later(0.5 + n * 0.35, func(): give_book(x, z))
+
+func page_targets() -> Dictionary:
+	var cw := G.wc_cur()
+	var ok := func(k): return G.slv(k) < 10
+	var main: Array = (G.S.sk + [cw]).filter(ok)
+	var extra: Array = D.WC.keys().filter(func(k): return k == cw or G.S.sl.has(k))
+	var all: Array = (G.S.known + extra).filter(ok)
+	return {"main": main, "all": all}
+
+func give_page(x: float, z: float) -> void:
+	var pt := page_targets()
+	var pool: Array = pt.main if (pt.main.size() and randf() < 0.75) else pt.all
+	if pool.is_empty():
+		G.S.silver += 5
+		num(x, 2.4, z, "+5两", "g")
+		return
+	var k: String = pool[ri(0, pool.size() - 1)]
+	var nm := G.sk_name(k)
+	sfx("coin")
+	burst(x, 1.2, z, 14, 0xfff0b0, 4, {"life": 0.6, "gr": -4, "up": 4})
+	num(x, 2.6, z, "《" + nm + "》残页", "t")
+	var before := G.slv(k)
+	G.sk_xp(k, D.PAGE_XP)
+	if G.slv(k) == before:
+		var o: Dictionary = G.S.sl[k]
+		var left := int(ceil(float(G.sneed(o.lv) - o.xp) / D.PAGE_XP))
+		toast("拾得《" + nm + "》残页　再集 " + str(left) + " 张可突破第" + D.CN[o.lv + 1] + "重", 2)
+	if G.U and G.U.state == "menu":
+		G.U.render_menu()
+	G.save()
+
+func give_book(x: float, z: float) -> void:
+	var pool: Array = D.JH_BOOK.filter(func(k): return not G.has(k) and not G.BOOK_PEND.has(k))
+	if pool.is_empty():
+		for i in 3:
+			later(i * 0.3, func(): give_page(x, z))
+		toast("江湖秘籍都已学会，秘籍化作三张残页", 2.4)
+		return
+	var k: String = pool[ri(0, pool.size() - 1)]
+	G.BOOK_PEND[k] = true
+	burst(x, 1.4, z, 40, 0xffd060, 8, {"life": 0.9, "gr": -3, "up": 5})
+	shock(x, z, 3.2, 0xffd060, 0.5)
+	num(x, 3, z, "江湖秘籍！", "t")
+	slowmo(0.4, 0.4)
+	toast("获得江湖秘籍《" + D.SK[k].n + "》", 2.4)
+	G.later(0.9, func():
+		G.BOOK_PEND.erase(k)
+		if not G.has(k):
+			G.learn(k)
+		G.save()
+		if G.U and G.U.state == "menu":
+			G.U.render_menu())
+
+func spawn_orb(x: float, z: float) -> void:
+	ORBS.append({"x": x, "z": z, "t": 0.0})
+
+func check_level() -> void:
+	var S: Dictionary = G.S
+	var up := false
+	while S.xp >= 30 + S.lv * 25:
+		S.xp -= 30 + S.lv * 25
+		S.lv += 1
+		S.bhp += 15
+		S.atk += 2
+		G.recalc()
+		up = true
+	if up:
+		G.later(1.6, func():
+			if G.S.f.get("temple") == "enemy":
+				var nx = G.sect_next("少林")
+				while nx and G.S.lv >= nx.lv:
+					G.learn(nx.k)
+					toast("你翻看了尘留下的经卷，自行参悟出「" + D.SK[nx.k].n + "」", 3)
+					nx = G.sect_next("少林")
+			var rd: Array = D.SECT_ART.keys().filter(func(s): return G.sect_ready(s) and s != "恒山" and s != "星宿")
+			if rd.size():
+				toast("修为精进，可回去向" + "、".join(rd.map(func(s): return D.SECT_WHO[s])) + "请教新的门派武学", 3.2))
+		G.heal_full()
+		sfx("lvl")
+		flash(0.4)
+		num(P.x, 2.6, P.z, "突破！修为 " + str(S.lv), "t")
+		burst(P.x, 1, P.z, 50, 0xfff0a0, 6, {"life": 1, "gr": -1, "up": 3})
+		shock(P.x, P.z, 5, 0xffe08a, 0.6)
+		G.save()
+
+func hurt_p(dmg: float, sx: float, sz: float) -> void:
+	if P.dead:
+		return
+	var S: Dictionary = G.S
+	if P.inv > 0:
+		if P.roll > 0 and not P.perf:
+			P.perf = true
+			slowmo(0.6, 0.25)
+			sfx("parry")
+			num(P.x, 2.4, P.z, "身法！", "t")
+			S.qi = mini(S.mqi, S.qi + 18)
+			burst(P.x, 1, P.z, 24, 0x9fe8ff, 6, {"life": 0.5, "gr": 0})
+		return
+	if fight and fight.get("spar"):
+		dmg = round(dmg * 0.5)
+	dmg = maxf(1, round(dmg * 100.0 / (100.0 + G.DEF() * 5)))
+	if P.regen and P.regen.half:
+		dmg = maxf(1, round(dmg * 0.5))
+	if P.buf:
+		dmg = maxf(1, round(dmg * (1.0 - P.buf.def)))
+	if P.shield > 0:
+		dmg = maxf(1, round(dmg * 0.3))
+		S.hp -= int(dmg)
+		P.inv = 0.3
+		num(P.x, 2.1, P.z, int(dmg), "p")
+		sfx("bell")
+		shock(P.x, P.z, 1.8, 0xffd060, 0.25)
+		shake(0.15)
+		P.bellT = 0.15
+		if S.hp <= 0:
+			S.hp = 1
+		return
+	S.hp -= int(dmg)
+	P.inv = 0.55
+	num(P.x, 2.1, P.z, int(dmg), "p")
+	if G.U:
+		G.U.vig = 1.0
+	shake(0.5); hitstop(0.07); sfx("hurt"); buzz(40)
+	var dx: float = P.x - sx
+	var dz: float = P.z - sz
+	var d := maxf(hyp(dx, dz), 0.001)
+	P.kx += dx / d * 9
+	P.kz += dz / d * 9
+	P.combo = 0
+	P.atk = -1
+	P.cast = null
+	if S.hp <= 0:
+		if fight and fight.get("spar"):
+			S.hp = maxi(1, int(round(S.mhp * 0.3)))
+			var k = fight.get("onFail")
+			for e in fight.list:
+				if not e.dead:
+					kill_enemy(e, true)
+			fight = null
+			pending_dlg = {"k": k, "t": 0.8}
+			return
+		S.hp = 0
+		P.dead = true
+		P.dt = 0.0
+		slowmo(1.2, 0.3)
+		fight = null
+		if G.U:
+			G.U.boss_bar(null)
+
+func use_salve() -> void:
+	var S: Dictionary = G.S
+	if not G.U or G.U.state != "play" or G.U.dl != null or P.dead:
+		return
+	if S.pot <= 0:
+		toast("金创药用完了，青川镇茶馆有卖", 1.6)
+		return
+	if S.hp >= S.mhp:
+		toast("气血充盈，不必用药", 1.2)
+		return
+	if salve_cd > 0:
+		return
+	S.pot -= 1
+	salve_cd = 1.2
+	var h := int(round(S.mhp * 0.4))
+	S.hp = mini(S.mhp, S.hp + h)
+	num(P.x, 2.2, P.z, "+" + str(h), "h")
+	sfx("coin")
+	burst(P.x, 1, P.z, 18, 0x6aff9a, 4, {"life": 0.6, "gr": 2})
+	G.save_soon()
+
+# ---- the 25 arts -------------------------------------------------------------------
+func use_skill(i: int) -> void:
+	var S: Dictionary = G.S
+	if i >= S.sk.size():
+		return
+	var k: String = S.sk[i]
+	if busy():
+		return
+	if P.cd.get(k, 0.0) > 0:
+		return
+	if S.qi < G.sk_q(k):
+		toast("内力不足", 1)
+		return
+	var L := G.slv(k)
+	S.qi -= G.sk_q(k)
+	P.cd[k] = G.sk_cd(k)
+	P.atk = -1
+	auto_face()
+	var m := move_vec()
+	sfx("skill")
+	var c := {"k": k, "L": L, "t": 0.0, "d": 0.5, "f": false, "n": 0}
+	match k:
+		"dash":
+			var dx := sin(P.face)
+			var dz := cos(P.face)
+			if m[2] > 0.2:
+				dx = m[0] / m[2]
+				dz = m[1] / m[2]
+				P.face = atan2(dx, dz)
+			P.dash = {"t": 0.28 if L >= 10 else 0.21, "dx": dx, "dz": dz, "hit": {}, "L": L}
+			P.inv = 0.42 if L >= 10 else 0.3
+			c = {}
+		"arc": c.d = 0.46
+		"palm":
+			c.d = 1.05
+			P.inv = 1.05
+			fx_lo.add({"k": "yy", "x": P.x, "z": P.z, "r": 3.2 if L >= 5 else 2.7, "rot": 0.0, "l": 1.25, "follow": true})
+			slowmo(0.35, 0.55)
+		"tide": c.d = 0.85
+		"star": c.d = 1.15
+		"bell":
+			c.d = 0.6
+			P.inv = 0.6
+		"fly": c.d = 0.5
+		"claw": c.d = 0.64 if L >= 5 else 0.6
+		"lie":
+			c.d = 0.8
+			P.inv = 0.55
+		"xuan":
+			c.d = 1.15 if L >= 5 else 0.9
+			c.f0 = P.face
+			c.tk = 0.05
+		"zhi": c.d = 0.42
+		"gui": c.d = 0.7
+		"chun": c.d = 0.65
+		"lian": c.d = 0.7
+		"dupalm": c.d = 0.55
+		"duwu": c.d = 0.5
+		"liuyun": c.d = 0.7
+		"chunyang":
+			c.d = 0.95
+			P.inv = 0.5
+		"fuhu": c.d = 1.0
+		"fanyin":
+			c.d = 0.9
+			P.inv = 0.55
+		"qingying":
+			var n := 5 if L >= 10 else (4 if L >= 5 else 3)
+			var tg: Array = EN.filter(func(e): return not e.dead and not (e.spar and fight == null) and hyp(e.x - P.x, e.z - P.z) < 9)
+			tg.sort_custom(func(a, b): return hyp(a.x - P.x, a.z - P.z) < hyp(b.x - P.x, b.z - P.z))
+			c.tg = tg.slice(0, n)
+			c.d = 0.22 + maxi(1, c.tg.size()) * 0.17
+			P.inv = c.d + 0.1
+		"hanyue": c.d = 0.75
+		"xiegou":
+			c.d = 0.85
+			c.tg = []
+		"juanchao":
+			c.d = 1.25 if L >= 5 else 0.95
+			c.f0 = P.face
+			c.tk = 0.12
+		"qianxing":
+			var n2 := 16 if L >= 10 else (12 if L >= 5 else 8)
+			c.d = 0.25 + n2 * 0.07
+			c.nn = n2
+	if not c.is_empty():
+		P.cast = c
+	sk_aura(k, L)
+
+func sk_aura(k: String, L: int) -> void:
+	if L < 4:
+		return
+	var col = D.FXGOLD if L >= 10 else D.SKCOL.get(k, 0xffffff)
+	var k0 := FXK
+	FXK = 0.0
+	shock_base(P.x, P.z, 1.6 + L * 0.22, col, 0.45, 0.08)
+	burst(P.x, 0.2, P.z, 8 + L * 3, col, 3 + L * 0.3, {"life": 0.7, "gr": 3, "up": 2 + L * 0.25, "sx": 0.8})
+	if L >= 7:
+		ghost(col)
+		burst(P.x, 1.2, P.z, 10 + L * 2, 0xffffff, 4, {"life": 0.5, "gr": 1, "up": 4})
+	if L >= 10:
+		shock_base(P.x, P.z, 4.2, 0xffffff, 0.35, 0.1)
+		flash(0.12)
+		slowmo(0.12, 0.55)
+		if randf() < 0.35:
+			num(P.x, 3.1, P.z, "化境", "t")
+	FXK = k0
+
+## hit every enemy within R of (x, z)
+func _ring_hit(x: float, z: float, R: float, mul: float, kb: float, heavy: bool, o: Dictionary) -> void:
+	for e in EN.duplicate():
+		if e.dead:
+			continue
+		var dx: float = e.x - x
+		var dz: float = e.z - z
+		var d := hyp(dx, dz)
+		if d < R + e.rad:
+			hit_e(e, G.ATK() * mul, kb, dx / maxf(d, 0.001), dz / maxf(d, 0.001), heavy, o)
+
+## the pose the figure shows for an art, as a chara act type
+const CAST_POSE := {"arc": "slash", "palm": "palm", "tide": "heavy", "star": "thrust", "bell": "cast", "fly": "palm", "claw": "slash", "lie": "cast",
+	"xuan": "spin", "zhi": "thrust", "gui": "cast", "chun": "cast", "lian": "cast", "dupalm": "palm", "duwu": "palm", "liuyun": "spin",
+	"chunyang": "thrust", "fuhu": "palm", "fanyin": "cast", "qingying": "slash", "hanyue": "spin", "xiegou": "thrust", "juanchao": "spin", "qianxing": "thrust"}
+
+func upd_cast(dt: float, m: Array) -> void:
+	var C: Dictionary = P.cast
+	C.t += dt
+	var pr: float = minf(1.0, C.t / C.d)
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	var L: int = C.L
+	match C.k:
+		"arc":
+			if not C.f and C.t > 0.21:
+				C.f = true
+				var big := L >= 10
+				for da in ([0.0, -0.3, 0.3] if L >= 5 else [0.0]):
+					var fa: float = P.face + da
+					var ax := sin(fa)
+					var az := cos(fa)
+					proj({"x": P.x + ax, "z": P.z + az, "dx": ax, "dz": az, "sp": 26.0 if big else 20.0, "l": 0.75, "r": 2.4 if big else 1.9, "own": "p",
+						"dmg": G.ATK() * 2.1 * G.sk_mul("arc") * (0.7 if da != 0.0 else 1.0), "col": 0xbff6ff, "sk": "arc",
+						"vis": {"t": "sector", "r0": 1.3 if big else 1.1, "r1": 2.4 if big else 1.9, "ang": 2.1 if big else 1.9}})
+				sfx("swing"); shake(0.15)
+		"palm":
+			if pr > 0.12 and pr < 0.62:
+				P.ghT -= dt
+				if P.ghT <= 0:
+					P.ghT = 0.09
+					ghost(0x9fdcff)
+				var R := 7.0 if L >= 5 else 6.0
+				for e in EN:
+					if e.dead: continue
+					var dx: float = P.x - e.x
+					var dz: float = P.z - e.z
+					var d := hyp(dx, dz)
+					if d < R + e.rad and d > 1.3:
+						var tx := -dz / d
+						var tz := dx / d
+						var pull: float = (2.2 if e.d.get("boss", 0) else 5.5) * dt
+						e.x += (dx / d * 0.8 + tx * 0.6) * pull
+						e.z += (dz / d * 0.8 + tz * 0.6) * pull
+				if randf() < 0.5:
+					var a := rand(0, TAU)
+					var rr := rand(2, R)
+					burst(P.x + cos(a) * rr, 0.4, P.z + sin(a) * rr, 1, 0xbfe8ff, 2, {"life": 0.5, "gr": 0, "dx": -sin(a) * 3, "dz": cos(a) * 3})
+			if not C.get("w") and pr > 0.3:
+				C.w = 1; sfx("swing"); shock(P.x, P.z, 3, 0xbfe8ff, 0.5)
+			if not C.get("w2") and pr > 0.48:
+				C.w2 = 1; sfx("swing"); shock(P.x, P.z, 3.6, 0xbfe8ff, 0.5)
+			if not C.f and pr >= 0.72:
+				C.f = true
+				shock(P.x, P.z, 7.6 if L >= 5 else 6.4, 0x9fdcff, 0.5)
+				shock(P.x + fx * 1.2, P.z + fz * 1.2, 4, 0xffffff, 0.3)
+				slash(P.x, P.z, P.face, 0.6, 5.2, 1.4, 0xbfe8ff, 1.1, 0.25, 0)
+				burst(P.x + fx, 1.1, P.z + fz, 60, 0xbfe8ff, 13, {"life": 0.5, "gr": 0, "dx": fx * 10, "dz": fz * 10})
+				burst(P.x, 0.2, P.z, 30, 0xa89a80, 7, {"life": 0.8, "gr": -2, "flat": true, "sx": 1})
+				crack(P.x + fx * 1.4, P.z + fz * 1.4, 3.2)
+				flash(0.3); shake(0.9); punch(1); impact(0.8); sfx("boom"); buzz(60); hitstop(0.09)
+				for e in EN.duplicate():
+					if e.dead: continue
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					var front := (dx * fx + dz * fz) / maxf(d, 0.001)
+					if d < (7.2 if L >= 5 else 6.0) + e.rad:
+						hit_e(e, G.ATK() * (2.8 if front > 0.2 else 2.0) * G.sk_mul("palm"), 24 if front > 0.2 else 16, dx / maxf(d, 0.001), dz / maxf(d, 0.001), true, {"col": 0xbfe8ff, "hs": 0.12, "sk": "palm"})
+						if e.d.get("armor", 0):
+							e.poise = e.d.poise
+			if L >= 10 and C.f and not C.get("f2") and pr > 0.86:
+				C.f2 = true
+				shock(P.x, P.z, 9, 0x9fdcff, 0.45); sfx("boom"); shake(0.4)
+				_ring_hit(P.x, P.z, 8.5, 1.2 * G.sk_mul("palm"), 12, true, {"col": 0xbfe8ff, "hs": 0.06, "sk": "palm"})
+		"tide":
+			if pr > 0.16 and pr < 0.52:
+				P.x += fx * 7 * dt
+				P.z += fz * 7 * dt
+			if not C.f and pr >= 0.56:
+				C.f = true
+				var ox: float = P.x
+				var oz: float = P.z
+				var n := 7 if L >= 5 else 5
+				var col := 0xffa040
+				shock(ox + fx * 1.6, oz + fz * 1.6, 3.4, col, 0.4); crack(ox + fx * 1.6, oz + fz * 1.6, 2.6)
+				flash(0.25); shake(0.8); punch(0.9); impact(0.7); sfx("boom"); buzz(60); hitstop(0.08)
+				for e in EN.duplicate():
+					if e.dead: continue
+					if hyp(e.x - ox - fx * 1.6, e.z - oz - fz * 1.6) < 2.6 + e.rad:
+						hit_e(e, G.ATK() * 2.4 * G.sk_mul("tide"), 12, fx, fz, true, {"col": col, "hs": 0.1, "sk": "tide"})
+				for i in range(1, n + 1):
+					later(i * 0.075, func():
+						var x: float = ox + fx * (2.2 + i * 1.5)
+						var z: float = oz + fz * (2.2 + i * 1.5)
+						shock(x, z, 2.2, col, 0.35); crack(x, z, 1.7)
+						burst(x, 0.3, z, 16, 0xc8a070, 8, {"life": 0.6, "gr": -8, "up": 6}); burst(x, 0.6, z, 8, col, 5, {"life": 0.4, "gr": 0})
+						for e in EN.duplicate():
+							if e.dead: continue
+							if hyp(e.x - x, e.z - z) < 2 + e.rad:
+								hit_e(e, G.ATK() * 1.1 * G.sk_mul("tide"), 8, fx, fz, i == n, {"col": col, "hs": 0.03, "sk": "tide", "pb": 1.4})
+						shake(0.25)
+						if i % 2:
+							A.hit(true))
+		"star":
+			if pr > 0.52 and pr < 0.68:
+				P.x -= fx * 9 * dt
+				P.z -= fz * 9 * dt
+				P.ghT -= dt
+				if P.ghT <= 0:
+					P.ghT = 0.05; ghost(0xff8a6a)
+			if pr > 0.76 and pr < 0.86:
+				P.x += fx * 26 * dt
+				P.z += fz * 26 * dt
+				P.ghT -= dt
+				if P.ghT <= 0:
+					P.ghT = 0.03; ghost(0xff8a6a)
+			var hs := [0.16, 0.31, 0.46]
+			if C.n < 3 and pr >= hs[C.n]:
+				C.n += 1
+				sfx("thrust")
+				slash(P.x, P.z, P.face, 0.5, 3.8, 0.35, 0xff8a5a, 1.15, 0.12, 0)
+				for e in EN.duplicate():
+					if e.dead: continue
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					if d > 4 + e.rad: continue
+					if d > 0.6 and (dx * fx + dz * fz) / d < 0.6: continue
+					hit_e(e, G.ATK() * 0.9 * G.sk_mul("star"), 5, fx, fz, false, {"col": 0xff8a5a, "hs": 0.04, "sk": "star"})
+			if not C.f and pr >= 0.84:
+				C.f = true
+				sfx("thrust"); sfx("boom"); flash(0.2); shake(0.6); punch(0.8); impact(0.5); buzz(50); hitstop(0.06)
+				slash(P.x, P.z, P.face, 0.4, 7, 0.3, 0xffc08a, 1.15, 0.2, 0)
+				burst(P.x + fx * 2, 1.1, P.z + fz * 2, 40, 0xff8a5a, 12, {"life": 0.4, "gr": 0, "dx": fx * 14, "dz": fz * 14})
+				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 30.0, "l": 0.5 if L >= 5 else 0.38, "r": 1.3, "own": "p", "dmg": G.ATK() * 2.6 * G.sk_mul("star"), "col": 0xffa070, "sk": "star", "vis": {"t": "sector", "r0": 0.2, "r1": 3.2, "ang": 0.35}})
+		"bell":
+			if not C.f and pr >= 0.5:
+				C.f = true
+				P.shield = 6.0 if L >= 5 else 4.0
+				P.bellT = 0.0
+				sfx("bell"); flash(0.25); shake(0.6); impact(0.4)
+				shock(P.x, P.z, 5, 0xffd060, 0.5); shock(P.x, P.z, 3, 0xffffff, 0.3)
+				burst(P.x, 1.2, P.z, 50, 0xffd060, 9, {"life": 0.6, "gr": 0})
+				_ring_hit(P.x, P.z, 4.5, 1.3 * G.sk_mul("bell"), 16, true, {"col": 0xffd060, "hs": 0.08, "sk": "bell"})
+		"fly":
+			if not C.f and pr >= 0.48:
+				C.f = true
+				sfx("swing"); sfx("thrust")
+				var n := 8 if L >= 5 else 6
+				for i in n:
+					var a: float = P.face + (float(i) / (n - 1) - 0.5) * 1.5
+					var ax := sin(a)
+					var az := cos(a)
+					proj({"x": P.x + ax * 0.6, "z": P.z + az * 0.6, "dx": ax, "dz": az, "sp": 17.0, "l": 1.1, "r": 0.5, "own": "p", "dmg": G.ATK() * 0.85 * G.sk_mul("fly"), "col": 0x9affd0, "sk": "fly", "home": true, "once": true, "vis": {"t": "needle"}})
+		"claw":
+			if C.t < 0.16:
+				P.x += fx * 26 * dt
+				P.z += fz * 26 * dt
+			var al := 1 if C.n % 2 else -1
+			var times := [0.18, 0.29, 0.4, 0.5]
+			var nh := 4 if L >= 5 else 3
+			if C.n < nh and C.t >= times[C.n]:
+				C.n += 1
+				var tot := 0
+				for e in EN.filter(func(q): return not q.dead):
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					if d > 2.8 + e.rad: continue
+					if d > 0.6 and (dx * fx + dz * fz) / d < 0.3: continue
+					tot += hit_e(e, G.ATK() * 0.95 * G.sk_mul("claw"), 4, dx / maxf(d, 0.001), dz / maxf(d, 0.001), C.n == nh, {"col": 0xff4a6a, "hs": 0.05, "sk": "claw"})
+				slash(P.x, P.z, P.face + al * 0.3, 0.8, 2.6, 1.6, 0xff3a5a, 1.1, 0.14, al * 0.8)
+				if tot > 0:
+					var h := int(round(tot * (0.4 if L >= 10 else 0.25)))
+					G.S.hp = mini(G.S.mhp, G.S.hp + h)
+					num(P.x, 2.2, P.z, "+" + str(h), "h")
+					burst(P.x, 1, P.z, 6, 0xff4a6a, 2, {"life": 0.4, "gr": 2})
+		"lie":
+			if pr < 0.55:
+				player_ch.lift = sin(pr / 0.55 * PI) * 0.9
+			if not C.f and pr >= 0.55:
+				C.f = true
+				var R := 5.2 if L >= 5 else 4.4
+				var col := 0xffb870
+				shock(P.x, P.z, R, col, 0.5); shock(P.x, P.z, R * 0.55, 0xffffff, 0.3); crack(P.x, P.z, 2.8)
+				burst(P.x, 0.3, P.z, 40, 0xb89a70, 10, {"life": 0.8, "gr": -12, "up": 7}); burst(P.x, 0.6, P.z, 24, col, 7, {"life": 0.4, "gr": 0})
+				flash(0.25); shake(0.85); punch(0.9); impact(0.6); sfx("boom"); buzz(60); hitstop(0.08)
+				_ring_hit(P.x, P.z, R, 2.2 * G.sk_mul("lie"), 14, true, {"col": col, "hs": 0.1, "sk": "lie"})
+				if L >= 10:
+					var ox: float = P.x
+					var oz: float = P.z
+					later(0.28, func():
+						shock(ox, oz, R + 2.2, col, 0.45); crack(ox, oz, 3.6); sfx("boom"); shake(0.4)
+						for e in EN.duplicate():
+							if e.dead: continue
+							var dx: float = e.x - ox
+							var dz: float = e.z - oz
+							var d := hyp(dx, dz)
+							if d < R + 2.2 + e.rad:
+								hit_e(e, G.ATK() * 1.0 * G.sk_mul("lie"), 8, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.04, "sk": "lie"})
+								if not e.dead:
+									e.stun = maxf(e.stun, 1.0))
+		"xuan":
+			P.face = C.f0 + C.t * 22
+			if m[2] > 0.2:
+				P.x += m[0] / m[2] * 6 * dt
+				P.z += m[1] / m[2] * 6 * dt
+			P.ghT -= dt
+			if P.ghT <= 0:
+				P.ghT = 0.07; ghost(0xffe0a0)
+			C.tk -= dt
+			if C.tk <= 0:
+				C.tk = 0.15
+				C.n += 1
+				var R := 3.4 if L >= 10 else 2.8
+				var last: bool = C.t + 0.15 >= C.d
+				slash(P.x, P.z, P.face, 0.6, R, 2.4, 0xffe0a0, 0.9, 0.12, 1.2)
+				sfx("swing")
+				burst(P.x, 0.3, P.z, 6, 0xd8c8a8, 4, {"life": 0.4, "gr": 1, "flat": true})
+				_ring_hit(P.x, P.z, R, 0.75 * G.sk_mul("xuan"), 12 if last else 5, last, {"col": 0xffe0a0, "hs": 0.03, "sk": "xuan"})
+			if C.t >= C.d:
+				P.face = C.f0
+		"zhi":
+			if not C.f and C.t > 0.16:
+				C.f = true
+				sfx("thrust"); shake(0.15)
+				var ds: Array = [-0.12, 0.0, 0.12] if L >= 10 else ([-0.07, 0.07] if L >= 5 else [0.0])
+				for da in ds:
+					var a: float = P.face + da
+					var ax := sin(a)
+					var az := cos(a)
+					proj({"x": P.x + ax, "z": P.z + az, "dx": ax, "dz": az, "sp": 38.0, "l": 0.6, "r": 0.9, "own": "p", "dmg": G.ATK() * 2.3 * G.sk_mul("zhi") * (0.8 if ds.size() > 1 else 1.0), "col": 0xd8c8ff, "sk": "zhi", "y": 1.2, "vis": {"t": "sector", "r0": 0.12, "r1": 2.4, "ang": 0.22}})
+				burst(P.x + fx, 1.2, P.z + fz, 14, 0xe8dcff, 8, {"life": 0.3, "gr": 0, "dx": fx * 10, "dz": fz * 10})
+		"gui":
+			if not C.f and pr >= 0.5:
+				C.f = true
+				var pct := 0.5 if L >= 10 else (0.4 if L >= 5 else 0.3)
+				P.regen = {"t": 3.0, "per": G.S.mhp * pct / 3.0, "half": L >= 10}
+				P.regT = 0.0
+				sfx("bell"); shock(P.x, P.z, 3.2, 0x8affb0, 0.6); shock(P.x, P.z, 1.8, 0xffffff, 0.3)
+				burst(P.x, 1.1, P.z, 40, 0x8affb0, 5, {"life": 0.9, "gr": 2, "up": 2}); flash(0.15)
+		"chun":
+			if not C.f and pr >= 0.45:
+				C.f = true
+				var pct := 0.4 if L >= 10 else (0.3 if L >= 5 else 0.25)
+				var h := int(round(G.S.mhp * pct))
+				G.S.hp = mini(G.S.mhp, G.S.hp + h)
+				num(P.x, 2.6, P.z, "+" + str(h), "h")
+				if L >= 10:
+					P.regen = {"t": 2.0, "per": G.S.mhp * 0.05, "half": false}
+					P.regT = 0.0
+				sfx("bell"); shock_base(P.x, P.z, 2.6, 0x8affc8, 0.55); shock_base(P.x, P.z, 1.4, 0xffffff, 0.3)
+				burst(P.x, 0.4, P.z, 46, 0x8affc8, 4, {"life": 1.0, "gr": 3, "up": 3, "sx": 0.6}); burst(P.x, 1.6, P.z, 16, 0xffffff, 3, {"life": 0.6, "gr": 2, "up": 2}); flash(0.1)
+		"lian":
+			if not C.f and pr >= 0.5:
+				C.f = true
+				P.buf = {"t": 12.0 if L >= 10 else (10.0 if L >= 5 else 8.0), "atk": 0.4 if L >= 10 else (0.3 if L >= 5 else 0.2), "def": 0.3 if L >= 10 else (0.25 if L >= 5 else 0.2), "heal": L >= 10, "tk": 0.0}
+				sfx("bell"); shock_base(P.x, P.z, 3.4, 0xffd860, 0.6); shock_base(P.x, P.z, 2, 0xffffff, 0.35)
+				burst(P.x, 0.2, P.z, 40, 0xffd860, 5, {"life": 0.9, "gr": 2, "up": 2, "flat": true}); flash(0.12)
+				toast("金莲护法：攻击提升，受伤减少", 1.6)
+		"dupalm":
+			if not C.f and pr >= 0.4:
+				C.f = true
+				var R := 3.4 if L >= 5 else 2.9
+				var Aa := 1.5 if L >= 5 else 1.1
+				var dps := G.ATK() * (0.6 if L >= 5 else 0.45) * G.sk_mul("dupalm")
+				sfx("swing")
+				slash(P.x, P.z, P.face, 0.6, R, Aa * 2, 0x8aff4a, 1.1, 0.22, 0)
+				burst(P.x + fx * 1.6, 1.1, P.z + fz * 1.6, 30, 0x8aff4a, 7, {"life": 0.6, "gr": 1, "dx": fx * 6, "dz": fz * 6})
+				shake(0.2)
+				for e in EN.duplicate():
+					if e.dead: continue
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					if d > R + e.rad: continue
+					var da := ang_d(P.face, atan2(dx, dz))
+					if absf(da) > Aa and d > 1.2: continue
+					hit_e(e, G.ATK() * 1.3 * G.sk_mul("dupalm"), 7, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": 0x8aff4a, "hs": 0.05, "sk": "dupalm"})
+					if not e.dead:
+						poison_e(e, dps, 5, L >= 10)
+		"duwu":
+			if not C.f and pr >= 0.45:
+				C.f = true
+				sfx("thrust")
+				burst(P.x + fx, 1.3, P.z + fz, 24, 0x9aff5a, 8, {"life": 0.4, "gr": 0, "dx": fx * 8, "dz": fz * 8})
+				add_cloud(P.x + fx * 3.2, P.z + fz * 3.2, 3.8 if L >= 5 else 3.0, 6.0 if L >= 10 else 4.0, G.ATK() * (0.8 if L >= 10 else 0.4) * G.sk_mul("duwu"))
+		"liuyun":
+			if not C.f and pr >= 0.66:
+				C.f = true
+				sfx("swing"); sfx("bell"); shock(P.x, P.z, 2.6, 0xbff6ff, 0.4)
+				burst(P.x, 1.2, P.z, 30, 0xbff6ff, 6, {"life": 0.5, "gr": 0})
+				start_orbs(L)
+		"chunyang":
+			if pr < 0.5 and randf() < 0.7:
+				var a := rand(0, TAU)
+				var r := rand(1.5, 3)
+				burst(P.x + cos(a) * r, rand(0.5, 2), P.z + sin(a) * r, 1, 0xfff0b0, 2, {"life": 0.35, "gr": 0, "dx": -cos(a) * 7, "dz": -sin(a) * 7})
+			if not C.f and pr >= 0.55:
+				C.f = true
+				fire_beam(L, 1)
+				if L >= 10:
+					later(0.3, func(): fire_beam(L, 0.8))
+		"fuhu":
+			if pr < 0.5:
+				P.x += fx * 2.2 * dt
+				P.z += fz * 2.2 * dt
+			var hs := [0.16, 0.32, 0.48]
+			if C.n < 3 and pr >= hs[C.n]:
+				C.n += 1
+				var R := 2.9 if L >= 5 else 2.5
+				sfx("swing")
+				slash(P.x, P.z, P.face + (0.25 if C.n % 2 else -0.25), 0.5, R, 0.9, 0xffc060, 1.25, 0.1, 0)
+				burst(P.x + fx * 1.4, 1.25, P.z + fz * 1.4, 10, 0xffc060, 6, {"life": 0.3, "gr": 0, "dx": fx * 7, "dz": fz * 7})
+				for e in EN.duplicate():
+					if e.dead: continue
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					if d > R + e.rad: continue
+					if d > 0.6 and (dx * fx + dz * fz) / d < 0.45: continue
+					hit_e(e, G.ATK() * (1.0 if L >= 5 else 0.85) * G.sk_mul("fuhu"), 4, fx, fz, false, {"col": 0xffc060, "hs": 0.04, "sk": "fuhu"})
+			if not C.f and pr >= 0.76:
+				C.f = true
+				var R := 3.6 if L >= 5 else 3.1
+				sfx("boom"); flash(0.18); shake(0.6); punch(0.8); impact(0.5); buzz(40); hitstop(0.07)
+				shock(P.x + fx * 1.5, P.z + fz * 1.5, 2.6, 0xffc060, 0.4)
+				slash(P.x, P.z, P.face, 0.5, R + 0.6, 1.3, 0xffe0a0, 1.2, 0.2, 0)
+				burst(P.x + fx * 1.8, 1.2, P.z + fz * 1.8, 40, 0xffc060, 12, {"life": 0.45, "gr": 0, "dx": fx * 12, "dz": fz * 12})
+				for e in EN.duplicate():
+					if e.dead: continue
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					if d > R + e.rad: continue
+					if d > 0.6 and (dx * fx + dz * fz) / d < 0.3: continue
+					hit_e(e, G.ATK() * 2.2 * G.sk_mul("fuhu"), 18, fx, fz, true, {"col": 0xffc060, "hs": 0.09, "sk": "fuhu"})
+				if L >= 10:
+					var ox: float = P.x + fx * 2
+					var oz: float = P.z + fz * 2
+					later(0.12, func():
+						shock(ox, oz, 5, D.FXGOLD, 0.5); shock(ox, oz, 3, 0xffffff, 0.3)
+						burst(ox, 1, oz, 50, D.FXGOLD, 10, {"life": 0.6, "gr": 0}); sfx("boom"); shake(0.5); num(ox, 2.8, oz, "虎啸", "t")
+						_ring_hit(ox, oz, 5, 1.2 * G.sk_mul("fuhu"), 20, true, {"col": D.FXGOLD, "hs": 0.05, "sk": "fuhu"}))
+		"fanyin":
+			if pr < 0.45 and randf() < 0.6:
+				burst(P.x, 1.6, P.z, 2, 0xffd860, 1.5, {"life": 0.4, "gr": -1, "up": 1})
+			if not C.f and pr >= 0.48:
+				C.f = true
+				var R := 7.5 if L >= 10 else 6.0
+				var st := 3.0 if L >= 10 else (2.2 if L >= 5 else 1.6)
+				var ox: float = P.x
+				var oz: float = P.z
+				sfx("bell"); sfx("boom"); flash(0.2); shake(0.7); impact(0.5); buzz(60)
+				num(ox, 3, oz, "梵", "t")
+				for i in (4 if L >= 10 else 3):
+					later(i * 0.12, func():
+						shock(ox, oz, R * (0.55 + i * 0.2), 0xffffff if i % 2 else 0xffd860, 0.5)
+						burst(ox, 1.4, oz, 16, 0xffd860, 7 + i * 2, {"life": 0.45, "gr": 0}))
+				for e in EN.duplicate():
+					if e.dead: continue
+					var dx: float = e.x - ox
+					var dz: float = e.z - oz
+					var d := hyp(dx, dz)
+					if d > R + e.rad: continue
+					hit_e(e, G.ATK() * 1.0 * G.sk_mul("fanyin"), 7, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": 0xffd860, "hs": 0.05, "sk": "fanyin"})
+					if not e.dead:
+						e.stun = maxf(e.stun, st * 0.4 if e.d.get("boss", 0) else st)
+						e.st = "chase"; e.a = null; e.dash = null
+						clear_tele(e)
+						num(e.x, 2.4 * sc_of(e), e.z, "震慑", "t")
+		"qingying":
+			var i := int(floor((C.t - 0.05) / 0.17))
+			if C.t >= 0.05 and C.n <= i and C.n < maxi(1, C.tg.size()):
+				var e = C.tg[C.n] if C.n < C.tg.size() else null
+				C.n += 1
+				ghost(0x9affd0)
+				sfx("swing")
+				if e and not e.dead:
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := maxf(hyp(dx, dz), 0.001)
+					var ux := dx / d
+					var uz := dz / d
+					var back: float = e.rad + 0.75
+					burst(P.x, 1, P.z, 10, 0x9affd0, 4, {"life": 0.4, "gr": 0})
+					P.x = e.x - ux * back
+					P.z = e.z - uz * back
+					P.face = atan2(ux, uz)
+					slash(P.x, P.z, P.face, 0.4, 2.4, 1.2, 0x9affd0, 1.1, 0.14, (1 if C.n % 2 else -1) * 0.7)
+					burst(e.x, 1.2, e.z, 16, 0xe8fff4, 6, {"life": 0.35, "gr": 0})
+					hit_e(e, G.ATK() * (1.9 if L >= 10 else 1.5) * G.sk_mul("qingying"), 6, ux, uz, C.n == C.tg.size(), {"col": 0x9affd0, "hs": 0.05, "sk": "qingying"})
+				else:
+					P.x += sin(P.face) * 4
+					P.z += cos(P.face) * 4
+					slash(P.x, P.z, P.face, 0.4, 2.4, 1.2, 0x9affd0, 1.1, 0.14, 0.7)
+				if L >= 7:
+					burst(P.x, 0.2, P.z, 8, 0xe8fff4, 3, {"life": 0.5, "gr": 1, "flat": true})
+		"hanyue":
+			if not C.f and pr >= 0.5:
+				C.f = true
+				frost_ring(P.x, P.z, 5.5 if L >= 5 else 4.5, 2.5 if L >= 10 else (2.0 if L >= 5 else 1.5), 1)
+				if L >= 10:
+					var ox: float = P.x
+					var oz: float = P.z
+					later(0.3, func(): frost_ring(ox, oz, 7.5, 1.5, 0.7))
+		"xiegou":
+			if not C.f and pr >= 0.28:
+				C.f = true
+				sfx("thrust")
+				var Aa := 0.8 if L >= 5 else 0.55
+				var n := 5 if L >= 5 else 3
+				var tg: Array = EN.filter(func(e):
+					if e.dead or (e.spar and fight == null): return false
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					if d > 7.5 + e.rad: return false
+					return absf(ang_d(P.face, atan2(dx, dz))) < Aa or d < 1.2)
+				tg.sort_custom(func(a, b): return hyp(a.x - P.x, a.z - P.z) < hyp(b.x - P.x, b.z - P.z))
+				C.tg = tg.slice(0, n)
+				if C.tg.is_empty():
+					hook_line(P.x + fx * 7, P.z + fz * 7)
+				for e in C.tg:
+					hook_line(e.x, e.z)
+					e.hk = {"x": e.x, "z": e.z}
+					burst(e.x, 1.2, e.z, 10, 0xff3a5a, 5, {"life": 0.35, "gr": 0})
+			if C.f and pr > 0.42 and pr < 0.62:
+				var k2 := (pr - 0.42) / 0.2
+				for e in C.tg:
+					if e.dead or e.get("hk") == null or e.d.get("boss", 0): continue
+					var tx: float = P.x + fx * (1.3 + e.rad)
+					var tz: float = P.z + fz * (1.3 + e.rad)
+					e.x = e.hk.x + (tx - e.hk.x) * k2
+					e.z = e.hk.z + (tz - e.hk.z) * k2
+			if not C.get("f2") and pr >= 0.62:
+				C.f2 = true
+				if C.tg.size():
+					A.hit(true); shake(0.4); hitstop(0.05)
+				for e in C.tg:
+					if e.dead: continue
+					e.hk = null
+					hit_e(e, G.ATK() * 1.2 * G.sk_mul("xiegou"), 2, fx, fz, false, {"col": 0xff3a5a, "hs": 0.05, "sk": "xiegou"})
+					if e.dead: continue
+					e.stun = maxf(e.stun, 0.4 if e.d.get("boss", 0) else 1.0)
+					e.a = null; e.dash = null
+					clear_tele(e)
+					burst(e.x, 1.2, e.z, 12, 0xff3a5a, 5, {"life": 0.4, "gr": 0})
+					if L >= 10:
+						poison_e(e, G.ATK() * 0.5, 4)
+		"juanchao":
+			P.face = C.f0 + C.t * 17
+			if m[2] > 0.2:
+				P.x += m[0] / m[2] * 4 * dt
+				P.z += m[1] / m[2] * 4 * dt
+			P.ghT -= dt
+			if P.ghT <= 0:
+				P.ghT = 0.08; ghost(0x6ac8ff)
+			C.tk -= dt
+			if C.tk <= 0:
+				C.tk = 0.36
+				C.n += 1
+				var R := 4.0 if L >= 5 else 3.6
+				sfx("swing_heavy"); shock(P.x, P.z, R, 0x6ac8ff, 0.4)
+				slash(P.x, P.z, P.face, 0.8, R, TAU * 0.9, 0x9adcff, 0.9, 0.22, 1.4)
+				burst(P.x, 0.3, P.z, 26, 0x9adcff, 8, {"life": 0.5, "gr": -6, "up": 3, "flat": true}); shake(0.3)
+				_ring_hit(P.x, P.z, R, 1.15 * G.sk_mul("juanchao"), 11, true, {"col": 0x6ac8ff, "hs": 0.04, "sk": "juanchao", "pb": 1.4})
+			if C.t >= C.d:
+				P.face = C.f0
+				if L >= 10:
+					sfx("boom")
+					for i in 8:
+						var a := float(i) / 8 * TAU
+						var ax := sin(a)
+						var az := cos(a)
+						proj({"x": P.x + ax, "z": P.z + az, "dx": ax, "dz": az, "sp": 16.0, "l": 0.6, "r": 1.6, "own": "p", "dmg": G.ATK() * 1.3 * G.sk_mul("juanchao"), "col": 0x6ac8ff, "sk": "juanchao", "y": 0.6, "vis": {"t": "sector", "r0": 1.0, "r1": 1.8, "ang": 1.4}})
+		"qianxing":
+			if m[2] > 0.2:
+				var tf := atan2(m[0], m[1])
+				P.face += ang_d(P.face, tf) * minf(1.0, dt * 5)
+			var ax0 := sin(P.face)
+			var az0 := cos(P.face)
+			var due := int(floor((C.t - 0.12) / 0.07)) + 1
+			while C.n < C.nn and C.n < due and C.t >= 0.12:
+				C.n += 1
+				var last: bool = C.n == C.nn
+				var a: float = P.face + (0.0 if last else rand(-0.18, 0.18))
+				var ax := sin(a)
+				var az := cos(a)
+				var R := 5.2 if last else 4.4
+				if C.n % 2 or last:
+					sfx("thrust")
+				slash(P.x, P.z, a, 0.5, R, 0.4 if last else 0.22, 0xffc08a if last else 0xff8a5a, 1.15, 0.2 if last else 0.08, 0)
+				burst(P.x + ax * R * 0.8, 1.15, P.z + az * R * 0.8, 24 if last else 4, 0xffa070, 10 if last else 4, {"life": 0.25, "gr": 0, "dx": ax * 6, "dz": az * 6})
+				for e in EN.duplicate():
+					if e.dead: continue
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					if d > R + e.rad: continue
+					if d > 0.6 and (dx * ax + dz * az) / d < (0.75 if last else 0.82): continue
+					hit_e(e, G.ATK() * ((2.2 if L >= 10 else 1.6) if last else 0.42) * G.sk_mul("qianxing"), 14 if last else 1.5, ax, az, last, {"col": 0xff8a5a, "hs": 0.08 if last else 0.02, "sk": "qianxing"})
+				if last:
+					flash(0.15); shake(0.5); punch(0.6); impact(0.4); buzz(40)
+			var _u := ax0 + az0
+	if P.cast != null and C.t >= C.d:
+		P.cast = null
+		player_ch.lift = 0.0
+		if P.bufA > 0:
+			P.bufA = 0.0
+			start_atk(0)
+
+## the figure's pose for the current combo move
+func combo_pose(C: Dictionary, i: int) -> Dictionary:
+	var fxk: String = C.get("fx", "")
+	var mv: String = C.mv
+	var ty := "slash"
+	var dir := 1.0 if i % 2 == 0 else -1.0
+	if fxk == "thrust":
+		ty = "thrust"
+	elif fxk == "spin" or fxk == "whirl" or mv == "c2":
+		ty = "spin"
+	elif fxk == "slam" or mv == "c3" or C.get("hv", 0) and fxk == "":
+		ty = "heavy"
+	if C.has("sw"):
+		dir = C.sw
+	return {"ty": ty, "dir": dir, "left": D.MOVES.get(mv, {}).get("left", false)}
+
+func upd_player(dt: float) -> void:
+	var S: Dictionary = G.S
+	if P.cast != null:
+		FXK = (P.cast.L - 1) / 9.0
+	elif P.dash != null:
+		FXK = (G.slv("dash") - 1) / 9.0
+	elif P.atk >= 0 or P.fin != null:
+		FXK = (G.slv(G.wc_cur()) - 1) / 9.0
+	else:
+		FXK = 0.0
+	P.inv = maxf(0, P.inv - dt)
+	P.rcd -= dt
+	if P.shield > 0:
+		P.shield -= dt
+		P.bellT = maxf(0, P.bellT - dt)
+	for k in P.cd:
+		P.cd[k] -= dt
+	S.qi = minf(S.mqi, S.qi + 6 * dt)
+	P.ct -= dt
+	if P.ct <= 0:
+		P.combo = 0
+	var ch := player_ch
+	ch.act = null
+	ch.roll = 0.0
+	ch.mv = 0.0
+	if P.dead:
+		P.dt += dt
+		ch.dead = minf(1.0, P.dt * 4)
+		_sync_p()
+		return
+	ch.dead = 0.0
+	var m := move_vec()
+	if P.buf:
+		P.buf.t -= dt
+		P.buf.tk -= dt
+		if P.buf.tk <= 0:
+			P.buf.tk = 0.5
+			var k0 := FXK
+			FXK = 0.0
+			shock_base(P.x, P.z, 1.5, 0xffd860, 0.5, 0.06)
+			burst(P.x, 0.2, P.z, 5, 0xffd860, 2, {"life": 0.7, "gr": 2, "up": 1.5, "sx": 0.5})
+			FXK = k0
+			if P.buf.heal:
+				S.hp = minf(S.mhp, S.hp + S.mhp * 0.025)
+		if P.buf.t <= 0:
+			P.buf = null
+	if P.regen:
+		var h: float = minf(P.regen.t, dt) * P.regen.per
+		S.hp = minf(S.mhp, S.hp + h)
+		P.regen.t -= dt
+		P.regT -= dt
+		if P.regT <= 0:
+			P.regT = 0.6
+			num(P.x, 2.2, P.z, "+" + str(int(round(P.regen.per * 0.6))), "h")
+			burst(P.x, 1, P.z, 6, 0x8affb0, 2, {"life": 0.6, "gr": 2, "up": 2})
+		if P.regen.t <= 0:
+			P.regen = null
+	if IN.dodgeP:
+		IN.dodgeP = false
+		if P.rcd <= 0 and P.dash == null:
+			P.atk = -1
+			P.cast = null
+			ch.lift = 0.0
+			var dx := sin(P.face)
+			var dz := cos(P.face)
+			if m[2] > 0.2:
+				dx = m[0] / m[2]
+				dz = m[1] / m[2]
+			P.rdx = dx
+			P.rdz = dz
+			P.face = atan2(dx, dz)
+			P.roll = 0.36
+			P.inv = maxf(P.inv, 0.36)
+			P.rcd = 0.55
+			P.perf = false
+			sfx("dodge")
+			burst(P.x, 0.3, P.z, 8, 0xd8c8a8, 3, {"life": 0.4, "gr": 1, "flat": true})
+	if IN.skP >= 0:
+		use_skill(IN.skP)
+		IN.skP = -1
+	var CB := cur_combo()
+	if IN.atkP or (IN.atkHeld and not busy() and (P.atk < 0 or P.atk >= CB.size() or P.at > CB[P.atk].h)):
+		IN.atkP = false
+		if talk_target != null and near == 0 and P.atk < 0:
+			try_talk()
+		else:
+			press_atk()
+	if P.dash != null:
+		var Dd: Dictionary = P.dash
+		Dd.t -= dt
+		P.x += Dd.dx * 34 * dt
+		P.z += Dd.dz * 34 * dt
+		ch.act = {"ty": "thrust", "p": 0.5, "dir": 1}
+		P.ghT -= dt
+		if P.ghT <= 0:
+			P.ghT = 0.028
+			ghost(0x9fe8ff)
+		burst(P.x, 1, P.z, 2, 0x9fe8ff, 1, {"life": 0.35, "gr": 0, "sx": 0.3})
+		for e in EN.duplicate():
+			if e.dead or Dd.hit.has(e.id):
+				continue
+			if hyp(e.x - P.x, e.z - P.z) < 1.7 + e.rad:
+				Dd.hit[e.id] = true
+				hit_e(e, G.ATK() * 1.3 * G.sk_mul("dash"), 7, Dd.dx, Dd.dz, false, {"col": 0x9fe8ff, "hs": 0.04, "sk": "dash"})
+		if Dd.t <= 0:
+			P.dash = null
+			slash(P.x, P.z, P.face, 1.0, 1.9, 2.2, 0x9fe8ff, 1, 0.15, 0)
+			if Dd.L >= 5:
+				shock(P.x, P.z, 2.6, 0x9fe8ff, 0.3)
+				_ring_hit(P.x, P.z, 2.2, 0.9 * G.sk_mul("dash"), 8, false, {"col": 0x9fe8ff, "hs": 0.04, "sk": "dash"})
+	elif P.roll > 0:
+		P.roll -= dt
+		var pr: float = 1.0 - P.roll / 0.36
+		var sp := 16.0 * (1.0 - pr * 0.65)
+		P.x += P.rdx * sp * dt
+		P.z += P.rdz * sp * dt
+		ch.roll = clampf(pr, 0, 1)
+	elif P.cast != null:
+		var k: String = P.cast.k
+		ch.act = {"ty": CAST_POSE.get(k, "cast"), "p": clampf(P.cast.t / P.cast.d, 0, 1), "dir": 1.0 if (P.cast.n % 2 == 0) else -1.0}
+		upd_cast(dt, m)
+	elif P.atk >= 0:
+		if P.atk >= CB.size():
+			P.atk = 0
+		var C: Dictionary = CB[P.atk]
+		var Mv: Dictionary = D.MOVES[C.mv]
+		P.at += dt
+		var t: float = minf(1.0, P.at / C.d)
+		var pose := combo_pose(C, P.atk)
+		pose.p = t
+		ch.act = pose
+		if t >= Mv.mv[0] and t <= Mv.mv[1]:
+			P.x += sin(P.face) * Mv.mv[2] * dt
+			P.z += cos(P.face) * Mv.mv[2] * dt
+		if Mv.get("heavy") and t >= Mv.tr[0] and t < 0.5:
+			P.ghT -= dt
+			if P.ghT <= 0:
+				P.ghT = 0.04
+				ghost(0xffe2a0)
+		var wc := G.wc_cur()
+		while P.ahit < Mv.hits.size() and t >= Mv.hits[P.ahit]:
+			var hi: int = P.ahit
+			P.ahit += 1
+			if C.get("fx") == "thrust":
+				sfx("thrust")
+			elif wc == "glaive" or wc == "staff" or C.get("hv"):
+				sfx("swing_heavy")
+			else:
+				sfx("swing")
+			strike_fx(C, Mv, hi)
+			do_melee(C)
+		if P.atk >= 0 and P.at >= C.d:
+			P.lastI = P.atk
+			P.lastT = now
+			if P.aq and P.atk < CB.size() - 1:
+				start_atk(P.atk + 1)
+			else:
+				P.atk = -1
+				P.gw = 1.0
+	elif m[2] > 0.05:
+		P.face = P.face + ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 18))
+		P.x += m[0] * 6.6 * dt
+		P.z += m[1] * 6.6 * dt
+		ch.mv = m[2]
+		P.mvN = 1
+		P.stepT -= dt
+		if P.stepT <= 0:
+			P.stepT = 0.28
+			burst(P.x, 0.2, P.z, 1, 0xd8c8a8, 1, {"life": 0.3, "gr": 1})
+	if P.fin != null:
+		P.fin.t += dt
+		if P.fin.t > 0.05 and not P.fin.d:
+			var wc := G.wc_cur()
+			var col = D.WC[wc].col
+			slash(P.x, P.z, P.face, 1, 3.4, TAU, col, 1.0, 0.22, 1.5)
+			shock(P.x, P.z, 3.6, col, 0.3)
+			_ring_hit(P.x, P.z, 3.4, 1.0 * G.sk_mul(wc), 10, false, {"col": col, "hs": 0.04, "sk": wc})
+			sfx("swing_heavy")
+			P.fin = null
+	P.mvN = 0
+	P.bufA -= dt
+	P.x += P.kx * dt
+	P.z += P.kz * dt
+	var kd := exp(-dt * 8)
+	P.kx *= kd
+	P.kz *= kd
+	collide(P, 0.5)
+	_sync_p()
+	ch.visible = not (P.inv > 0 and P.roll <= 0 and P.dash == null and P.cast == null and int(floor(now * 20)) % 2 == 0)
+
+func _sync_p() -> void:
+	player_ch.position = Vector2(P.x * U, P.z * U)
+	player_ch.face = P.face
+
+func collide(o: Dictionary, rad: float) -> void:
+	for c in COL:
+		if c.get("b"):
+			var nx := clampf(o.x, c.x - c.hw, c.x + c.hw)
+			var nz := clampf(o.z, c.z - c.hd, c.z + c.hd)
+			var dx: float = o.x - nx
+			var dz: float = o.z - nz
+			var d2 := dx * dx + dz * dz
+			if d2 < rad * rad:
+				if d2 > 1e-6:
+					var d := sqrt(d2)
+					o.x = nx + dx / d * rad
+					o.z = nz + dz / d * rad
+				else:
+					var px: float = c.hw - absf(o.x - c.x)
+					var pz: float = c.hd - absf(o.z - c.z)
+					if px < pz:
+						o.x = c.x + (signf(o.x - c.x) if o.x != c.x else 1.0) * (c.hw + rad)
+					else:
+						o.z = c.z + (signf(o.z - c.z) if o.z != c.z else 1.0) * (c.hd + rad)
+		else:
+			var dx: float = o.x - c.x
+			var dz: float = o.z - c.z
+			var r: float = c.r + rad
+			var d2 := dx * dx + dz * dz
+			if d2 < r * r:
+				var d := maxf(sqrt(d2), 0.01)
+				o.x = c.x + dx / d * r
+				o.z = c.z + dz / d * r
+	var dd := hyp(o.x, o.z)
+	if dd > AR - rad:
+		o.x *= (AR - rad) / dd
+		o.z *= (AR - rad) / dd
+
+# ---- enemies ---------------------------------------------------------------------------
+func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
+	var d: Dictionary = D.ED[k].duplicate(true)
+	var look: Dictionary = D.LOOK.get(k, {})
+	if o.get("elite"):
+		d.n = "精英·" + d.n
+		d.hp = int(round(d.hp * 3))
+		d.xp = d.xp * 3
+		d.scale = float(look.get("scale", d.get("scale", 1.0))) * 1.22
+		d.armor = 1
+		d.poise = d.get("poise", 30) + 35
+		for a in d.atks:
+			if a.has("d"):
+				a.d = int(round(a.d * 1.3))
+	var ch := Node2D.new()
+	ch.set_script(Chara)
+	ents.add_child(ch)
+	if d.get("scorp"):
+		ch.setup({"col": 0x9a2e2e}, true, float(o.get("scale", 1.0)))
+	else:
+		var lk := look.duplicate()
+		if o.get("elite"):
+			lk.scale = d.scale
+		elif not lk.has("scale"):
+			lk.scale = d.get("scale", 1.0)
+		ch.setup(lk)
+	eid += 1
+	var e := {"id": eid, "k": k, "d": d, "ch": ch, "x": x, "z": z, "kx": 0.0, "kz": 0.0, "face": atan2(P.x - x, P.z - z), "hp": d.hp, "mhp": d.hp,
+		"st": "chase", "t": 0.0, "tw": 1.0, "cd": rand(0.6, 1.4), "flash": 0.0, "stun": 0.0, "poise": 0.0, "rad": 0.55 * float(d.get("scale", 1.0)),
+		"spar": o.get("spar", false) == true or G.truthy(o.get("spar")), "born": 0.35, "a": null, "dash": null, "dead": false, "dt": 0.0,
+		"elite": o.get("elite", false), "psn": null, "hk": null, "sumCd": 0.0, "tx": 0.0, "tz": 0.0, "extra": null, "flz": 1, "hpshow": false}
+	if not d.get("boss"):
+		ch.hpc = D.col(0x7fd0ff if e.spar else (0xffc040 if e.elite else 0xe04a3a))
+	if e.elite:
+		e.hpshow = true
+		ch.aura = D.col(0xffc040)
+		burst(x, 1.2, z, 30, 0xffc040, 6, {"life": 0.8, "gr": 0})
+		shock(x, z, 2.6, 0xffc040, 0.5)
+		toast("精英「" + d.n + "」现身：击败必得残页，还可能掉落江湖秘籍", 3)
+	burst(x, 1, z, 14, 0xaee6ff if e.spar else 0xb48cff, 4, {"life": 0.5, "gr": 2})
+	EN.append(e)
+	_sync_e(e)
+	return e
+
+func _sync_e(e: Dictionary) -> void:
+	var ch: Node2D = e.ch
+	ch.position = Vector2(e.x * U, e.z * U)
+	ch.face = e.face
+	ch.flash = 0.85 if e.flash > 0 else 0.0
+	if not e.d.get("boss") and e.hpshow and not e.dead:
+		ch.hp = maxf(0, e.hp / float(e.mhp))
+	else:
+		ch.hp = -1.0
+	ch.stun = e.stun
+
+func tele(e: Dictionary, a: Dictionary) -> void:
+	TELE.append({"e": e, "a": a, "x": e.x, "z": e.z, "tx": e.tx, "tz": e.tz})
+
+func clear_tele(e: Dictionary) -> void:
+	for i in range(TELE.size() - 1, -1, -1):
+		if TELE[i].e.id == e.id:
+			TELE.remove_at(i)
+
+func pick_atk(e: Dictionary, d: float):
+	var as_: Array = e.d.atks.filter(func(a):
+		match a.ty:
+			"arc": return d < a.r + 0.6
+			"slam": return d < a.r * 0.9
+			"charge": return d > 2.5 and d < a.get("len", 8) + 1
+			"wave": return d > 3 and d < 16
+			"blast": return d < 14
+			"summon": return EN.filter(func(x): return not x.dead).size() < 5 and e.hp < e.mhp * 0.65 and not (e.sumCd > 0)
+		return false)
+	if as_.is_empty():
+		return null
+	return as_[ri(0, as_.size() - 1)]
+
+## returns true when a dead enemy has finished falling and can be removed
+func upd_enemy(e: Dictionary, dt: float) -> bool:
+	var ch: Node2D = e.ch
+	var sc := sc_of(e)
+	ch.act = null
+	ch.mv = 0.0
+	if e.dead:
+		e.dt += dt
+		ch.dead = minf(1.0, e.dt * 5)
+		ch.alpha = 1.0 if e.dt < 0.9 else maxf(0, 1.0 - (e.dt - 0.9) / 0.6)
+		e.x += e.kx * dt
+		e.z += e.kz * dt
+		e.kx *= exp(-dt * 5)
+		e.kz *= exp(-dt * 5)
+		_sync_e(e)
+		return e.dt > 1.5
+	if e.born > 0:
+		e.born -= dt
+		ch.alpha = 1.0 - maxf(0, e.born) / 0.35 * 0.7
+	e.flash -= dt
+	e.sumCd -= dt
+	e.x += e.kx * dt
+	e.z += e.kz * dt
+	var kd := exp(-dt * 7)
+	e.kx *= kd
+	e.kz *= kd
+	var dx: float = P.x - e.x
+	var dz: float = P.z - e.z
+	var d := hyp(dx, dz)
+	var want := atan2(dx, dz)
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	ch.bob = (-6.0 + sin(now * 2) * 2.0) if e.d.get("float") else 0.0
+	if e.stun > 0:
+		e.stun -= dt
+		_sync_e(e)
+		return false
+	if P.dead:
+		_sync_e(e)
+		return false
+	if e.dash != null:
+		var Dd: Dictionary = e.dash
+		Dd.t -= dt
+		e.x += Dd.dx * Dd.sp * dt
+		e.z += Dd.dz * Dd.sp * dt
+		ch.act = {"ty": "thrust", "p": 0.6, "dir": 1}
+		if not Dd.hit and hyp(P.x - e.x, P.z - e.z) < 1.1 + e.rad:
+			Dd.hit = true
+			hurt_p(Dd.dmg, e.x, e.z)
+		burst(e.x, 0.4, e.z, 1, 0xd8c8a8, 2, {"life": 0.3, "gr": 1})
+		if Dd.t <= 0:
+			e.dash = null
+			e.st = "rec"
+			e.t = e.a.rec if e.a else 0.6
+		collide(e, e.rad)
+		_sync_e(e)
+		return false
+	match e.st:
+		"chase":
+			e.cd -= dt
+			e.face = turn(e.face, want, dt * (5.0 if boss else 7.0))
+			var a = pick_atk(e, d) if e.cd <= 0 else null
+			if a:
+				e.a = a
+				e.st = "wind"
+				e.t = a.w
+				e.tw = a.w
+				if a.ty == "blast":
+					e.tx = P.x
+					e.tz = P.z
+					e.extra = []
+					for i in range(1, a.get("n", 1)):
+						var an := rand(0, TAU)
+						var rr := rand(2.5, 4.5)
+						e.extra.append([P.x + cos(an) * rr, P.z + sin(an) * rr])
+				e.face = want
+				tele(e, a)
+				if e.extra:
+					var ox: float = e.tx
+					var oz: float = e.tz
+					for p in e.extra:
+						e.tx = p[0]
+						e.tz = p[1]
+						tele(e, a)
+					e.tx = ox
+					e.tz = oz
+				if boss:
+					sfx("warn")
+			else:
+				var pref := 2.4 * sc if boss else 1.7
+				if d > pref:
+					var sp: float = e.d.sp * (0.85 if near > 3 and not boss else 1.0)
+					e.x += sin(e.face) * sp * dt
+					e.z += cos(e.face) * sp * dt
+					ch.mv = sp / 4.0
+		"wind":
+			e.t -= dt
+			var a: Dictionary = e.a
+			var pr: float = 1.0 - e.t / e.tw
+			if pr < 0.55 and (a.ty == "arc" or a.ty == "charge" or a.ty == "wave"):
+				e.face = turn(e.face, want, dt * (2.4 if boss else 2.0))
+			ch.act = {"ty": "wind" if a.ty in ["arc", "wave", "charge"] else "cast", "p": pr, "dir": 1}
+			if e.t <= 0:
+				exec_atk(e, a)
+		"rec":
+			e.t -= dt
+			var a = e.a
+			if a:
+				var k := maxf(0, 1.0 - (a.rec - e.t) / 0.16)
+				if a.ty in ["arc", "wave"]:
+					ch.act = {"ty": "slash", "p": 0.18 + (1.0 - k) * 0.6, "dir": 1}
+				elif a.ty in ["slam", "blast"]:
+					ch.act = {"ty": "heavy", "p": 0.9, "dir": 1}
+			if e.t <= 0:
+				e.st = "chase"
+				e.cd = rand(0.3, 0.9) if boss else rand(0.7, 1.6)
+				e.a = null
+	collide(e, e.rad)
+	_sync_e(e)
+	return false
+
+func exec_atk(e: Dictionary, a: Dictionary) -> void:
+	clear_tele(e)
+	var fx := sin(e.face)
+	var fz := cos(e.face)
+	var sc := sc_of(e)
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	e.st = "rec"
+	e.t = a.rec
+	match a.ty:
+		"arc":
+			slash(e.x, e.z, e.face, 0.6 * sc, a.r, a.a * PI / 180.0, 0xff8a5a if boss else 0xffb090, 1.1 * sc, 0.18, 1)
+			var dx: float = P.x - e.x
+			var dz: float = P.z - e.z
+			var d := hyp(dx, dz)
+			if d < a.r + 0.45 and (d < 0.5 or (dx * fx + dz * fz) / d >= cos(a.a * PI / 360.0)):
+				hurt_p(a.d, e.x, e.z)
+		"slam":
+			shock(e.x, e.z, a.r, 0xffa060, 0.4)
+			burst(e.x, 0.3, e.z, 30, 0xc8a878, 8, {"life": 0.5, "flat": true, "gr": -4})
+			shake(0.6 if boss else 0.35)
+			if hyp(P.x - e.x, P.z - e.z) < a.r + 0.4:
+				hurt_p(a.d, e.x, e.z)
+		"charge":
+			e.dash = {"t": 0.3, "dx": fx, "dz": fz, "sp": a.get("len", 8) / 0.3, "dmg": a.d, "hit": false}
+			e.st = "dash"
+		"blast":
+			var pts := [[e.tx, e.tz]]
+			if e.extra:
+				pts += e.extra
+			for p in pts:
+				var x: float = p[0]
+				var z: float = p[1]
+				shock(x, z, a.r, a.get("col", 0xff6a3a), 0.4)
+				burst(x, 0.4, z, 22, a.get("col", 0xff8a4a), 7, {"life": 0.5, "gr": -6})
+				if hyp(P.x - x, P.z - z) < a.r + 0.3:
+					hurt_p(a.d, x, z)
+			shake(0.35)
+			A.hit(true)
+			e.extra = null
+		"wave":
+			var n: int = a.get("n", 1)
+			for i in n:
+				var an: float = e.face + (i - (n - 1) / 2.0) * 0.35
+				var dx := sin(an)
+				var dz := cos(an)
+				proj({"x": e.x + dx, "z": e.z + dz, "dx": dx, "dz": dz, "sp": 12.0, "l": 1.3, "r": 1.1, "own": "e", "dmg": a.d,
+					"col": 0x7ae8ff if D.LOOK.get(e.k, {}).get("ghost", false) else 0xff7a5a, "vis": {"t": "sector", "r0": 0.9, "r1": 1.5, "ang": 1.7}})
+			sfx("swing")
+		"summon":
+			e.sumCd = 8.0
+			for i in 2:
+				var an := rand(0, TAU)
+				var mm := spawn_enemy(a.k, e.x + cos(an) * 3, e.z + sin(an) * 3)
+				if fight:
+					fight.list.append(mm)
+			shock(e.x, e.z, 4, 0xb48cff, 0.4)
+
+func upd_proj(dt: float) -> void:
+	for i in range(PROJ.size() - 1, -1, -1):
+		var q: Dictionary = PROJ[i]
+		q.l -= dt
+		if q.get("home"):
+			var b = null
+			var bd := 13.0
+			for e in EN:
+				if e.dead or q.hit.has(e.id):
+					continue
+				var d := hyp(e.x - q.x, e.z - q.z)
+				if d < bd:
+					bd = d
+					b = e
+			if b:
+				var tx: float = (b.x - q.x) / bd
+				var tz: float = (b.z - q.z) / bd
+				var k := minf(1.0, 9 * dt)
+				q.dx += (tx - q.dx) * k
+				q.dz += (tz - q.dz) * k
+				var n := maxf(hyp(q.dx, q.dz), 0.001)
+				q.dx /= n
+				q.dz /= n
+			q.sp = minf(30, q.sp + 30 * dt)
+		q.x += q.dx * q.sp * dt
+		q.z += q.dz * q.sp * dt
+		if q.own == "p":
+			for e in EN.duplicate():
+				if e.dead or q.hit.has(e.id):
+					continue
+				if hyp(e.x - q.x, e.z - q.z) < q.r + e.rad:
+					q.hit[e.id] = true
+					hit_e(e, q.dmg, 3 if q.get("once") else 9, q.dx, q.dz, false, {"col": q.col, "hs": 0.02 if q.get("once") else 0.05, "sk": q.get("sk")})
+					if q.get("once"):
+						q.l = 0
+						burst(q.x, 1.2, q.z, 8, q.col, 4, {"life": 0.3, "gr": 0})
+						break
+			if randf() < 0.6:
+				burst(q.x, 1, q.z, 1, q.col, 1, {"life": 0.3, "gr": 0, "sx": 0.8})
+		elif hyp(P.x - q.x, P.z - q.z) < q.r + 0.4:
+			hurt_p(q.dmg, q.x - q.dx, q.z - q.dz)
+			q.l = 0
+		if q.l <= 0:
+			PROJ.remove_at(i)
+
+func separate() -> void:
+	var L: Array = EN.filter(func(e): return not e.dead)
+	for i in L.size():
+		var a: Dictionary = L[i]
+		for j in range(i + 1, L.size()):
+			var b: Dictionary = L[j]
+			var dx: float = b.x - a.x
+			var dz: float = b.z - a.z
+			var r: float = a.rad + b.rad
+			var d2 := dx * dx + dz * dz
+			if d2 < r * r and d2 > 1e-6:
+				var d := sqrt(d2)
+				var o := (r - d) / 2
+				a.x -= dx / d * o
+				a.z -= dz / d * o
+				b.x += dx / d * o
+				b.z += dz / d * o
+		var dx2: float = P.x - a.x
+		var dz2: float = P.z - a.z
+		var r2: float = a.rad + 0.45
+		var d22 := dx2 * dx2 + dz2 * dz2
+		if d22 < r2 * r2 and d22 > 1e-6 and P.roll <= 0 and P.dash == null:
+			var d := sqrt(d22)
+			var o := r2 - d
+			a.x -= dx2 / d * o * 0.7
+			a.z -= dz2 / d * o * 0.7
+			P.x += dx2 / d * o * 0.3
+			P.z += dz2 / d * o * 0.3
+
+func upd_delay(dt: float) -> void:
+	for i in range(DELAY.size() - 1, -1, -1):
+		if i >= DELAY.size():
+			continue
+		var d: Dictionary = DELAY[i]
+		d.t -= dt
+		if d.t <= 0:
+			DELAY.remove_at(i)
+			d.f.call()
+
+# ---- fights ----------------------------------------------------------------------------
+func check_fight() -> void:
+	if fight == null:
+		return
+	if fight.list.all(func(e): return e.dead):
+		var k = fight.get("onClear")
+		fight = null
+		if G.U:
+			G.U.boss_bar(null)
+		if k:
+			pending_dlg = {"k": k, "t": 1.3}
+
+# overridden in main.gd
+func try_talk() -> void:
+	pass

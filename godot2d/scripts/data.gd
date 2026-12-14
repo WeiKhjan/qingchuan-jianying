@@ -1,0 +1,136 @@
+extends Node
+## Game tables. The numbers and text come straight from the web version
+## (scripts/data_gen.gd is generated from web-version.html); the conditions
+## that were JavaScript arrow functions are translated by hand below.
+
+const GEN := preload("res://scripts/data_gen.gd")
+
+const CLUE = GEN.CLUE
+const EVD = GEN.EVD
+const EVT = GEN.EVT
+const SK = GEN.SK
+const SECT = GEN.SECT
+const SECT_ART = GEN.SECT_ART
+const SECT_LV = GEN.SECT_LV
+const SECT_LV0 = GEN.SECT_LV0
+const SECT_WHO = GEN.SECT_WHO
+const LESSON = GEN.LESSON
+const JH_BOOK = GEN.JH_BOOK
+const PAGE_RATE = GEN.PAGE_RATE
+const PAGE_XP = GEN.PAGE_XP
+const BOOK_BOSS = GEN.BOOK_BOSS
+const BOOK_ELITE = GEN.BOOK_ELITE
+const ELITE_RATE = GEN.ELITE_RATE
+const WC = GEN.WC
+const CN = GEN.CN
+const SKT = GEN.SKT
+const SKM = GEN.SKM
+const EQ = GEN.EQ
+const RAR = GEN.RAR
+const DROPS = GEN.DROPS
+const SLOTS = GEN.SLOTS
+const MOVES = GEN.MOVES
+const LOOK = GEN.LOOK
+const ED = GEN.ED
+const AREAS = GEN.AREAS
+const AMBC = GEN.AMBC
+const RAYS = GEN.RAYS
+const MIST = GEN.MIST
+const TINT = GEN.TINT
+const ENDS = GEN.ENDS
+const COMBOS = GEN.COMBOS
+const SKCOL = GEN.SKCOL
+const WPOS = GEN.WPOS
+
+const AR := 34.0          # arena radius, in world units
+const FXGOLD := 0xffd870
+const RARC := ["", "#c8c0b0", "#7ad08a", "#6ab0ff", "#ffb050"]
+const AREA_ORDER := ["town", "bamboo", "mountain", "marsh", "valley", "dock", "temple", "firefly"]
+
+## colours in the tables are written as 0xRRGGBB integers, like the original
+static func col(v, a := 1.0) -> Color:
+	var i := int(v)
+	return Color(((i >> 16) & 255) / 255.0, ((i >> 8) & 255) / 255.0, (i & 255) / 255.0, a)
+
+# ---- conditions: area.kind.id[.mark|.cond] -> Callable -------------------
+func _f(k: String):
+	return G.S.f.get(k)
+
+var COND := {}
+
+func _ready() -> void:
+	var F := func(k): return G.S.f.get(k)
+	var has := func(k): return G.has(k)
+	COND = {
+		"town.exit.valley": func(): return G.clue_n() >= 2,
+		"town.npc.qian.mark": func(): return F.call("q_wine") and not F.call("wine") and not has.call("arc"),
+		"town.npc.hu.mark": func(): return G.S.sw < 3 and G.S.silver >= [30, 70, 120][G.S.sw],
+		"town.npc.lei.mark": func(): return (not F.call("q_bandit") and not F.call("bandit")) or (F.call("bandit") == "fought" and not F.call("reward")),
+		"town.npc.xiu.mark": func(): return not F.call("xiu"),
+		"town.npc.dou.mark": func(): return not F.call("dou"),
+		"town.trig.shen": func(): return G.ev_n() >= 2 and not F.call("shen"),
+		"bamboo.npc.zhu.mark": func(): return not has.call("arc"),
+		"bamboo.npc.zhaoN.cond": func(): return F.call("bandit") == "joined",
+		"bamboo.npc.lansha.mark": func(): return G.S.al < 40 and ((not F.call("xx") and G.S.silver >= 80) or (F.call("xx") and not F.call("xx2") and G.S.lv >= 7)),
+		"bamboo.trig.zhao": func(): return not F.call("bandit"),
+		"bamboo.spawn": func(): return F.call("bandit") != "joined",
+		"mountain.npc.he.cond": func(): return F.call("elder") != "enemy",
+		"mountain.npc.he.mark": func(): return (not has.call("palm") and not (F.call("spar") == 1)) or G.sect_ready("武当"),
+		"mountain.npc.d1.cond": func(): return F.call("elder") != "enemy" and G.S.al > -25 and F.call("spar") != 1,
+		"mountain.npc.d2.cond": func(): return F.call("elder") != "enemy" and G.S.al > -25 and F.call("spar") != 1,
+		"mountain.trig.he": func(): return G.S.al <= -25 and not F.call("elder") and not has.call("palm"),
+		"mountain.spawn.0": func(): return F.call("cult") != "joined",
+		"mountain.spawn.1": func(): return F.call("cult") != "joined",
+		"mountain.spawn.2": func(): return G.S.al <= -25 or F.call("elder") == "enemy",
+		"mountain.spawn.3": func(): return G.S.al <= -25 or F.call("elder") == "enemy",
+		"marsh.npc.liu.cond": func(): return F.call("cult") != "fought",
+		"marsh.npc.liu.mark": func(): return not F.call("cult") or G.sect_ready("血蝎教"),
+		"marsh.spawn.3": func(): return F.call("cult") != "joined",
+		"marsh.spawn.4": func(): return F.call("cult") != "joined",
+		"marsh.spawn.5": func(): return F.call("cult") != "joined",
+		"valley.trig.jian": func(): return not F.call("vboss"),
+		"valley.spawn.0": func(): return not F.call("vboss"),
+		"valley.spawn.1": func(): return not F.call("vboss"),
+		"dock.npc.yang.cond": func(): return F.call("dock") != "huo",
+		"dock.npc.yang.mark": func(): return not F.call("dock") or (F.call("reed") and not F.call("yangZ")) or G.sect_ready("杨家枪"),
+		"dock.npc.huo.cond": func(): return F.call("dock") != "yang",
+		"dock.npc.huo.mark": func(): return not F.call("dock") or (F.call("reed") and not F.call("huoZ")) or G.sect_ready("怒涛刀堂"),
+		"dock.npc.yu.mark": func(): return F.call("dock") == "q" and not F.call("yu"),
+		"dock.npc.jinglan.mark": func(): return G.S.al > -30 and ((not F.call("hs") and G.S.silver >= 30) or (F.call("hs") and not F.call("hs2") and (F.call("reed") or G.S.lv >= 7))),
+		"dock.trig.reeds": func(): return F.call("yu") and not F.call("reed"),
+		"dock.spawn": func(): return not F.call("reed"),
+		"temple.npc.liao.cond": func(): return F.call("temple") != "enemy",
+		"temple.npc.liao.mark": func(): return not F.call("temple") or F.call("temple") == "trial" or G.sect_ready("少林"),
+		"temple.npc.jing.cond": func(): return F.call("temple") != "enemy",
+		"temple.npc.shami.cond": func(): return F.call("temple") != "enemy",
+		"temple.spawn.0": func(): return (G.S.al <= -30 and not F.call("atone")) or F.call("temple") == "enemy",
+		"temple.spawn.1": func(): return F.call("temple") == "enemy",
+		"firefly.npc.su.mark": func(): return (not F.call("grove") and F.call("face") != "joined" and not F.call("q_grove")) or (F.call("grove") and not F.call("suZ")) or G.sect_ready("峨眉"),
+		"firefly.npc.die.cond": func(): return not not F.call("grove"),
+		"firefly.trig.grove": func(): return not F.call("grove") and F.call("face") != "joined",
+		"firefly.spawn.0": func(): return not F.call("grove") and F.call("face") != "joined",
+		"firefly.spawn.1": func(): return not F.call("grove") and F.call("face") != "joined",
+	}
+
+## look up a condition; missing ones are always true
+func cond(key: String) -> bool:
+	var c = COND.get(key)
+	if c == null:
+		return true
+	return bool(c.call())
+
+func has_cond(key: String) -> bool:
+	return COND.has(key)
+
+func exit_msg(area: String, to: String) -> String:
+	if area == "town" and to == "valley":
+		return "谷口剑气森然。你需要至少两条线索才能破开封印（已有 " + str(G.clue_n()) + "/3）"
+	return ""
+
+## the spawn condition for spawn group i of an area
+func spawn_key(area: String, i: int) -> String:
+	if COND.has(area + ".spawn." + str(i)):
+		return area + ".spawn." + str(i)
+	if COND.has(area + ".spawn") and (area == "bamboo" or area == "dock"):
+		return area + ".spawn"
+	return ""
