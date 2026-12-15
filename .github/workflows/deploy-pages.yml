@@ -2,6 +2,8 @@ name: Deploy site to Cloudflare Pages
 on:
   push:
     branches: [main]
+    # The 2D Godot game has its own site (godot2d-web.yml).
+    paths-ignore: ["godot2d/**", ".github/workflows/godot2d-*.yml"]
   workflow_dispatch:
 jobs:
   deploy:

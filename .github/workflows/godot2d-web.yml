@@ -2,7 +2,7 @@ name: Godot 2D - build and deploy web
 on:
   workflow_dispatch:
   push:
-    branches: [claude/godot-2d]
+    branches: [main, claude/godot-2d]
     paths: ["godot2d/**", ".github/workflows/godot2d-web.yml"]
 concurrency:
   group: godot2d-web
