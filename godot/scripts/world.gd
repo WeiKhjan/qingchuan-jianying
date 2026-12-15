@@ -244,6 +244,8 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	Sfx.play("hit_heavy" if heavy or crit else "hit")
 	if heavy and st.get("vib", true):
 		Input.vibrate_handheld(18)
+	if en.hp > 0 and not o.get("nofx", false):
+		Status.from_hit(en, str(o.get("sk", "")), heavy)
 	if en.hp <= 0:
 		kill_enemy(en)
 	return dealt
@@ -398,7 +400,7 @@ func _process(rdt: float) -> void:
 		hero.anim.speed_scale = asp
 	for e in enemies:
 		if is_instance_valid(e) and e.anim:
-			e.anim.speed_scale = asp
+			e.anim.speed_scale = asp * (e.anim_rate() if not e.dead else 1.0)
 	# Tell the music how the fight stands.
 	_mus_t -= rdt
 	if _mus_t <= 0.0:

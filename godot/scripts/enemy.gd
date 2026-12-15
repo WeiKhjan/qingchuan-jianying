@@ -24,7 +24,11 @@ var spar := false
 var born := 0.35
 var kvel := Vector3.ZERO    # knockback
 var dash := {}
-var psn := {}               # poison: dps, t, tk, bd
+var fx := {}                # 属性异常 (see status.gd): kind -> {"t": seconds left, ...}
+var _ctl_immune := 0.0      # a boss shakes off stuns and freezes for a while after one ends
+var _fx_labels: Array[Label3D] = []
+var _stars: Node3D          # birds of a stun, circling the head
+var _ice: MeshInstance3D    # the shell of a freeze
 var sum_cd := 0.0
 var tele: Array[Node3D] = []
 var blast_pts: Array = []
@@ -182,9 +186,13 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 	if dead:
 		return 0
 	var n := maxi(1, int(round(dmg)))
+	if fx.has("break"):
+		n = int(round(n * 1.3))
+	if fx.has("freeze") and heavy:
+		n = _shatter(n)
 	hp -= n
 	if d.has("armor"):
-		poise += n * (1.6 if heavy else 1.0) * pb
+		poise += n * (1.6 if heavy else 1.0) * pb * (2.0 if fx.has("break") else 1.0)
 		if poise >= float(d.get("poise", 30)):
 			poise = 0.0
 			stun = 1.1
@@ -196,12 +204,12 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 			kb *= 0.12
 			Sfx.play("clang")
 	else:
-		stun = 0.55 if heavy else 0.32
+		stun = maxf(stun, 0.55 if heavy else 0.32)
 		if st == "wind":
 			_interrupt()
 			cd = maxf(cd, 0.35)
 		dash = {}
-	kvel += dir * kb
+	kvel += dir * kb * (0.2 if fx.has("freeze") else 1.0)
 	_flinch(dir, heavy)
 	if react:
 		react.kick(dir, (0.55 if heavy else 0.32) * (0.35 if d.has("armor") else 1.0))
@@ -222,7 +230,7 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 		stun = maxf(stun, DOWN_T)
 		kvel += dir * kb * 0.35
 		_replay("Death01", 0.06, 2.3)
-	elif stun > 0.0 and not scorp and down <= 0.0:
+	elif stun > 0.0 and not scorp and down <= 0.0 and anim_rate() > 0.0:
 		_replay("Hit_Head" if heavy or randf() < 0.35 else "Hit_Chest", 0.04, 1.3)
 	return n
 
@@ -252,7 +260,7 @@ func _enrage() -> void:
 		_meshes = body.find_children("*", "MeshInstance3D", true, false)
 	for m in _meshes:
 		if is_instance_valid(m):
-			(m as MeshInstance3D).material_overlay = _rage_mat
+			(m as MeshInstance3D).material_overlay = _fx_mat()
 
 ## Flesh-and-blood enemies bleed; spirits, bronze men and sparring partners do not.
 func bleeds() -> bool:
@@ -288,20 +296,305 @@ func _interrupt() -> void:
 
 ## Stops whatever it was doing and stands dazed for a while.
 func daze(sec: float) -> void:
-	stun = maxf(stun, sec * (0.4 if d.has("boss") else 1.0))
-	_interrupt()
+	afflict("stun", sec)
 
 func poison(dps: float, sec: float, burst_on_death := false) -> void:
 	if dead:
 		return
-	if not psn.is_empty() and psn["dps"] > dps and psn["t"] > sec * 0.5:
-		psn["t"] = maxf(psn["t"], sec)
+	var p: Dictionary = fx.get("poison", {})
+	if not p.is_empty() and float(p["dps"]) > dps and float(p["t"]) > sec * 0.5:
+		p["t"] = maxf(float(p["t"]), sec)
 		return
-	psn = {"dps": dps, "t": sec, "tk": 0.5, "bd": burst_on_death or psn.get("bd", false)}
+	fx["poison"] = {"t": sec, "dps": dps, "tk": 0.5, "bd": burst_on_death or p.get("bd", false)}
+	if p.is_empty():
+		_fx_pop("poison")
+	_fx_refresh()
+
+# ---------------------------------------------------------------- 属性异常
+func _top() -> Vector3:
+	return global_position + Vector3(0, 1.2 if scorp else 2.45 * sc, 0)
+
+func _mid() -> Vector3:
+	return global_position + Vector3(0, 0.45 if scorp else 1.1 * sc, 0)
+
+## Puts a status on this foe (see status.gd). `dps` is for burning and bleeding.
+func afflict(k: String, sec: float, dps := 0.0) -> void:
+	if dead or sec <= 0.0:
+		return
+	var W = Game.world
+	if k == "bleed" and not bleeds():
+		return
+	if k == "poison":
+		poison(dps, sec)
+		return
+	if k in Status.CONTROL:
+		if _ctl_immune > 0.0:
+			Fx.number(W, _top(), "抵抗", Color(0.78, 0.78, 0.78), 46)
+			return
+		sec *= 0.4 if d.has("boss") else 0.7 if elite else 1.0
+	var had := fx.has(k)
+	match k:
+		"chill":
+			if fx.has("freeze"):
+				return
+			fx.erase("burn")
+			var n := int(fx.get("chill", {}).get("n", 0)) + 1
+			if n >= 3:
+				# Cold on cold: the body locks in ice.
+				fx.erase("chill")
+				afflict("freeze", 2.4)
+				return
+			fx["chill"] = {"t": sec, "n": n}
+			Fx.burst(W, _mid(), 6, Status.col("chill"), 2.5, 0.5, 1.2)
+		"burn":
+			if fx.has("freeze") or fx.has("chill"):
+				_steam(dps)
+				if dead:
+					return
+			if fx.has("poison"):
+				_toxic_blast()
+				if dead:
+					return
+			var b: Dictionary = fx.get("burn", {})
+			fx["burn"] = {"t": maxf(sec, float(b.get("t", 0.0))), "dps": maxf(dps, float(b.get("dps", 0.0))), "tk": float(b.get("tk", 0.5))}
+		"bleed":
+			var b: Dictionary = fx.get("bleed", {})
+			fx["bleed"] = {"t": sec, "n": mini(3, int(b.get("n", 0)) + 1), "dps": maxf(dps, float(b.get("dps", 0.0))), "tk": float(b.get("tk", 0.5))}
+		"break":
+			fx["break"] = {"t": maxf(sec, float(fx.get("break", {}).get("t", 0.0)))}
+			if not had:
+				Fx.burst(W, _mid(), 10, Status.col("break"), 5.0, 0.4)
+				Sfx.play("clang")
+		"freeze", "seal", "stun":
+			fx[k] = {"t": maxf(sec, float(fx.get(k, {}).get("t", 0.0)))}
+			stun = maxf(stun, sec)
+			_interrupt()
+			if k == "freeze":
+				fx.erase("burn")
+				fx.erase("chill")
+				Fx.burst(W, _mid(), 18, Status.col("freeze"), 5.0, 0.6, 1.5)
+				Sfx.play("parry")
+			elif k == "seal":
+				Fx.burst(W, _mid(), 8, Status.col("seal"), 3.0, 0.4)
+	if not had or k == "chill":
+		_fx_pop(k)
+	_fx_refresh()
+
+## The name of a status rising from the foe when it takes hold.
+func _fx_pop(k: String) -> void:
+	var t: String = Status.KINDS[k][0]
+	if k == "chill":
+		t += "×%d" % int(fx.get("chill", {}).get("n", 1))
+	Fx.number(Game.world, _top() + Vector3(0, 0.2, 0), t, Status.col(k), 54)
+
+## A heavy blow on a frozen foe breaks the ice, and the body with it.
+func _shatter(n: int) -> int:
+	var W = Game.world
+	fx.erase("freeze")
+	stun = minf(stun, 0.3)
+	Fx.burst(W, _mid(), 34, Color(0.8, 0.95, 1.0), 9.0, 0.7, 1.4)
+	Fx.ring(W, global_position, 2.2, Status.col("freeze"), 0.4)
+	Fx.number(W, _top() + Vector3(0, 0.45, 0), "碎冰", Color(0.7, 0.95, 1.0), 92)
+	Sfx.play("parry")
+	Sfx.play("boom")
+	W.shake(0.5)
+	W.hitstop(0.08)
+	_fx_refresh()
+	return int(round(n * 1.7)) + int(Game.attack() * 0.8)
+
+## Fire meets ice: the cold boils off in a scalding burst.
+func _steam(dps: float) -> void:
+	var W = Game.world
+	fx.erase("freeze")
+	fx.erase("chill")
+	stun = minf(stun, 0.2)
+	Fx.burst(W, _mid(), 26, Color(0.95, 0.95, 0.95), 4.0, 0.9, 2.0, Vector3.ZERO, false)
+	Fx.number(W, _top() + Vector3(0, 0.45, 0), "冰火", Color(1.0, 0.75, 0.6), 84)
+	Sfx.play("boom")
+	_fx_damage(dps * 3.0 + Game.attack() * 1.2, Color(1.0, 0.8, 0.65), 72)
+
+## Fire on a poisoned foe: the poison bursts out onto everyone near.
+func _toxic_blast() -> void:
+	var W = Game.world
+	var p: Dictionary = fx["poison"]
+	fx.erase("poison")
+	var dps := float(p["dps"])
+	var at := global_position
+	Fx.ring(W, at, 3.4, Status.col("poison"), 0.5)
+	Fx.burst(W, at + Vector3(0, 0.8, 0), 30, Status.col("poison"), 8.0, 0.7)
+	Fx.burst(W, at + Vector3(0, 0.8, 0), 16, Status.col("burn"), 7.0, 0.5)
+	Fx.number(W, _top() + Vector3(0, 0.45, 0), "毒爆", Color(0.75, 1.0, 0.35), 92)
+	Sfx.play("boom")
+	W.shake(0.45)
+	var dmg := dps * 4.0 + Game.attack() * 0.8
+	for e in W.foes():
+		if e.global_position.distance_to(at) < 3.4:
+			if e != self:
+				e.poison(dps, 4.0)
+			e._fx_damage(dmg * (1.0 if e == self else 0.6), Status.col("poison"), 72)
+
+## Damage from a status (it does not stagger). Returns true if it killed.
+func _fx_damage(amt: float, c: Color, size := 56) -> bool:
+	if dead:
+		return true
+	var W = Game.world
+	var n := maxi(1, int(round(amt * (1.3 if fx.has("break") else 1.0))))
+	hp -= n
+	Fx.number(W, global_position + Vector3(0, 1.7 * sc, 0), str(n), c, size)
+	if bar_fg:
+		bar_bg.visible = true
+		bar_fg.visible = true
+	if hp <= 0:
+		var p: Dictionary = fx.get("poison", {})
+		var at := global_position
+		W.kill_enemy(self)
+		if p.get("bd", false):
+			W.add_cloud(at, 2.4, 3.0, float(p["dps"]))
+		return true
+	return false
+
+## How fast this foe moves and acts: cold slows it, ice and sealed points stop it.
+func anim_rate() -> float:
+	if fx.has("freeze") or fx.has("seal"):
+		return 0.0
+	return 1.0 - 0.2 * int(fx.get("chill", {}).get("n", 0))
+
+func _fx_tick(dt: float) -> bool:
+	if _ctl_immune > 0.0:
+		_ctl_immune -= dt
+	if fx.is_empty():
+		return false
+	var W = Game.world
+	var changed := false
+	for k in fx.keys():
+		if not fx.has(k):
+			continue
+		var s: Dictionary = fx[k]
+		s["t"] = float(s["t"]) - dt
+		if s.has("tk"):
+			s["tk"] = float(s["tk"]) - dt
+			if float(s["tk"]) <= 0.0:
+				s["tk"] = 0.5
+				var per := float(s["dps"]) * 0.5
+				match k:
+					"bleed":
+						per *= int(s["n"])
+						# Running opens the wounds.
+						if Vector2(velocity.x, velocity.z).length() > 1.0:
+							per *= 2.0
+						Fx.burst(W, _mid(), 4, Color(0.6, 0.05, 0.04), 2.0, 0.5, -0.5, Vector3.ZERO, false)
+					"burn":
+						Fx.burst(W, _mid(), 7, Status.col("burn"), 2.5, 0.55, 2.5)
+					"poison":
+						Fx.burst(W, _mid(), 4, Status.col("poison"), 1.5, 0.6, 2.0)
+				if _fx_damage(per, Status.col(k), 52 if k == "bleed" else 56):
+					return true
+		if float(s["t"]) <= 0.0:
+			fx.erase(k)
+			changed = true
+			if k in Status.CONTROL:
+				stun = minf(stun, 0.05)
+				if d.has("boss"):
+					_ctl_immune = 4.0
+			if k == "freeze":
+				Fx.burst(W, _mid(), 12, Color(0.8, 0.95, 1.0), 4.0, 0.5)
+	if _stars:
+		_stars.rotation.y += dt * 7.0
+	if changed:
+		_fx_refresh()
+	return false
+
+func _fx_mat() -> Material:
+	for k in ["freeze", "seal", "burn", "chill", "poison"]:
+		if fx.has(k):
+			return Status.mat(k)
+	return _rage_mat
+
+## Brings the glow, the ice, the stars and the names over the head up to date.
+func _fx_refresh() -> void:
+	if body == null:
+		return
+	if _meshes.is_empty():
+		_meshes = body.find_children("*", "MeshInstance3D", true, false)
+	if _flash_t <= 0.0:
+		var m := _fx_mat()
+		for mi in _meshes:
+			if is_instance_valid(mi):
+				(mi as MeshInstance3D).material_overlay = m
+	# Stun: three little stars circling the head.
+	if fx.has("stun") and _stars == null:
+		_stars = Node3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.07
+		sm.height = 0.14
+		for i in 3:
+			var s := MeshInstance3D.new()
+			s.mesh = sm
+			s.material_override = Fx.glow(Status.col("stun"), 0.95)
+			s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			s.position = Vector3(cos(i * TAU / 3.0), 0, sin(i * TAU / 3.0)) * 0.34 * maxf(sc, 0.8)
+			_stars.add_child(s)
+		_stars.position.y = (0.95 if scorp else 2.05 * sc)
+		add_child(_stars)
+	elif not fx.has("stun") and _stars:
+		_stars.queue_free()
+		_stars = null
+	# Freeze: a shell of ice around the body.
+	if fx.has("freeze") and _ice == null:
+		_ice = MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.42 * sc if not scorp else 0.7
+		cm.bottom_radius = 0.52 * sc if not scorp else 0.8
+		cm.height = 2.0 * sc if not scorp else 0.8
+		cm.radial_segments = 7
+		var im := StandardMaterial3D.new()
+		im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		im.albedo_color = Color(0.7, 0.92, 1.0, 0.32)
+		im.emission_enabled = true
+		im.emission = Color(0.35, 0.65, 0.9)
+		im.emission_energy_multiplier = 0.6
+		im.roughness = 0.05
+		im.metallic_specular = 1.0
+		_ice.material_override = im
+		_ice.mesh = cm
+		_ice.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ice.position.y = cm.height * 0.5
+		add_child(_ice)
+	elif not fx.has("freeze") and _ice:
+		_ice.queue_free()
+		_ice = null
+	# The names, stacked over the health bar.
+	var shown := []
+	for k in Status.KINDS:
+		if fx.has(k):
+			shown.append(k)
+	while _fx_labels.size() < mini(shown.size(), 2):
+		var l := Label3D.new()
+		l.font = Fx.font()
+		l.font_size = 30
+		l.pixel_size = 0.005
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.no_depth_test = true
+		l.outline_size = 10
+		l.outline_modulate = Color(0, 0, 0, 0.8)
+		l.render_priority = 2
+		add_child(l)
+		_fx_labels.append(l)
+	var y0 := (0.9 if scorp else 2.05 * sc) + 0.42
+	for i in _fx_labels.size():
+		var l := _fx_labels[i]
+		l.visible = i < shown.size()
+		if l.visible:
+			var k: String = shown[i]
+			l.text = str(Status.KINDS[k][0]) + ("×%d" % int(fx[k]["n"]) if k in ["chill", "bleed"] and int(fx[k]["n"]) > 1 else "")
+			l.modulate = Status.col(k)
+			l.position.y = y0 + i * 0.18
 
 func die() -> void:
 	dead = true
 	dt_dead = 0.0
+	fx.clear()
+	_fx_refresh()
 	a = {}
 	dash = {}
 	clear_tele()
@@ -337,12 +630,15 @@ func _physics_process(dt: float) -> void:
 	dt *= W.time_scale()
 	if dt <= 0.0:
 		return
+	var real_dt := dt
+	var cold := 1.0 - 0.2 * int(fx.get("chill", {}).get("n", 0))   # 寒霜 slows wind-ups, rests and steps
+	dt *= cold
 	if _flash_t > 0.0:
 		_flash_t -= dt
 		if _flash_t <= 0.0:
 			for m in _meshes:
 				if is_instance_valid(m):
-					(m as MeshInstance3D).material_overlay = _rage_mat
+					(m as MeshInstance3D).material_overlay = _fx_mat()
 	if dead:
 		if dt_dead < 0.55 and dt_dead + dt >= 0.55 and not scorp:
 			Fx.dust(W, global_position, 7, Color(0.62, 0.56, 0.48), 1.2 * sc)
@@ -443,29 +739,10 @@ func _physics_process(dt: float) -> void:
 			cd = (randf_range(0.15, 0.5) if rage else randf_range(0.3, 0.9)) if d.has("boss") else randf_range(0.7, 1.6)
 			a = {}
 			cur_anim = ""
-	if not psn.is_empty():
-		psn["t"] -= dt
-		psn["tk"] -= dt
-		if psn["tk"] <= 0.0:
-			psn["tk"] = 0.5
-			var pd := maxi(1, int(round(float(psn["dps"]) * 0.5)))
-			hp -= pd
-			Fx.number(W, global_position + Vector3(0, 1.7 * sc, 0), str(pd), Color(0.55, 1.0, 0.3), 56)
-			if bar_fg:
-				bar_bg.visible = true
-				bar_fg.visible = true
-			if hp <= 0:
-				var bd: bool = psn.get("bd", false)
-				var dps: float = psn["dps"]
-				var at2 := global_position
-				W.kill_enemy(self)
-				if bd:
-					W.add_cloud(at2, 2.4, 3.0, dps)
-				return
-		if psn["t"] <= 0.0:
-			psn = {}
+	if _fx_tick(real_dt):
+		return
 	kvel *= exp(-dt * 7.0)
-	velocity = move + kvel
+	velocity = move * cold + kvel
 	velocity.y = 0.0 if is_on_floor() else -9.0
 	move_and_slide()
 	W.keep_inside(self)
