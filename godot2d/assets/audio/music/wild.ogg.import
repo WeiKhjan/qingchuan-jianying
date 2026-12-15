@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/wild.ogg-363c57df947fe2e7540d1e562baaa61d.ogg
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

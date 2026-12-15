@@ -45,6 +45,9 @@ var _last_v := {}
 var _area_id := ""
 var _mus_t := 0.0
 
+const FX_DB := -8.5      # sound effects sit this far under the music
+var _fx_db := 0.0        # applied per sound where there is no Fx channel (browser)
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for i in 14:
@@ -59,13 +62,19 @@ func _ready() -> void:
 ## Sound effects get their own channel with a touch of room echo, and the
 ## master channel a limiter so a busy fight never crackles.
 func _bus() -> void:
+	if OS.has_feature("web"):
+		# In the browser, Godot plays sounds straight through Web Audio, which has no effects,
+		# and adding a channel while running cuts the master output off the speakers
+		# (no sound at all). So there is no extra channel there; the volume step is applied per sound.
+		_fx_db = FX_DB
+		return
 	if AudioServer.get_bus_index("Fx") >= 0:
 		return
 	AudioServer.add_bus()
 	var i := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(i, "Fx")
 	AudioServer.set_bus_send(i, "Master")
-	AudioServer.set_bus_volume_db(i, -8.5)   # recorded blows are loud; keep them under the limiter
+	AudioServer.set_bus_volume_db(i, FX_DB)   # recorded blows are loud; keep them under the limiter
 	var rv := AudioEffectReverb.new()
 	rv.room_size = 0.35
 	rv.damping = 0.7
@@ -163,7 +172,7 @@ func sfx(nm: String, _vol := 0.0) -> void:
 	_last_v[nm] = v
 	p.stream = list[v]
 	p.pitch_scale = randf_range(0.95, 1.05)
-	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0)
+	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0) + _fx_db
 	p.play()
 
 func hit(heavy: bool) -> void:
