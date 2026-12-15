@@ -626,6 +626,10 @@ func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> C
 	var m := str(D.SKM.get(k, ""))
 	if m != "":
 		parts.append(hint(esc(m)))
+	var fk: String = W.fx_of(k) if W else ""
+	if fk != "":
+		var fc: String = "#%06x" % int(W.FXK_[fk][1])
+		parts.append("[font_size=12][color=" + fc + "]◆ 属性异常" + ("（重击时有时触发）" if D.WC.has(k) else "") + " · " + esc(W.FX_TX[fk]) + "[/color][/font_size]")
 	return _li(parts, btn)
 
 func _cmp(id: String, cur) -> String:
@@ -1576,6 +1580,11 @@ func _draw_boss(a: float) -> void:
 	var x := (size.x - w) / 2
 	var y = 10 + safe.t + 96
 	var nm: String = boss_e.d.n
+	var fxs := []
+	for fk in boss_e.get("fx", {}).keys():
+		fxs.append(W.FXK_[fk][0])
+	if not fxs.is_empty():
+		nm += " · " + "·".join(fxs)
 	_ctext(self, FC, nm, size.x / 2, y + 22, 26, Color(Color("#fbe7c0"), a), 6, Color(0.1, 0, 0, 0.8 * a))
 	var nw := _tw(FC, nm, 26)
 	_tm(FR, "❖", Vector2(size.x / 2 - nw / 2 - 16, y + 13), 13, Color(GOLD, a))
@@ -1705,6 +1714,11 @@ func _draw_toast() -> void:
 const NUMSTY := {
 	"": [26, "#ffffff", false], "c": [46, "#ffe07a", true], "p": [30, "#ff6a5a", false], "h": [26, "#7dffa6", false],
 	"t": [34, "#cdf2ff", true], "g": [18, "#ffd76a", false], "v": [17, "#9cff5a", false],
+	# 属性异常: the name when it lands, its ticks, and the combos
+	"fx_freeze": [32, "#9fe9ff", true], "fx_seal": [32, "#ffd45a", true], "fx_stun": [32, "#ffe66a", true],
+	"fx_burn": [18, "#ffa04a", false], "fx_poison": [30, "#9cff5a", true], "fx_bleed": [18, "#ff6262", false],
+	"fx_chill": [28, "#c4ecff", true], "fx_break": [30, "#f4c8a0", true],
+	"fx_shatter": [44, "#dff8ff", true], "fx_steam": [42, "#ffd0a0", true], "fx_toxic": [42, "#b4ff5a", true],
 }
 
 func _draw_nums() -> void:
@@ -1725,6 +1739,8 @@ func _draw_nums() -> void:
 			oc = Color(0, 0.1, 0.19, a)
 		elif n.c == "v":
 			oc = Color(0.1, 0.35, 0, a)
+		elif n.c.begins_with("fx_"):
+			oc = Color(Color(sty[1]).darkened(0.78), a)
 		_ctext(self, f, t, p.x, p.y + sz * 0.35 + 2, sz, Color(0, 0, 0, a * 0.7), 0)
 		_ctext(self, f, t, p.x, p.y + sz * 0.35, sz, Color(Color(sty[1]), a), 5, oc)
 
