@@ -27,8 +27,7 @@ var dash := {}
 var fx := {}                # 属性异常 (see status.gd): kind -> {"t": seconds left, ...}
 var _ctl_immune := 0.0      # a boss shakes off stuns and freezes for a while after one ends
 var _fx_labels: Array[Label3D] = []
-var _stars: Node3D          # birds of a stun, circling the head
-var _ice: MeshInstance3D    # the shell of a freeze
+var _fxn := {}              # kind -> what shows it (ice block, stars, flames...)
 var sum_cd := 0.0
 var tele: Array[Node3D] = []
 var blast_pts: Array = []
@@ -498,8 +497,8 @@ func _fx_tick(dt: float) -> bool:
 					_ctl_immune = 4.0
 			if k == "freeze":
 				Fx.burst(W, _mid(), 12, Color(0.8, 0.95, 1.0), 4.0, 0.5)
-	if _stars:
-		_stars.rotation.y += dt * 7.0
+	for k in _fxn:
+		Status.animate(_fxn[k], dt)
 	if changed:
 		_fx_refresh()
 	return false
@@ -521,48 +520,18 @@ func _fx_refresh() -> void:
 		for mi in _meshes:
 			if is_instance_valid(mi):
 				(mi as MeshInstance3D).material_overlay = m
-	# Stun: three little stars circling the head.
-	if fx.has("stun") and _stars == null:
-		_stars = Node3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.07
-		sm.height = 0.14
-		for i in 3:
-			var s := MeshInstance3D.new()
-			s.mesh = sm
-			s.material_override = Fx.glow(Status.col("stun"), 0.95)
-			s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			s.position = Vector3(cos(i * TAU / 3.0), 0, sin(i * TAU / 3.0)) * 0.34 * maxf(sc, 0.8)
-			_stars.add_child(s)
-		_stars.position.y = (0.95 if scorp else 2.05 * sc)
-		add_child(_stars)
-	elif not fx.has("stun") and _stars:
-		_stars.queue_free()
-		_stars = null
-	# Freeze: a shell of ice around the body.
-	if fx.has("freeze") and _ice == null:
-		_ice = MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.42 * sc if not scorp else 0.7
-		cm.bottom_radius = 0.52 * sc if not scorp else 0.8
-		cm.height = 2.0 * sc if not scorp else 0.8
-		cm.radial_segments = 7
-		var im := StandardMaterial3D.new()
-		im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		im.albedo_color = Color(0.7, 0.92, 1.0, 0.32)
-		im.emission_enabled = true
-		im.emission = Color(0.35, 0.65, 0.9)
-		im.emission_energy_multiplier = 0.6
-		im.roughness = 0.05
-		im.metallic_specular = 1.0
-		_ice.material_override = im
-		_ice.mesh = cm
-		_ice.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_ice.position.y = cm.height * 0.5
-		add_child(_ice)
-	elif not fx.has("freeze") and _ice:
-		_ice.queue_free()
-		_ice = null
+	# The ice block, the stars, the flames...
+	var h := 0.8 if scorp else 1.85 * sc
+	var w := 0.6 if scorp else 0.36 * sc
+	for k in Status.KINDS:
+		if fx.has(k) and not _fxn.has(k):
+			var v := Status.visual(k, h, w)
+			if v:
+				add_child(v)
+				_fxn[k] = v
+		elif not fx.has(k) and _fxn.has(k):
+			_fxn[k].queue_free()
+			_fxn.erase(k)
 	# The names, stacked over the health bar.
 	var shown := []
 	for k in Status.KINDS:
