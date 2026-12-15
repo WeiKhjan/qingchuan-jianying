@@ -129,25 +129,19 @@ func _fit_vp() -> void:
 	box.scale = Vector2(1.0 / f, 1.0 / f)
 
 func _adapt(delta: float) -> void:
+	# Step the world resolution down when the device can't keep up, never back up: going back and
+	# forth rebuilds the big render target over and over, which phones handle badly.
 	if delta <= 0 or delta > 0.25:
 		return   # a hitch (loading, a hidden tab) says nothing about steady speed
 	_ft += (delta - _ft) * 0.05
-	var slow := _ft > 1.0 / 42.0
-	var fast := _ft < 1.0 / 56.0
-	if slow and vp_q > 0.55:
-		_ft_t = maxf(0.0, _ft_t) + delta
-		if _ft_t > 1.5:
+	if _ft > 1.0 / 42.0 and vp_q > 0.55:
+		_ft_t += delta
+		if _ft_t > 2.0:
 			vp_q = maxf(0.55, vp_q - 0.15)
-			_ft_t = 0.0
-			_fit_vp()
-	elif fast and vp_q < 1.0:
-		_ft_t = minf(0.0, _ft_t) - delta
-		if _ft_t < -6.0:
-			vp_q = minf(1.0, vp_q + 0.1)
-			_ft_t = 0.0
+			_ft_t = -3.0   # give the new size time to settle before judging again
 			_fit_vp()
 	else:
-		_ft_t = 0.0
+		_ft_t = minf(_ft_t + delta, 0.0) if _ft_t < 0.0 else 0.0
 
 func _on_resize() -> void:
 	_fit_vp()
@@ -977,9 +971,14 @@ func revive() -> void:
 	toast("钱掌柜：客官命大，好好歇着吧。", 3)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_CLOSE_REQUEST:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED \
+			or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if G.U and G.U.state != "title" and not P.get("dead", false):
 			G.save()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# Android back (button or edge swipe) must never quit mid-game: it opens or closes the menu.
+		if G.U and G.U.state != "title":
+			G.U.key(KEY_ESCAPE)
 
 # ---- the main loop ----------------------------------------------------------------------------
 func _process(delta: float) -> void:

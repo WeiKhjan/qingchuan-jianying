@@ -98,9 +98,9 @@ jobs:
           ls -la $D
           rm t.tpz
       # Android installs an update over an older copy only when both are signed with
-      # the same key. With the ANDROID_KEYSTORE_BASE64 secret set, builds are release
-      # builds signed with it; otherwise one debug key is made once and kept in the
-      # Actions cache, so preview builds keep the same signature.
+      # the same key. With the ANDROID_KEYSTORE_BASE64 secret set, builds are signed
+      # with it; otherwise one preview key is made once and kept in the Actions cache,
+      # so preview builds keep the same signature.
       - name: Restore the preview signing key
         uses: actions/cache@v4
         with:
@@ -139,11 +139,17 @@ jobs:
           KS_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          # release signing settings only when there is a release key, or Godot refuses half of them
+          # The APK is always built with the optimized release engine (the debug engine is slower
+          # and heavier on memory). Without a release key secret it is signed with the cached
+          # preview key, the same key earlier preview builds used, so it installs over them.
           if [ "$ANDROID_MODE" = "release" ]; then
             export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/home/runner/keys/release.keystore
             export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$KS_USER"
             export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KS_PASS"
+          else
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/home/runner/keys/debug.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
           fi
           mkdir -p build2d/windows build2d/macos build2d/linux build2d/android
           fail=0
@@ -159,7 +165,7 @@ jobs:
           one Windows build2d/windows/QingchuanJianying2D.exe --export-release "Windows" ../build2d/windows/QingchuanJianying2D.exe
           one Linux build2d/linux/QingchuanJianying2D.x86_64 --export-release "Linux" ../build2d/linux/QingchuanJianying2D.x86_64
           one macOS build2d/macos/QingchuanJianying2D.zip --export-release "macOS" ../build2d/macos/QingchuanJianying2D.zip
-          one Android build2d/android/QingchuanJianying2D.apk --export-$ANDROID_MODE "Android" ../build2d/android/QingchuanJianying2D.apk
+          one Android build2d/android/QingchuanJianying2D.apk --export-release "Android" ../build2d/android/QingchuanJianying2D.apk
           ls -laR build2d
           exit $fail
       - name: Package
