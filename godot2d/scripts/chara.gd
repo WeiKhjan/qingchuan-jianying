@@ -1,11 +1,13 @@
 extends Node2D
-## A chibi pixel-art character drawn from a LOOK table (the same tables the
+## A chibi cartoon character (round shapes, thick dark outline) drawn from a LOOK table (the same tables the
 ## web version used for its 3D figures): robe, trim, hair, hats, masks,
 ## beards and the ten weapon kinds. The world sets the fields below every
 ## frame; the node only draws.
 
 const U := 16.0
-const OLC := Color(0.09, 0.07, 0.08)
+const OLC := Color(0.16, 0.1, 0.08)
+const OW := 1.15    # outline width
+const HR := 7.0     # head radius: big chibi heads
 
 var o: Dictionary = {}          # the look
 var scorp := false
@@ -55,40 +57,85 @@ func K(v, dflt := 0x808080) -> Color:
 
 func _c(p: Vector2, r: float, c: Color) -> void:
 	if _ol:
-		draw_circle(p, r + 1.0, OLC)
+		draw_circle(p, r + OW, OLC)
+		draw_arc(p, r + OW - 0.15, 0, TAU, 28, OLC, 0.45, true)
 	else:
 		draw_circle(p, r, c)
 
+## a ball lit from the top left: a darker side, the lit face and a glint
+func _sc(p: Vector2, r: float, c: Color, glint := 0.22) -> void:
+	if _ol:
+		draw_circle(p, r + OW, OLC)
+		draw_arc(p, r + OW - 0.15, 0, TAU, 28, OLC, 0.45, true)
+		return
+	draw_circle(p, r, c.darkened(0.24))
+	draw_circle(p + Vector2(-r, -r) * 0.13, r * 0.84, c)
+	if glint > 0:
+		draw_circle(p + Vector2(-r * 0.4, -r * 0.45), r * glint, Color(c.lightened(0.35), 0.75))
+
 func _e(p: Vector2, rx: float, ry: float, c: Color) -> void:
 	var pts := PackedVector2Array()
-	var ex := 1.0 if _ol else 0.0
-	for i in 16:
-		var a := TAU * i / 16.0
+	var ex := OW if _ol else 0.0
+	for i in 20:
+		var a := TAU * i / 20.0
 		pts.append(p + Vector2(cos(a) * (rx + ex), sin(a) * (ry + ex)))
 	cpoly(pts, OLC if _ol else c)
+	if _ol:
+		_aa(pts)
 
 func _r(x: float, y: float, w: float, h: float, c: Color) -> void:
+	var r := Rect2(x, y, w, h)
+	var rad := minf(1.3, minf(w, h) * 0.5)
 	if _ol:
-		draw_rect(Rect2(x - 1, y - 1, w + 2, h + 2), OLC)
+		var ol := _rr(r.grow(OW), rad + OW * 0.7)
+		cpoly(ol, OLC)
+		_aa(ol)
 	else:
-		draw_rect(Rect2(x, y, w, h), c)
+		cpoly(_rr(r, rad), c)
+
+func _rr(r: Rect2, rad: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	rad = minf(rad, minf(r.size.x, r.size.y) * 0.5)
+	var cs := [Vector2(r.end.x - rad, r.position.y + rad), Vector2(r.end.x - rad, r.end.y - rad), Vector2(r.position.x + rad, r.end.y - rad), Vector2(r.position.x + rad, r.position.y + rad)]
+	for i in 4:
+		for j in 4:
+			var a := -PI / 2 + i * PI / 2 + j * PI / 6
+			pts.append(cs[i] + Vector2(cos(a), sin(a)) * rad)
+	return pts
 
 func _p(pts: PackedVector2Array, c: Color) -> void:
+	var q := pts
+	var a := Geometry2D.offset_polygon(pts, -0.8, Geometry2D.JOIN_MITER)
+	if a.size() == 1:
+		var b := Geometry2D.offset_polygon(a[0], 0.8, Geometry2D.JOIN_ROUND)
+		if b.size() == 1:
+			q = b[0]
 	if _ol:
-		var q := pts.duplicate()
-		q.append(pts[0])
-		draw_polyline(q, OLC, 2.0)
-		cpoly(pts, OLC)
+		var o := Geometry2D.offset_polygon(q, OW, Geometry2D.JOIN_ROUND)
+		if o.size() == 1:
+			cpoly(o[0], OLC)
+			_aa(o[0])
+		else:
+			cpoly(q, OLC)
 	else:
-		cpoly(pts, c)
+		cpoly(q, c)
+
+func _aa(pts: PackedVector2Array) -> void:
+	if pts.size() < 3:
+		return
+	var q := pts.duplicate()
+	q.append(pts[0])
+	draw_polyline(q, OLC, 0.45, true)
 
 func _l(a: Vector2, b: Vector2, w: float, c: Color) -> void:
 	if _ol:
-		draw_line(a, b, OLC, w + 2.0)
-		draw_circle(a, (w + 2.0) * 0.5, OLC)
-		draw_circle(b, (w + 2.0) * 0.5, OLC)
+		draw_line(a, b, OLC, w + OW * 2, true)
+		draw_circle(a, w * 0.5 + OW, OLC)
+		draw_circle(b, w * 0.5 + OW, OLC)
 	else:
 		draw_line(a, b, c, w)
+		draw_circle(a, w * 0.5, c)
+		draw_circle(b, w * 0.5, c)
 
 # ---- the pose ----------------------------------------------------------------------
 func _dir() -> int:
@@ -150,8 +197,9 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0, Vector2(1, 0.5))
 		draw_circle(Vector2.ZERO, 11.0 + sin(t * 4.0), Color(aura, aura.a * 0.35))
 		draw_arc(Vector2.ZERO, 11.0 + sin(t * 4.0), 0, TAU, 24, Color(aura, aura.a), 1.0)
-	draw_set_transform(Vector2.ZERO, 0, Vector2(1, 0.42))
-	draw_circle(Vector2.ZERO, 8.0 if not scorp else 11.0, Color(0, 0, 0, 0.28 * (1.0 - dead * 0.5)))
+	draw_set_transform(Vector2(1.2, 0.6), 0, Vector2(1, 0.42))
+	draw_circle(Vector2.ZERO, 9.5 if not scorp else 12.0, Color(0.05, 0.08, 0.02, 0.2 * (1.0 - dead * 0.5)))
+	draw_circle(Vector2(-0.5, 0), 7.0 if not scorp else 9.5, Color(0.05, 0.08, 0.02, 0.2 * (1.0 - dead * 0.5)))
 	draw_set_transform(Vector2.ZERO)
 	if scorp:
 		for pass_i in 2:
@@ -237,7 +285,7 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 		_weapon(hand, wp[0], wp[1], hand_side, view)
 	# long hair behind (front view)
 	if o.get("long", false) and hairv != null and view == 0:
-		_r(-6, b - 21, 12, 10, hair)
+		_r(-6.6, b - 21, 13.2, 10, hair)
 	# legs
 	var la := sin(ph) * 1.6 if mv > 0.05 else 0.0
 	if view == 2:
@@ -250,6 +298,10 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 		_r(1.0, y0 - 5 - maxf(0, -la), 2.5, 5, pants)
 		_r(-3.5, y0 - 2 - maxf(0, la), 2.5, 2, boot)
 		_r(1.0, y0 - 2 - maxf(0, -la), 2.5, 2, boot)
+		if not _ol:
+			draw_line(Vector2(-3.0, y0 - 1.6 - maxf(0, la)), Vector2(-2.0, y0 - 1.6 - maxf(0, la)), boot.lightened(0.35), 0.5)
+			draw_line(Vector2(1.5, y0 - 1.6 - maxf(0, -la)), Vector2(2.5, y0 - 1.6 - maxf(0, -la)), boot.lightened(0.35), 0.5)
+			draw_rect(Rect2(2.0, y0 - 5 - maxf(0, -la), 1.0, 3), pants.darkened(0.25))
 	# robe and skirt
 	var tw := 4.5 if view != 2 else 3.8
 	var bw := 6.2 if view != 2 else 5.2
@@ -258,7 +310,14 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	if not _ol:
 		# shading on the far side and the hem
 		cpoly(PackedVector2Array([Vector2(tw * 0.35 * (1 if view != 2 else -sx), b - 15), Vector2(tw, b - 15), Vector2(bw, b - 4), Vector2(bw * 0.4, b - 4)]) if view != 2 or sx < 0 else PackedVector2Array([Vector2(-tw, b - 15), Vector2(-tw * 0.3, b - 15), Vector2(-bw * 0.4, b - 4), Vector2(-bw, b - 4)]), robe.darkened(0.16))
+		var lit := -1.0 if view != 2 else -sx
+		cpoly(PackedVector2Array([Vector2(lit * tw * 0.85, b - 14.6), Vector2(lit * tw * 0.45, b - 14.6), Vector2(lit * bw * 0.6, b - 5), Vector2(lit * bw * 0.92, b - 5)]), robe.lightened(0.13))
+		cpoly(PackedVector2Array([Vector2(-bw * 0.93, b - 7.5), Vector2(bw * 0.93, b - 7.5), Vector2(bw, b - 4), Vector2(-bw, b - 4)]), Color(robe.darkened(0.3), 0.35))
+		for fx in [-2.2, 0.6, 3.0]:
+			draw_line(Vector2(fx * 0.8, b - 9.5), Vector2(fx * 1.05, b - 4.6), robe.darkened(0.28), 0.5)
 		draw_rect(Rect2(-bw, b - 5, bw * 2, 1), trim)
+		draw_rect(Rect2(-bw, b - 4.2, bw * 2, 0.4), trim.darkened(0.3))
+		cpoly(_arc_pts(Vector2(0, b - 15), tw * 0.9, 0, PI, 8), Color(0, 0, 0, 0.16))
 	if bare and not _ol:
 		cpoly(PackedVector2Array([Vector2(-tw, b - 15), Vector2(tw, b - 15), Vector2(tw + 0.4, b - 10), Vector2(-tw - 0.4, b - 10)]), skin)
 		if view == 0:
@@ -290,8 +349,17 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	if view != 2:
 		_l(Vector2(4.6 * hand_side, b - 13.5), hand, 2.6, armc)
 		_l(Vector2(-4.6 * hand_side, b - 13.5), fh, 2.6, armc)
-		_c(hand, 1.4, skin)
-		_c(fh, 1.4, skin)
+		if not _ol:
+			for pr in [[Vector2(4.6 * hand_side, b - 13.5), hand], [Vector2(-4.6 * hand_side, b - 13.5), fh]]:
+				var dd: Vector2 = (pr[1] - pr[0]).normalized()
+				var nn := Vector2(-dd.y, dd.x)
+				if nn.x < 0:
+					nn = -nn
+				draw_line(pr[0] + nn * 0.7, pr[1] + nn * 0.7 - dd * 0.8, armc.darkened(0.22), 0.9)
+				if not arm_skin:
+					draw_line(pr[1] - dd * 1.9 - nn * 1.2, pr[1] - dd * 1.9 + nn * 1.2, trim, 0.8)
+		_sc(hand, 1.6, skin, 0.0)
+		_sc(fh, 1.6, skin, 0.0)
 	# the scarf
 	if o.get("scarf") != null and not _ol:
 		var scf := K(o.scarf)
@@ -302,9 +370,11 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	_head(view, sx, b, hair, hairv, skin, hat)
 	if view == 2:
 		_l(Vector2(0.5 * sx, b - 13.5), hand, 2.6, armc)
-		_c(hand, 1.4, skin)
+		if not _ol:
+			draw_line(Vector2(0.5 * sx, b - 13.5) + Vector2(0.7, 0.3), hand + Vector2(0.7, -0.5), armc.darkened(0.22), 0.9)
+		_sc(hand, 1.6, skin, 0.0)
 		if casting or palm:
-			_c(fh, 1.4, skin)
+			_c(fh, 1.6, skin)
 	if not wp[2]:
 		_weapon(hand, wp[0], wp[1], hand_side, view)
 	if o.get("wep") == "twin":
@@ -314,16 +384,16 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 		_weapon(fh, a2 + (PI * 0.15 if act == null else 0.35), wp[1], -hand_side, view, true)
 
 func _head(view: int, sx: float, b: float, hair: Color, hairv, skin: Color, hat) -> void:
-	var hc := Vector2(0, b - 21)
+	var hc := Vector2(0, b - 21.5)
 	if view == 2:
 		hc.x = 0.5 * sx
 	var bun: bool = o.get("bun", true) != false and hat != "straw" and hat != "veil" and hat != "cap" and hairv != null
 	if bun and hat != "helm":
-		_c(hc + Vector2(-1.5 * sx if view == 2 else 0.0, -7.5), 2.4, hair)
+		_sc(hc + Vector2(-1.5 * sx if view == 2 else 0.0, -HR - 1.2), 2.6, hair)
 	if o.get("pin") != null and not _ol:
-		draw_circle(hc + Vector2(1.5, -8), 1.0, K(o.pin))
+		draw_circle(hc + Vector2(1.6, -HR - 1.6), 1.0, K(o.pin))
 	# the head itself
-	_c(hc, 6.4, skin)
+	_sc(hc, HR, skin, 0.0)
 	if _ol:
 		_hat(view, sx, hc)
 		if o.get("long", false) and hairv != null and view != 0:
@@ -331,13 +401,24 @@ func _head(view: int, sx: float, b: float, hair: Color, hairv, skin: Color, hat)
 		return
 	if hairv != null:
 		if view == 1:
-			draw_circle(hc, 6.4, hair)
+			_sc(hc, HR, hair, 0.0)
+			for i in 5:
+				var xx := -4.0 + i * 2.0
+				draw_line(hc + Vector2(xx * 0.6, -HR + 1.5), hc + Vector2(xx, HR - 1.8), hair.darkened(0.3), 0.5)
 		elif view == 0:
-			cpoly(_arc_pts(hc, 6.4, PI, TAU, 12) + PackedVector2Array([hc + Vector2(6.4, 1), hc + Vector2(4.5, -1.5), hc + Vector2(1, -2.5), hc + Vector2(-2, -1.8), hc + Vector2(-4.5, -2), hc + Vector2(-6.4, 1)]), hair)
+			var fringe := PackedVector2Array([hc + Vector2(HR, 1.8), hc + Vector2(5.4, 0.1), hc + Vector2(4.0, -2.2), hc + Vector2(2.6, -0.2), hc + Vector2(0.9, -2.5), hc + Vector2(-0.9, -0.3), hc + Vector2(-2.6, -2.3), hc + Vector2(-4.3, 0.2), hc + Vector2(-5.6, -1.1), hc + Vector2(-HR, 1.8)])
+			var shade := PackedVector2Array()
+			for v in fringe:
+				shade.append(v + Vector2(0.4, 1.1))
+			cpoly(_arc_pts(hc, HR, PI, TAU, 12) + shade, skin.darkened(0.2))
+			cpoly(_arc_pts(hc, HR, PI, TAU, 14) + fringe, hair)
+			cpoly(_arc_pts(hc + Vector2(0.8, 0), HR - 0.2, PI * 1.62, TAU, 6) + PackedVector2Array([hc + Vector2(HR - 0.2, 1.2), hc + Vector2(4.0, -2.9)]), hair.darkened(0.25))
+			for i in 3:
+				draw_line(hc + Vector2(-3.8 + i * 1.6, -HR + 1.4), hc + Vector2(-2.6 + i * 1.7, -2.4), hair.darkened(0.3), 0.45)
 		else:
-			var pts := _arc_pts(hc, 6.4, PI * 0.95, TAU + 0.15, 12)
+			var pts := _arc_pts(hc, HR, PI * 0.95, TAU + 0.15, 12)
 			pts.append(hc + Vector2(-1.0 * sx, 0))
-			pts.append(hc + Vector2(-6.4 * sx, 2.5))
+			pts.append(hc + Vector2(-HR * sx, 2.5))
 			if sx < 0:
 				var q := PackedVector2Array()
 				for v in pts:
@@ -345,6 +426,11 @@ func _head(view: int, sx: float, b: float, hair: Color, hairv, skin: Color, hat)
 				pts = q
 			cpoly(pts, hair)
 			draw_circle(hc + Vector2(-3.5 * sx, 0), 3.2, hair)
+		if view != 2:
+			draw_arc(hc, HR - 1.6, PI * 1.18, PI * 1.42, 6, hair.lightened(0.3), 1.0)
+			draw_arc(hc, HR - 3.0, PI * 1.25, PI * 1.38, 4, hair.lightened(0.22), 0.6)
+		else:
+			draw_arc(hc, HR - 1.6, PI * (1.6 if sx < 0 else 1.18), PI * (1.82 if sx < 0 else 1.4), 6, hair.lightened(0.28), 1.0)
 	else:
 		draw_circle(hc + Vector2(-1.5, -3), 1.6, skin.lightened(0.25))
 	# the face
@@ -356,8 +442,17 @@ func _head(view: int, sx: float, b: float, hair: Color, hairv, skin: Color, hat)
 			draw_rect(Rect2(hc.x - 3.5, hc.y + 0, 2.5, 1), ec)
 			draw_rect(Rect2(hc.x + 1, hc.y + 0, 2.5, 1), ec)
 		else:
-			draw_rect(Rect2(hc.x - 3, hc.y - 0.5, 1.2, 2), ec)
-			draw_rect(Rect2(hc.x + 1.8, hc.y - 0.5, 1.2, 2), ec)
+			_eye(hc + Vector2(-2.6, 1.3), ec)
+			_eye(hc + Vector2(2.6, 1.3), ec)
+			var bc2 := hair.darkened(0.2) if hairv != null else skin.darkened(0.45)
+			var frown := 0.5 if o.get("boss", false) or o.get("mask") != null or o.get("bare", false) else 0.0
+			draw_line(hc + Vector2(-3.6, -0.7 - frown * 0.3), hc + Vector2(-1.6, -0.4 + frown), bc2, 0.7)
+			draw_line(hc + Vector2(3.6, -0.7 - frown * 0.3), hc + Vector2(1.6, -0.4 + frown), bc2, 0.7)
+			if mask == null and o.get("beard") == null:
+				draw_line(hc + Vector2(-0.7, 4.1), hc + Vector2(0.7, 4.0), skin.darkened(0.42), 0.55)
+			if mask == null and not o.get("ghost", false):
+				draw_circle(hc + Vector2(-4.3, 3.5), 1.1, Color(0.95, 0.45, 0.4, 0.28))
+				draw_circle(hc + Vector2(4.3, 3.5), 1.1, Color(0.95, 0.45, 0.4, 0.28))
 			if mask != null:
 				draw_rect(Rect2(hc.x - 4.5, hc.y + 2, 9, 3.5), K(mask))
 			if o.get("beard") != null:
@@ -367,25 +462,33 @@ func _head(view: int, sx: float, b: float, hair: Color, hairv, skin: Color, hat)
 		var ec2 := Color(0.07, 0.05, 0.05)
 		if mask != null and int(mask) > 0xd00000 and (int(mask) & 0xff) > 0xc0:
 			draw_rect(Rect2(hc.x + 0.5 * sx - (5 if sx < 0 else 0), hc.y - 2, 5, 7), K(mask))
-		if sx > 0:
-			draw_rect(Rect2(ex - 0.5, hc.y - 0.5, 1.2, 2), ec2)
-		else:
-			draw_rect(Rect2(ex - 0.7, hc.y - 0.5, 1.2, 2), ec2)
+		_eye(Vector2(ex, hc.y + 1.3), ec2)
+		draw_line(Vector2(ex - 1.1 * sx, hc.y - 0.6), Vector2(ex + 1.0 * sx, hc.y - 0.4), hair.darkened(0.2) if hairv != null else skin.darkened(0.45), 0.7)
+		draw_circle(Vector2(hc.x + 4.4 * sx, hc.y + 3.2), 1.0, Color(0.95, 0.45, 0.4, 0.25))
 		if mask != null and not (int(mask) > 0xd00000 and (int(mask) & 0xff) > 0xc0):
 			draw_rect(Rect2(hc.x + (1 if sx > 0 else -6.5), hc.y + 2, 5.5, 3.5), K(mask))
 		if o.get("beard") != null:
 			cpoly(PackedVector2Array([hc + Vector2(1 * sx, 3), hc + Vector2(5.5 * sx, 3), hc + Vector2(3 * sx, 8)]), K(o.beard))
 	if o.get("band") != null and view != 1:
 		var bc := K(o.band)
-		draw_rect(Rect2(hc.x - 6.2, hc.y - 3.5, 12.4, 1.6), bc)
+		draw_rect(Rect2(hc.x - HR + 0.1, hc.y - 3.5, HR * 2 - 0.2, 1.6), bc)
 		draw_line(hc + Vector2(-5.5 * (sx if view == 2 else 1.0), -3), hc + Vector2(-8.5 * (sx if view == 2 else 1.0), 1 + sin(t * 7.0)), bc, 1)
 	if o.get("band") != null and view == 1:
-		draw_rect(Rect2(hc.x - 6.2, hc.y - 3.5, 12.4, 1.6), K(o.band))
+		draw_rect(Rect2(hc.x - HR + 0.1, hc.y - 3.5, HR * 2 - 0.2, 1.6), K(o.band))
 	if o.get("long", false) and hairv != null and view == 1:
 		draw_rect(Rect2(-5, b - 21, 10, 11), hair)
 	if o.get("long", false) and hairv != null and view == 2:
 		draw_rect(Rect2(-6 if sx > 0 else 1, b - 21, 5, 11), hair)
 	_hat(view, sx, hc)
+
+func _eye(p: Vector2, ec: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 12:
+		var a := TAU * i / 12.0
+		pts.append(p + Vector2(cos(a) * 0.95, sin(a) * 1.35))
+	cpoly(pts, ec)
+	draw_circle(p + Vector2(0.3, -0.55), 0.42, Color(1, 1, 1, 0.95))
+	draw_circle(p + Vector2(-0.3, 0.6), 0.2, Color(1, 1, 1, 0.5))
 
 func _arc_pts(c: Vector2, r: float, a0: float, a1: float, n: int) -> PackedVector2Array:
 	var p := PackedVector2Array()
@@ -401,19 +504,26 @@ func _hat(view: int, sx: float, hc: Vector2) -> void:
 	var hcol := K(o.get("hatC", 0xc9a660))
 	match hat:
 		"straw", "veil":
-			_p(PackedVector2Array([hc + Vector2(-10, -3), hc + Vector2(10, -3), hc + Vector2(3, -8), hc + Vector2(0, -11), hc + Vector2(-3, -8)]), hcol)
+			_p(PackedVector2Array([hc + Vector2(-11, -3), hc + Vector2(11, -3), hc + Vector2(3.5, -8.5), hc + Vector2(0, -12), hc + Vector2(-3.5, -8.5)]), hcol)
 			if not _ol:
-				draw_line(hc + Vector2(-10, -3), hc + Vector2(10, -3), hcol.darkened(0.25), 1)
+				cpoly(PackedVector2Array([hc + Vector2(1, -3.2), hc + Vector2(11, -3.2), hc + Vector2(3.5, -8.5), hc + Vector2(0.5, -11.5)]), hcol.darkened(0.16))
+				for i in 3:
+					var yy := -4.6 - i * 2.2
+					var hw := 9.5 - i * 2.6
+					draw_line(hc + Vector2(-hw, yy), hc + Vector2(hw, yy), hcol.darkened(0.28), 0.45)
+				draw_line(hc + Vector2(-10, -3.2), hc + Vector2(10, -3.2), hcol.darkened(0.3), 1)
+				draw_line(hc + Vector2(-9, -2.2), hc + Vector2(9, -2.2), Color(0, 0, 0, 0.18), 1.2)
+				draw_line(hc + Vector2(-5, -6.5), hc + Vector2(-1, -10), hcol.lightened(0.25), 1)
 				if hat == "veil":
 					draw_rect(Rect2(hc.x - 8, hc.y - 3, 16, 12), Color(0.95, 0.95, 1.0, 0.35))
 		"cap":
-			_p(PackedVector2Array([hc + Vector2(-6, -3), hc + Vector2(6, -3), hc + Vector2(5, -8), hc + Vector2(-5, -8)]), K(o.get("hatC", 0x1d1a22)))
+			_p(PackedVector2Array([hc + Vector2(-HR + 0.2, -3), hc + Vector2(HR - 0.2, -3), hc + Vector2(5.5, -8.8), hc + Vector2(-5.5, -8.8)]), K(o.get("hatC", 0x1d1a22)))
 		"band":
 			if not _ol:
-				draw_rect(Rect2(hc.x - 6.2, hc.y - 3.5, 12.4, 1.8), K(o.get("hatC", 0xb02a26)))
+				draw_rect(Rect2(hc.x - HR + 0.1, hc.y - 3.5, HR * 2 - 0.2, 1.8), K(o.get("hatC", 0xb02a26)))
 		"helm":
 			var hm := K(o.get("hatC", 0x5a5e66))
-			_p(_arc_pts(hc + Vector2(0, -1), 7.0, PI, TAU, 10) + PackedVector2Array([hc + Vector2(7, 1), hc + Vector2(-7, 1)]), hm)
+			_p(_arc_pts(hc + Vector2(0, -1), HR + 0.6, PI, TAU, 10) + PackedVector2Array([hc + Vector2(HR + 0.6, 1), hc + Vector2(-HR - 0.6, 1)]), hm)
 			if not _ol:
 				draw_line(hc + Vector2(-6, -1), hc + Vector2(6, -1), hm.lightened(0.3), 1)
 				cpoly(PackedVector2Array([hc + Vector2(-1, -8), hc + Vector2(1, -8), hc + Vector2(2 - 3 * sx * (1 if view == 2 else 0), -13), hc + Vector2(-2, -12)]), K(0xd02a26))

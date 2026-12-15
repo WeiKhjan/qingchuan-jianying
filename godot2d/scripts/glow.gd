@@ -71,12 +71,14 @@ func _draw() -> void:
 			a *= 0.35 + 0.65 * maxf(0, sin(t * 2.4 + q.ph * 3))
 		if add:
 			draw_circle(p, 3.0, Color(c, a * 0.2))
-			draw_rect(Rect2(p - Vector2(0.5, 0.5), Vector2(1.5, 1.5)), Color(c, a))
+			draw_circle(p, 0.9, Color(c, a))
 		elif shape == 1:
 			var s := sin(t * 3 + q.ph)
-			draw_rect(Rect2(p, Vector2(2 + s, 1.5)), Color(c, a * 0.55))
+			draw_set_transform(p, s * 0.6, Vector2(1.6 + s * 0.4, 0.8))
+			draw_circle(Vector2.ZERO, 1.0, Color(c, a * 0.55))
+			draw_set_transform(Vector2.ZERO)
 		else:
-			draw_rect(Rect2(p, Vector2(1.5, 1.5)), Color(c, a * 0.5))
+			draw_circle(p, 0.85, Color(c, a * 0.5))
 	if mist > 0:
 		for i in 7:
 			var q: Dictionary = pts[i + 100]

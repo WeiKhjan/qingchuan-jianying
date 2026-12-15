@@ -305,14 +305,14 @@ func _draw_top() -> void:
 		_orbs()
 		_heal_orbs()
 		_bell()
-	# particles: small squares, pixel style
+	# particles: small soft dots
 	for j in PN:
 		if pl[j] <= 0:
 			continue
 		var k2 := maxf(0.0, pl[j] / pm[j])
 		var p := P(px[j], pz[j], py[j])
 		var s := 1.0 + 2.0 * k2
-		draw_rect(Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), Color(pc[j], k2))
+		draw_circle(p, s * 0.55, Color(pc[j], k2))
 	for j in SKN:
 		if sl[j] <= 0:
 			continue

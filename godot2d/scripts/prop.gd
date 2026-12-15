@@ -1,12 +1,14 @@
 extends Node2D
-## One piece of scenery, drawn as pixel art in a 3/4 top-down view. The node
+## One piece of scenery, drawn in a soft cartoon style (rounded shapes with a
+## thick dark outline) in a 3/4 top-down view. The node
 ## sits on the prop's base point so the y-sorted layer puts characters in
 ## front of or behind it correctly. `k` names the kind, `p` holds its numbers
 ## (sizes in world units, colours as 0xRRGGBB like the web version's tables).
 
 const U := 16.0
-const H := 0.75     # how much one unit of height rises on screen
-const OL := Color(0.1, 0.08, 0.09)
+const H := 0.62     # how much one unit of height rises on screen (a steep, looking-down view)
+const OL := Color(0.17, 0.11, 0.08)
+const OW := 1.5     # outline width, world pixels
 
 var k := ""
 var p: Dictionary = {}
@@ -43,25 +45,79 @@ func up(h: float) -> float:
 
 # ---- primitives with a dark outline --------------------------------------------------
 func orect(r: Rect2, c: Color) -> void:
-	draw_rect(r.grow(1), OL)
-	draw_rect(r, c)
+	var rad := minf(2.5, minf(r.size.x, r.size.y) * 0.3)
+	var ol := rrect(r.grow(OW), rad + OW * 0.6)
+	cpoly(ol, OL)
+	aa(ol)
+	cpoly(rrect(r, rad), c.darkened(0.2))
+	var e := minf(1.6, minf(r.size.x, r.size.y) * 0.22)
+	cpoly(rrect(Rect2(r.position, r.size - Vector2(e, e)), rad), c)
+	if r.size.x > 4 and r.size.y > 4:
+		draw_line(r.position + Vector2(rad, 0.6), Vector2(r.end.x - rad - e, r.position.y + 0.6), c.lightened(0.22), 0.8)
 
 func ocirc(pos: Vector2, r: float, c: Color) -> void:
-	draw_circle(pos, r + 1, OL)
-	draw_circle(pos, r, c)
+	draw_circle(pos, r + OW, OL)
+	draw_arc(pos, r + OW - 0.2, 0, TAU, 32, OL, 0.6, true)
+	draw_circle(pos, r, c.darkened(0.22))
+	draw_circle(pos - Vector2(r, r) * 0.12, r * 0.86, c)
+	draw_circle(pos - Vector2(r * 0.38, r * 0.42), r * 0.22, Color(c.lightened(0.35), 0.7))
 
 func opoly(pts: PackedVector2Array, c: Color) -> void:
-	var q := pts.duplicate()
-	q.append(pts[0])
-	draw_polyline(q, OL, 2.0)
-	cpoly(pts, c)
+	var q := rnd(pts, 1.6)
+	var o := Geometry2D.offset_polygon(q, OW, Geometry2D.JOIN_ROUND)
+	if o.size() == 1:
+		cpoly(o[0], OL)
+		aa(o[0])
+	cpoly(q, c.darkened(0.18))
+	var ins := Geometry2D.offset_polygon(q, -1.3, Geometry2D.JOIN_ROUND)
+	if ins.size() == 1:
+		var lit := PackedVector2Array()
+		for v in ins[0]:
+			lit.append(v + Vector2(-0.6, -0.8))
+		cpoly(lit, c)
+	else:
+		cpoly(q, c)
 
-func ell(pos: Vector2, rx: float, ry: float, c: Color, n := 18) -> void:
+## a rectangle with rounded corners, as a polygon
+func rrect(r: Rect2, rad: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	rad = minf(rad, minf(r.size.x, r.size.y) * 0.5)
+	var cs := [Vector2(r.end.x - rad, r.position.y + rad), Vector2(r.end.x - rad, r.end.y - rad), Vector2(r.position.x + rad, r.end.y - rad), Vector2(r.position.x + rad, r.position.y + rad)]
+	for i in 4:
+		for j in 5:
+			var a := -PI / 2 + i * PI / 2 + j * PI / 8
+			pts.append(cs[i] + Vector2(cos(a), sin(a)) * rad)
+	return pts
+
+## the same polygon with its corners rounded off
+func rnd(pts: PackedVector2Array, r: float) -> PackedVector2Array:
+	var a := Geometry2D.offset_polygon(pts, -r, Geometry2D.JOIN_MITER)
+	if a.size() != 1:
+		return pts
+	var b := Geometry2D.offset_polygon(a[0], r, Geometry2D.JOIN_ROUND)
+	return b[0] if b.size() == 1 else pts
+
+func ell(pos: Vector2, rx: float, ry: float, c: Color, n := 24) -> void:
 	var pts := PackedVector2Array()
 	for i in n:
 		var a := TAU * i / n
 		pts.append(pos + Vector2(cos(a) * rx, sin(a) * ry))
 	cpoly(pts, c)
+
+## a soft edge along an outline, since the renderer does not antialias shapes
+func aa(pts: PackedVector2Array) -> void:
+	if pts.size() < 3:
+		return
+	var q := pts.duplicate()
+	q.append(pts[0])
+	draw_polyline(q, OL, 0.6, true)
+
+func oell(pos: Vector2, rx: float, ry: float, c: Color) -> void:
+	ell(pos, rx + OW, ry + OW, OL)
+	draw_set_transform(pos, 0, Vector2(1, (ry + OW) / (rx + OW)))
+	draw_arc(Vector2.ZERO, rx + OW - 0.2, 0, TAU, 32, OL, 0.6, true)
+	draw_set_transform(Vector2.ZERO)
+	ell(pos, rx, ry, c)
 
 func shadow(rx: float, ry := -1.0) -> void:
 	ell(Vector2(0, 0), rx, ry if ry > 0 else rx * 0.45, Color(0, 0, 0, 0.25))
@@ -114,31 +170,37 @@ func _tree() -> void:
 	var tc := C(p.get("trunk", 0x6a4a2a))
 	shadow(18 * s, 7 * s)
 	var th := up(2.4 * s)
-	draw_rect(Rect2(-3 * s - 1, th - 1, 6 * s + 2, -th + 2), OL)
-	draw_rect(Rect2(-3 * s, th, 6 * s, -th), tc)
-	draw_rect(Rect2(1 * s, th, 2 * s, -th), tc.darkened(0.25))
+	orect(Rect2(-3 * s, th, 6 * s, -th), tc)
+	draw_rect(Rect2(1 * s, th + 1, 1.6 * s, -th - 2), tc.darkened(0.22))
 	var cy := up(3.6 * s)
 	var R := 15.0 * s
 	var blobs := [Vector2(0, 0), Vector2(-0.6, 0.25), Vector2(0.6, 0.25), Vector2(-0.3, -0.45), Vector2(0.35, -0.4), Vector2(0, 0.45)]
 	for b in blobs:
-		draw_circle(Vector2(b.x * R, cy + b.y * R), R * 0.62 + 1, OL)
+		draw_circle(Vector2(b.x * R, cy + b.y * R), R * 0.62 + OW, OL)
+		draw_arc(Vector2(b.x * R, cy + b.y * R), R * 0.62 + OW - 0.2, 0, TAU, 32, OL, 0.6, true)
 	for b in blobs:
 		draw_circle(Vector2(b.x * R, cy + b.y * R), R * 0.62, cc.darkened(0.22))
 	for b in blobs:
 		draw_circle(Vector2(b.x * R - R * 0.08, cy + b.y * R - R * 0.12), R * 0.5, cc)
-	for i in 5:
-		var q := Vector2((h01(i) - 0.5) * R * 1.2, cy + (h01(i + 7) - 0.7) * R * 0.9)
-		draw_circle(q, R * 0.16, cc.lightened(0.18))
+	for b in blobs:
+		draw_circle(Vector2(b.x * R - R * 0.16, cy + b.y * R - R * 0.22), R * 0.3, cc.lightened(0.1))
+	for i in 14:
+		var q := Vector2((h01(i) - 0.5) * R * 1.5, cy + (h01(i + 7) - 0.55) * R * 1.2)
+		var up_side := q.y < cy
+		draw_set_transform(q, -0.5 + h01(i + 30), Vector2(1.0, 0.6))
+		draw_circle(Vector2.ZERO, R * 0.1, cc.lightened(0.22) if up_side else cc.darkened(0.3))
+		draw_set_transform(Vector2.ZERO)
+	draw_arc(Vector2(R * 0.1, cy + R * 0.25), R * 0.75, 0.2, PI - 0.4, 14, Color(cc.darkened(0.4), 0.5), R * 0.12)
 	if p.get("blossom", false):
 		for i in 10:
 			var q2 := Vector2((h01(i + 3) - 0.5) * R * 1.5, cy + (h01(i + 11) - 0.5) * R * 1.1)
-			draw_rect(Rect2(q2, Vector2(2, 2)), Color(1, 0.88, 0.92))
+			draw_circle(q2, 1.3, Color(1, 0.88, 0.92))
 
 func _pine() -> void:
 	var s: float = p.get("s", 1.0)
 	var cc := C(p.get("c", 0x3a6046))
 	shadow(14 * s, 6 * s)
-	draw_rect(Rect2(-2 * s, up(1.0 * s), 4 * s, -up(1.0 * s)), C(0x5a3a2a))
+	orect(Rect2(-2 * s, up(1.0 * s), 4 * s, -up(1.0 * s)), C(0x5a3a2a))
 	var tiers := [[0.6, 1.75], [1.5, 1.4], [2.3, 1.0], [3.0, 0.6]]
 	for i in tiers.size():
 		var tr: Array = tiers[i]
@@ -159,8 +221,9 @@ func _bamboo() -> void:
 		var lean := (h01(i + 60) - 0.5) * 6
 		var b := Vector2(ox, oz)
 		var tp := b + Vector2(lean, -hh)
-		draw_line(b, tp, OL, 4)
+		draw_line(b, tp, OL, 2 + OW * 2, true)
 		draw_line(b, tp, c, 2)
+		draw_line(b + Vector2(-0.5, 0), tp + Vector2(-0.5, 0), c.lightened(0.25), 0.6)
 		var seg := int(hh / 9)
 		for j in seg:
 			var q := b.lerp(tp, float(j + 1) / (seg + 1))
@@ -177,13 +240,13 @@ func _dead() -> void:
 	var c := C(0x3e3430)
 	shadow(10 * s, 4 * s)
 	var top := Vector2(p.get("lean", 0.0) * 6, up(3.2 * s))
-	draw_line(Vector2.ZERO, top, OL, 6 * s)
+	draw_line(Vector2.ZERO, top, OL, 4 * s + OW * 2, true)
 	draw_line(Vector2.ZERO, top, c, 4 * s)
 	for i in 4:
 		var q: Vector2 = Vector2.ZERO.lerp(top, 0.45 + i * 0.15)
 		var dir := 1.0 if i % 2 else -1.0
 		var e := q + Vector2(dir * (8 + h01(i) * 6) * s, -(5 + h01(i + 5) * 6) * s)
-		draw_line(q, e, OL, 3)
+		draw_line(q, e, OL, 1.5 + OW * 2, true)
 		draw_line(q, e, c, 1.5)
 
 func _rock() -> void:
@@ -198,6 +261,8 @@ func _rock() -> void:
 	opoly(pts, c)
 	cpoly(PackedVector2Array([pts[2] + Vector2(1, 1), pts[3] + Vector2(1, 2), pts[4] + Vector2(0, 3), pts[5] + Vector2(-2, 4), Vector2(0, -2 * s)]), c.lightened(0.15))
 	draw_line(pts[0], pts[8], c.darkened(0.3), 1)
+	draw_line(Vector2(2 * s, -6 * s), Vector2(5 * s, -2 * s), c.darkened(0.35), 0.8)
+	draw_line(Vector2(5 * s, -2 * s), Vector2(4 * s, 1 * s), c.darkened(0.35), 0.8)
 
 func _reeds() -> void:
 	for i in int(p.get("n", 30)):
@@ -227,7 +292,9 @@ func _house() -> void:
 	# front wall
 	var wr := Rect2(-w / 2, -hgt, w, hgt)
 	orect(wr, wall)
+	draw_rect(Rect2(-w / 2, -hgt, w, 6), Color(0, 0, 0, 0.18))
 	draw_rect(Rect2(-w / 2, -hgt, w, 3), wall.darkened(0.2))
+	draw_rect(Rect2(w / 2 - 6, -hgt, 6, hgt), Color(0, 0, 0, 0.08))
 	for sx in [-1, 1]:
 		draw_rect(Rect2(sx * (w / 2 - 2) - 1.5, -hgt, 3, hgt), wd)
 	draw_rect(Rect2(-w / 2, -hgt - 2, w, 3), wd)
@@ -251,17 +318,27 @@ func _house() -> void:
 	# the roof: a hipped roof seen from the front and above
 	var ry := -hgt - 3
 	var ov := 13.0
-	var rh := dd * 0.85 + 22
+	var rh := dd * 1.0 + 24
 	var top := ry - rh
 	var rp := PackedVector2Array([Vector2(-w / 2 - ov, ry + 4), Vector2(w / 2 + ov, ry + 4), Vector2(w * 0.32, top), Vector2(-w * 0.32, top)])
 	opoly(rp, roof)
-	# tile rows
-	var rows := int(rh / 5)
+	# rows of curved tiles, each lit on top with a shadow under its lip
+	var rows := int(rh / 5.5)
 	for i in rows:
 		var f := float(i + 1) / (rows + 1)
 		var y := lerpf(ry + 4, top, f)
-		var hw := lerpf(w / 2 + ov, w * 0.32, f)
-		draw_line(Vector2(-hw, y), Vector2(hw, y), roof.darkened(0.25), 1)
+		var hw := lerpf(w / 2 + ov, w * 0.32, f) - 2.5
+		var x := -hw + 2.5
+		var k := 0
+		while x < hw - 1.0:
+			var off := 2.3 if (i % 2) else 0.0
+			var tx := x + off
+			if tx < hw - 1.0:
+				draw_arc(Vector2(tx, y - 1.0), 2.4, 0.15, PI - 0.15, 6, roof.darkened(0.32), 0.9)
+				draw_line(Vector2(tx - 1.2, y - 2.6), Vector2(tx + 0.6, y - 2.9), roof.lightened(0.16), 0.6)
+			x += 4.6
+			k += 1
+	cpoly(PackedVector2Array([Vector2(w * 0.32, top), Vector2(w / 2 + ov, ry + 4), Vector2(w / 2 + ov - 10, ry + 4), Vector2(w * 0.32 - 3, top)]), Color(0, 0, 0, 0.14))
 	cpoly(PackedVector2Array([Vector2(-w / 2 - ov, ry + 4), Vector2(-w / 2 - ov + 6, ry + 4), Vector2(-w * 0.32 + 3, top), Vector2(-w * 0.32, top)]), roof.lightened(0.12))
 	# ridge with upturned ends
 	orect(Rect2(-w * 0.34, top - 3, w * 0.68, 4), roof.darkened(0.15))
@@ -429,24 +506,34 @@ func _crate() -> void:
 	var w := 16.0 * s
 	var c := C(0x9a7448)
 	shadow(w * 0.7, w * 0.3)
-	orect(Rect2(-w / 2, -w, w, w), c)
-	draw_rect(Rect2(-w / 2, -w - w * 0.35, w, w * 0.35), c.lightened(0.15))
-	draw_rect(Rect2(-w / 2, -w - w * 0.35 - 1, w, 1), OL)
-	draw_line(Vector2(-w / 2, -w), Vector2(w / 2, 0), c.darkened(0.3), 1)
-	draw_line(Vector2(-w / 2, -w / 2), Vector2(w / 2, -w / 2), c.darkened(0.3), 1)
+	var fh := w * 0.78
+	var th := w * 0.55
+	orect(Rect2(-w / 2, -fh, w, fh), c.darkened(0.08))
+	orect(Rect2(-w / 2, -fh - th, w, th + 1), c.lightened(0.14))
+	for j in 3:
+		draw_line(Vector2(-w / 2 + 1, -fh - th + th * (j + 1) / 3.0), Vector2(w / 2 - 1.5, -fh - th + th * (j + 1) / 3.0), c.darkened(0.12), 0.6)
+	draw_line(Vector2(-w / 2 + 1, -fh + 1), Vector2(w / 2 - 2, -1.5), c.darkened(0.32), 1.2)
+	draw_line(Vector2(-w / 2 + 1, -fh / 2), Vector2(w / 2 - 2, -fh / 2), c.darkened(0.3), 0.8)
 
 func _barrel() -> void:
 	shadow(9, 4)
 	var c := C(0x6a4a2e)
-	orect(Rect2(-8, -15, 16, 15), c)
-	ell(Vector2(0, -15), 8, 3.5, c.lightened(0.15))
-	draw_line(Vector2(-8, -4), Vector2(8, -4), C(0x3a3a3a), 1)
-	draw_line(Vector2(-8, -11), Vector2(8, -11), C(0x3a3a3a), 1)
+	orect(Rect2(-8, -12, 16, 12), c)
+	for j in 4:
+		draw_line(Vector2(-5 + j * 3.4, -11), Vector2(-5 + j * 3.4, -1), c.darkened(0.2), 0.6)
+	for yy in [-3.5, -9.0]:
+		draw_line(Vector2(-8, yy), Vector2(8, yy), C(0x3a3a3a), 1.2)
+		draw_line(Vector2(-7, yy - 0.6), Vector2(-2, yy - 0.6), Color(1, 1, 1, 0.25), 0.5)
+	oell(Vector2(0, -12), 8, 5, c.lightened(0.15))
+	ell(Vector2(0.5, -11.8), 6, 3.6, c.lightened(0.05))
+	draw_line(Vector2(-4, -12.5), Vector2(4, -12.5), c.darkened(0.1), 0.5)
 
 func _well() -> void:
 	shadow(20, 8)
 	var r := 1.15 * U
-	ell(Vector2(0, -6), r + 1, r * 0.5 + 1, OL)
+	ell(Vector2(0, -6), r + OW, r * 0.5 + OW, OL)
+	ell(Vector2(0, 2), r + OW, r * 0.5 + OW, OL)
+	draw_rect(Rect2(-r - OW, -6, 2 * (r + OW), 8), OL)
 	draw_rect(Rect2(-r, -6, r * 2, 8), C(0x8a8a88))
 	ell(Vector2(0, 2), r, r * 0.5, C(0x7a7a78))
 	ell(Vector2(0, -6), r, r * 0.5, C(0x9a9a96))
@@ -510,7 +597,7 @@ func _boat() -> void:
 func _incense() -> void:
 	shadow(16, 6)
 	opoly(PackedVector2Array([Vector2(-14, -16), Vector2(14, -16), Vector2(11, 0), Vector2(-11, 0)]), C(0xa8844a))
-	ell(Vector2(0, -16), 16, 5, C(0x9a7a44))
+	oell(Vector2(0, -16), 16, 5, C(0x9a7a44))
 	for i in 3:
 		var x := -4 + i * 4
 		draw_line(Vector2(x, -17), Vector2(x, -30), C(0xb88a5a), 1)
@@ -526,8 +613,9 @@ func _dummy() -> void:
 func _mush() -> void:
 	var c := C(p.c)
 	var s: float = p.get("s", 0.2) * U
-	draw_rect(Rect2(-1, -s, 2, s), Color(0.85, 0.85, 0.8))
-	ell(Vector2(0, -s), s * 0.9, s * 0.5, c)
+	orect(Rect2(-1, -s, 2, s), Color(0.85, 0.85, 0.8))
+	oell(Vector2(0, -s), s * 0.9, s * 0.5, c)
+	draw_circle(Vector2(-s * 0.3, -s * 1.15), s * 0.15, Color(1, 1, 1, 0.7))
 
 
 ## draws a filled polygon, skipping shapes Godot cannot triangulate

@@ -24,6 +24,7 @@ var cam_wx := 0.0
 var cam_wz := 0.0
 var CINE = null
 var cam_snap := true
+var ZB := 2.4     # the world is drawn at full resolution; screen pixels to a world pixel (2.1 on a tall screen)
 var portrait := false
 
 var box: SubViewportContainer
@@ -45,14 +46,12 @@ func _ready() -> void:
 	G.W = self
 	reset_player()
 	box = SubViewportContainer.new()
-	box.stretch = true
-	box.stretch_shrink = 2
-	box.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.stretch = false   # sized by _fit_vp, so the world is drawn at the screen's real resolution
+	box.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(box)
 	vp = SubViewport.new()
-	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
 	vp.snap_2d_transforms_to_pixel = false
 	box.add_child(vp)
 	modul = CanvasModulate.new()
@@ -98,12 +97,36 @@ func _ready() -> void:
 	load_area("town", null, true)
 	ui.show_title()
 
+## The interface is laid out at 960x540 and scaled to the window. The world
+## would be blurry scaled up that way, so its viewport takes the window's real
+## pixel size (up to about 2.4 million pixels) and is shown scaled back down.
+var vp_f := 1.0
+var _win := Vector2i.ZERO
+
+func _fit_vp() -> void:
+	var win := DisplayServer.window_get_size()
+	_win = win
+	var lsz := get_viewport().get_visible_rect().size
+	if lsz.x < 1 or lsz.y < 1 or win.x < 1:
+		return
+	var f := float(win.x) / lsz.x
+	f = minf(f, sqrt(2400000.0 / maxf(1.0, lsz.x * lsz.y)))
+	f = maxf(f, 1.0)
+	vp_f = f
+	vp.size = Vector2i(ceili(lsz.x * f), ceili(lsz.y * f))
+	box.position = Vector2.ZERO
+	box.size = Vector2(vp.size)
+	box.scale = Vector2(1.0 / f, 1.0 / f)
+
 func _on_resize() -> void:
+	_fit_vp()
 	var s := DisplayServer.window_get_size()
 	var por := float(s.x) / maxf(1.0, float(s.y)) < 0.85
 	if por != portrait:
 		portrait = por
+		ZB = 2.1 if por else 2.4
 		get_tree().root.content_scale_size = Vector2i(540, 960) if portrait else Vector2i(960, 540)
+		_fit_vp()
 	cam_snap = true
 	if ui:
 		ui.layout()
@@ -652,11 +675,14 @@ func _make_ground(A: Dictionary) -> void:
 
 func _draw_decor() -> void:
 	for q in TUFTS:
-		var p := Vector2(q[0] * U, q[1] * U).floor()
+		var p := Vector2(q[0] * U, q[1] * U)
 		var c: Color = q[3]
 		if q[2] < 0:
-			decor.draw_rect(Rect2(p, Vector2(2, 2)), c)
-			decor.draw_rect(Rect2(p + Vector2(0.5, 2), Vector2(1, 1)), Color(0.3, 0.5, 0.25))
+			# a little flower: four petals round a yellow eye
+			decor.draw_line(p + Vector2(0, 1), p + Vector2(0, 3.5), Color(0.3, 0.5, 0.25), 1)
+			for i in 4:
+				decor.draw_circle(p + Vector2(cos(i * PI / 2) * 1.1, sin(i * PI / 2) * 0.9), 1.0, c)
+			decor.draw_circle(p, 0.6, Color(1.0, 0.88, 0.4))
 			continue
 		var h = 2.0 + q[2] * 3.0
 		decor.draw_line(p, p + Vector2(-2, -h * 0.7), c.darkened(0.15), 1)
@@ -834,21 +860,21 @@ func upd_cam(rdt: float) -> void:
 	if fx != null:
 		cam_wx = fx
 		cam_wz = fz
-	var zoom := 1.0 + cam_punch * 0.06
+	var zoom := ZB * (1.0 + cam_punch * 0.06)
 	var off := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * s
 	if cam_w > 0.002:
 		var k := cam_w * cam_w * (3 - 2 * cam_w)
 		off += (Vector2(cam_wx * U, cam_wz * U) - cam.position) * k
 		zoom *= 1.0 + 0.35 * k
 	cam.offset = off
-	cam.zoom = Vector2(zoom, zoom)
+	cam.zoom = Vector2(zoom, zoom) * vp_f
 
 ## where a world point shows on the interface layer
 func to_screen(x: float, y: float, z: float) -> Vector2:
 	var wp := Vector2(x * U, (z - y * 0.75) * U)
 	var c := cam.get_screen_center_position()
-	var sz := box.size
-	return (wp - c) * cam.zoom.x * box.stretch_shrink + sz * 0.5 + box.position
+	var sz := get_viewport().get_visible_rect().size
+	return (wp - c) * cam.zoom.x / vp_f + sz * 0.5
 
 # ---- input -----------------------------------------------------------------------------------
 const KEYMAP := {KEY_H: "salve", KEY_J: "atk", KEY_K: "dodge", KEY_SPACE: "dodge", KEY_U: 0, KEY_I: 1, KEY_O: 2, KEY_L: 3, KEY_E: "talk", KEY_Q: "wep"}
@@ -926,6 +952,8 @@ func _notification(what: int) -> void:
 
 # ---- the main loop ----------------------------------------------------------------------------
 func _process(delta: float) -> void:
+	if DisplayServer.window_get_size() != _win:
+		_fit_vp()
 	var rdt := minf(0.05, delta)
 	now += rdt
 	var ts := 1.0
@@ -994,7 +1022,7 @@ func _title_cam(rdt: float) -> void:
 	var a := now * 0.08
 	cam.position = Vector2(sin(a) * 10 * U, cos(a) * 6 * U)
 	cam.offset = Vector2.ZERO
-	cam.zoom = Vector2.ONE
+	cam.zoom = Vector2(ZB, ZB) * vp_f
 
 ## trees and roofs between the camera and the hero turn see-through
 func _occlusion() -> void:
