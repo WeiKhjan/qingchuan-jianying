@@ -99,24 +99,55 @@ func _ready() -> void:
 
 ## The interface is laid out at 960x540 and scaled to the window. The world
 ## would be blurry scaled up that way, so its viewport takes the window's real
-## pixel size (up to about 2.4 million pixels) and is shown scaled back down.
+## pixel size and is shown scaled back down. Phones get a smaller pixel budget,
+## and if frames still come too slowly the resolution steps down by itself
+## (vp_q), stepping back up when there is time to spare.
 var vp_f := 1.0
+var vp_q := 1.0
 var _win := Vector2i.ZERO
+var _ft := 1.0 / 60.0   # smoothed frame time
+var _ft_t := 0.0        # how long the frame time has been too slow / fast
+var _px_budget := 2400000.0
 
 func _fit_vp() -> void:
+	if OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile"):
+		_px_budget = 1300000.0
+	elif OS.has_feature("web"):
+		_px_budget = 1900000.0
 	var win := DisplayServer.window_get_size()
 	_win = win
 	var lsz := get_viewport().get_visible_rect().size
 	if lsz.x < 1 or lsz.y < 1 or win.x < 1:
 		return
 	var f := float(win.x) / lsz.x
-	f = minf(f, sqrt(2400000.0 / maxf(1.0, lsz.x * lsz.y)))
-	f = maxf(f, 1.0)
+	f = minf(f, sqrt(_px_budget / maxf(1.0, lsz.x * lsz.y)))
+	f = maxf(f, 1.0) * vp_q
 	vp_f = f
 	vp.size = Vector2i(ceili(lsz.x * f), ceili(lsz.y * f))
 	box.position = Vector2.ZERO
 	box.size = Vector2(vp.size)
 	box.scale = Vector2(1.0 / f, 1.0 / f)
+
+func _adapt(delta: float) -> void:
+	if delta <= 0 or delta > 0.25:
+		return   # a hitch (loading, a hidden tab) says nothing about steady speed
+	_ft += (delta - _ft) * 0.05
+	var slow := _ft > 1.0 / 42.0
+	var fast := _ft < 1.0 / 56.0
+	if slow and vp_q > 0.55:
+		_ft_t = maxf(0.0, _ft_t) + delta
+		if _ft_t > 1.5:
+			vp_q = maxf(0.55, vp_q - 0.15)
+			_ft_t = 0.0
+			_fit_vp()
+	elif fast and vp_q < 1.0:
+		_ft_t = minf(0.0, _ft_t) - delta
+		if _ft_t < -6.0:
+			vp_q = minf(1.0, vp_q + 0.1)
+			_ft_t = 0.0
+			_fit_vp()
+	else:
+		_ft_t = 0.0
 
 func _on_resize() -> void:
 	_fit_vp()
@@ -954,6 +985,7 @@ func _notification(what: int) -> void:
 func _process(delta: float) -> void:
 	if DisplayServer.window_get_size() != _win:
 		_fit_vp()
+	_adapt(delta)
 	var rdt := minf(0.05, delta)
 	now += rdt
 	var ts := 1.0

@@ -30,10 +30,26 @@ func _process(dt: float) -> void:
 	t += dt
 	queue_redraw()
 
+## one soft round light: a single textured quad (cheaper to fill than the
+## four stacked circles it replaces, which matters on phones)
+static var _tex: GradientTexture2D = null
+
+static func soft_tex() -> GradientTexture2D:
+	if _tex == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 0.88), Color(1, 1, 1, 0.7), Color(1, 1, 1, 0.47), Color(1, 1, 1, 0.24), Color(1, 1, 1, 0)])
+		_tex = GradientTexture2D.new()
+		_tex.gradient = g
+		_tex.fill = GradientTexture2D.FILL_RADIAL
+		_tex.fill_from = Vector2(0.5, 0.5)
+		_tex.fill_to = Vector2(1.0, 0.5)
+		_tex.width = 128
+		_tex.height = 128
+	return _tex
+
 func _soft(pos: Vector2, r: float, c: Color) -> void:
-	for i in 4:
-		var k := 1.0 - i * 0.25
-		draw_circle(pos, r * k, Color(c, c.a * 0.22))
+	draw_texture_rect(soft_tex(), Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), false, c)
 
 func _draw() -> void:
 	if W == null:
@@ -85,5 +101,4 @@ func _draw() -> void:
 			var x: float = fposmod(q.x * span.x + t * 5 * (q.r + 0.3), span.x)
 			var y: float = fposmod(q.y * span.y + t * 1.5, span.y)
 			var p = cam - span * 0.5 + Vector2(x, y)
-			for j in 3:
-				draw_circle(p + Vector2(j * 18 - 18, sin(j + q.ph) * 6), 34 - j * 4, Color(mist_col, mist * 0.06))
+			draw_texture_rect(soft_tex(), Rect2(p + Vector2(-58, -24 + sin(q.ph) * 4), Vector2(116, 48)), false, Color(mist_col, mist * 0.16))

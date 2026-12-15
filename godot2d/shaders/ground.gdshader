@@ -70,9 +70,11 @@ void fragment() {
 			vec2 dd = a.zw - abs(w - a.xy);
 			edge = min(dd.x, dd.y);
 		} else {
-			float wob = (vnoise(w * 1.3 + float(i)) - 0.5) * 0.45;
-			edge = sc[i].y + wob - seg_d(w, a);
+			edge = sc[i].y - seg_d(w, a);
 		}
+		// far outside the shape (beyond any ragged edge): no noise needed
+		if (edge < -0.6) continue;
+		if (ty > 1.5) edge += (vnoise(w * 1.3 + float(i)) - 0.5) * 0.45;
 		float kind = sb[i].a;
 		if (kind > 3.5 && ty < 1.5) edge += (vnoise(w * 1.3 + float(i) * 7.0) - 0.5) * 0.5;   // dirt has a ragged rim
 		if (edge < -aa) continue;

@@ -39,12 +39,33 @@ func setup(look: Dictionary, is_scorp := false, sc := 1.0) -> void:
 	t = randf() * 9.0
 	queue_redraw()
 
+var _sig := []
+var _idle_n := 0
+
+## Redrawing every character every frame is the costliest part of a frame in
+## the browser, so a character is redrawn only when something it shows has
+## changed, or a few times a second while it stands breathing, and never
+## while it is off screen.
 func _process(dt: float) -> void:
 	if still:
 		return
 	t += dt
 	ph += dt * (2.0 + mv * 9.0) * (1.0 if mv > 0.05 else 0.0)
-	queue_redraw()
+	var sp := get_global_transform_with_canvas().origin
+	var vr := get_viewport_rect().grow(160.0)
+	if not vr.has_point(sp):
+		_sig = []
+		return
+	var busy := mv > 0.05 or act != null or roll > 0 or flash > 0 or stun > 0 or (dead > 0 and dead < 1) or aura.a > 0 or bob != 0.0
+	var sig := [face, hp, alpha, lift, dead, o.get("wep"), scale.x]
+	if busy or sig != _sig:
+		_sig = sig
+		_idle_n = 0
+		queue_redraw()
+		return
+	_idle_n += 1
+	if _idle_n % 4 == (get_instance_id() & 3):
+		queue_redraw()
 
 # ---- colour helpers --------------------------------------------------------------
 func K(v, dflt := 0x808080) -> Color:
@@ -98,27 +119,21 @@ func _rr(r: Rect2, rad: float) -> PackedVector2Array:
 	rad = minf(rad, minf(r.size.x, r.size.y) * 0.5)
 	var cs := [Vector2(r.end.x - rad, r.position.y + rad), Vector2(r.end.x - rad, r.end.y - rad), Vector2(r.position.x + rad, r.end.y - rad), Vector2(r.position.x + rad, r.position.y + rad)]
 	for i in 4:
-		for j in 4:
-			var a := -PI / 2 + i * PI / 2 + j * PI / 6
+		for j in 3:
+			var a := -PI / 2 + i * PI / 2 + j * PI / 4
 			pts.append(cs[i] + Vector2(cos(a), sin(a)) * rad)
 	return pts
 
 func _p(pts: PackedVector2Array, c: Color) -> void:
-	var q := pts
-	var a := Geometry2D.offset_polygon(pts, -0.8, Geometry2D.JOIN_MITER)
-	if a.size() == 1:
-		var b := Geometry2D.offset_polygon(a[0], 0.8, Geometry2D.JOIN_ROUND)
-		if b.size() == 1:
-			q = b[0]
 	if _ol:
-		var o := Geometry2D.offset_polygon(q, OW, Geometry2D.JOIN_ROUND)
-		if o.size() == 1:
-			cpoly(o[0], OLC)
-			_aa(o[0])
-		else:
-			cpoly(q, OLC)
+		var q := pts.duplicate()
+		q.append(pts[0])
+		draw_polyline(q, OLC, OW * 2.0, true)
+		for v in pts:
+			draw_circle(v, OW, OLC)
+		cpoly(pts, OLC)
 	else:
-		cpoly(q, c)
+		cpoly(pts, c)
 
 func _aa(pts: PackedVector2Array) -> void:
 	if pts.size() < 3:
@@ -647,6 +662,15 @@ func _scorp(lo: float) -> void:
 
 ## draws a filled polygon, skipping shapes Godot cannot triangulate
 func cpoly(pts: PackedVector2Array, c: Color) -> void:
-	if pts.size() < 3 or Geometry2D.triangulate_polygon(pts).is_empty():
+	var n := pts.size()
+	if n < 3:
 		return
+	if n > 4:
+		# larger shapes can fold over while animating; those must be checked
+		if Geometry2D.triangulate_polygon(pts).is_empty():
+			return
+	else:
+		var a := (pts[1] - pts[0]).cross(pts[n - 1] - pts[0])
+		if absf(a) < 0.001:
+			return
 	draw_colored_polygon(pts, c)
