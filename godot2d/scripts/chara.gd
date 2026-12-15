@@ -27,9 +27,12 @@ var hpc := Color(0.88, 0.29, 0.23)
 var aura := Color(0, 0, 0, 0)   # elite / boss glow under the feet
 var bob := 0.0                  # floating bosses
 var still := false              # statues
+var fx: Dictionary = {}         # 属性异常 the world puts on it: kind -> state
+var _ft := 0.0                  # clock for the status drawings (runs while frozen)
 
 var _ol := false
 var _fl := 0.0
+var _tint := Color(0, 0, 0, 0)
 
 func setup(look: Dictionary, is_scorp := false, sc := 1.0) -> void:
 	o = look
@@ -49,14 +52,16 @@ var _idle_n := 0
 func _process(dt: float) -> void:
 	if still:
 		return
-	t += dt
-	ph += dt * (2.0 + mv * 9.0) * (1.0 if mv > 0.05 else 0.0)
+	_ft += dt
+	if not (fx.has("freeze") or fx.has("seal")):   # held fast: the pose stops
+		t += dt * (0.55 if fx.has("chill") else 1.0)
+		ph += dt * (2.0 + mv * 9.0) * (1.0 if mv > 0.05 else 0.0)
 	var sp := get_global_transform_with_canvas().origin
 	var vr := get_viewport_rect().grow(160.0)
 	if not vr.has_point(sp):
 		_sig = []
 		return
-	var busy := mv > 0.05 or act != null or roll > 0 or flash > 0 or stun > 0 or (dead > 0 and dead < 1) or aura.a > 0 or bob != 0.0
+	var busy := mv > 0.05 or act != null or roll > 0 or flash > 0 or stun > 0 or (dead > 0 and dead < 1) or aura.a > 0 or bob != 0.0 or not fx.is_empty()
 	var sig := [face, hp, alpha, lift, dead, o.get("wep"), scale.x]
 	if busy or sig != _sig:
 		_sig = sig
@@ -72,6 +77,8 @@ func K(v, dflt := 0x808080) -> Color:
 	var c: Color = D.col(dflt if v == null else v)
 	if o.get("ghost", false):
 		c = c.lerp(Color(0.62, 0.9, 1.0), 0.35)
+	if _tint.a > 0:
+		c = c.lerp(Color(_tint, 1.0), _tint.a)
 	if _fl > 0:
 		c = c.lerp(Color(1, 1, 1), _fl)
 	return c
@@ -216,12 +223,15 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 9.5 if not scorp else 12.0, Color(0.05, 0.08, 0.02, 0.2 * (1.0 - dead * 0.5)))
 	draw_circle(Vector2(-0.5, 0), 7.0 if not scorp else 9.5, Color(0.05, 0.08, 0.02, 0.2 * (1.0 - dead * 0.5)))
 	draw_set_transform(Vector2.ZERO)
+	_tint = _fx_tint()
 	if scorp:
+		_fx_under(lo)
 		for pass_i in 2:
 			_ol = pass_i == 0
 			_fl = 0.0 if _ol else flash
 			_scorp(lo)
 		_ol = false
+		_fx_over(lo)
 		_stun_hp(lo)
 		return
 	var view := _dir()
@@ -236,6 +246,10 @@ func _draw() -> void:
 	if dead > 0:
 		rot = dead * PI * 0.5 * (1.0 if sx > 0 else -1.0)
 	var bobw := -absf(sin(ph)) * 1.0 if mv > 0.05 else sin(t * 2.0) * 0.4
+	if fx.has("freeze") or fx.has("seal"):
+		bobw = 0.0
+	if dead <= 0:
+		_fx_under(lo)
 	for pass_i in 2:
 		_ol = pass_i == 0
 		_fl = 0.0 if _ol else flash
@@ -250,13 +264,15 @@ func _draw() -> void:
 			_body(view, Vector2.ZERO, sx, bobw)
 	_ol = false
 	draw_set_transform(Vector2.ZERO)
+	if dead <= 0:
+		_fx_over(lo)
 	_stun_hp(lo)
 
 func _stun_hp(lo: float) -> void:
 	var top := -34.0 + lo
 	if scorp:
 		top = -18.0 + lo
-	if stun > 0 and dead <= 0:
+	if stun > 0 and dead <= 0 and not (fx.has("stun") or fx.has("freeze") or fx.has("seal")):
 		for i in 3:
 			var a := t * 5.0 + i * TAU / 3.0
 			var p := Vector2(cos(a) * 7.0, top + 2 + sin(a) * 2.5)
@@ -266,6 +282,223 @@ func _stun_hp(lo: float) -> void:
 		var y := top - 3.0
 		draw_rect(Rect2(-w / 2 - 1, y - 1, w + 2, 3.0 / scale.x + 1), Color(0.1, 0.06, 0.09, 0.9))
 		draw_rect(Rect2(-w / 2, y, w * clampf(hp, 0, 1), 2.0 / scale.x), hpc)
+		# one pip per status, in its colour, beside the bar
+		var i := 0
+		for k in fx.keys():
+			if not FXC.has(k):
+				continue
+			var q := Vector2(w / 2 + 2.6 / scale.x + i * 3.2 / scale.x, y + 0.6 / scale.x)
+			draw_circle(q, 1.6 / scale.x, Color(0.1, 0.06, 0.09, 0.9))
+			draw_circle(q, 1.1 / scale.x, FXC[k])
+			i += 1
+
+# ---- 属性异常: what a status looks like on the body --------------------------------------
+const FXC := {
+	"freeze": Color(0.55, 0.9, 1.0), "seal": Color(1.0, 0.78, 0.29), "stun": Color(1.0, 0.88, 0.35),
+	"burn": Color(1.0, 0.54, 0.18), "poison": Color(0.55, 1.0, 0.29), "bleed": Color(1.0, 0.29, 0.29),
+	"chill": Color(0.66, 0.88, 1.0), "break": Color(0.94, 0.72, 0.56),
+}
+
+func _fx_tint() -> Color:
+	if fx.is_empty() or dead > 0:
+		return Color(0, 0, 0, 0)
+	if fx.has("freeze"):
+		return Color(0.62, 0.88, 1.0, 0.5)
+	if fx.has("burn"):
+		return Color(1.0, 0.45, 0.15, 0.12 + 0.08 * sin(_ft * 14.0))
+	if fx.has("chill"):
+		return Color(0.7, 0.9, 1.0, 0.14 * int(fx.chill.get("n", 1)))
+	if fx.has("poison"):
+		return Color(0.5, 0.95, 0.3, 0.18)
+	if fx.has("seal"):
+		return Color(1.0, 0.85, 0.4, 0.14)
+	return Color(0, 0, 0, 0)
+
+## the body's box: half width, top and bottom
+func _box(lo: float) -> Array:
+	if scorp:
+		return [15.0, -16.0 + lo, 3.0 + lo]
+	return [11.5, -33.0 + lo, 3.0 + lo]
+
+func _h(i: int, salt := 0.0) -> float:
+	return fposmod(sin(i * 12.9898 + salt * 78.233) * 43758.5453, 1.0)
+
+## behind the body: frost and fire on the ground, the back half of the rings
+func _fx_under(lo: float) -> void:
+	if fx.is_empty():
+		return
+	var b := _box(lo)
+	var hw: float = b[0]
+	if fx.has("freeze") or fx.has("chill"):
+		draw_set_transform(Vector2(0, 1.5), 0, Vector2(1, 0.42))
+		draw_circle(Vector2.ZERO, hw + 4.0, Color(0.85, 0.96, 1.0, 0.35))
+		draw_arc(Vector2.ZERO, hw + 4.0, 0, TAU, 28, Color(1, 1, 1, 0.6), 1.0, true)
+		draw_set_transform(Vector2.ZERO)
+	if fx.has("burn"):
+		for i in 3:
+			_flame(Vector2((i - 1) * hw * 0.7, b[2] - 1.0), 8.0 + _h(i) * 3.5, i * 1.7)
+	if fx.has("seal"):
+		_rings(b, false)
+	if fx.has("stun"):
+		_stars(b, false)
+
+## in front of the body
+func _fx_over(lo: float) -> void:
+	if fx.is_empty():
+		return
+	var b := _box(lo)
+	var hw: float = b[0]
+	var top: float = b[1]
+	var bot: float = b[2]
+	var ft := _ft
+	if fx.has("poison"):
+		for i in 5:
+			var u := fposmod(ft * 0.55 + _h(i), 1.0)
+			var p := Vector2((_h(i, 1) - 0.5) * hw * 1.6 + sin(ft * 3.0 + i) * 1.5, bot - 4.0 - u * (bot - top + 6.0))
+			var r := 1.1 + _h(i, 2) * 1.4
+			var a := sin(u * PI)
+			draw_circle(p, r + 0.5, Color(0.08, 0.25, 0.04, 0.7 * a))
+			draw_circle(p, r, Color(0.55, 1.0, 0.3, 0.85 * a))
+			draw_circle(p + Vector2(-r, -r) * 0.35, r * 0.35, Color(1, 1, 1, 0.8 * a))
+	if fx.has("bleed"):
+		var n := int(fx.bleed.get("n", 1))
+		for i in 2 + n * 2:
+			var u := fposmod(ft * 1.1 + _h(i, 3), 1.0)
+			var p := Vector2((_h(i, 4) - 0.5) * hw * 1.4, top + 19.0 + _h(i, 5) * 6.0 + u * u * 13.0)
+			var a := 1.0 - u
+			draw_circle(p, 1.3, Color(0.75, 0.05, 0.08, a))
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-1.25, 0), p + Vector2(0, -3.0), p + Vector2(1.25, 0)]), Color(0.75, 0.05, 0.08, a))
+		draw_set_transform(Vector2(0, bot - 1.0), 0, Vector2(1, 0.4))
+		draw_circle(Vector2(1.5, 0), 3.0 + n * 1.2, Color(0.55, 0.02, 0.05, 0.55))
+		draw_set_transform(Vector2.ZERO)
+	if fx.has("burn"):
+		for i in 4:
+			_flame(Vector2((_h(i, 6) - 0.5) * hw * 1.5, bot - 6.0 - _h(i, 7) * 14.0), 5.0 + _h(i, 8) * 3.0, i * 2.3 + 1.0)
+		for i in 5:
+			var u := fposmod(ft * 0.9 + _h(i, 9), 1.0)
+			var p := Vector2((_h(i, 10) - 0.5) * hw * 1.6 + sin(ft * 5.0 + i) * 2.0, bot - 8.0 - u * (bot - top + 10.0))
+			draw_circle(p, 0.8, Color(1.0, 0.75 - u * 0.4, 0.25, 1.0 - u))
+	if fx.has("chill"):
+		var n := int(fx.chill.get("n", 1))
+		for i in 3 + n * 2:
+			var u := fposmod(ft * 0.35 + _h(i, 11), 1.0)
+			var p := Vector2((_h(i, 12) - 0.5) * hw * 2.2 + sin(ft * 2.0 + i * 1.3) * 2.0, top - 4.0 + u * (bot - top + 4.0))
+			_flake(p, 1.6 + _h(i, 13), ft * 1.5 + i, Color(0.9, 0.98, 1.0, sin(u * PI)))
+	if fx.has("break"):
+		# a cracked shield by the shoulder, and bits of armour flaking off
+		var c := Vector2(hw + 1.5, top + 9.0 + sin(ft * 3.0) * 0.8)
+		var sh := PackedVector2Array([c + Vector2(-3.4, -3.6), c + Vector2(3.4, -3.6), c + Vector2(3.4, 0.4), c + Vector2(0, 4.2), c + Vector2(-3.4, 0.4)])
+		var ol := PackedVector2Array()
+		for v in sh:
+			ol.append(c + (v - c) * 1.3)
+		draw_colored_polygon(ol, OLC)
+		draw_colored_polygon(sh, Color(0.82, 0.66, 0.5))
+		draw_polyline(PackedVector2Array([c + Vector2(-0.6, -3.6), c + Vector2(0.8, -1.2), c + Vector2(-0.8, 0.6), c + Vector2(0.4, 3.2)]), OLC, 0.8, true)
+		for i in 3:
+			var u := fposmod(ft * 0.8 + _h(i, 14), 1.0)
+			var p := Vector2((_h(i, 15) - 0.5) * hw * 1.6, top + 12.0 + u * 20.0)
+			var s := 1.4
+			var r := ft * 4.0 + i
+			draw_colored_polygon(PackedVector2Array([p + Vector2(cos(r), sin(r)) * s, p + Vector2(cos(r + 2.2), sin(r + 2.2)) * s, p + Vector2(cos(r + 4.0), sin(r + 4.0)) * s * 0.7]), Color(0.72, 0.6, 0.5, 1.0 - u))
+	if fx.has("seal"):
+		_rings(b, true)
+	if fx.has("freeze"):
+		_ice(b)
+	if fx.has("stun"):
+		_stars(b, true)
+
+## a block of ice round the whole body
+func _ice(b: Array) -> void:
+	var hw: float = b[0] + 1.5
+	var top: float = b[1] - 3.0
+	var bot: float = b[2] + 1.0
+	var r := Rect2(-hw, top, hw * 2.0, bot - top)
+	var body := _rr(r, 2.5)
+	draw_colored_polygon(_rr(r.grow(1.1), 3.4), Color(0.12, 0.3, 0.45, 0.85))
+	draw_colored_polygon(body, Color(0.72, 0.93, 1.0, 0.42))
+	# the lit top face and a darker right side give it depth
+	draw_colored_polygon(PackedVector2Array([Vector2(-hw, top + 2), Vector2(-hw + 3, top - 2.2), Vector2(hw + 2.5, top - 2.2), Vector2(hw, top + 2)]), Color(0.9, 0.98, 1.0, 0.7))
+	draw_colored_polygon(PackedVector2Array([Vector2(hw, top + 2), Vector2(hw + 2.5, top - 2.2), Vector2(hw + 2.5, bot - 3.0), Vector2(hw, bot)]), Color(0.45, 0.75, 0.92, 0.6))
+	# glints and cracks
+	draw_colored_polygon(PackedVector2Array([Vector2(-hw + 2, top + 4), Vector2(-hw + 5, top + 4), Vector2(-hw + 2, top + 16)]), Color(1, 1, 1, 0.55))
+	draw_line(Vector2(-hw + 3.5, top + 19), Vector2(-hw + 3.5, top + 23), Color(1, 1, 1, 0.5), 1.0)
+	draw_polyline(PackedVector2Array([Vector2(hw - 3, top + 3), Vector2(hw - 6, top + 9), Vector2(hw - 3.5, top + 13), Vector2(hw - 7, top + 19)]), Color(1, 1, 1, 0.55), 0.6, true)
+	# spikes of ice at the foot
+	for i in 4:
+		var x := -hw + 2.0 + i * (hw * 2.0 - 4.0) / 3.0
+		var h := 4.0 + _h(i, 16) * 4.0
+		var p := PackedVector2Array([Vector2(x - 2.2, bot), Vector2(x + _h(i, 17) * 2.0 - 1.0, bot - h), Vector2(x + 2.2, bot)])
+		draw_colored_polygon(p, Color(0.85, 0.97, 1.0, 0.8))
+		draw_polyline(PackedVector2Array([p[0], p[1], p[2]]), Color(0.12, 0.3, 0.45, 0.85), 0.6, true)
+	# a sparkle that wanders over the ice
+	var sp := Vector2((_h(int(_ft * 1.5), 18) - 0.5) * hw * 1.6, top + 4.0 + _h(int(_ft * 1.5), 19) * (bot - top - 8.0))
+	var tw := sin(fposmod(_ft * 1.5, 1.0) * PI)
+	draw_line(sp + Vector2(-2.5 * tw, 0), sp + Vector2(2.5 * tw, 0), Color(1, 1, 1, tw), 0.7)
+	draw_line(sp + Vector2(0, -2.5 * tw), sp + Vector2(0, 2.5 * tw), Color(1, 1, 1, tw), 0.7)
+
+## five-point stars circling the head; the far ones drawn behind
+func _stars(b: Array, front: bool) -> void:
+	var y: float = b[1] + 3.0
+	var rx: float = b[0] * 0.9 + 3.0
+	if not front:
+		draw_set_transform(Vector2(0, y), 0, Vector2(1, 0.32))
+		draw_arc(Vector2.ZERO, rx, 0, TAU, 28, Color(1.0, 0.92, 0.5, 0.45), 1.6, true)
+		draw_set_transform(Vector2.ZERO)
+	for i in 4:
+		var a := _ft * 4.5 + i * TAU / 4.0
+		var dep := sin(a)   # > 0: in front
+		if (dep > 0) != front:
+			continue
+		var p := Vector2(cos(a) * rx, y + dep * rx * 0.32)
+		var s := (3.6 if i % 2 == 0 else 2.9) * (1.0 + dep * 0.2)
+		_star(p, s, _ft * 7.0 + i, Color(1.0, 0.88, 0.3, 1.0 if front else 0.75))
+
+func _star(p: Vector2, s: float, rot: float, c: Color) -> void:
+	var pts := PackedVector2Array()
+	var ol := PackedVector2Array()
+	for k in 10:
+		var r := s if k % 2 == 0 else s * 0.45
+		var a := rot + k * TAU / 10.0 - PI / 2
+		pts.append(p + Vector2(cos(a), sin(a)) * r)
+		ol.append(p + Vector2(cos(a), sin(a)) * (r + 0.9))
+	draw_colored_polygon(ol, Color(0.35, 0.2, 0.02, c.a))
+	draw_colored_polygon(pts, c)
+	draw_circle(p + Vector2(-s, -s) * 0.15, s * 0.22, Color(1, 1, 0.9, c.a))
+
+## two gold rings round the body that turn against each other
+func _rings(b: Array, front: bool) -> void:
+	var hw: float = b[0] + 3.0
+	for j in 2:
+		var y: float = lerpf(b[1], b[2], 0.38 + j * 0.3)
+		var sp := 2.2 * (1.0 if j == 0 else -1.0)
+		draw_set_transform(Vector2(0, y), 0, Vector2(1, 0.3))
+		for k in 6:
+			var a0 := _ft * sp + k * TAU / 6.0
+			var mid := fposmod(a0 + 0.35, TAU)
+			if (mid < PI) != front:   # y down: 0..PI is the near half
+				continue
+			draw_arc(Vector2.ZERO, hw, a0, a0 + 0.7, 6, Color(0.35, 0.2, 0.02, 0.9), 3.2, true)
+			draw_arc(Vector2.ZERO, hw, a0, a0 + 0.7, 6, Color(1.0, 0.8, 0.3), 1.8, true)
+		draw_set_transform(Vector2.ZERO)
+	if front:
+		for i in 3:
+			var u := fposmod(_ft * 0.7 + _h(i, 20), 1.0)
+			draw_circle(Vector2((_h(i, 21) - 0.5) * hw * 2.0, b[2] - u * (b[2] - b[1])), 0.8, Color(1.0, 0.9, 0.5, sin(u * PI)))
+
+func _flame(p: Vector2, h: float, seed: float) -> void:
+	var f := 0.8 + 0.25 * sin(_ft * 13.0 + seed * 3.0)
+	var w := h * 0.42
+	var tip := p + Vector2(sin(_ft * 9.0 + seed) * w * 0.6, -h * f)
+	var outer := PackedVector2Array([p + Vector2(-w, 0), p + Vector2(-w * 0.8, -h * 0.4), tip, p + Vector2(w * 0.8, -h * 0.4), p + Vector2(w, 0), p + Vector2(0, w * 0.5)])
+	draw_colored_polygon(outer, Color(1.0, 0.42, 0.1, 0.85))
+	var inner := PackedVector2Array([p + Vector2(-w * 0.5, 0), p.lerp(tip, 0.55) + Vector2(-w * 0.1, 0), p + Vector2(w * 0.5, 0), p + Vector2(0, w * 0.3)])
+	draw_colored_polygon(inner, Color(1.0, 0.88, 0.35, 0.95))
+
+func _flake(p: Vector2, s: float, rot: float, c: Color) -> void:
+	for k in 3:
+		var a := rot + k * PI / 3.0
+		var d := Vector2(cos(a), sin(a)) * s
+		draw_line(p - d, p + d, c, 0.6)
 
 # ---- the human body ---------------------------------------------------------------
 func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:

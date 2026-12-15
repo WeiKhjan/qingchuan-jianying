@@ -420,11 +420,15 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		dmg *= 1.8
 	var di := maxi(1, int(round(dmg * rand(0.9, 1.1))))
 	var sc := sc_of(e)
+	if e.fx.has("break"):
+		di = int(round(di * 1.3))
+	if e.fx.has("freeze") and heavy:
+		di = _shatter(e, di)
 	e.hp -= di
 	e.flash = 0.11
 	num(e.x, 1.9 * sc, e.z, di, "c" if crit else "")
 	if e.d.get("armor", 0):
-		e.poise += di * (1.6 if heavy else 1.0) * float(o.get("pb", 1.0) if o.get("pb") != null else 1.0)
+		e.poise += di * (1.6 if heavy else 1.0) * float(o.get("pb", 1.0) if o.get("pb") != null else 1.0) * (2.0 if e.fx.has("break") else 1.0)
 		if e.poise >= e.d.poise:
 			e.poise = 0.0
 			e.stun = 1.1
@@ -439,13 +443,15 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 			kb *= 0.12
 			sfx("clang")
 	else:
-		e.stun = 0.55 if heavy else 0.32
+		e.stun = maxf(e.stun, 0.55 if heavy else 0.32)
 		if e.st == "wind":
 			e.st = "chase"
 			e.a = null
 			clear_tele(e)
 			e.cd = maxf(e.cd, 0.35)
 		e.dash = null
+	if e.fx.has("freeze"):
+		kb *= 0.2
 	e.kx += nx * kb
 	e.kz += nz * kb
 	e.flz = -1 if randf() < 0.5 else 1
@@ -467,6 +473,8 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	G.S.qi = mini(G.S.mqi, G.S.qi + 3)
 	A.hit(heavy or crit)
 	e.hpshow = true
+	if e.hp > 0:
+		fx_from_hit(e, str(o.get("sk", "")) if o.get("sk") != null else "", heavy)
 	if e.hp <= 0:
 		kill_enemy(e)
 	return di
@@ -478,6 +486,7 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 	e.dt = 0.0
 	e.a = null
 	e.dash = null
+	e.fx = {}
 	clear_tele(e)
 	if quiet:
 		burst(e.x, 1, e.z, 12, 0xb48cff, 4, {"life": 0.5, "gr": 2})
@@ -515,11 +524,13 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 func poison_e(e: Dictionary, dps: float, t: float, bod := false) -> void:
 	if e.dead:
 		return
-	var o = e.get("psn")
+	var o = e.fx.get("poison")
 	if o and o.dps > dps and o.t > t * 0.5:
 		o.t = maxf(o.t, t)
 		return
-	e.psn = {"dps": dps, "t": t, "tk": 0.5, "bd": bod or (o != null and o.bd)}
+	e.fx["poison"] = {"t": t, "dps": dps, "tk": 0.5, "bd": bod or (o != null and o.bd)}
+	if o == null:
+		_fx_pop(e, "poison")
 
 func add_cloud(x: float, z: float, r: float, t: float, dps: float) -> void:
 	var c := {"k": "cloud", "x": x, "z": z, "r": r, "t": t, "m0": t, "dps": dps, "tk": 0.0, "pk": 0.0, "l": t}
@@ -547,29 +558,234 @@ func upd_poison(dt: float) -> void:
 					poison_e(e, c.dps, 2.5)
 		if c.t <= 0:
 			CLOUDS.remove_at(i)
-	for e in EN.duplicate():
-		var o = e.get("psn")
-		if o == null or e.dead:
+	upd_status(dt)
+
+# ---- 属性异常: status effects --------------------------------------------------------------
+## What arts (and heavy weapon blows) do besides damage. Mixing them:
+## three 寒霜 freeze; a heavy blow on ice shatters it (碎冰); fire on ice or cold boils
+## off as steam (冰火); fire on poison bursts it onto everyone near (毒爆); 破甲 adds 30%.
+const FXK_ := {
+	"freeze": ["冰冻", 0x8ce6ff], "seal": ["点穴", 0xffc84a], "stun": ["眩晕", 0xffe05a],
+	"burn": ["灼烧", 0xff8a2e], "poison": ["中毒", 0x8cff4a], "bleed": ["流血", 0xff4a4a],
+	"chill": ["寒霜", 0xa8e0ff], "break": ["破甲", 0xf0b890],
+}
+const CONTROL := ["freeze", "seal", "stun"]
+## art or weapon -> [kind, seconds, damage per second (× attack), chance per hit]
+const FX_ARTS := {
+	"arc": ["chill", 4.0, 0.0, 1.0], "juanchao": ["chill", 4.0, 0.0, 0.5],
+	"palm": ["stun", 1.4, 0.0, 1.0], "bell": ["stun", 0.9, 0.0, 1.0], "xuan": ["stun", 0.8, 0.0, 0.6],
+	"zhi": ["seal", 1.6, 0.0, 1.0], "fly": ["seal", 1.2, 0.0, 0.3],
+	"tide": ["burn", 4.0, 0.35, 1.0], "chunyang": ["burn", 5.0, 0.5, 1.0],
+	"claw": ["bleed", 4.0, 0.3, 1.0], "star": ["bleed", 3.5, 0.3, 1.0], "qingying": ["bleed", 4.0, 0.3, 1.0],
+	"liuyun": ["bleed", 3.0, 0.12, 0.5], "qianxing": ["bleed", 3.0, 0.15, 0.5],
+	"lie": ["break", 6.0, 0.0, 1.0], "fuhu": ["break", 6.0, 0.0, 1.0],
+	"blade": ["bleed", 3.5, 0.25, 0.35], "glaive": ["break", 5.0, 0.0, 0.35],
+	"spear": ["break", 5.0, 0.0, 0.35], "staff": ["stun", 0.8, 0.0, 0.35],
+}
+## arts whose own code applies their status
+const FX_OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison"}
+const FX_TX := {
+	"freeze": "冰冻：动弹不得；这时重击可以碎冰，伤害大增。",
+	"seal": "点穴：被定在原地，动弹不得。",
+	"stun": "眩晕：头昏眼花，一时出不了手。",
+	"burn": "灼烧：持续掉血；烧到冰冻的敌人化作冰火，烧到中毒的敌人引发毒爆。",
+	"poison": "中毒：持续掉血；再被火烧会毒爆，毒波及四周。",
+	"bleed": "流血：持续掉血，最多叠三层，敌人走动时流得更快。",
+	"chill": "寒霜：动作变慢，叠满三层就冻住。",
+	"break": "破甲：受到的伤害多三成，重甲也更容易打破。",
+}
+
+## the status an art brings, "" when none (for the arts page)
+static func fx_of(k: String) -> String:
+	if FX_ARTS.has(k):
+		return FX_ARTS[k][0]
+	return FX_OWN.get(k, "")
+
+func fx_from_hit(e: Dictionary, sk: String, heavy: bool) -> void:
+	if not FX_ARTS.has(sk) or e.dead:
+		return
+	if D.WC.has(sk) and not heavy:
+		return
+	var a: Array = FX_ARTS[sk]
+	if randf() > a[3]:
+		return
+	afflict(e, a[0], a[1], G.ATK() * a[2] * G.sk_mul(sk))
+
+func bleeds(e: Dictionary) -> bool:
+	return not e.spar and not e.d.get("scorp") and not e.d.get("armor", 0) and not D.LOOK.get(e.k, {}).get("ghost", false)
+
+func _fx_pop(e: Dictionary, k: String) -> void:
+	var t: String = FXK_[k][0]
+	if k == "chill":
+		t += "×" + str(int(e.fx.get("chill", {}).get("n", 1)))
+	num(e.x, 2.5 * sc_of(e), e.z, t, "fx_" + k)
+	if not G.truthy(G.S.f.get("t_fx")):
+		G.S.f.t_fx = 1
+		toast("敌人中了属性异常！冰冻时重击可以碎冰，中毒的敌人再被火烧会毒爆。每门武学带什么属性，翻开「志」的武学页就能看到。", 5)
+
+func afflict(e: Dictionary, k: String, sec: float, dps := 0.0) -> void:
+	if e.dead or sec <= 0:
+		return
+	var sc := sc_of(e)
+	if k == "bleed" and not bleeds(e):
+		return
+	if k == "poison":
+		poison_e(e, dps, sec)
+		return
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	if k in CONTROL:
+		if e.immune > 0:
+			num(e.x, 2.5 * sc, e.z, "抵抗", "t")
+			return
+		sec *= 0.4 if boss else (0.7 if e.elite else 1.0)
+	var had: bool = e.fx.has(k)
+	match k:
+		"chill":
+			if e.fx.has("freeze"):
+				return
+			e.fx.erase("burn")
+			var n := int(e.fx.get("chill", {}).get("n", 0)) + 1
+			if n >= 3:
+				e.fx.erase("chill")
+				afflict(e, "freeze", 2.4)
+				return
+			e.fx["chill"] = {"t": sec, "n": n}
+			burst(e.x, 1.1 * sc, e.z, 8, 0xd8f2ff, 3, {"life": 0.6, "gr": 2})
+		"burn":
+			if e.fx.has("freeze") or e.fx.has("chill"):
+				_steam(e, dps)
+				if e.dead:
+					return
+			if e.fx.has("poison"):
+				_toxic_blast(e)
+				if e.dead:
+					return
+			var b: Dictionary = e.fx.get("burn", {})
+			e.fx["burn"] = {"t": maxf(sec, b.get("t", 0.0)), "dps": maxf(dps, b.get("dps", 0.0)), "tk": b.get("tk", 0.5)}
+		"bleed":
+			var b: Dictionary = e.fx.get("bleed", {})
+			e.fx["bleed"] = {"t": sec, "n": mini(3, int(b.get("n", 0)) + 1), "dps": maxf(dps, b.get("dps", 0.0)), "tk": b.get("tk", 0.5)}
+		"break":
+			e.fx["break"] = {"t": maxf(sec, e.fx.get("break", {}).get("t", 0.0))}
+			if not had:
+				burst(e.x, 1.1 * sc, e.z, 12, 0xc8b8a8, 6, {"life": 0.5, "gr": -12})
+				sfx("clang")
+		"freeze", "seal", "stun":
+			e.fx[k] = {"t": maxf(sec, e.fx.get(k, {}).get("t", 0.0))}
+			e.stun = maxf(e.stun, sec)
+			e.st = "chase"; e.a = null; e.dash = null
+			clear_tele(e)
+			if k == "freeze":
+				e.fx.erase("burn"); e.fx.erase("chill")
+				burst(e.x, 1.1 * sc, e.z, 22, 0xcff4ff, 6, {"life": 0.7, "gr": 2})
+				sfx("parry")
+			elif k == "seal":
+				burst(e.x, 1.2 * sc, e.z, 10, 0xffd060, 4, {"life": 0.5, "gr": 1})
+	if not had or k == "chill":
+		_fx_pop(e, k)
+
+## a heavy blow on ice: the ice breaks, and the foe with it
+func _shatter(e: Dictionary, di: int) -> int:
+	var sc := sc_of(e)
+	e.fx.erase("freeze")
+	e.stun = minf(e.stun, 0.3)
+	burst(e.x, 1.1 * sc, e.z, 40, 0xdff6ff, 11, {"life": 0.7, "gr": -10})
+	shock(e.x, e.z, 2.4, 0x8ce6ff, 0.4)
+	num(e.x, 2.9 * sc, e.z, "碎冰", "fx_shatter")
+	sfx("parry"); sfx("boom"); shake(0.5); hitstop(0.08)
+	return int(round(di * 1.7)) + int(G.ATK() * 0.8)
+
+## fire on ice or cold: a scalding burst of steam
+func _steam(e: Dictionary, dps: float) -> void:
+	var sc := sc_of(e)
+	e.fx.erase("freeze"); e.fx.erase("chill")
+	e.stun = minf(e.stun, 0.2)
+	burst(e.x, 1.1 * sc, e.z, 30, 0xf4f4f4, 4, {"life": 1.0, "gr": 3, "up": 2})
+	num(e.x, 2.9 * sc, e.z, "冰火", "fx_steam")
+	sfx("boom")
+	fx_dmg(e, dps * 3.0 + G.ATK() * 1.2, "fx_steam")
+
+## fire on poison: the poison bursts out onto everyone near
+func _toxic_blast(e: Dictionary) -> void:
+	var o: Dictionary = e.fx.poison
+	e.fx.erase("poison")
+	var x: float = e.x
+	var z: float = e.z
+	shock(x, z, 3.4, 0x8cff4a, 0.5)
+	burst(x, 0.8, z, 36, 0x8cff4a, 8, {"life": 0.7, "gr": 1})
+	burst(x, 0.8, z, 18, 0xff8a2e, 7, {"life": 0.5, "gr": 2})
+	num(x, 2.9 * sc_of(e), z, "毒爆", "fx_toxic")
+	sfx("boom"); shake(0.45)
+	var dmg: float = o.dps * 4.0 + G.ATK() * 0.8
+	for f in EN.duplicate():
+		if f.dead or (f.spar and fight == null):
 			continue
-		o.t -= dt
-		o.tk -= dt
-		if o.tk <= 0:
-			o.tk = 0.5
-			var d := maxi(1, int(round(o.dps * 0.5)))
-			e.hp -= d
-			e.flash = 0.06
-			num(e.x, 1.7 * sc_of(e), e.z, d, "v")
-			burst(e.x, 1.2 * sc_of(e), e.z, 4, 0x8aff4a, 1.5, {"life": 0.6, "gr": 1, "up": 1})
-			e.hpshow = true
-			if e.hp <= 0:
-				var x: float = e.x
-				var z: float = e.z
-				var bd: bool = o.bd
-				kill_enemy(e)
-				if bd:
-					add_cloud(x, z, 2.4, 3, o.dps)
-		if o.t <= 0:
-			e.psn = null
+		if hyp(f.x - x, f.z - z) < 3.4 + f.rad:
+			if f.id != e.id:
+				poison_e(f, o.dps, 4.0)
+			fx_dmg(f, dmg * (1.0 if f.id == e.id else 0.6), "v")
+
+## damage from a status (no stagger); true when it killed
+func fx_dmg(e: Dictionary, amt: float, cls: String) -> bool:
+	if e.dead:
+		return true
+	var d := maxi(1, int(round(amt * (1.3 if e.fx.has("break") else 1.0))))
+	e.hp -= d
+	e.flash = 0.06
+	num(e.x, 1.7 * sc_of(e), e.z, d, cls)
+	e.hpshow = true
+	if e.hp <= 0:
+		var o = e.fx.get("poison")
+		var x: float = e.x
+		var z: float = e.z
+		kill_enemy(e)
+		if o != null and o.bd:
+			add_cloud(x, z, 2.4, 3, o.dps)
+		return true
+	return false
+
+func upd_status(dt: float) -> void:
+	for e in EN.duplicate():
+		if e.dead:
+			continue
+		if e.immune > 0:
+			e.immune -= dt
+		if e.fx.is_empty():
+			continue
+		var sc := sc_of(e)
+		for k in e.fx.keys():
+			if e.dead or not e.fx.has(k):
+				break
+			var s: Dictionary = e.fx[k]
+			s.t -= dt
+			if s.has("tk"):
+				s.tk -= dt
+				if s.tk <= 0:
+					s.tk = 0.5
+					var per: float = s.dps * 0.5
+					var cls := "v"
+					match k:
+						"bleed":
+							per *= s.n
+							if hyp(e.kx, e.kz) > 1.0 or (e.st == "chase" and e.stun <= 0):
+								per *= 1.5   # moving opens the wounds
+							cls = "fx_bleed"
+							burst(e.x, 1.0 * sc, e.z, 5, 0x9a0a0a, 2, {"life": 0.6, "gr": -14})
+						"burn":
+							cls = "fx_burn"
+							burst(e.x, 1.0 * sc, e.z, 8, 0xff8a2e, 2.5, {"life": 0.6, "gr": 4, "up": 2})
+						"poison":
+							burst(e.x, 1.2 * sc, e.z, 4, 0x8aff4a, 1.5, {"life": 0.6, "gr": 1, "up": 1})
+					if fx_dmg(e, per, cls):
+						break
+			if s.t <= 0:
+				e.fx.erase(k)
+				if k in CONTROL:
+					e.stun = minf(e.stun, 0.05)
+					if G.truthy(e.d.get("boss", 0)):
+						e.immune = 4.0
+				if k == "freeze":
+					burst(e.x, 1.0 * sc, e.z, 14, 0xdff6ff, 4, {"life": 0.5, "gr": -8})
 
 # ---- 流云剑阵 ---------------------------------------------------------------------------
 func start_orbs(L: int) -> void:
@@ -655,11 +871,7 @@ func frost_ring(x: float, z: float, R: float, st: float, mul: float) -> void:
 			continue
 		hit_e(e, G.ATK() * 1.3 * mul * G.sk_mul("hanyue"), 3, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.05, "sk": "hanyue"})
 		if not e.dead:
-			e.stun = maxf(e.stun, st * 0.4 if e.d.get("boss", 0) else st)
-			e.st = "chase"; e.a = null; e.dash = null
-			clear_tele(e)
-			burst(e.x, 1, e.z, 14, col, 3, {"life": 1.0, "gr": 1, "up": 1})
-			num(e.x, 2.4 * sc_of(e), e.z, "冻", "t")
+			afflict(e, "freeze", st)
 
 func hook_line(tx: float, tz: float) -> void:
 	fx_hi.add({"k": "hook", "x0": P.x, "z0": P.z, "x1": tx, "z1": tz, "l": 0.4})
@@ -1166,7 +1378,7 @@ func upd_cast(dt: float, m: Array) -> void:
 							if d < R + 2.2 + e.rad:
 								hit_e(e, G.ATK() * 1.0 * G.sk_mul("lie"), 8, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.04, "sk": "lie"})
 								if not e.dead:
-									e.stun = maxf(e.stun, 1.0))
+									afflict(e, "stun", 1.0))
 		"xuan":
 			P.face = C.f0 + C.t * 22
 			if m[2] > 0.2:
@@ -1332,10 +1544,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					if d > R + e.rad: continue
 					hit_e(e, G.ATK() * 1.0 * G.sk_mul("fanyin"), 7, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": 0xffd860, "hs": 0.05, "sk": "fanyin"})
 					if not e.dead:
-						e.stun = maxf(e.stun, st * 0.4 if e.d.get("boss", 0) else st)
-						e.st = "chase"; e.a = null; e.dash = null
-						clear_tele(e)
-						num(e.x, 2.4 * sc_of(e), e.z, "震慑", "t")
+						afflict(e, "stun", st)
 		"qingying":
 			var i := int(floor((C.t - 0.05) / 0.17))
 			if C.t >= 0.05 and C.n <= i and C.n < maxi(1, C.tg.size()):
@@ -1409,9 +1618,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					e.hk = null
 					hit_e(e, G.ATK() * 1.2 * G.sk_mul("xiegou"), 2, fx, fz, false, {"col": 0xff3a5a, "hs": 0.05, "sk": "xiegou"})
 					if e.dead: continue
-					e.stun = maxf(e.stun, 0.4 if e.d.get("boss", 0) else 1.0)
-					e.a = null; e.dash = null
-					clear_tele(e)
+					afflict(e, "stun", 1.0)
 					burst(e.x, 1.2, e.z, 12, 0xff3a5a, 5, {"life": 0.4, "gr": 0})
 					if L >= 10:
 						poison_e(e, G.ATK() * 0.5, 4)
@@ -1751,7 +1958,7 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	var e := {"id": eid, "k": k, "d": d, "ch": ch, "x": x, "z": z, "kx": 0.0, "kz": 0.0, "face": atan2(P.x - x, P.z - z), "hp": d.hp, "mhp": d.hp,
 		"st": "chase", "t": 0.0, "tw": 1.0, "cd": rand(0.6, 1.4), "flash": 0.0, "stun": 0.0, "poise": 0.0, "rad": 0.55 * float(d.get("scale", 1.0)),
 		"spar": o.get("spar", false) == true or G.truthy(o.get("spar")), "born": 0.35, "a": null, "dash": null, "dead": false, "dt": 0.0,
-		"elite": o.get("elite", false), "psn": null, "hk": null, "sumCd": 0.0, "tx": 0.0, "tz": 0.0, "extra": null, "flz": 1, "hpshow": false}
+		"elite": o.get("elite", false), "fx": {}, "immune": 0.0, "hk": null, "sumCd": 0.0, "tx": 0.0, "tz": 0.0, "extra": null, "flz": 1, "hpshow": false}
 	if not d.get("boss"):
 		ch.hpc = D.col(0x7fd0ff if e.spar else (0xffc040 if e.elite else 0xe04a3a))
 	if e.elite:
@@ -1775,6 +1982,7 @@ func _sync_e(e: Dictionary) -> void:
 	else:
 		ch.hp = -1.0
 	ch.stun = e.stun
+	ch.fx = e.fx
 
 func tele(e: Dictionary, a: Dictionary) -> void:
 	TELE.append({"e": e, "a": a, "x": e.x, "z": e.z, "tx": e.tx, "tz": e.tz})
@@ -1802,6 +2010,18 @@ func pick_atk(e: Dictionary, d: float):
 func upd_enemy(e: Dictionary, dt: float) -> bool:
 	var ch: Node2D = e.ch
 	var sc := sc_of(e)
+	if e.fx.has("freeze") or e.fx.has("seal"):
+		# held fast: the pose stays as it was
+		e.stun = maxf(e.stun, 0.05)
+		e.x += e.kx * dt
+		e.z += e.kz * dt
+		e.kx *= exp(-dt * 9)
+		e.kz *= exp(-dt * 9)
+		e.flash -= dt
+		_sync_e(e)
+		return false
+	if e.fx.has("chill"):
+		dt *= 1.0 - 0.2 * int(e.fx.chill.n)   # 寒霜 slows steps, wind-ups and rests
 	ch.act = null
 	ch.mv = 0.0
 	if e.dead:
