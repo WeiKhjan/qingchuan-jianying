@@ -1640,18 +1640,62 @@ func _draw_combo() -> void:
 		var rw := _tw(FC, rk, 34)
 		_text(FC, rk, Vector2(r - rw, y + sz * 0.92 + 62), 34, Color(Color("#ff6a48"), a), 6, Color(1, 0.23, 0.1, 0.5 * a))
 
+## Where messages go: never over the hero in the middle. In the gap at the top between the
+## hero panel and the right-hand icons when the message fits there, else just under the panel
+## and the goal line, clear of the minimap.
+func _toast_pos(sz: Vector2) -> Vector2:
+	var top: float = 10.0 + safe.t
+	if state != "play" or topr.is_empty():
+		return Vector2(size.x / 2 - sz.x / 2, top + 8)
+	var gap := _toast_gap()
+	if gap.y - gap.x >= sz.x:
+		var cx := clampf(size.x / 2, gap.x + sz.x / 2, gap.y - sz.x / 2)
+		return Vector2(cx - sz.x / 2, top + 6)
+	var y: float = top + 106.0
+	var x := size.x / 2 - sz.x / 2
+	if mini_r > 0 and x + sz.x > mini_c.x - mini_r - 6:
+		y = maxf(y, mini_c.y + mini_r + 12)
+	return Vector2(x, y)
+
+## The free stretch of the top edge, from the hero panel to the right-hand icons (x from, x to).
+func _toast_gap() -> Vector2:
+	var lx: float = 10.0 + safe.l + minf(330.0, size.x * 0.58) + 12
+	var ax: float = topr.alg_x
+	if topr.has("wep") and G.owned_weps().size() > 1:
+		ax = topr.wep.position.x - 8
+	return Vector2(lx, ax - 124.0 - 12)
+
+## A one-line message too wide for the top gap is cut in two, at the comma nearest the middle.
+func _toast_lines(t: String) -> PackedStringArray:
+	var lines := t.split("\n")
+	if lines.size() != 1 or state != "play" or topr.is_empty():
+		return lines
+	var room := _toast_gap()
+	room.y -= room.x + 32
+	if room.y < 160 or _tw(FR, t, 15) <= room.y:
+		return lines
+	var mid := t.length() / 2
+	var cut := -1
+	for i in t.length():
+		if t[i] in "，,、；。" and i < t.length() - 1 and (cut < 0 or absi(i - mid) < absi(cut - mid)):
+			cut = i
+	if cut < 0 or absi(cut - mid) > t.length() / 4:
+		return PackedStringArray([t.substr(0, mid), t.substr(mid)])
+	return PackedStringArray([t.substr(0, cut + 1), t.substr(cut + 1)])
+
 func _draw_toast() -> void:
 	if toast_a <= 0.01 or toast_txt == "":
 		return
 	var a := toast_a
 	var maxw := size.x * 0.86
-	var lines := toast_txt.split("\n")
+	var lines := _toast_lines(toast_txt)
 	var w := 0.0
 	for l in lines:
 		w = maxf(w, _tw(FR, l, 15))
 	w = minf(w, maxw - 32)
 	var h := lines.size() * 22.0 + 16
-	var r := Rect2(size.x / 2 - w / 2 - 16, size.y * 0.44, w + 32, h)
+	var r := Rect2(0, 0, w + 32, h)
+	r.position = _toast_pos(r.size)
 	draw_rect(r.grow(3), Color(0, 0, 0, 0.53 * a))
 	draw_rect(r, Color(0.09, 0.063, 0.075, 0.94 * a))
 	draw_rect(r, Color(0.9, 0.75, 0.48, 0.6 * a), false, 1)
