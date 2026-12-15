@@ -20,6 +20,7 @@ done
 MAN="{${MAN%,}}"
 cp $TMP/index.js $TMP/*.worklet.js $TMP/*.png $OUT/
 cp tools/web/og.jpg $OUT/   # the picture shown when the link is shared
+cp tools/web/manifest.json tools/web/icon-192.png tools/web/icon-512.png $OUT/   # home-screen app: opens full screen
 python3 - "$TMP/index.html" "$OUT/index.html" "$MAN" <<'PY'
 import re, sys
 src, dst, man = sys.argv[1:4]

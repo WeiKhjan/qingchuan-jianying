@@ -1,9 +1,11 @@
-name: Godot 2D - build and deploy web
+name: Godot 2D - web deploy and downloads
 on:
   workflow_dispatch:
   push:
     branches: [main, claude/godot-2d]
     paths: ["godot2d/**", ".github/workflows/godot2d-web.yml"]
+permissions:
+  contents: write
 concurrency:
   group: godot2d-web
   cancel-in-progress: true
@@ -62,4 +64,132 @@ jobs:
               -d '{"type":"CNAME","name":"qingchuan-jianying-2d","content":"qingchuan-jianying-2d.pages.dev","proxied":true}' | jq '{success, errors}'
           else
             echo "DNS record already there."
+          fi
+
+  # Downloadable builds: Windows, Mac, Linux and an Android APK, published to
+  # the "godot2d-preview" pre-release.
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Cache export templates
+        id: tcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-templates-${{ env.GODOT_VERSION }}
+      - name: Get export templates
+        if: steps.tcache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          D=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $D
+          unzip -q -j t.tpz "templates/version.txt" "templates/windows_release_x86_64.exe" "templates/windows_debug_x86_64.exe" \
+            "templates/linux_release.x86_64" "templates/linux_debug.x86_64" "templates/macos.zip" \
+            "templates/android_release.apk" "templates/android_debug.apk" -d $D
+          ls -la $D
+          rm t.tpz
+      # Android installs an update over an older copy only when both are signed with
+      # the same key. With the ANDROID_KEYSTORE_BASE64 secret set, builds are release
+      # builds signed with it; otherwise one debug key is made once and kept in the
+      # Actions cache, so preview builds keep the same signature.
+      - name: Restore the preview signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/keys/debug.keystore
+          key: godot2d-preview-debug-keystore-v1
+      - name: Android signing and SDK paths
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p ~/keys ~/.config/godot
+          if [ ! -s ~/keys/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/keys/debug.keystore -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          fi
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > ~/keys/release.keystore
+            echo "ANDROID_MODE=release" >> $GITHUB_ENV
+          else
+            echo "ANDROID_MODE=debug" >> $GITHUB_ENV
+          fi
+          V=$(echo $GODOT_VERSION | cut -d. -f1,2)
+          printf '%s\n' '[gd_resource type="EditorSettings" format=3]' '' '[resource]' \
+            "export/android/android_sdk_path = \"$ANDROID_HOME\"" \
+            "export/android/java_sdk_path = \"$JAVA_HOME\"" \
+            "export/android/debug_keystore = \"$HOME/keys/debug.keystore\"" \
+            'export/android/debug_keystore_user = "androiddebugkey"' \
+            'export/android/debug_keystore_pass = "android"' > ~/.config/godot/editor_settings-$V.tres
+          cat ~/.config/godot/editor_settings-$V.tres
+      - name: Import
+        run: timeout 900 godot --headless --path godot2d --import
+      - name: Export
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/keys/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /home/runner/keys/release.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p build2d/windows build2d/macos build2d/linux build2d/android
+          fail=0
+          # Godot can print an error and still exit 0, so each build must also leave a real file.
+          one() { # name, output file, godot arguments...
+            local name="$1" out="$2"; shift 2
+            if godot --headless --path godot2d "$@" && [ -s "$out" ] && [ "$(stat -c %s "$out")" -gt 1000000 ]; then
+              echo "$name: ok ($(du -h "$out" | cut -f1))"
+            else
+              echo "::error::$name export failed"; fail=1
+            fi
+          }
+          one Windows build2d/windows/QingchuanJianying2D.exe --export-release "Windows" ../build2d/windows/QingchuanJianying2D.exe
+          one Linux build2d/linux/QingchuanJianying2D.x86_64 --export-release "Linux" ../build2d/linux/QingchuanJianying2D.x86_64
+          one macOS build2d/macos/QingchuanJianying2D.zip --export-release "macOS" ../build2d/macos/QingchuanJianying2D.zip
+          one Android build2d/android/QingchuanJianying2D.apk --export-$ANDROID_MODE "Android" ../build2d/android/QingchuanJianying2D.apk
+          ls -laR build2d
+          exit $fail
+      - name: Package
+        run: |
+          cd build2d
+          (cd windows && zip -q -r ../QingchuanJianying2D-Windows.zip .)
+          (cd linux && chmod +x QingchuanJianying2D.x86_64 && zip -q -r ../QingchuanJianying2D-Linux.zip .)
+          cp macos/QingchuanJianying2D.zip QingchuanJianying2D-Mac.zip
+          cp android/QingchuanJianying2D.apk QingchuanJianying2D-Android.apk
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qingchuan-2d-builds
+          if-no-files-found: error
+          path: |
+            build2d/QingchuanJianying2D-Windows.zip
+            build2d/QingchuanJianying2D-Mac.zip
+            build2d/QingchuanJianying2D-Android.apk
+            build2d/QingchuanJianying2D-Linux.zip
+      - name: Update the "godot2d-preview" pre-release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build2d
+          FILES="QingchuanJianying2D-Windows.zip QingchuanJianying2D-Mac.zip QingchuanJianying2D-Android.apk QingchuanJianying2D-Linux.zip"
+          NOTES="青川剑影 2D 版下载（自动生成，提交 ${GITHUB_SHA::7}）。
+          Windows：解压后运行 QingchuanJianying2D.exe。若出现「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。
+          Mac：解压后打开 App；若提示无法验证开发者，到「系统设置 > 隐私与安全性」底部点「仍要打开」。
+          安卓：下载 APK 安装（需允许安装未知来源应用）。若提示签名不一致，先卸载旧版再安装。
+          网页版：https://qingchuan-jianying-2d.pages.dev"
+          if gh release view godot2d-preview > /dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/godot2d-preview" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit godot2d-preview --notes "$NOTES"
+            gh release upload godot2d-preview $FILES --clobber
+          else
+            gh release create godot2d-preview $FILES --prerelease --title "青川剑影 2D 版" --notes "$NOTES" --target "$GITHUB_SHA"
           fi

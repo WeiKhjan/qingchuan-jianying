@@ -63,3 +63,12 @@ godot --path godot2d res://tests/test_chars.tscn   # 所有人物四个方向的
 
 `export_presets.cfg` 里有 Windows、macOS、Linux、安卓和网页五个导出设置，导出时不带 `tools/` 和 `tests/`。
 用的是兼容渲染器（GL Compatibility），网页和老手机都能跑。
+
+推送到 `main` 或 `claude/godot-2d` 时，`.github/workflows/godot2d-web.yml` 会自动：
+
+- 打包网页版并发布到 Cloudflare Pages（https://qingchuan-jianying-2d.pages.dev）。手机上点「新的江湖」会自动全屏；
+  iPhone 的 Safari 不支持网页全屏，用「添加到主屏幕」打开即是全屏。
+- 打包 Windows、Mac、Linux 和安卓 APK，放到 GitHub 的「godot2d-preview」预发布版里供下载。
+  设置了 `ANDROID_KEYSTORE_BASE64` 等密钥时 APK 用正式签名，否则用缓存里固定的调试签名。
+
+本地打网页版：`GODOT=/path/to/godot tools/web_build.sh`（在 `godot2d/` 里运行，输出到 `../build2d/site`）。

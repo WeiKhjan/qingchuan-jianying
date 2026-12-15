@@ -94,7 +94,13 @@ func _ready() -> void:
 	W = G.W
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	coarse = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
-	fs_ok = not OS.has_feature("mobile") and not OS.has_feature("web_android") and not OS.has_feature("web_ios")
+	# In a browser, ask it whether a page may go full screen (Android Chrome and
+	# desktops can; iPhone Safari cannot, there the home-screen app is the way).
+	# Installed phone apps are full screen already.
+	if OS.has_feature("web"):
+		fs_ok = bool(JavaScriptBridge.eval("!!(document.fullscreenEnabled || document.webkitFullscreenEnabled)", true))
+	else:
+		fs_ok = not OS.has_feature("mobile")
 	for i in 28:
 		NUMS.append({"l": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "vx": 0.0, "t": "", "c": ""})
 	theme = _make_theme()
@@ -490,6 +496,9 @@ func _build_overlays() -> void:
 	v.add_child(mb)
 
 func _start(cont: bool) -> void:
+	# on a phone, starting to play goes full screen (the tap allows it)
+	if fs_ok and (OS.has_feature("web_android") or OS.has_feature("web_ios")) and not _is_fs():
+		toggle_fs()
 	hide_ov()
 	W.start_game(cont)
 
@@ -1050,11 +1059,14 @@ func build_skills() -> void:
 func upd_sk_badges() -> void:
 	pass
 
+func _is_fs() -> bool:
+	var m := DisplayServer.window_get_mode()
+	return m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
 func toggle_fs() -> void:
 	if not fs_ok:
 		return
-	var m := DisplayServer.window_get_mode()
-	if m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+	if _is_fs():
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
