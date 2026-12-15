@@ -41,6 +41,8 @@ var react: HitReact
 var down := 0.0             # seconds left of a knockdown (falling, lying, getting up)
 var _rising := false
 var _air := 0.0             # seconds since being launched off the feet
+var rage := false           # a boss past half its health: faster, with shorter rests
+var _rage_mat: Material
 const DOWN_T := 1.35
 const RISE_T := 0.5
 static var _flash_mat: StandardMaterial3D
@@ -206,6 +208,8 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 	if bar_fg:
 		bar_bg.visible = true
 		bar_fg.visible = true
+	if d.has("boss") and not spar and not rage and hp > 0 and hp <= max_hp * 0.5:
+		_enrage()
 	if hp <= 0:
 		# The killing blow throws the body the way it was struck.
 		kvel += dir * (7.0 if heavy else 3.5)
@@ -221,6 +225,34 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 	elif stun > 0.0 and not scorp and down <= 0.0:
 		_replay("Hit_Head" if heavy or randf() < 0.35 else "Hit_Chest", 0.04, 1.3)
 	return n
+
+## Half beaten, a boss throws the hero back and fights harder to the end.
+func _enrage() -> void:
+	rage = true
+	var W = Game.world
+	_interrupt()
+	stun = 0.0
+	down = 0.0
+	cd = 0.9
+	Fx.ring(W, global_position, 6.5, Color(1.0, 0.25, 0.15), 0.6)
+	Fx.burst(W, global_position + Vector3(0, 1.2 * sc, 0), 36, Color(1.0, 0.35, 0.2), 8.0, 0.7)
+	Fx.number(W, global_position + Vector3(0, 2.8 * sc, 0), "狂怒", Color(1.0, 0.4, 0.3), 96)
+	W.shake(0.8)
+	W.slowmo(0.5, 0.35)
+	Sfx.play("boom")
+	Sfx.play("warn")
+	var hero: Actor = W.hero
+	var to := hero.global_position - global_position
+	to.y = 0.0
+	if to.length() < 5.0 and hero.has_method("shove"):
+		hero.shove(to.normalized() * 11.0)
+	# A red heat on the body for the rest of the fight.
+	_rage_mat = Fx.glow(Color(1.0, 0.22, 0.12), 0.16, true)
+	if _meshes.is_empty() and body:
+		_meshes = body.find_children("*", "MeshInstance3D", true, false)
+	for m in _meshes:
+		if is_instance_valid(m):
+			(m as MeshInstance3D).material_overlay = _rage_mat
 
 ## Flesh-and-blood enemies bleed; spirits, bronze men and sparring partners do not.
 func bleeds() -> bool:
@@ -310,7 +342,7 @@ func _physics_process(dt: float) -> void:
 		if _flash_t <= 0.0:
 			for m in _meshes:
 				if is_instance_valid(m):
-					(m as MeshInstance3D).material_overlay = null
+					(m as MeshInstance3D).material_overlay = _rage_mat
 	if dead:
 		if dt_dead < 0.55 and dt_dead + dt >= 0.55 and not scorp:
 			Fx.dust(W, global_position, 7, Color(0.62, 0.56, 0.48), 1.2 * sc)
@@ -387,7 +419,7 @@ func _physics_process(dt: float) -> void:
 		else:
 			var pref := 2.4 * sc if d.has("boss") else 1.7
 			if dist > pref:
-				var sp := float(d["sp"]) * (0.85 if W.near > 3 and not d.has("boss") else 1.0)
+				var sp := float(d["sp"]) * (0.85 if W.near > 3 and not d.has("boss") else 1.0) * (1.18 if rage else 1.0)
 				move = fwd() * sp
 				_play("Jog_Fwd" if sp > 3.0 else "Walk", 0.2, sp / 4.0)
 			else:
@@ -408,7 +440,7 @@ func _physics_process(dt: float) -> void:
 		t -= dt
 		if t <= 0.0:
 			st = "chase"
-			cd = randf_range(0.3, 0.9) if d.has("boss") else randf_range(0.7, 1.6)
+			cd = (randf_range(0.15, 0.5) if rage else randf_range(0.3, 0.9)) if d.has("boss") else randf_range(0.7, 1.6)
 			a = {}
 			cur_anim = ""
 	if not psn.is_empty():
@@ -442,7 +474,7 @@ func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 	var W = Game.world
 	a = at
 	st = "wind"
-	t = float(at["w"])
+	t = float(at["w"]) * (0.82 if rage else 1.0)
 	tw = t
 	rotation.y = want
 	var ty: String = at["ty"]

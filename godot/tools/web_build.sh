@@ -21,12 +21,14 @@ for FMT in s3tc etc2; do
 	SIZE=$(stat -c %s $TMP/$FMT/index.pck)
 	gzip -6 -c $TMP/$FMT/index.pck | split -b 20M -d -a 2 - $OUT/d/pck-$FMT.
 	N=$(ls $OUT/d/pck-$FMT.* | wc -l)
-	MAN="$MAN\"$FMT\":{\"n\":$N,\"size\":$SIZE},"
+	GZ=$(cat $OUT/d/pck-$FMT.* | wc -c)
+	MAN="$MAN\"$FMT\":{\"n\":$N,\"size\":$SIZE,\"gz\":$GZ},"
 done
 SIZE=$(stat -c %s $TMP/s3tc/index.wasm)
 gzip -6 -c $TMP/s3tc/index.wasm | split -b 20M -d -a 2 - $OUT/d/wasm.
 N=$(ls $OUT/d/wasm.* | wc -l)
-MAN="{$MAN\"wasm\":{\"n\":$N,\"size\":$SIZE}}"
+GZ=$(cat $OUT/d/wasm.* | wc -c)
+MAN="{$MAN\"wasm\":{\"n\":$N,\"size\":$SIZE,\"gz\":$GZ}}"
 cp $TMP/s3tc/index.js $TMP/s3tc/*.worklet.js $TMP/s3tc/*.png $OUT/
 cp tools/web/og.jpg $OUT/   # the picture shown when the link is shared
 python3 - "$TMP/s3tc/index.html" "$OUT/index.html" "$MAN" <<'PY'
@@ -38,6 +40,10 @@ assert '<script src="index.js"></script>' in h
 h = h.replace('<script src="index.js"></script>', "<script>\n" + shim + "</script>\n\t\t<script src=\"index.js\"></script>")
 assert "</title>" in h
 h = h.replace("</title>", "</title>\n" + open("tools/web/head.html", encoding="utf-8").read().rstrip("\n"), 1)
+# The loading screen: picture, percent, download size and a line of advice.
+mark = '<div id="status-notice"></div>'
+assert mark in h
+h = h.replace(mark, mark + "\n" + open("tools/web/loader.html", encoding="utf-8").read().rstrip("\n"), 1)
 h, n = re.subn(r'"fileSizes":\{[^}]*\}', '"fileSizes":window.__QC.sizes', h)
 assert n == 1
 open(dst, "w", encoding="utf-8").write(h)

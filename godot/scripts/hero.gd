@@ -98,6 +98,7 @@ var down := 0.0             # seconds left of a knockdown
 var _rising := false
 var _air := 9.0
 var _flash_t := 0.0
+var _step_d := 0.0          # ground covered since the last footfall
 var _ghost_t := 0.0         # time until the next 残影
 var _meshes: Array = []
 static var _hurt_mat: StandardMaterial3D
@@ -354,6 +355,11 @@ func _cone_hit(R: float, cos_min: float, dm: float, kb: float, heavy: bool, sk: 
 	return got
 
 # ---------------------------------------------------------------- taking damage
+## Pushed without being hurt (a boss's roar).
+func shove(v: Vector3) -> void:
+	if not dead:
+		kvel += v
+
 func hurt(dmg: float, src: Vector3) -> void:
 	var W = Game.world
 	var st := Game.state
@@ -362,6 +368,7 @@ func hurt(dmg: float, src: Vector3) -> void:
 	if invulnerable > 0.0:
 		if roll > 0.0 and not perf:
 			perf = true
+			Game.stat("perf")
 			W.slowmo(0.6, 0.25)
 			Sfx.play("parry")
 			Fx.number(W, global_position + Vector3(0, 2.4, 0), "身法！", Color(0.62, 0.9, 1.0), 96)
@@ -1281,6 +1288,10 @@ func _physics_process(rdt: float) -> void:
 		mv = w * SPEED
 		var sp := w.length() * SPEED
 		_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 2.6 else "Walk", 0.18)
+		_step_d += sp * dt
+		if _step_d >= (2.3 if sp > 5.6 else 1.7 if sp > 2.6 else 1.2):
+			_step_d = 0.0
+			Sfx.step(sp > 5.6)
 	else:
 		if Controls.mouse_mode() and controls_on:
 			facing = lerp_angle(facing, _cam_face(), 1.0 - exp(-dt * 18.0))

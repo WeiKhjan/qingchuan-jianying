@@ -126,6 +126,58 @@ func new_game() -> void:
 	look_changed.emit()
 	skills_changed.emit()
 
+# ---------------------------------------------------------------- settings and records
+const VOL_DB := [-80.0, -16.0, -9.0, -4.0, 0.0]        # 关, 25%, 50%, 75%, 100%
+const VOL_NAMES := ["关", "25%", "50%", "75%", "100%"]
+const SENS := [0.5, 0.75, 1.0, 1.4, 1.9]
+const SENS_NAMES := ["很慢", "慢", "适中", "快", "很快"]
+
+## Loudness step (0 to 4) of "mus" or "snd"; saves from before the steps count as full or off.
+func vol(k: String) -> int:
+	if not state.get(k, true):
+		return 0
+	return clampi(int(state.get(k + "_v", 4)), 1, 4)
+
+func set_vol(k: String, v: int) -> void:
+	state[k] = v > 0
+	if v > 0:
+		state[k + "_v"] = v
+
+func sens() -> float:
+	return SENS[clampi(int(state.get("sens", 2)), 0, 4)]
+
+## Adds to a record of this playthrough: "t" seconds played, "kills", "deaths", "perf" perfect dodges.
+func stat(k: String, add := 1.0) -> void:
+	if not state.has("stats"):
+		state["stats"] = {}
+	state["stats"][k] = float(state["stats"].get(k, 0.0)) + add
+
+func stat_max(k: String, v: float) -> void:
+	if not state.has("stats"):
+		state["stats"] = {}
+	state["stats"][k] = maxf(float(state["stats"].get(k, 0.0)), v)
+
+func stat_get(k: String) -> int:
+	return int(state.get("stats", {}).get(k, 0.0))
+
+## "38 分 12 秒" from seconds.
+func time_txt(sec: int) -> String:
+	if sec >= 3600:
+		return "%d 小时 %d 分" % [sec / 3600, (sec % 3600) / 60]
+	return "%d 分 %d 秒" % [sec / 60, sec % 60]
+
+## A title for the finished journey, from how cleanly it was fought.
+func rank() -> String:
+	var d := stat_get("deaths")
+	var c := stat_get("combo")
+	if d == 0 and c >= 40:
+		return "一代宗师"
+	if d <= 2 and c >= 25:
+		return "名动江湖"
+	if d <= 6:
+		return "江湖豪侠"
+	return "百折不挠"
+
 func flag(k: String):
 	return state["f"].get(k)
 

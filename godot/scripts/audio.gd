@@ -14,6 +14,7 @@ const DEFS := {
 	"coin": [1320.0, 1980.0, 0.14, 0.0, 0.35, "sin"],
 	"lvl": [523.0, 1047.0, 0.6, 0.0, 0.5, "bell"],
 	"ui": [880.0, 700.0, 0.05, 0.0, 0.25, "sin"],
+	"heart": [78.0, 40.0, 0.2, 0.0, 1.0, "sin"],
 }
 # Fighting sounds are built from several layers, the way recorded effects are:
 # a sharp first click, a body, and a tail. Each is made in a few slightly
@@ -75,7 +76,10 @@ const SAMPLES := {
 	"swing": -7.0, "swing_heavy": -5.0, "thrust": -7.0, "slash": -8.0, "slash_heavy": -6.0, "stab": -8.0,
 	"dodge": -8.0, "hit": -3.0, "hit_heavy": -1.0, "hurt": -2.0, "kill": 0.0, "boom": 0.0, "cut": -13.0,
 	"clang": -6.0, "parry": -5.0, "skill": -6.0, "coin": -9.0, "ui": -12.0,
+	"step_stone": -17.0, "step_soft": -15.0,
 }
+# Places paved with stone or planks; everywhere else is earth and grass underfoot.
+const HARD_GROUND := ["town", "dock", "temple", "cave", "cliff"]
 # An edged weapon sings through the air and bites; a staff or a fist does not.
 const EDGED := ["sword", "blade", "glaive", "twin", "talon"]
 const EDGED_SWAP := {"swing": "slash", "swing_heavy": "slash_heavy", "thrust": "stab"}
@@ -99,6 +103,8 @@ var _music: AudioStreamPlayer
 var _tune := ""
 var _songs := {}
 var _last := {}
+var _area := ""          # where the hero is, for the sound of the ground
+var _step_i := 0
 var _last_v := {}
 var _maker: Thread
 
@@ -132,7 +138,14 @@ func _bus() -> void:
 	var i := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(i, "Fx")
 	AudioServer.set_bus_send(i, "Master")
-	AudioServer.set_bus_volume_db(i, -8.5)   # recorded blows are loud; keep them under the limiter
+	AudioServer.set_bus_volume_db(i, -8.5)
+	AudioServer.add_bus()
+	var mi := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(mi, "Music")
+	AudioServer.set_bus_send(mi, "Master")
+	_music.bus = "Music"
+	for p in _players:
+		p.bus = "Music"
 	var rv := AudioEffectReverb.new()
 	rv.room_size = 0.35
 	rv.damping = 0.7
@@ -316,7 +329,22 @@ func play(nm: String) -> void:
 ## Starts the music for an area. With recorded music the town, the open
 ## country and the dark places each have their own piece; without it, a
 ## plucked tune is made in the given scale ("gong" bright, "yu" dark).
+## One footfall of the hero, on whatever this area has underfoot.
+func step(run: bool) -> void:
+	var nm := "step_stone" if _area in HARD_GROUND else "step_soft"
+	if not _real.has(nm) or not Game.state.get("snd", true):
+		return
+	var p := _pool[_next]
+	_next = (_next + 1) % _pool.size()
+	var list: Array = _streams[nm]
+	_step_i = (_step_i + 1) % list.size()   # left, right, left: the files alternate feet
+	p.stream = list[_step_i]
+	p.pitch_scale = randf_range(0.93, 1.07)
+	p.volume_db = float(SAMPLES[nm]) + (2.0 if run else 0.0) + randf_range(-1.5, 0.0)
+	p.play()
+
 func music(mode: String, root: float, area := "") -> void:
+	_area = area
 	if not _tracks.is_empty():
 		_base = "town" if area == "town" else ("dark" if mode == "yu" else "wild")
 		if not _tracks.has(_base):
@@ -387,7 +415,18 @@ func _fade(i: int, to_db: float, secs: float, then_stop: bool) -> void:
 		tw.tween_callback(_players[i].stop)
 	_fades[i] = tw
 
+## Sets the two loudness steps from the settings.
+func volumes() -> void:
+	var fi := AudioServer.get_bus_index("Fx")
+	var mi := AudioServer.get_bus_index("Music")
+	if fi < 0 or mi < 0 or Game.state.is_empty():
+		return
+	# Recorded blows are loud; they sit 8.5 dB down to stay under the limiter.
+	AudioServer.set_bus_volume_db(fi, -8.5 + float(Game.VOL_DB[Game.vol("snd")]))
+	AudioServer.set_bus_volume_db(mi, float(Game.VOL_DB[Game.vol("mus")]))
+
 func refresh() -> void:
+	volumes()
 	if not _tracks.is_empty():
 		if not Game.state.get("mus", true):
 			for p in _players:

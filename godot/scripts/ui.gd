@@ -70,6 +70,38 @@ var banner_t := 0.0
 var toast_t := 0.0
 var flash := 0.0
 var _toasts: Array[String] = []
+var goal_l: Label               # the thing to do next, always in view
+var tip_l: Label                # one-time advice for new players
+var _goal := {}                 # the quest being followed: {"t", "d", "to"}
+var _goal_t := 0.0
+var _goal_new := 0.0
+var tip_t := 0.0
+var _heart_t := 0.0
+var _heart_2 := 0.0
+var _tip_gap := 3.0
+var _tip_key := ""
+const URGENT := ["fight", "rage", "salve", "dodge"]
+var _digits := RegEx.create_from_string("[0-9]+")
+var _hops := {}
+# One-time advice: key -> [keyboard, keyboard + mouse, touch] (one entry = the same for all).
+const TIPS := {
+	"move": ["WASD 移动，按住 Shift 疾跑。头顶有「！」的人有话要说，走近按 E 交谈。",
+		"WASD 移动，鼠标转动视角，按住 Shift 疾跑。头顶有「！」的人有话要说，走近按 E 交谈。",
+		"左下摇杆移动，拖动画面转动视角。头顶有「！」的人有话要说，走近点「谈」。"],
+	"guide": ["左上角写着眼下要办的事，金色标记指着去路。按 M 看地图，Esc 翻开江湖志。",
+		"左上角写着眼下要办的事，金色标记指着去路。按 M 看地图，Esc 翻开江湖志。",
+		"左上角写着眼下要办的事，金色标记指着去路。右上角可看地图和江湖志。"],
+	"fight": ["按 J 出招，连按成套。敌人脚下亮起红色范围时，按空格翻滚躲开。",
+		"鼠标左键出招，连按成套。敌人脚下亮起红色范围时，按空格翻滚躲开。",
+		"点「攻」出招，连点成套。敌人脚下亮起红色范围时，点「闪」翻滚躲开。"],
+	"dodge": ["贴着敌人出手的一瞬翻滚，会进入片刻慢动作——正是反击的好时机。"],
+	"skill": ["内力够了：按 U I O L 施展武学。武学越用越熟，层数越高威力越大。",
+		"内力够了：右键施展选中的武学，滚轮或 1 到 4 切换。武学越用越熟，层数越高威力越大。",
+		"内力够了：点右侧的武学按钮施展。武学越用越熟，层数越高威力越大。"],
+	"salve": ["气血不多了：按 H 服一剂金创药。", "气血不多了：按 F 服一剂金创药。", "气血不多了：点「药」服一剂金创药。"],
+	"weapon": ["你有了第二件兵器：按 Q 轮换，不同兵器招式不同。", "你有了第二件兵器：按 Q 轮换，不同兵器招式不同。", "你有了第二件兵器：点「换」轮换，不同兵器招式不同。"],
+	"rage": ["首领气血过半会发狂：出手更快，间歇更短。稳住，多翻滚，等它收招再打。"],
+}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -156,12 +188,16 @@ func bar(col: Color, h: int) -> ProgressBar:
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
 
+## Chinese may break anywhere; English must break between words.
+func wrap_mode() -> TextServer.AutowrapMode:
+	return TextServer.AUTOWRAP_WORD_SMART if Lang.en else TextServer.AUTOWRAP_ARBITRARY
+
 func rich(t: String, fs := 24) -> RichTextLabel:
 	var r := RichTextLabel.new()
 	r.bbcode_enabled = true
 	r.fit_content = true
 	r.scroll_active = false
-	r.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	r.autowrap_mode = wrap_mode()
 	r.add_theme_font_size_override("normal_font_size", fs)
 	r.add_theme_font_size_override("bold_font_size", fs)
 	r.add_theme_color_override("default_color", TEXT)
@@ -194,6 +230,12 @@ func _build_hud() -> void:
 	red.color = Color(0.7, 0.05, 0.02, 0.0)
 	red.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	red.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Red closes in from the edges of the screen, leaving the middle clear to fight in.
+	var vsh := Shader.new()
+	vsh.code = "shader_type canvas_item;\nvoid fragment() {\n\tfloat d = distance(UV, vec2(0.5)) * 1.42;\n\tCOLOR.a *= smoothstep(0.55, 1.08, d) * 2.2 + 0.03;\n}\n"
+	var vm := ShaderMaterial.new()
+	vm.shader = vsh
+	red.material = vm
 	root.add_child(red)
 	overlay = Overlay.new()
 	overlay.ui = self
@@ -222,6 +264,12 @@ func _build_hud() -> void:
 	qi_bar.add_child(qi_txt)
 	xp_bar = bar(Color(0.9, 0.72, 0.3), 7)
 	stats.add_child(xp_bar)
+	goal_l = label("", 20, Color(1.0, 0.9, 0.62))
+	goal_l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	goal_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	goal_l.add_theme_constant_override("outline_size", 6)
+	goal_l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+	stats.add_child(goal_l)
 	top_bar = HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	top_bar.alignment = BoxContainer.ALIGNMENT_END
@@ -258,6 +306,12 @@ func _build_hud() -> void:
 	prompt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt_l.visible = false
 	root.add_child(prompt_l)
+	tip_l = label("", 24, Color(1.0, 0.95, 0.82))
+	tip_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip_l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	tip_l.modulate.a = 0.0
+	tip_l.add_theme_stylebox_override("normal", box_style(Color(0.04, 0.05, 0.08, 0.8), Color(0.55, 0.8, 1.0, 0.7), 1, 16, 9))
+	root.add_child(tip_l)
 	help_l = label("WASD 移动 · Shift 疾跑 · J/左键 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志", 22, Color(1, 0.95, 0.85, 0.7))
 	help_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(help_l)
@@ -298,6 +352,8 @@ func layout() -> void:
 	toast_l.position = Vector2((vp.x - toast_l.size.x) * 0.5, s.y + vp.y * 0.36)
 	prompt_l.size = Vector2(vp.x, 0)
 	prompt_l.position = Vector2(0, vp.y * 0.66)
+	tip_l.size = Vector2(minf(820, vp.x * (0.56 if touch.visible else 0.84)), 0)
+	tip_l.position = Vector2((vp.x - tip_l.size.x) * 0.5, s.y + vp.y * (0.14 if touch.visible else 0.72))
 	help_l.size = Vector2(vp.x, 0)
 	help_l.position = Vector2(0, vp.y - s.w - 30)
 	help_l.visible = not touch.visible and vp.x > 1200
@@ -328,11 +384,164 @@ func _help_text() -> void:
 	else:
 		help_l.text = "WASD 移动 · 方向键 视角 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
 
+## Shows a piece of advice once per save (and never while a screen is open).
+func tip(key: String) -> bool:
+	var st := Game.state
+	if not st.has("tips"):
+		st["tips"] = {}
+	# Advice about a fight in progress does not wait behind advice about walking around.
+	var urgent: bool = key in URGENT and not (_tip_key in URGENT and tip_t > 0.0)
+	if st["tips"].has(key) or not TIPS.has(key) or blocking() or (not urgent and (tip_t > 0.0 or _tip_gap > 0.0)):
+		return false
+	st["tips"][key] = 1
+	_tip_key = key
+	var v: Array = TIPS[key]
+	var i := 2 if touch.visible else (1 if Controls.mouse_mode() else 0)
+	tip_l.text = v[mini(i, v.size() - 1)]
+	tip_l.size.y = 0
+	tip_t = 8.0
+	return true
+
+func _tipped(key: String) -> bool:
+	return Game.state.get("tips", {}).has(key)
+
+## The quest being followed and the advice a new player needs, checked twice a second.
+func _goal_tick(dt: float) -> void:
+	_goal_new = maxf(0.0, _goal_new - dt)
+	_tip_gap = maxf(0.0, _tip_gap - dt)
+	if tip_t > 0.0:
+		tip_t -= dt
+		if tip_t <= 0.0:
+			_tip_gap = 5.0
+	tip_l.modulate.a = 0.0 if blocking() else clampf(minf(tip_t / 0.5, (8.0 - tip_t) / 0.4), 0.0, 1.0)
+	goal_l.modulate = Color(1, 1, 1).lerp(Color(1.6, 1.5, 1.0), 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)) if _goal_new > 0.0 else Color(1, 1, 1)
+	_goal_t -= dt
+	if _goal_t > 0.0:
+		return
+	_goal_t = 0.5
+	for l in [goal_l, tip_l, toast_l]:
+		l.autowrap_mode = wrap_mode()
+	var st := Game.state
+	var open: Array = Story.quests().filter(func(q): return not q["d"])
+	var seen: Array = st.get("seen_q", [])
+	var first_new := ""
+	for q in open:
+		var k := _digits.sub(str(q["t"]), "#", true)
+		if not (k in seen):
+			seen.append(k)
+			if first_new == "":
+				first_new = k
+	st["seen_q"] = seen
+	if first_new != "":
+		st["track"] = first_new
+		_goal_new = 5.0
+	var cur := {}
+	for q in open:
+		if _digits.sub(str(q["t"]), "#", true) == str(st.get("track", "")):
+			cur = q
+	if cur.is_empty() and open.size():
+		cur = open[0]
+		for q in open:
+			if str(q["to"]) != "":
+				cur = q
+				break
+		st["track"] = _digits.sub(str(cur["t"]), "#", true)
+	_goal = cur
+	goal_l.text = "" if cur.is_empty() else ("◆ " + Lang.t(str(cur["t"])))
+	# Advice, one piece at a time, when it first matters.
+	if blocking() or main.world == null or main.hero == null or not Game.flag("intro"):
+		return
+	var W: World = main.world
+	var hero = main.hero
+	var near := false
+	var boss_low := false
+	for e in W.enemies:
+		if is_instance_valid(e) and not e.dead and e.global_position.distance_to(hero.global_position) < 13.0:
+			near = true
+			boss_low = boss_low or e.rage
+	if not _tipped("move"):
+		tip("move")
+	elif near and not _tipped("fight"):
+		tip("fight")
+	elif boss_low and not _tipped("rage"):
+		tip("rage")
+	elif float(st["hp"]) < float(st["mhp"]) * 0.45 and int(st["pot"]) > 0 and not hero.dead and not _tipped("salve"):
+		tip("salve")
+	elif near and _tipped("fight") and st["sk"].size() > 0 and float(st["qi"]) >= Game.sk_q(st["sk"][0]) and not _tipped("skill"):
+		tip("skill")
+	elif not near and not waypoint().is_empty() and not _tipped("guide"):
+		tip("guide")
+	elif not near and Game.owned_weapons().size() >= 2 and not _tipped("weapon"):
+		tip("weapon")
+
+func track(q: Dictionary) -> void:
+	Game.state["track"] = _digits.sub(str(q["t"]), "#", true)
+	_goal_t = 0.0
+	_goal_new = 3.0
+
+## The next stop on the way from one place to another, over the roads on the map.
+func _next_hop(from: String, to: String) -> String:
+	var key := from + ">" + to
+	if _hops.has(key):
+		return _hops[key]
+	var prev := {from: ""}
+	var todo := [from]
+	while todo.size():
+		var a: String = todo.pop_front()
+		for l in LINKS:
+			var b := ""
+			if l[0] == a:
+				b = l[1]
+			elif l[1] == a:
+				b = l[0]
+			if b != "" and not prev.has(b):
+				prev[b] = a
+				todo.append(b)
+	var hop := ""
+	var at := to
+	while prev.has(at) and str(prev[at]) != "":
+		hop = at
+		at = prev[at]
+	_hops[key] = hop
+	return hop
+
+## Where the followed quest leads from here: the way out toward its place, or
+## (once there) whoever has something new to say. {} when there is nothing to point at.
+func waypoint() -> Dictionary:
+	if _goal.is_empty() or main == null or main.world == null or main.area == null or not main.world.fight.is_empty():
+		return {}
+	var to := str(_goal.get("to", ""))
+	if to == "":
+		return {}
+	var area: GameArea = main.area
+	if to == area.area_id:
+		var best: Npc = null
+		var bd := 1e9
+		for n in area.npcs:
+			if is_instance_valid(n) and n.mark.is_valid() and n.mark.call():
+				var dd: float = n.global_position.distance_to(main.hero.global_position)
+				if dd < bd:
+					bd = dd
+					best = n
+		if best:
+			return {"pos": best.global_position + Vector3(0, 2.7, 0), "label": best.display_name, "npc": true}
+		return {}
+	var hop := _next_hop(area.area_id, to)
+	for e in area.exits:
+		if str(e["to"]) == hop:
+			return {"pos": (e["pos"] as Vector3) + Vector3(0, 2.2, 0), "label": str(AREA_NAMES.get(hop, "")), "npc": false}
+	return {}
+
+func hurt_tip() -> void:
+	if _tipped("fight"):
+		tip("dodge")
+
 func blocking() -> bool:
 	return dlg.visible or menu.visible or map_ov.visible or title_ov.visible or dead_ov.visible or end_ov.visible
 
 func hurt_flash() -> void:
 	flash = 1.0
+	hurt_tip()
 
 func _process(dt: float) -> void:
 	var st := Game.state
@@ -359,10 +568,26 @@ func _process(dt: float) -> void:
 		toast(_toasts.pop_front())
 	flash = maxf(0.0, flash - dt * 3.0)
 	var low := float(st["hp"]) < float(st["mhp"]) * 0.25 and float(st["hp"]) > 0.0 and not blocking()
-	red.color.a = maxf(flash * 0.3, (0.1 + sin(Time.get_ticks_msec() * 0.006) * 0.05) if low else 0.0)
+	red.color.a = maxf(flash * 0.3, (0.17 + sin(Time.get_ticks_msec() * 0.006) * 0.07) if low else 0.0)
+	# A heartbeat while close to death: two thumps, a pause.
+	if low and main.hero and not main.hero.dead:
+		_heart_t -= dt
+		if _heart_t <= 0.0:
+			_heart_t = 0.95
+			_heart_2 = 0.2
+			Sfx.play("heart")
+		if _heart_2 > 0.0:
+			_heart_2 -= dt
+			if _heart_2 <= 0.0:
+				Sfx.play("heart")
+	else:
+		_heart_t = 0.0
+		_heart_2 = 0.0
 	var W: World = main.world
 	var hud_on := not (title_ov.visible or end_ov.visible)
 	stats.visible = hud_on
+	goal_l.visible = not dlg.visible and not dead_ov.visible and goal_l.text != ""
+	_goal_tick(dt)
 	top_bar.visible = hud_on and not dlg.visible and not menu.visible and not map_ov.visible and not dead_ov.visible
 	overlay.visible = hud_on and not blocking()
 	touch.modulate.a = 1.0 if not blocking() else 0.0
@@ -372,7 +597,8 @@ func _process(dt: float) -> void:
 		var on: bool = boss != null and is_instance_valid(boss) and not boss.dead and hud_on
 		boss_box.visible = on
 		if on:
-			boss_name.text = str(boss.d["n"])
+			boss_name.text = str(boss.d["n"]) + (" · 狂怒" if boss.rage else "")
+			boss_name.modulate = Color(1.0, 0.5, 0.4) if boss.rage else Color(1, 1, 1)
 			boss_bar.max_value = boss.max_hp
 			boss_bar.value = boss.hp
 		var n: Npc = W.talk_target if W.fight.is_empty() and not blocking() else null
@@ -429,7 +655,38 @@ class Overlay extends Control:
 				var edge := c + dir * (minf(size.x, size.y) * 0.5 - 46.0)
 				var side := Vector2(-dir.y, dir.x)
 				draw_colored_polygon(PackedVector2Array([edge + dir * 16, edge - dir * 8 + side * 11, edge - dir * 8 - side * 11]), Color(1.0, 0.3, 0.2, 0.8))
-		_minimap(main, W, s)
+		# The way to the followed quest: a gold marker in the world, or at the screen edge.
+		var wp: Dictionary = ui.waypoint()
+		if cam and not wp.is_empty():
+			var wpos: Vector3 = wp["pos"]
+			var far: float = wpos.distance_to(hero.global_position)
+			if far > (9.0 if wp["npc"] else 4.5):
+				var c2 := size * 0.5
+				var sp2 := cam.unproject_position(wpos)
+				var behind2 := cam.is_position_behind(wpos)
+				var gold := Color(1.0, 0.84, 0.36, 0.95)
+				var txt := "%s %dm" % [Lang.t(str(wp["label"])), int(far)]
+				var tw2 := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+				var inside := Rect2(Vector2(60, 110), size - Vector2(120, 260)).has_point(sp2)
+				if not behind2 and inside:
+					var bob := sin(Time.get_ticks_msec() * 0.005) * 4.0
+					var q := sp2 + Vector2(0, bob)
+					draw_colored_polygon(PackedVector2Array([q + Vector2(0, 20), q + Vector2(-15, -3), q + Vector2(0, -22), q + Vector2(15, -3)]), gold)
+					draw_string_outline(font, q + Vector2(-tw2 * 0.5, 46), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, 10, Color(0, 0, 0, 0.75))
+					draw_string(font, q + Vector2(-tw2 * 0.5, 46), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, gold)
+				else:
+					var dir2 := (sp2 - c2).normalized()
+					if behind2:
+						dir2 = -dir2
+					if dir2 == Vector2.ZERO:
+						dir2 = Vector2.UP
+					var edge2 := c2 + dir2 * (minf(size.x, size.y) * 0.5 - 96.0)
+					var side2 := Vector2(-dir2.y, dir2.x)
+					draw_colored_polygon(PackedVector2Array([edge2 + dir2 * 30, edge2 - dir2 * 12 + side2 * 20, edge2 - dir2 * 3, edge2 - dir2 * 12 - side2 * 20]), gold)
+					var tp := edge2 - dir2 * 52 - Vector2(tw2 * 0.5, -10)
+					draw_string_outline(font, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, 10, Color(0, 0, 0, 0.75))
+					draw_string(font, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, gold)
+		_minimap(main, W, s, wp)
 		if ui.touch.visible:
 			return
 		# Skill slots.
@@ -487,7 +744,7 @@ class Overlay extends Control:
 
 	## A small round map of this area: ways out (gold), people (white, gold when
 	## they have something new to say), enemies (red) and the hero (arrow).
-	func _minimap(main: Node, W: World, s: Vector4) -> void:
+	func _minimap(main: Node, W: World, s: Vector4, wp := {}) -> void:
 		var R := 58.0 if ui.touch.visible else 74.0
 		var c := Vector2(size.x - s.z - R - 16, s.y + 96 + R)
 		var area: GameArea = main.area
@@ -512,6 +769,9 @@ class Overlay extends Control:
 		for e in W.enemies:
 			if is_instance_valid(e) and not e.dead:
 				draw_circle(at.call(e.global_position), 3.5, Color(1.0, 0.3, 0.22))
+		if not wp.is_empty():
+			var wq: Vector2 = at.call(wp["pos"])
+			draw_arc(wq, 7.0 + 3.0 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)), 0, TAU, 20, Color(1.0, 0.84, 0.36), 2.0, true)
 		var hp: Vector2 = at.call(main.hero.global_position)
 		var f: float = main.hero.facing
 		var d := Vector2(sin(f), cos(f))
@@ -546,6 +806,7 @@ func open_dialogue(key: String) -> void:
 		return
 	dlg_node = n
 	dlg_name.text = str(n["n"])
+	dlg_text.autowrap_mode = wrap_mode()
 	dlg_text.text = str(n["t"])
 	dlg_text.visible_characters = 0
 	dlg_t = 0.0
@@ -566,7 +827,7 @@ func _dlg_options() -> void:
 		var o: Dictionary = opts[i]
 		var b := button("%d　%s" % [i + 1, str(o["t"])], func(): _dlg_choose(o), 24, Vector2(0, 54))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		b.autowrap_mode = wrap_mode()
 		dlg_opts.add_child(b)
 	layout.call_deferred()
 
@@ -973,7 +1234,15 @@ func _render_menu() -> void:
 			if qs.is_empty():
 				_hint("还没有要办的事。和镇上的人聊聊。")
 			for q in qs:
-				_row(("[color=#8f8676]✓ %s[/color]" if q["d"] else "[color=#ffe6b8]◆[/color] %s") % str(q["t"]))
+				if q["d"]:
+					_row("[color=#8f8676]✓ %s[/color]" % Lang.t(str(q["t"])))
+					continue
+				var on_q: bool = not _goal.is_empty() and str(_goal["t"]) == str(q["t"])
+				var qq: Dictionary = q
+				_row("[color=#ffe6b8]◆[/color] %s" % Lang.t(str(q["t"])), button("● 追踪中" if on_q else "○ 追踪", func():
+					track(qq)
+					_goal_tick(0.0)
+					_render_menu(), 20, Vector2(120, 44)))
 			_head("线索（%d/3）" % st["clues"].size())
 			var cf := _flow()
 			for k in Game.CLUE:
@@ -1100,6 +1369,13 @@ func _render_menu() -> void:
 			sf.add_child(chip("金创药", str(int(st["pot"])), Color("7ad08a")))
 			if str(st.get("ended", "")) != "":
 				_row("已达成结局：[b]%s[/b]" % Story.ENDS[st["ended"]][0])
+			_head("这一路")
+			var rf := _flow()
+			rf.add_child(chip("历时", Game.time_txt(Game.stat_get("t")), Color("9fd8ff")))
+			rf.add_child(chip("击败", str(Game.stat_get("kills")), Color("ff9a5a")))
+			rf.add_child(chip("最高连击", str(Game.stat_get("combo")), Color("f0c060")))
+			rf.add_child(chip("身法闪避", str(Game.stat_get("perf")), Color("8fd0c0")))
+			rf.add_child(chip("倒下", str(Game.stat_get("deaths")), Color("d06a6a")))
 		"o":
 			if not Q.is_mobile:
 				_head("操作")
@@ -1140,15 +1416,34 @@ func _render_menu() -> void:
 			h.add_theme_constant_override("h_separation", 10)
 			h.add_theme_constant_override("v_separation", 10)
 			menu_body.add_child(h)
-			for o in [["mus", "音乐"], ["snd", "音效"], ["vib", "震动"]]:
+			for o in [["mus", "音乐"], ["snd", "音效"]]:
 				var key: String = o[0]
-				h.add_child(button("%s：%s" % [o[1], "开" if st.get(key, true) else "关"], func():
-					st[key] = not st.get(key, true)
+				h.add_child(button("%s：%s" % [o[1], Game.VOL_NAMES[Game.vol(key)]], func():
+					# Each press is one step quieter; after off it is full again.
+					Game.set_vol(key, (Game.vol(key) + 4) % 5)
 					Sfx.refresh()
-					if key == "vib" and st[key]:
+					if key == "snd":
+						Sfx.play("hit")
+					Game.save_game()
+					_render_menu(), 26, Vector2(190, 64)))
+			for o in [["vib", "震动"], ["shake", "镜头震动"]]:
+				var key2: String = o[0]
+				h.add_child(button("%s：%s" % [o[1], "开" if st.get(key2, true) else "关"], func():
+					st[key2] = not st.get(key2, true)
+					if key2 == "vib" and st[key2]:
 						Input.vibrate_handheld(30)
 					Game.save_game()
 					_render_menu(), 26, Vector2(190, 64)))
+			_head("视角")
+			var hv2 := _flow()
+			hv2.add_child(button("转动速度：" + str(Game.SENS_NAMES[clampi(int(st.get("sens", 2)), 0, 4)]), func():
+				st["sens"] = (clampi(int(st.get("sens", 2)), 0, 4) + 1) % 5
+				Game.save_game()
+				_render_menu(), 26, Vector2(250, 64)))
+			hv2.add_child(button("上下反转：" + ("开" if st.get("invy", false) else "关"), func():
+				st["invy"] = not st.get("invy", false)
+				Game.save_game()
+				_render_menu(), 26, Vector2(250, 64)))
 			_hint("配乐：Kevin MacLeod（incompetech.com），以 CC BY 4.0 授权使用。音效取自 OpenGameArt 的 CC0 素材。")
 			_head("画面")
 			var h2 := HFlowContainer.new()
@@ -1352,6 +1647,22 @@ func show_ending(key: String) -> void:
 	var body := rich(str(e[1]) + Story.epilogue(), 26)
 	body.custom_minimum_size = Vector2(minf(vp.x - 80, 900), 0)
 	v.add_child(body)
+	# How the journey went, to remember it by (and to show friends).
+	var rk := label("评价 · " + Game.rank(), 40, Color(1.0, 0.82, 0.4))
+	rk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(rk)
+	var res := HFlowContainer.new()
+	res.alignment = FlowContainer.ALIGNMENT_CENTER
+	res.add_theme_constant_override("h_separation", 10)
+	res.add_theme_constant_override("v_separation", 8)
+	res.custom_minimum_size = Vector2(minf(vp.x - 80, 900), 0)
+	res.add_child(chip("历时", Game.time_txt(Game.stat_get("t")), Color("9fd8ff")))
+	res.add_child(chip("修为", str(int(Game.state["lv"])), Color("f0c060")))
+	res.add_child(chip("击败", str(Game.stat_get("kills")), Color("ff9a5a")))
+	res.add_child(chip("最高连击", str(Game.stat_get("combo")), Color("f0c060")))
+	res.add_child(chip("身法闪避", str(Game.stat_get("perf")), Color("8fd0c0")))
+	res.add_child(chip("倒下", str(Game.stat_get("deaths")), Color("d06a6a")))
+	v.add_child(res)
 	var big := Vector2(340, 72)
 	v.add_child(button("继续闯荡", func(): end_ov.visible = false, 30, big))
 	v.add_child(button("重新开始", func():

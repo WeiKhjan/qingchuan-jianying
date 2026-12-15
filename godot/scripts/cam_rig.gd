@@ -26,12 +26,17 @@ func _ready() -> void:
 	cam.current = true
 
 func shake(a: float) -> void:
+	if not Game.state.get("shake", true):
+		return
 	trauma = minf(1.0, trauma + a)
 	# A heavy blow also kicks the view out a little; it eases back by itself.
 	if a >= 0.5:
 		cam.fov += minf(4.0, a * 4.0)
 
 func look(delta: Vector2) -> void:
+	delta *= Game.sens()
+	if Game.state.get("invy", false):
+		delta.y = -delta.y
 	yaw -= delta.x * 0.0055
 	pitch = clampf(pitch - delta.y * 0.004, -1.15, 0.35)
 

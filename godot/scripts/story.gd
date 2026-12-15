@@ -582,80 +582,80 @@ static func epilogue() -> String:
 static func quests() -> Array:
 	var f := F()
 	var q := []
-	var add := func(t: String, d := false): q.append({"t": t, "d": d})
+	var add := func(t: String, d := false, to := ""): q.append({"t": t, "d": d, "to": to})
 	if f.get("bandit"):
 		add.call("你入伙了赵铁背的山寨" if f.get("bandit") == "joined" else "竹海山贼之事已了", true)
 	elif f.get("q_bandit"):
-		add.call("前往东边竹海，摆平山贼头目赵铁背")
+		add.call("前往东边竹海，摆平山贼头目赵铁背", false, "bamboo")
 	if f.get("bandit") == "fought" and not f.get("reward"):
-		add.call("回青川镇找雷捕头领赏")
+		add.call("回青川镇找雷捕头领赏", false, "town")
 	if Game.has("arc"):
 		add.call("竹翁传你月弧剑", true)
 	elif f.get("wine"):
-		add.call("把竹叶青送给竹海的竹翁")
+		add.call("把竹叶青送给竹海的竹翁", false, "bamboo")
 	elif f.get("q_wine"):
-		add.call("去茶馆买一坛竹叶青给竹翁")
+		add.call("去茶馆买一坛竹叶青给竹翁", false, "town")
 	if f.get("elder") == "enemy":
 		add.call("你击败了鹤松真人，夺得真武令", true)
 	elif Game.has("palm"):
 		add.call("通过武当派试炼，习得太极拳", true)
 	elif f.get("spar") == 1:
-		add.call("通过武当派三名弟子的试炼")
+		add.call("通过武当派三名弟子的试炼", false, "mountain")
 	else:
-		add.call("北边武当山的武当派，似乎知道断碑谷的事")
+		add.call("北边武当山的武当派，似乎知道断碑谷的事", false, "mountain")
 	if f.get("cult"):
 		add.call("你加入了血蝎教" if f.get("cult") == "joined" else "你击退了柳青萝", true)
 	else:
-		add.call("西边黑水泽有血蝎教出没")
+		add.call("西边黑水泽有血蝎教出没", false, "marsh")
 	if f.get("dock") == "q" and not f.get("reed"):
-		add.call("去临江渡东边的芦苇荡，找到劫镖的鬼面人" if f.get("yu") else "问问临江渡码头上的老鱼，劫镖那晚看见了什么")
+		add.call("去临江渡东边的芦苇荡，找到劫镖的鬼面人" if f.get("yu") else "问问临江渡码头上的老鱼，劫镖那晚看见了什么", false, "dock")
 	elif f.get("reed"):
 		add.call("临江渡劫镖案水落石出", true)
 	elif f.get("dock"):
 		add.call("你帮长缨镖局赶走了刀堂" if f.get("dock") == "yang" else "你帮刀堂砸了长缨镖局", true)
 	elif f.get("v_dock"):
-		add.call("临江渡的镖局与刀堂势同水火，去看看怎么回事")
+		add.call("临江渡的镖局与刀堂势同水火，去看看怎么回事", false, "dock")
 	if f.get("temple") == "done":
 		add.call("破少林铜人阵，习得金钟罩", true)
 	elif f.get("temple") == "enemy":
 		add.call("你打伤了少林方丈了尘", true)
 	elif f.get("temple") == "trial":
-		add.call("闯过少林寺铜人阵，拿到师父的信")
+		add.call("闯过少林寺铜人阵，拿到师父的信", false, "temple")
 	elif f.get("v_temple"):
-		add.call("少林方丈了尘似乎认得你的玉佩")
+		add.call("少林方丈了尘似乎认得你的玉佩", false, "temple")
 	if f.get("grove"):
-		add.call("救出小蝶，苏晚萤传你梅花飞针" if f.get("suZ") else "回峨眉派告诉苏晚萤，小蝶已经得救", f.get("suZ") != null)
+		add.call("救出小蝶，苏晚萤传你梅花飞针" if f.get("suZ") else "回峨眉派告诉苏晚萤，小蝶已经得救", f.get("suZ") != null, "firefly")
 	elif f.get("face") == "joined":
 		add.call("你在峨眉后山投靠了无面堂", true)
 	elif f.get("q_grove"):
-		add.call("去峨眉后山东边的石阵，救出小蝶")
+		add.call("去峨眉后山东边的石阵，救出小蝶", false, "firefly")
 	if f.get("shen"):
 		add.call({"spared": "你饶了大师兄沈断云", "killed": "你亲手了结了沈断云", "ally": "你与沈断云结盟"}[f.get("shen")], true)
 	elif Game.ev_n() >= 2:
-		add.call("证据都指向一个人……回青川镇")
+		add.call("证据都指向一个人……回青川镇", false, "town")
 	elif Game.ev_n() > 0 or f.get("stele"):
 		add.call("追查无面堂：临江渡、少林寺、峨眉后山（证据 %d/3，集齐两样即可）" % Game.ev_n())
 	if f.get("hall") == "done":
 		add.call("直捣鬼哭崖，无面堂主阎无相伏诛", true)
 	elif f.get("zuoshi"):
-		add.call("登上鬼哭崖顶的石殿，找阎无相了结师仇")
+		add.call("登上鬼哭崖顶的石殿，找阎无相了结师仇", false, "cliff")
 	elif f.get("shen"):
-		add.call("穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵")
+		add.call("穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵", false, "cliff")
 	if f.get("vboss"):
 		add.call("断碑谷之事已有了结局", true)
 	elif f.get("hall") == "done":
-		add.call("双玉已合璧：回南边断碑谷，了结断霜")
+		add.call("双玉已合璧：回南边断碑谷，了结断霜", false, "valley")
 	elif f.get("stele"):
 		add.call("碑心需双玉合璧——找出另外半块玉佩的下落")
 	elif Game.clue_n() >= 2:
-		add.call("线索已够：前往南边断碑谷")
+		add.call("线索已够：前往南边断碑谷", false, "valley")
 	else:
 		add.call("集齐线索，进入南边断碑谷（%d/3，至少需要2）" % Game.clue_n())
 	if f.get("bty_on"):
 		var b: Array = BOUNTY[mini(int(f.get("bty_i", 0)), BOUNTY.size() - 1)]
 		add.call("悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [Game.enemies[b[0]]["n"], mini(int(b[1]), _kills(b[0]) - int(f.get("bty_base", 0))), int(b[1])])
 	if int(f.get("ore", 0)) == 1:
-		add.call("把寒潭玄铁带给青川镇的铁匠阿虎")
+		add.call("把寒潭玄铁带给青川镇的铁匠阿虎", false, "town")
 	if not f.get("q_bandit") and not f.get("bandit"):
-		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息", "d": false})
+		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息", "d": false, "to": "town"})
 	return q

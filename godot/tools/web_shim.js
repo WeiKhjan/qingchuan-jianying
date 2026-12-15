@@ -7,7 +7,7 @@
 		var gl = document.createElement('canvas').getContext('webgl2');
 		fmt = gl && gl.getExtension('WEBGL_compressed_texture_s3tc') ? 's3tc' : 'etc2';
 	}
-	window.__QC = { tex: fmt, sizes: { 'index.pck': M[fmt].size, 'index.wasm': M.wasm.size } };
+	window.__QC = { tex: fmt, sizes: { 'index.pck': M[fmt].size, 'index.wasm': M.wasm.size }, bytes: (M[fmt].gz || 0) + (M.wasm.gz || 0) };
 	var realFetch = window.fetch.bind(window);
 	function joined(prefix, entry, type) {
 		var i = 0, reader = null;

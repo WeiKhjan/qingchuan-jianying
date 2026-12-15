@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Cuts the game's sounds and music from the downloaded source packs.
 
-usage: make_audio.py <packs dir> <music dir>      (needs ffmpeg and numpy)
+usage: make_audio.py <packs dir> <music dir> [sfx]     (needs ffmpeg and numpy)
+       add "sfx" to remake the sounds only and leave the music files alone
 
 <packs dir> holds the unpacked OpenGameArt packs (all CC0):
   swishes/            "Swishes Sound Pack" by artisticdude
   rpg_sound_pack/     "RPG Sound Pack" by artisticdude
   hits/               "37 hits/punches" by Independent.nu
   sword_-_starninjas_1/  "20 Sword Sound Effects" by StarNinjas
+  footsteps/          "Fantozzi's Footsteps (Grass/Sand & Stone)" by Fantozzi
 <music dir> holds Kevin MacLeod's mp3s from incompetech.com (CC BY 4.0).
 Every sound is trimmed to start on its first instant, optionally re-pitched,
 faded out and levelled, then written to godot/assets/audio.
@@ -22,6 +24,7 @@ SW = "swishes/swishes/swish-%s.wav"
 SD = "sword_-_starninjas_1/sword - StarNinjas/sword.%s.ogg"
 HT = "hits/hits/hit%s.mp3.flac"
 RP = "rpg_sound_pack/RPG Sound Pack/"
+FS = "footsteps/Fantozzi-footsteps/ogg/Fantozzi-%s.ogg"
 
 # name: list of versions; a version is a list of layers (file, pitch, gain, delay s, max seconds)
 def one(f, pitch=1.0, gain=1.0, delay=0.0, cut=9.0):
@@ -49,6 +52,9 @@ SFX = {
     "skill": [one(RP + "battle/magic1.wav"), one(RP + "battle/magic1.wav", 1.18)],
     "coin": [one(RP + "inventory/coin%s.wav" % n) for n in ("", "2", "3")],
     "ui": [one(RP + "interface/interface1.wav"), one(RP + "interface/interface4.wav", 1.1)],
+    # footfalls, left and right in turn: paved ground, and earth or grass
+    "step_stone": [one(FS % ("Stone" + n)) for n in ("L1", "R1", "L2", "R2", "L3", "R3")],
+    "step_soft": [one(FS % ("Sand" + n)) for n in ("L1", "R1", "L2", "R2", "L3", "R3")],
 }
 
 def load(path, rate=R):
@@ -115,4 +121,5 @@ def music():
         print("%-8s from %.1fs, %.0fs long, %d KB" % (name, start, dur, os.path.getsize(out) // 1024))
 
 sfx()
-music()
+if "sfx" not in sys.argv[3:]:
+    music()

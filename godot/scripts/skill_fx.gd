@@ -427,10 +427,9 @@ static func _motes(world: Node3D, at: Vector3, radius: float, col: Color, kind: 
 	world.add_child(p)
 	p.global_position = at + Vector3(0, 0.1, 0)
 	p.emitting = true
-	var tm := p.get_tree().create_timer(hold, false)
-	tm.timeout.connect(func():
-		if is_instance_valid(p):
-			p.emitting = false)
-	p.get_tree().create_timer(hold + 1.6, false).timeout.connect(func():
-		if is_instance_valid(p):
-			p.queue_free())
+	# Tied to the node itself, so nothing is left waiting if the scene goes first.
+	var tw := p.create_tween()
+	tw.tween_interval(hold)
+	tw.tween_callback(p.set.bind("emitting", false))
+	tw.tween_interval(1.6)
+	tw.tween_callback(p.queue_free)

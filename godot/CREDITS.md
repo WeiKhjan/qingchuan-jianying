@@ -25,6 +25,7 @@ The sounds were trimmed, layered and in places re-pitched for the game.
 | "37 hits/punches" | Independent.nu | blows, falls, heavy impacts |
 | "Swishes Sound Pack" | artisticdude | staff and fist swings |
 | "RPG Sound Pack" | artisticdude | cloth, coins, metal, magic, menu clicks |
+| "Fantozzi's Footsteps (Grass/Sand & Stone)" | Fantozzi | footsteps |
 
 Bells, the level-up chime and the warning tone are generated in code.
 

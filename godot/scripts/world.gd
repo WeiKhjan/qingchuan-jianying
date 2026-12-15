@@ -264,6 +264,7 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 		if not st.has("kc"):
 			st["kc"] = {}
 		st["kc"][e.kind] = int(st["kc"].get(e.kind, 0)) + 1
+		Game.stat("kills")
 		st["xp"] = int(st["xp"]) + int(e.d["xp"])
 		var s := 40 if boss else randi_range(1, 4)
 		st["silver"] = int(st["silver"]) + s
@@ -280,6 +281,10 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 	shake(0.9 if boss else 0.45)
 	Sfx.play("kill")
 	Fx.burst(self, at + Vector3(0, 1, 0), 40 if boss else 16, Color.WHITE, 10.0 if boss else 7.0, 0.6)
+	if not boss and alive() == 0 and (not fight.is_empty() or combo >= 6):
+		# The last one of a hard fight falls slowly.
+		slowmo(0.75, 0.3)
+		shake(0.6)
 	if boss:
 		slowmo(1.6, 0.22)
 		Sfx.play("boom")
@@ -418,9 +423,13 @@ func _process(rdt: float) -> void:
 		_save_t -= rdt
 		if _save_t <= 0.0:
 			Game.save_game()
+	if not busy and not transit and hero and not hero.dead:
+		Game.stat("t", rdt)
+		Game.stat_max("combo", combo)
 	if hero and hero.dead:
 		_dead_t += rdt
 		if _dead_t > 1.3 and _dead_t - rdt <= 1.3:
+			Game.stat("deaths")
 			hero_died.emit()
 	else:
 		_dead_t = 0.0
