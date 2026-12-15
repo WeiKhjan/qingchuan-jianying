@@ -101,6 +101,7 @@ const TIPS := {
 	"salve": ["气血不多了：按 H 服一剂金创药。", "气血不多了：按 F 服一剂金创药。", "气血不多了：点「药」服一剂金创药。"],
 	"weapon": ["你有了第二件兵器：按 Q 轮换，不同兵器招式不同。", "你有了第二件兵器：按 Q 轮换，不同兵器招式不同。", "你有了第二件兵器：点「换」轮换，不同兵器招式不同。"],
 	"rage": ["首领气血过半会发狂：出手更快，间歇更短。稳住，多翻滚，等它收招再打。"],
+	"status": ["敌人头上冒出「寒霜」「中毒」这类字，就是中了属性异常。冰冻时重击可以碎冰，中毒的敌人再被火烧会毒爆。每门武学带什么属性，翻开江湖志的武学页就能看到。"],
 }
 
 func _ready() -> void:
@@ -455,16 +456,20 @@ func _goal_tick(dt: float) -> void:
 	var hero = main.hero
 	var near := false
 	var boss_low := false
+	var hurt_fx := false
 	for e in W.enemies:
 		if is_instance_valid(e) and not e.dead and e.global_position.distance_to(hero.global_position) < 13.0:
 			near = true
 			boss_low = boss_low or e.rage
+			hurt_fx = hurt_fx or not e.fx.is_empty()
 	if not _tipped("move"):
 		tip("move")
 	elif near and not _tipped("fight"):
 		tip("fight")
 	elif boss_low and not _tipped("rage"):
 		tip("rage")
+	elif hurt_fx and not _tipped("status"):
+		tip("status")
 	elif float(st["hp"]) < float(st["mhp"]) * 0.45 and int(st["pot"]) > 0 and not hero.dead and not _tipped("salve"):
 		tip("salve")
 	elif near and _tipped("fight") and st["sk"].size() > 0 and float(st["qi"]) >= Game.sk_q(st["sk"][0]) and not _tipped("skill"):
@@ -597,7 +602,11 @@ func _process(dt: float) -> void:
 		var on: bool = boss != null and is_instance_valid(boss) and not boss.dead and hud_on
 		boss_box.visible = on
 		if on:
-			boss_name.text = str(boss.d["n"]) + (" · 狂怒" if boss.rage else "")
+			var bfx := ""
+			for sk2 in Status.KINDS:
+				if boss.fx.has(sk2):
+					bfx += " · " + str(Status.KINDS[sk2][0])
+			boss_name.text = str(boss.d["n"]) + (" · 狂怒" if boss.rage else "") + bfx
 			boss_name.modulate = Color(1.0, 0.5, 0.4) if boss.rage else Color(1, 1, 1)
 			boss_bar.max_value = boss.max_hp
 			boss_bar.value = boss.hp
@@ -1124,6 +1133,11 @@ func _art_detail() -> void:
 		ch.add_child(chip("调息", "%.1f 秒" % Game.sk_cd(k), Color("c8c0b0")))
 		ch.add_child(chip("威力", "%d%%" % int(round(Game.sk_mul(k) * 100)), Color("ff9a5a")))
 	sb.add_child(rich(str((Game.weapon_classes[k] if is_w else Game.skills[k]).get("tx", "")), 22))
+	# 属性异常: what it does to a foe besides the damage.
+	var sfx := Status.kind_of(k)
+	if sfx != "":
+		var lead := Lang.t("属性异常（重击时有时触发）" if is_w else "属性异常")
+		sb.add_child(rich("[color=#%s]◆ %s · %s[/color]" % [Status.col(sfx).to_html(false), lead, Lang.t(str(Status.TX[sfx]))], 20))
 	# What the fifth and tenth levels add: lit once reached.
 	for part in str(notes.get(k, "")).split("　", false):
 		var at := 5 if part.begins_with("第五重") else 10

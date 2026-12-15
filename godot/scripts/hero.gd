@@ -747,7 +747,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 						Sfx.play("boom")
 						for e in _ring_hit(p, R3 + 2.2, 1.0 * m, 8.0, false, k, col2):
 							if e is Enemy and not e.dead:
-								e.stun = maxf(e.stun, 1.0))
+								e.daze(1.0))
 		"xuan":
 			spin = t * 22.0
 			if w.length() > 0.2:
@@ -868,7 +868,6 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				for e in _ring_hit(p, R8, 1.0 * m, 7.0, false, k, Color(1.0, 0.85, 0.38)):
 					if e is Enemy and not e.dead:
 						e.daze(stt)
-						Fx.number(W, e.global_position + Vector3(0, 2.4 * e.sc, 0), "震慑", Color(1, 0.9, 0.5), 56)
 		"qingying":
 			var tg: Array = C["tg"]
 			var i2 := int(floor((t - 0.05) / 0.17))
@@ -1013,8 +1012,7 @@ func _frost(c: Vector3, R: float, sec: float, mul: float) -> void:
 	Fx.burst(W, c + Vector3(0, 0.3, 0), 36, col, 9.0, 0.8)
 	for e in _ring_hit(c, R, 1.3 * mul * Game.sk_mul("hanyue"), 3.0, false, "hanyue", col):
 		if e is Enemy and not e.dead:
-			e.daze(sec)
-			Fx.number(W, e.global_position + Vector3(0, 2.4 * e.sc, 0), "冻", col, 56)
+			e.afflict("freeze", sec)
 
 func _bell_show() -> void:
 	if bell_mesh == null:
