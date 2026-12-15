@@ -1,0 +1,191 @@
+{
+ "textures": [
+  {
+   "id": "cobblestone_large_01",
+   "res": "1k"
+  },
+  {
+   "id": "beige_wall_001",
+   "res": "1k"
+  },
+  {
+   "id": "damaged_plaster",
+   "res": "1k"
+  },
+  {
+   "id": "dark_wood",
+   "res": "1k"
+  },
+  {
+   "id": "weathered_brown_planks",
+   "res": "1k"
+  },
+  {
+   "id": "dark_planks",
+   "res": "1k"
+  },
+  {
+   "id": "grey_roof_tiles",
+   "res": "1k"
+  },
+  {
+   "id": "sakura_bark",
+   "res": "1k"
+  },
+  {
+   "id": "stone_wall",
+   "res": "1k"
+  },
+  {
+   "id": "medieval_blocks_02",
+   "res": "1k"
+  },
+  {
+   "id": "forrest_ground_01",
+   "res": "1k"
+  }
+ ],
+ "models": [
+  {
+   "id": "antique_ceramic_vase_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_crate_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_crate_02",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_bucket_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_bucket_02",
+   "res": "1k"
+  },
+  {
+   "id": "wicker_basket_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_stool_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_stool_02",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_vase_01",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_vase_02",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_vase_03",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_vase_04",
+   "res": "1k"
+  },
+  {
+   "id": "rock_moss_set_01",
+   "res": "1k"
+  },
+  {
+   "id": "rock_moss_set_02",
+   "res": "1k"
+  },
+  {
+   "id": "boulder_01",
+   "res": "1k"
+  },
+  {
+   "id": "potted_plant_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_bowl_01",
+   "res": "1k"
+  },
+  {
+   "id": "chinese_stool",
+   "res": "1k"
+  },
+  {
+   "id": "chinese_tea_table",
+   "res": "1k"
+  },
+  {
+   "id": "chinese_console_table",
+   "res": "1k"
+  },
+  {
+   "id": "chinese_screen_panels",
+   "res": "1k"
+  },
+  {
+   "id": "ceramic_pot",
+   "res": "1k"
+  },
+  {
+   "id": "jacaranda_tree",
+   "res": "1k"
+  },
+  {
+   "id": "island_tree_01",
+   "res": "1k"
+  },
+  {
+   "id": "tree_small_02",
+   "res": "1k"
+  },
+  {
+   "id": "shrub_02",
+   "res": "1k"
+  },
+  {
+   "id": "shrub_04",
+   "res": "1k"
+  },
+  {
+   "id": "fern_02",
+   "res": "1k"
+  },
+  {
+   "id": "grass_medium_01",
+   "res": "1k"
+  },
+  {
+   "id": "grass_medium_02",
+   "res": "1k"
+  },
+  {
+   "id": "moss_01",
+   "res": "1k"
+  },
+  {
+   "id": "wooden_lantern_01",
+   "res": "1k"
+  },
+  {
+   "id": "painted_wooden_bench",
+   "res": "1k"
+  },
+  {
+   "id": "food_pears_asian_01",
+   "res": "1k"
+  },
+  {
+   "id": "brass_pot_01",
+   "res": "1k"
+  }
+ ],
+ "hdris": []
+}

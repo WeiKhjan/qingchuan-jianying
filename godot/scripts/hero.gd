@@ -1,0 +1,1319 @@
+extends Actor
+## The player: combos for six weapon classes, a dodge roll, and the 25 martial
+## arts, with the same numbers as the browser game.
+
+const SPEED := 6.6
+const GOLD := Color(1.0, 0.84, 0.4)
+
+## Per weapon class: duration, hit time, damage, knockback, arc (degrees),
+## reach, heavy, effect, and whether the last blow has a level-5 finisher.
+const COMBOS := {
+	"sword": [
+		{"d": 0.42, "h": 0.15, "dm": 1.0, "kb": 6, "ang": 150, "r": 2.8, "fx": "slash"},
+		{"d": 0.42, "h": 0.16, "dm": 1.1, "kb": 6, "ang": 150, "r": 2.8, "fx": "slash"},
+		{"d": 0.56, "h": 0.19, "dm": 0.8, "kb": 7, "ang": 360, "r": 3.0, "fx": "spin"},
+		{"d": 0.68, "h": 0.34, "dm": 2.1, "kb": 14, "ang": 80, "r": 3.6, "hv": true, "fx": "slam", "fin": true}],
+	"blade": [
+		{"d": 0.46, "h": 0.17, "dm": 1.15, "kb": 7, "ang": 150, "r": 2.9, "fx": "slash"},
+		{"d": 0.44, "h": 0.16, "dm": 1.1, "kb": 7, "ang": 160, "r": 2.9, "fx": "slash"},
+		{"d": 0.58, "h": 0.2, "dm": 0.9, "kb": 8, "ang": 360, "r": 3.1, "fx": "spin"},
+		{"d": 0.72, "h": 0.36, "dm": 2.4, "kb": 16, "ang": 110, "r": 3.6, "hv": true, "fx": "slam", "fin": true}],
+	"spear": [
+		{"d": 0.38, "h": 0.15, "dm": 1.0, "kb": 7, "ang": 46, "r": 4.3, "fx": "thrust"},
+		{"d": 0.5, "h": 0.2, "dm": 0.8, "kb": 6, "ang": 46, "r": 4.3, "fx": "thrust"},
+		{"d": 0.62, "h": 0.22, "dm": 0.9, "kb": 9, "ang": 360, "r": 3.9, "fx": "spin"},
+		{"d": 0.7, "h": 0.36, "dm": 2.2, "kb": 15, "ang": 50, "r": 4.8, "hv": true, "fx": "thrust", "big": true, "fin": true}],
+	"glaive": [
+		{"d": 0.6, "h": 0.24, "dm": 1.5, "kb": 10, "ang": 150, "r": 3.9, "fx": "slash", "hv": true},
+		{"d": 0.6, "h": 0.24, "dm": 1.4, "kb": 10, "ang": 210, "r": 3.9, "fx": "slash"},
+		{"d": 0.86, "h": 0.3, "dm": 0.85, "kb": 9, "ang": 360, "r": 4.1, "fx": "spin"},
+		{"d": 0.86, "h": 0.46, "dm": 3.0, "kb": 20, "ang": 120, "r": 4.2, "hv": true, "fx": "slam", "fin": true}],
+	"staff": [
+		{"d": 0.36, "h": 0.14, "dm": 0.9, "kb": 9, "ang": 60, "r": 3.4, "fx": "thrust"},
+		{"d": 0.44, "h": 0.17, "dm": 1.0, "kb": 10, "ang": 210, "r": 3.4, "fx": "slash"},
+		{"d": 0.8, "h": 0.3, "dm": 0.5, "kb": 5, "ang": 360, "r": 3.1, "fx": "spin", "hits": 3},
+		{"d": 0.7, "h": 0.36, "dm": 2.0, "kb": 18, "ang": 360, "r": 3.4, "hv": true, "fx": "slam", "fin": true}],
+	"talon": [
+		{"d": 0.26, "h": 0.1, "dm": 0.65, "kb": 3, "ang": 130, "r": 2.3, "fx": "slash"},
+		{"d": 0.26, "h": 0.1, "dm": 0.65, "kb": 3, "ang": 130, "r": 2.3, "fx": "slash"},
+		{"d": 0.3, "h": 0.12, "dm": 0.8, "kb": 4, "ang": 130, "r": 2.4, "fx": "slash"},
+		{"d": 0.34, "h": 0.13, "dm": 0.9, "kb": 5, "ang": 150, "r": 2.4, "fx": "slash"},
+		{"d": 0.56, "h": 0.28, "dm": 2.0, "kb": 12, "ang": 100, "r": 3.0, "hv": true, "fx": "slam", "fin": true}],
+	"twin": [
+		{"d": 0.3, "h": 0.12, "dm": 0.75, "kb": 4, "ang": 150, "r": 2.7, "fx": "slash"},
+		{"d": 0.3, "h": 0.12, "dm": 0.75, "kb": 4, "ang": 150, "r": 2.7, "fx": "slash"},
+		{"d": 0.38, "h": 0.15, "dm": 1.0, "kb": 6, "ang": 120, "r": 2.8, "fx": "slash"},
+		{"d": 0.5, "h": 0.18, "dm": 0.7, "kb": 6, "ang": 360, "r": 3.0, "fx": "spin"},
+		{"d": 0.62, "h": 0.32, "dm": 1.9, "kb": 13, "ang": 90, "r": 3.4, "hv": true, "fx": "slam", "fin": true}],
+}
+## How long each art takes to perform (seconds), and the clip that goes with it.
+const CAST := {
+	"arc": [0.46, "Sword_Attack"], "palm": [1.05, "Punch_Cross"], "tide": [0.85, "Sword_Attack"], "star": [1.15, "Punch_Jab"],
+	"bell": [0.6, "Spell_Simple_Shoot"], "fly": [0.5, "Spell_Simple_Shoot"], "claw": [0.6, "Punch_Jab"], "lie": [0.8, "Punch_Cross"],
+	"xuan": [0.9, "Sword_Attack"], "zhi": [0.42, "Spell_Simple_Shoot"], "gui": [0.7, "Spell_Simple_Shoot"], "chun": [0.65, "Spell_Simple_Shoot"],
+	"lian": [0.7, "Spell_Simple_Shoot"], "dupalm": [0.55, "Punch_Cross"], "duwu": [0.5, "Spell_Simple_Shoot"], "liuyun": [0.7, "Spell_Simple_Shoot"],
+	"chunyang": [0.95, "Spell_Simple_Shoot"], "fuhu": [1.0, "Punch_Jab"], "fanyin": [0.9, "Spell_Simple_Shoot"], "qingying": [0.6, "Sword_Attack"],
+	"hanyue": [0.75, "Sword_Attack"], "xiegou": [0.85, "Spell_Simple_Shoot"], "juanchao": [0.95, "Sword_Attack"], "qianxing": [0.8, "Punch_Jab"],
+}
+
+var model: Node3D
+var anim: AnimationPlayer
+var skel: Skeleton3D
+var cam_yaw := 0.0
+var touch_move := Vector2.ZERO   # set by the touch layer
+var controls_on := true          # false while a menu or dialogue is open
+var cur_anim := ""
+var spin := 0.0                  # extra turn of the body during whirling moves
+var facing := PI
+var atk := -1
+var at := 0.0
+var ahit := 0
+var aq := false
+var last_i := -1
+var last_t := -9.0
+var roll := 0.0
+var roll_dir := Vector3.ZERO
+var rcd := 0.0
+var perf := false
+var dashing := {}
+var cast := {}
+var cds := {}
+var shield := 0.0
+var buf := {}
+var regen := {}
+var reg_t := 0.0
+var orb := {}
+var kvel := Vector3.ZERO
+var buf_a := 0.0
+var salve_cd := 0.0
+var bell_mesh: MeshInstance3D
+var want_attack := false
+var want_dodge := false
+var want_skill := -1
+
+var _swing_n := 0
+var react: HitReact
+var stagger := 0.0          # seconds of reeling from a blow: no attacking, no walking
+var down := 0.0             # seconds left of a knockdown
+var _rising := false
+var _air := 9.0
+var _flash_t := 0.0
+var _step_d := 0.0          # ground covered since the last footfall
+var _ghost_t := 0.0         # time until the next 残影
+var _meshes: Array = []
+static var _hurt_mat: StandardMaterial3D
+const DOWN_T := 1.15
+const RISE_T := 0.45
+
+func _ready() -> void:
+	team = "hero"
+	collision_mask = Game.L_WORLD
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.32
+	cap.height = 1.8
+	col.shape = cap
+	col.position.y = 0.9
+	add_child(col)
+	rebuild()
+	Game.look_changed.connect(rebuild)
+
+## Dresses the hero in whatever is worn now.
+func rebuild() -> void:
+	if model:
+		model.queue_free()
+	model = Looks.body(Looks.hero_look())
+	add_child(model)
+	model.rotation.y = facing
+	anim = model.find_child("AnimationPlayer", true, false)
+	skel = model.find_child("Skeleton3D", true, false)
+	react = model.find_child("HitReact", true, false)
+	_meshes.clear()
+	stagger = 0.0
+	down = 0.0
+	cur_anim = ""
+	atk = -1
+	last_i = -1
+	cast = {}
+	_play("Sword_Idle")
+
+func _play(a: String, blend := 0.15, speed := 1.0) -> void:
+	if a == cur_anim or not anim.has_animation(a):
+		return
+	cur_anim = a
+	anim.play(a, blend, speed)
+
+func _replay(a: String, dur: float, blend := 0.05) -> void:
+	if not anim.has_animation(a):
+		return
+	cur_anim = a
+	anim.stop()
+	anim.play(a, blend, anim.get_animation(a).length / maxf(0.05, dur))
+
+func fwd() -> Vector3:
+	return Vector3(sin(facing), 0, cos(facing))
+
+func passable() -> bool:
+	return roll > 0.0 or not dashing.is_empty()
+
+func busy() -> bool:
+	return roll > 0.0 or not dashing.is_empty() or not cast.is_empty() or dead or down > 0.0 or stagger > 0.0
+
+func _combo() -> Array:
+	return COMBOS.get(Game.wc_cur(), COMBOS["sword"])
+
+func _wcol() -> Color:
+	return Game.col(int(Game.weapon_classes[Game.wc_cur()].get("col", 0xfff2d0)))
+
+func _input_vec() -> Vector2:
+	if not controls_on:
+		return Vector2.ZERO
+	var v := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
+	if touch_move.length() > 0.05:
+		v = touch_move
+	return v.limit_length(1.0)
+
+func _wish() -> Vector3:
+	var iv := _input_vec()
+	return Vector3(iv.x, 0, iv.y).rotated(Vector3.UP, cam_yaw)
+
+func press_attack() -> void:
+	want_attack = true
+
+func press_dodge(_wish_dir := Vector3.ZERO) -> void:
+	want_dodge = true
+
+func press_skill(i: int) -> void:
+	want_skill = i
+
+## The direction the camera looks, as a facing angle.
+func _cam_face() -> float:
+	var f := Vector3(0, 0, -1).rotated(Vector3.UP, cam_yaw)
+	return atan2(f.x, f.z)
+
+func _auto_face() -> void:
+	if Controls.mouse_mode() and controls_on:
+		# Keyboard-and-mouse play: blows go where the camera looks.
+		facing = _cam_face()
+		return
+	var e: Node3D = Game.world.nearest(5.5)
+	if e:
+		var d := e.global_position - global_position
+		facing = atan2(d.x, d.z)
+		return
+	var w := _wish()
+	if w.length() > 0.2:
+		facing = atan2(w.x, w.z)
+
+func _start_atk(i: int) -> void:
+	atk = i
+	at = 0.0
+	ahit = 0
+	aq = false
+	_auto_face()
+	var c: Dictionary = _combo()[i]
+	# Long weapons never use the punching clips: the fist would fly out while the weapon hangs behind.
+	var clip := "Punch_Cross" if c["fx"] == "thrust" and not (Game.wc_cur() in Looks.POLE) else "Sword_Attack"
+	_replay(clip, float(c["d"]) * (1.25 if c["fx"] != "slam" else 1.05))
+
+func _press_atk() -> void:
+	if busy():
+		if not cast.is_empty() or not dashing.is_empty():
+			buf_a = 0.2
+		return
+	if atk >= 0:
+		aq = true
+		return
+	var cb := _combo()
+	if last_i >= 0 and last_i < cb.size() - 1 and Game.world.now - last_t < 0.32:
+		_start_atk(last_i + 1)
+	else:
+		_start_atk(0)
+
+## One blow of the weapon: everything in the arc takes it.
+func _melee(c: Dictionary) -> void:
+	var W = Game.world
+	var wc := Game.wc_cur()
+	var f := fwd()
+	var half := deg_to_rad(float(c["ang"])) * 0.5
+	var pb := 1.4 if wc in ["glaive", "staff"] else 1.0
+	for e in W.targets():
+		var dv: Vector3 = e.global_position - global_position
+		dv.y = 0.0
+		var dist := dv.length()
+		if dist > float(c["r"]) + e.hit_radius:
+			continue
+		if dist > 0.6 and dv.normalized().dot(f) < cos(half):
+			continue
+		W.hit(e, Game.attack() * float(c["dm"]) * Game.sk_mul(wc), float(c["kb"]) * Game.kbm(), dv.normalized() if dist > 0.01 else f, c.get("hv", false), {"sk": wc, "pb": pb, "col": _wcol()})
+
+func _strike_fx(c: Dictionary) -> void:
+	var W = Game.world
+	var col := _wcol()
+	var f := fwd()
+	var p := global_position
+	match c["fx"]:
+		"slash":
+			# Alternate the cut left and right, on a slant, so a combo reads as separate strokes.
+			_swing_n += 1
+			var odd := _swing_n % 2 == 1
+			Fx.slash(W, p, facing, float(c["r"]) + 0.15, deg_to_rad(float(c["ang"])) * 0.9, col, 0.2, 1.05, (0.42 if odd else -0.42) * (1.4 if c.get("hv", false) else 1.0), odd)
+			Sfx.play("swing_heavy" if c.get("hv", false) else "swing")
+		"thrust":
+			Fx.beam(W, p + f * 0.6, facing, float(c["r"]) - 0.3, 0.28, col, 0.16)
+			Sfx.play("thrust")
+			if c.get("big", false):
+				Fx.ring(W, p + f * float(c["r"]), 2.4, col, 0.3)
+				W.shake(0.5)
+				Sfx.play("boom")
+		"spin":
+			Fx.slash(W, p, facing, float(c["r"]) + 0.1, TAU, col, 0.25)
+			Sfx.play("swing")
+		"slam":
+			var wc := Game.wc_cur()
+			var R := 2.3 if wc == "glaive" else 0.4 if wc == "staff" else 1.9
+			var ip := p + f * R
+			Fx.slash(W, p, facing, float(c["r"]), 0.9, col, 0.2)
+			Fx.ring(W, ip, 5.4 if wc == "glaive" else 4.6 if wc == "staff" else 4.0, col, 0.45)
+			Fx.burst(W, ip + Vector3(0, 0.25, 0), 14, Color(0.72, 0.66, 0.56), 6.0, 0.6, 1.4, Vector3.ZERO, false)
+			Fx.dust(W, ip, 10, Color(0.62, 0.56, 0.48), 2.2)
+			W.shake(0.8 if wc == "glaive" else 0.55)
+			Sfx.play("boom")
+	if c.get("fin", false) and Game.slv(Game.wc_cur()) >= 5:
+		_finisher()
+
+## The extra move each weapon art gains at the fifth level.
+func _finisher() -> void:
+	var W = Game.world
+	var wc := Game.wc_cur()
+	var m := Game.sk_mul(wc)
+	var col := _wcol()
+	var f := fwd()
+	var p := global_position
+	var A := float(Game.attack())
+	match wc:
+		"sword":
+			W.add_proj({"pos": p + f * 1.5 + Vector3.UP, "dir": f, "sp": 22.0, "l": 0.45, "r": 1.1, "own": "p", "dmg": A * 1.0 * m, "col": col, "sk": wc})
+		"blade":
+			W.delay(0.05, func():
+				Fx.slash(W, global_position, facing, 3.4, TAU, col, 0.25)
+				_ring_hit(global_position, 3.4, 1.0 * m, 10.0, false, wc, col))
+		"glaive":
+			for i in range(1, 6):
+				W.delay(i * 0.07, func():
+					var x := p + f * (1.8 + i * 1.3)
+					Fx.ring(W, x, 1.8, col, 0.3)
+					_ring_hit(x, 1.6, 0.8 * m, 6.0, false, wc, col, f))
+		"spear":
+			W.add_proj({"pos": p + f * 1.5 + Vector3.UP, "dir": f, "sp": 28.0, "l": 0.5, "r": 0.9, "own": "p", "dmg": A * 1.3 * m, "col": col, "sk": wc, "w": 0.6})
+		"staff":
+			Fx.ring(W, p, 6.5, col, 0.45)
+			_ring_hit(p, 6.0, 0.9 * m, 16.0, false, wc, col)
+		"talon":
+			# A tearing swipe that feeds on what it hits.
+			Fx.slash(W, p, facing, 3.2, 2.2, col, 0.22, 1.0, 0.5)
+			Fx.slash(W, p, facing, 3.2, 2.2, col, 0.22, 1.2, -0.5, true)
+			var got := _cone_hit(3.2, 0.2, 0.9 * m, 7.0, false, wc, col)
+			if got.size():
+				var st := Game.state
+				var heal := float(st["mhp"]) * 0.03 * mini(3, got.size())
+				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + heal)
+				Fx.number(W, p + Vector3(0, 2.2, 0), "+%d" % int(heal), Color(0.5, 1.0, 0.6))
+				Game.state_changed.emit()
+		"twin":
+			for da in [-0.35, 0.0, 0.35]:
+				var a: float = facing + da
+				W.add_proj({"pos": p + Vector3(sin(a), 0, cos(a)) * 1.5 + Vector3.UP, "dir": Vector3(sin(a), 0, cos(a)), "sp": 20.0, "l": 0.55, "r": 0.8, "own": "p", "dmg": A * 0.7 * m, "col": col, "sk": wc})
+
+## Hits everything within R of a point. dm is the multiple of attack.
+func _ring_hit(c: Vector3, R: float, dm: float, kb: float, heavy: bool, sk: String, col: Color, dir := Vector3.ZERO, hs := 0.05) -> Array:
+	var W = Game.world
+	var got := []
+	for e in W.targets():
+		var dv: Vector3 = e.global_position - c
+		dv.y = 0.0
+		if dv.length() < R + e.hit_radius:
+			W.hit(e, Game.attack() * dm, kb, dir if dir != Vector3.ZERO else (dv.normalized() if dv.length() > 0.01 else fwd()), heavy, {"col": col, "hs": hs, "sk": sk})
+			got.append(e)
+	return got
+
+## Hits everything in front within R; cos_min narrows the cone.
+func _cone_hit(R: float, cos_min: float, dm: float, kb: float, heavy: bool, sk: String, col: Color, radial := false, hs := 0.04) -> Array:
+	var W = Game.world
+	var f := fwd()
+	var got := []
+	for e in W.targets():
+		var dv: Vector3 = e.global_position - global_position
+		dv.y = 0.0
+		var dist := dv.length()
+		if dist > R + e.hit_radius:
+			continue
+		if dist > 0.6 and dv.normalized().dot(f) < cos_min:
+			continue
+		var dealt: int = W.hit(e, Game.attack() * dm, kb, dv.normalized() if radial and dist > 0.01 else f, heavy, {"col": col, "hs": hs, "sk": sk})
+		got.append([e, dealt])
+	return got
+
+# ---------------------------------------------------------------- taking damage
+## Pushed without being hurt (a boss's roar).
+func shove(v: Vector3) -> void:
+	if not dead:
+		kvel += v
+
+func hurt(dmg: float, src: Vector3) -> void:
+	var W = Game.world
+	var st := Game.state
+	if dead:
+		return
+	if invulnerable > 0.0:
+		if roll > 0.0 and not perf:
+			perf = true
+			Game.stat("perf")
+			W.slowmo(0.6, 0.25)
+			Sfx.play("parry")
+			Fx.number(W, global_position + Vector3(0, 2.4, 0), "身法！", Color(0.62, 0.9, 1.0), 96)
+			st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 18.0)
+			Fx.burst(W, global_position + Vector3(0, 1, 0), 16, Color(0.62, 0.9, 1.0), 6.0, 0.5)
+		return
+	if W.fight.get("spar", false):
+		dmg = round(dmg * 0.5)
+	dmg = maxf(1.0, round(dmg * 100.0 / (100.0 + Game.defense() * 5.0)))
+	if not regen.is_empty() and regen.get("half", false):
+		dmg = maxf(1.0, round(dmg * 0.5))
+	if not buf.is_empty():
+		dmg = maxf(1.0, round(dmg * (1.0 - float(buf["def"]))))
+	var top := global_position + Vector3(0, 2.1, 0)
+	if shield > 0.0:
+		dmg = maxf(1.0, round(dmg * 0.3))
+		st["hp"] = maxf(1.0, float(st["hp"]) - dmg)
+		invulnerable = 0.3
+		Fx.number(W, top, str(int(dmg)), Color(1, 0.5, 0.4))
+		Sfx.play("bell")
+		Fx.ring(W, global_position, 1.8, Color(1.0, 0.82, 0.38), 0.25)
+		if Game.slv("bell") >= 10:
+			_ring_hit(global_position, 3.0, 0.5, 8.0, false, "bell", Color(1.0, 0.82, 0.38))
+		Game.state_changed.emit()
+		return
+	st["hp"] = float(st["hp"]) - dmg
+	invulnerable = 0.55
+	Fx.number(W, top, str(int(dmg)), Color(1, 0.4, 0.35), 80)
+	W.shake(0.5)
+	W.hitstop(0.07)
+	Sfx.play("hurt")
+	var from := global_position - src
+	from.y = 0.0
+	Fx.impact(W, global_position + Vector3(0, 1.2, 0), from.normalized(), Color(1.0, 0.5, 0.4), dmg > float(st.get("mhp", 100)) * 0.15)
+	Fx.burst(W, global_position + Vector3(0, 1.2, 0), 6, Color(0.55, 0.04, 0.03), 4.0, 0.5, 1.0, from.normalized(), false)
+	W.hero_hurt.emit()
+	if st.get("vib", true):
+		Input.vibrate_handheld(40)
+	var away := global_position - src
+	away.y = 0.0
+	kvel += away.normalized() * 9.0
+	W.combo = 0
+	atk = -1
+	cast = {}
+	spin = 0.0
+	dashing = {}
+	roll = 0.0
+	var big: bool = dmg > float(st.get("mhp", 100)) * 0.17
+	if react:
+		react.kick(away.normalized(), 0.6 if big else 0.38)
+	_red_flash()
+	if big:
+		# A heavy blow throws the hero down; rolling once on the ground gets up early.
+		down = DOWN_T
+		_rising = false
+		_air = 0.0
+		stagger = 0.0
+		kvel += away.normalized() * 5.0
+		invulnerable = DOWN_T + 0.35
+		_replay("Death01", 2.4 / 2.3)
+	else:
+		stagger = 0.3
+		_replay("Hit_Head" if randf() < 0.4 else "Hit_Chest", 0.3)
+	if float(st["hp"]) <= 0.0:
+		down = 0.0
+		stagger = 0.0
+		if W.fight.get("spar", false):
+			st["hp"] = maxf(1.0, round(float(st["mhp"]) * 0.3))
+			var k: String = W.fight.get("on_fail", "")
+			for e in W.fight["list"]:
+				if is_instance_valid(e) and not e.dead:
+					W.kill_enemy(e, true)
+			W.fight = {}
+			if k != "":
+				W._pending = {"k": k, "t": 0.8}
+		else:
+			st["hp"] = 0.0
+			dead = true
+			W.slowmo(1.2, 0.3)
+			W.fight = {}
+			cur_anim = ""
+			_play("Death01", 0.08)
+	Game.state_changed.emit()
+
+## The body flushes red for an instant when struck.
+func _red_flash() -> void:
+	if _hurt_mat == null:
+		_hurt_mat = Fx.glow(Color(1.0, 0.3, 0.22), 0.14, false)
+	if _meshes.is_empty():
+		for m in model.find_children("*", "MeshInstance3D", true, false):
+			_meshes.append(m)
+	for m in _meshes:
+		if is_instance_valid(m):
+			(m as MeshInstance3D).material_overlay = _hurt_mat
+	_flash_t = 0.1
+
+## Stands the hero back up (after a retry or a rest in town).
+func revive() -> void:
+	down = 0.0
+	stagger = 0.0
+	model.position.y = 0.0
+	dead = false
+	invulnerable = 1.0
+	atk = -1
+	cast = {}
+	dashing = {}
+	roll = 0.0
+	kvel = Vector3.ZERO
+	shield = 0.0
+	buf = {}
+	regen = {}
+	Game.hero_buff = 0.0
+	_end_orbs(true)
+	if bell_mesh:
+		bell_mesh.visible = false
+	cur_anim = ""
+	_play("Sword_Idle")
+
+func use_salve() -> void:
+	var st := Game.state
+	if dead or Game.world.frozen():
+		return
+	if int(st["pot"]) <= 0:
+		Game.say("金创药用完了，青川镇茶馆有卖")
+		return
+	if float(st["hp"]) >= float(st["mhp"]):
+		Game.say("气血充盈，不必用药")
+		return
+	if salve_cd > 0.0:
+		return
+	st["pot"] = int(st["pot"]) - 1
+	salve_cd = 1.2
+	var h: float = round(float(st["mhp"]) * 0.4)
+	st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h)
+	Fx.number(Game.world, global_position + Vector3(0, 2.2, 0), "+%d" % int(h), Color(0.5, 1.0, 0.6))
+	Sfx.play("coin")
+	Fx.burst(Game.world, global_position + Vector3(0, 1, 0), 14, Color(0.42, 1.0, 0.6), 4.0, 0.6)
+	Game.state_changed.emit()
+
+func cycle_weapon() -> void:
+	var L := Game.owned_weapons()
+	if L.size() < 2 or busy():
+		return
+	var n: String = L[(L.find(Game.state["eq"]["wep"]) + 1) % L.size()]
+	Game.equip(n)
+	Sfx.play("ui")
+	Game.say("换上「%s」· %s" % [Game.gear[n]["n"], Game.weapon_classes[Game.wc_of(n)]["art"]])
+
+# ---------------------------------------------------------------- martial arts
+func _use_skill(i: int) -> void:
+	var st := Game.state
+	var W = Game.world
+	if i >= st["sk"].size() or busy():
+		return
+	var k: String = st["sk"][i]
+	if float(cds.get(k, 0.0)) > 0.0:
+		return
+	if float(st["qi"]) < Game.sk_q(k):
+		Game.say("内力不足")
+		return
+	var L := Game.slv(k)
+	st["qi"] = float(st["qi"]) - Game.sk_q(k)
+	cds[k] = Game.sk_cd(k)
+	atk = -1
+	_auto_face()
+	Sfx.play("skill")
+	if k == "dash":
+		var w := _wish()
+		var dir := w.normalized() if w.length() > 0.2 else fwd()
+		facing = atan2(dir.x, dir.z)
+		dashing = {"t": 0.28 if L >= 10 else 0.21, "dir": dir, "hit": [], "L": L}
+		invulnerable = 0.42 if L >= 10 else 0.3
+		cur_anim = ""
+		_play("Sprint", 0.03, 2.0)
+	else:
+		var dur: float = CAST[k][0]
+		match k:
+			"claw": dur = 0.64 if L >= 5 else 0.6
+			"xuan": dur = 1.15 if L >= 5 else 0.9
+			"juanchao": dur = 1.25 if L >= 5 else 0.95
+			"qianxing": dur = 0.25 + (16 if L >= 10 else 12 if L >= 5 else 8) * 0.07
+		cast = {"k": k, "L": L, "t": 0.0, "d": dur, "f": false, "n": 0, "tk": 0.05, "f0": facing}
+		match k:
+			"palm": invulnerable = 1.05
+			"bell": invulnerable = 0.6
+			"lie", "fanyin": invulnerable = 0.55
+			"chunyang": invulnerable = 0.5
+			"juanchao": cast["tk"] = 0.12
+			"qianxing": cast["nn"] = 16 if L >= 10 else 12 if L >= 5 else 8
+			"qingying":
+				var tg: Array = W.foes().filter(func(e): return World._d2(e.global_position, global_position) < 9.0)
+				tg.sort_custom(func(a, b): return World._d2(a.global_position, global_position) < World._d2(b.global_position, global_position))
+				tg = tg.slice(0, 5 if L >= 10 else 4 if L >= 5 else 3)
+				cast["tg"] = tg
+				cast["d"] = 0.22 + maxi(1, tg.size()) * 0.17
+				invulnerable = float(cast["d"]) + 0.1
+			"xiegou": cast["tg"] = []
+		var clip: String = CAST[k][1]
+		if k in ["claw", "fuhu", "qianxing", "star"]:
+			_replay(clip, 0.22)
+		else:
+			_replay(clip, float(cast["d"]) * 1.15)
+	# Each art's own seal, emblem and name; it grows more complete with the art's level.
+	SkillFx.cast(W, self, k, L, facing, 0.3 if k == "dash" else float(cast.get("d", 0.6)))
+	if L >= 10 and randf() < 0.35:
+		Fx.number(W, global_position + Vector3(0, 3.1, 0), "化境", GOLD, 96)
+	Game.skills_changed.emit()
+
+func _proj(dir_face: float, sp: float, life: float, r: float, dm: float, col: Color, sk: String, extra := {}) -> void:
+	var dir := Vector3(sin(dir_face), 0, cos(dir_face))
+	var q := {"pos": global_position + dir + Vector3(0, 1.0, 0), "dir": dir, "sp": sp, "l": life, "r": r, "own": "p", "dmg": Game.attack() * dm, "col": col, "sk": sk}
+	q.merge(extra, true)
+	Game.world.add_proj(q)
+
+func _loop_clip(clip: String, every: float, c: Dictionary) -> void:
+	c["lp"] = float(c.get("lp", 0.0)) - get_physics_process_delta_time()
+	if c["lp"] <= 0.0:
+		c["lp"] = every
+		_replay(clip, every * 1.1, 0.03)
+
+func _cast_tick(dt: float, w: Vector3) -> Vector3:
+	var W = Game.world
+	var st := Game.state
+	var C := cast
+	var k: String = C["k"]
+	var L: int = C["L"]
+	C["t"] += dt
+	var t: float = C["t"]
+	var pr: float = minf(1.0, t / float(C["d"]))
+	var f := fwd()
+	var p := global_position
+	var mv := Vector3.ZERO
+	var A := float(Game.attack())
+	var m := Game.sk_mul(k)
+	match k:
+		"arc":
+			if not C["f"] and t > 0.21:
+				C["f"] = true
+				var big := L >= 10
+				for da in ([0.0, -0.3, 0.3] if L >= 5 else [0.0]):
+					_proj(facing + da, 26.0 if big else 20.0, 0.75, 2.4 if big else 1.9, 2.1 * m * (0.7 if da != 0.0 else 1.0), Color(0.75, 0.96, 1.0), k, {"w": 2.4 if big else 1.9, "len": 2.0})
+				Sfx.play("swing")
+		"palm":
+			var R := 7.0 if L >= 5 else 6.0
+			if pr > 0.12 and pr < 0.62:
+				for e in W.foes():
+					var dv: Vector3 = p - e.global_position
+					dv.y = 0.0
+					var dist := dv.length()
+					if dist < R + e.hit_radius and dist > 1.3:
+						var n := dv / dist
+						var tan := Vector3(-n.z, 0, n.x)
+						e.global_position += (n * 0.8 + tan * 0.6) * (2.2 if e.d.has("boss") else 5.5) * dt
+			if not C.has("w1") and pr > 0.3:
+				C["w1"] = true
+				Fx.ring(W, p, 3.0, Color(0.75, 0.91, 1.0), 0.5)
+				Fx.disc(W, p, R * 0.9, Color(0.62, 0.86, 1.0), 0.9, 0.18)
+			if not C["f"] and pr >= 0.72:
+				C["f"] = true
+				var R2 := 7.2 if L >= 5 else 6.0
+				Fx.ring(W, p, R2 + 0.4, Color(0.62, 0.86, 1.0), 0.5)
+				Fx.slash(W, p, facing, 5.2, 1.4, Color(0.75, 0.91, 1.0), 0.3)
+				Fx.burst(W, p + f + Vector3(0, 1.1, 0), 40, Color(0.75, 0.91, 1.0), 13.0, 0.5)
+				W.shake(0.9)
+				Sfx.play("boom")
+				for e in W.targets():
+					var dv2: Vector3 = e.global_position - p
+					dv2.y = 0.0
+					var d2 := dv2.length()
+					if d2 < R2 + e.hit_radius:
+						var front := dv2.normalized().dot(f) > 0.2
+						W.hit(e, A * (2.8 if front else 2.0) * m, 24.0 if front else 16.0, dv2.normalized() if d2 > 0.01 else f, true, {"col": Color(0.75, 0.91, 1.0), "hs": 0.1, "sk": k})
+						if e is Enemy and not e.dead and e.d.has("armor"):
+							e.poise = float(e.d.get("poise", 30))
+			if L >= 10 and C["f"] and not C.has("f2") and pr > 0.86:
+				C["f2"] = true
+				Fx.ring(W, p, 9.0, Color(0.62, 0.86, 1.0), 0.45)
+				Sfx.play("boom")
+				_ring_hit(p, 8.5, 1.2 * m, 12.0, true, k, Color(0.75, 0.91, 1.0))
+		"tide":
+			if pr > 0.16 and pr < 0.52:
+				mv = f * 7.0
+				model.position.y = sin((pr - 0.16) / 0.36 * PI) * 0.9
+			else:
+				model.position.y = 0.0
+			if not C["f"] and pr >= 0.56:
+				C["f"] = true
+				var n2 := 7 if L >= 5 else 5
+				var col := Color(1.0, 0.63, 0.25)
+				var o := p
+				Fx.ring(W, o + f * 1.6, 3.4, col, 0.4)
+				W.shake(0.8)
+				Sfx.play("boom")
+				_ring_hit(o + f * 1.6, 2.6, 2.4 * m, 12.0, true, k, col, f, 0.1)
+				for i in range(1, n2 + 1):
+					W.delay(i * 0.075, func():
+						var x := o + f * (2.2 + i * 1.5)
+						Fx.ring(W, x, 2.2, col, 0.35)
+						Fx.burst(W, x + Vector3(0, 0.3, 0), 10, Color(0.78, 0.63, 0.44), 8.0, 0.6)
+						var got := _ring_hit(x, 2.0 * (1.2 if L >= 5 else 1.0), 1.1 * m, 8.0, i == n2, k, col, f, 0.03)
+						if i == n2 and L >= 10:
+							for e in got:
+								if e is Enemy and not e.dead:
+									e.daze(1.0)
+						W.shake(0.25))
+		"star":
+			if pr > 0.52 and pr < 0.68:
+				mv = -f * 9.0
+			if pr > 0.76 and pr < 0.86:
+				mv = f * 26.0
+			var hs := [0.16, 0.31, 0.46]
+			if C["n"] < 3 and pr >= hs[C["n"]]:
+				C["n"] += 1
+				Sfx.play("thrust")
+				_replay("Punch_Jab", 0.16)
+				Fx.beam(W, p + f * 0.5, facing, 3.6, 0.22, Color(1.0, 0.54, 0.35), 0.14)
+				_cone_hit(4.0, 0.6, 0.9 * m, 5.0, false, k, Color(1.0, 0.54, 0.35))
+			if not C["f"] and pr >= 0.84:
+				C["f"] = true
+				_replay("Punch_Cross", 0.25)
+				Sfx.play("thrust")
+				Sfx.play("boom")
+				W.shake(0.6)
+				Fx.beam(W, p, facing, 7.0, 0.5, Color(1.0, 0.75, 0.54), 0.25)
+				for da in ([-0.12, 0.12] if L >= 10 else [0.0]):
+					_proj(facing + da, 30.0, 0.5 if L >= 5 else 0.38, 1.3, 2.6 * m, Color(1.0, 0.63, 0.44), k, {"w": 0.6, "len": 3.0})
+		"bell":
+			if not C["f"] and pr >= 0.5:
+				C["f"] = true
+				shield = 6.0 if L >= 5 else 4.0
+				Sfx.play("bell")
+				W.shake(0.6)
+				Fx.ring(W, p, 5.0, Color(1.0, 0.82, 0.38), 0.5)
+				Fx.burst(W, p + Vector3(0, 1.2, 0), 36, Color(1.0, 0.82, 0.38), 9.0, 0.6)
+				_ring_hit(p, 4.5, 1.3 * m, 16.0, true, k, Color(1.0, 0.82, 0.38), Vector3.ZERO, 0.08)
+				_bell_show()
+		"fly":
+			if not C["f"] and pr >= 0.48:
+				C["f"] = true
+				Sfx.play("thrust")
+				var nn := 8 if L >= 5 else 6
+				for i in nn:
+					var a := facing + (float(i) / (nn - 1) - 0.5) * 1.5
+					_proj(a, 17.0, 1.1, 0.5, 0.85 * m, Color(0.6, 1.0, 0.82), k, {"home": true, "once": true, "w": 0.25, "len": 0.9, "pos": p + Vector3(sin(a) * 0.6, 1.2, cos(a) * 0.6), "boom": L >= 10})
+		"claw":
+			if t < 0.16:
+				mv = f * 26.0
+			var times := [0.18, 0.29, 0.4, 0.5]
+			var nh := 4 if L >= 5 else 3
+			if C["n"] < nh and t >= times[C["n"]]:
+				C["n"] += 1
+				_replay("Punch_Jab" if C["n"] % 2 else "Punch_Cross", 0.13)
+				var tot := 0
+				for r in _cone_hit(2.8, 0.3, 0.95 * m, 4.0, C["n"] == nh, k, Color(1.0, 0.29, 0.42), true, 0.05):
+					tot += int(r[1])
+				Fx.slash(W, p, facing + (0.3 if C["n"] % 2 else -0.3), 2.6, 1.6, Color(1.0, 0.23, 0.35), 0.16)
+				Sfx.play("swing")
+				if tot > 0:
+					var h: float = round(tot * (0.4 if L >= 10 else 0.25))
+					st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h)
+					Fx.number(W, p + Vector3(0, 2.2, 0), "+%d" % int(h), Color(0.5, 1.0, 0.6), 56)
+		"lie":
+			model.position.y = sin(pr / 0.55 * PI) * 0.9 if pr < 0.55 else 0.0
+			if not C["f"] and pr >= 0.55:
+				C["f"] = true
+				var R3 := 5.2 if L >= 5 else 4.4
+				var col2 := Color(1.0, 0.72, 0.44)
+				Fx.ring(W, p, R3, col2, 0.5)
+				Fx.burst(W, p + Vector3(0, 0.3, 0), 30, Color(0.72, 0.6, 0.44), 10.0, 0.8, 2.0)
+				W.shake(0.85)
+				Sfx.play("boom")
+				_ring_hit(p, R3, 2.2 * m, 14.0, true, k, col2, Vector3.ZERO, 0.1)
+				if L >= 10:
+					W.delay(0.28, func():
+						Fx.ring(W, p, R3 + 2.2, col2, 0.45)
+						Sfx.play("boom")
+						for e in _ring_hit(p, R3 + 2.2, 1.0 * m, 8.0, false, k, col2):
+							if e is Enemy and not e.dead:
+								e.stun = maxf(e.stun, 1.0))
+		"xuan":
+			spin = t * 22.0
+			if w.length() > 0.2:
+				mv = w.normalized() * 6.0
+			C["tk"] -= dt
+			if C["tk"] <= 0.0:
+				C["tk"] = 0.15
+				var R4 := 3.4 if L >= 10 else 2.8
+				var last: bool = t + 0.15 >= float(C["d"])
+				Fx.slash(W, p, facing + spin, R4, 2.4, Color(1.0, 0.88, 0.63), 0.14)
+				Sfx.play("swing")
+				_ring_hit(p, R4, 0.75 * m, 12.0 if last else 5.0, last, k, Color(1.0, 0.88, 0.63), Vector3.ZERO, 0.03)
+		"zhi":
+			if not C["f"] and t > 0.16:
+				C["f"] = true
+				Sfx.play("thrust")
+				var ds: Array = [-0.12, 0.0, 0.12] if L >= 10 else [-0.07, 0.07] if L >= 5 else [0.0]
+				for da in ds:
+					_proj(facing + da, 38.0, 0.6, 0.9, 2.3 * m * (0.8 if ds.size() > 1 else 1.0), Color(0.85, 0.78, 1.0), k, {"w": 0.4, "len": 2.4, "pos": p + Vector3(sin(facing + da), 1.2, cos(facing + da))})
+		"gui":
+			if not C["f"] and pr >= 0.5:
+				C["f"] = true
+				var pct := 0.5 if L >= 10 else 0.4 if L >= 5 else 0.3
+				regen = {"t": 3.0, "per": float(st["mhp"]) * pct / 3.0, "half": L >= 10}
+				reg_t = 0.0
+				Sfx.play("bell")
+				Fx.ring(W, p, 3.2, Color(0.54, 1.0, 0.69), 0.6)
+				Fx.burst(W, p + Vector3(0, 1.1, 0), 30, Color(0.54, 1.0, 0.69), 5.0, 0.9)
+		"chun":
+			if not C["f"] and pr >= 0.45:
+				C["f"] = true
+				var pct2 := 0.4 if L >= 10 else 0.3 if L >= 5 else 0.25
+				var h2: float = round(float(st["mhp"]) * pct2)
+				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h2)
+				Fx.number(W, p + Vector3(0, 2.6, 0), "+%d" % int(h2), Color(0.5, 1.0, 0.6))
+				if L >= 10:
+					regen = {"t": 2.0, "per": float(st["mhp"]) * 0.05, "half": false}
+					reg_t = 0.0
+				Sfx.play("bell")
+				Fx.ring(W, p, 2.6, Color(0.54, 1.0, 0.78), 0.55)
+				Fx.burst(W, p + Vector3(0, 0.4, 0), 34, Color(0.54, 1.0, 0.78), 4.0, 1.0, 2.0)
+		"lian":
+			if not C["f"] and pr >= 0.5:
+				C["f"] = true
+				buf = {"t": 12.0 if L >= 10 else 10.0 if L >= 5 else 8.0, "atk": 0.4 if L >= 10 else 0.3 if L >= 5 else 0.2, "def": 0.3 if L >= 10 else 0.25 if L >= 5 else 0.2, "heal": L >= 10, "tk": 0.0}
+				Game.hero_buff = float(buf["atk"])
+				Sfx.play("bell")
+				Fx.ring(W, p, 3.4, Color(1.0, 0.85, 0.38), 0.6)
+				Game.say("金莲护法：攻击提升，受伤减少")
+		"dupalm":
+			if not C["f"] and pr >= 0.4:
+				C["f"] = true
+				var R5 := 3.4 if L >= 5 else 2.9
+				var Aang := 1.5 if L >= 5 else 1.1
+				var dps := A * (0.6 if L >= 5 else 0.45) * m
+				Sfx.play("swing")
+				Fx.slash(W, p, facing, R5, Aang * 2.0, Color(0.54, 1.0, 0.29), 0.25)
+				Fx.burst(W, p + f * 1.6 + Vector3(0, 1.1, 0), 20, Color(0.54, 1.0, 0.29), 7.0, 0.6)
+				for r in _cone_hit(R5, cos(Aang), 1.3 * m, 7.0, false, k, Color(0.54, 1.0, 0.29), true, 0.05):
+					if r[0] is Enemy and not r[0].dead:
+						r[0].poison(dps, 5.0, L >= 10)
+		"duwu":
+			if not C["f"] and pr >= 0.45:
+				C["f"] = true
+				Sfx.play("thrust")
+				W.add_cloud(p + f * 3.2, 3.8 if L >= 5 else 3.0, 6.0 if L >= 10 else 4.0, A * (0.8 if L >= 10 else 0.4) * m)
+		"liuyun":
+			if not C["f"] and pr >= 0.66:
+				C["f"] = true
+				Sfx.play("swing")
+				Sfx.play("bell")
+				Fx.ring(W, p, 2.6, Color(0.75, 0.96, 1.0), 0.4)
+				_start_orbs(L)
+		"chunyang":
+			if not C["f"] and pr >= 0.55:
+				C["f"] = true
+				_beam(L, 1.0)
+				if L >= 10:
+					W.delay(0.3, func(): _beam(L, 0.8))
+		"fuhu":
+			if pr < 0.5:
+				mv = f * 2.2
+			var hs2 := [0.16, 0.32, 0.48]
+			if C["n"] < 3 and pr >= hs2[C["n"]]:
+				C["n"] += 1
+				_replay("Punch_Jab" if C["n"] % 2 else "Punch_Cross", 0.16)
+				var R6 := 2.9 if L >= 5 else 2.5
+				Sfx.play("swing")
+				Fx.slash(W, p, facing, R6, 0.9, Color(1.0, 0.75, 0.38), 0.12, 1.25)
+				_cone_hit(R6, 0.45, (1.0 if L >= 5 else 0.85) * m, 4.0, false, k, Color(1.0, 0.75, 0.38))
+			if not C["f"] and pr >= 0.76:
+				C["f"] = true
+				_replay("Punch_Cross", 0.24)
+				var R7 := 3.6 if L >= 5 else 3.1
+				Sfx.play("boom")
+				W.shake(0.6)
+				Fx.ring(W, p + f * 1.5, 2.6, Color(1.0, 0.75, 0.38), 0.4)
+				Fx.slash(W, p, facing, R7 + 0.6, 1.3, Color(1.0, 0.88, 0.63), 0.22, 1.2)
+				_cone_hit(R7, 0.3, 2.2 * m, 18.0, true, k, Color(1.0, 0.75, 0.38), false, 0.09)
+				if L >= 10:
+					var o2 := p + f * 2.0
+					W.delay(0.12, func():
+						Fx.ring(W, o2, 5.0, GOLD, 0.5)
+						Sfx.play("boom")
+						Fx.number(W, o2 + Vector3(0, 2.8, 0), "虎啸", GOLD, 96)
+						_ring_hit(o2, 5.0, 1.2 * m, 20.0, true, k, GOLD))
+		"fanyin":
+			if not C["f"] and pr >= 0.48:
+				C["f"] = true
+				var R8 := 7.5 if L >= 10 else 6.0
+				var stt := 3.0 if L >= 10 else 2.2 if L >= 5 else 1.6
+				Sfx.play("bell")
+				Sfx.play("boom")
+				W.shake(0.7)
+				Fx.number(W, p + Vector3(0, 3, 0), "梵", GOLD, 120)
+				for i in (4 if L >= 10 else 3):
+					W.delay(i * 0.12, func(): Fx.ring(W, p, R8 * (0.55 + i * 0.2), Color.WHITE if i % 2 else Color(1.0, 0.85, 0.38), 0.5))
+				for e in _ring_hit(p, R8, 1.0 * m, 7.0, false, k, Color(1.0, 0.85, 0.38)):
+					if e is Enemy and not e.dead:
+						e.daze(stt)
+						Fx.number(W, e.global_position + Vector3(0, 2.4 * e.sc, 0), "震慑", Color(1, 0.9, 0.5), 56)
+		"qingying":
+			var tg: Array = C["tg"]
+			var i2 := int(floor((t - 0.05) / 0.17))
+			if t >= 0.05 and C["n"] <= i2 and C["n"] < maxi(1, tg.size()):
+				var e2 = tg[C["n"]] if C["n"] < tg.size() else null
+				C["n"] += 1
+				Sfx.play("swing")
+				_replay("Sword_Attack", 0.2)
+				Fx.burst(W, p + Vector3(0, 1, 0), 8, Color(0.6, 1.0, 0.82), 4.0, 0.4)
+				if e2 != null and is_instance_valid(e2) and not e2.dead:
+					var dv3: Vector3 = e2.global_position - p
+					dv3.y = 0.0
+					var u := dv3.normalized()
+					global_position = e2.global_position - u * (e2.hit_radius + 0.75)
+					facing = atan2(u.x, u.z)
+					Fx.slash(W, global_position, facing, 2.4, 1.2, Color(0.6, 1.0, 0.82), 0.16)
+					W.hit(e2, A * (1.9 if L >= 10 else 1.5) * m, 6.0, u, C["n"] == tg.size(), {"col": Color(0.6, 1.0, 0.82), "hs": 0.05, "sk": k})
+				else:
+					global_position += f * 4.0
+					Fx.slash(W, global_position, facing, 2.4, 1.2, Color(0.6, 1.0, 0.82), 0.16)
+		"hanyue":
+			if not C["f"] and pr >= 0.5:
+				C["f"] = true
+				_frost(p, 5.5 if L >= 5 else 4.5, 2.5 if L >= 10 else 2.0 if L >= 5 else 1.5, 1.0)
+				if L >= 10:
+					W.delay(0.3, func(): _frost(p, 7.5, 1.5, 0.7))
+		"xiegou":
+			if not C["f"] and pr >= 0.28:
+				C["f"] = true
+				Sfx.play("thrust")
+				var Aw := 0.8 if L >= 5 else 0.55
+				var tg2: Array = W.foes().filter(func(e):
+					var dv4: Vector3 = e.global_position - p
+					dv4.y = 0.0
+					if dv4.length() > 7.5 + e.hit_radius:
+						return false
+					return absf(angle_difference(facing, atan2(dv4.x, dv4.z))) < Aw or dv4.length() < 1.2)
+				tg2.sort_custom(func(a, b): return World._d2(a.global_position, p) < World._d2(b.global_position, p))
+				tg2 = tg2.slice(0, 5 if L >= 5 else 3)
+				C["tg"] = tg2
+				if tg2.is_empty():
+					Fx.beam(W, p, facing, 7.0, 0.1, Color(1.0, 0.23, 0.35), 0.4, 1.2)
+				for e in tg2:
+					var dv5: Vector3 = e.global_position - p
+					Fx.beam(W, p, atan2(dv5.x, dv5.z), dv5.length(), 0.1, Color(1.0, 0.23, 0.35), 0.4, 1.2)
+					e.hook = {"from": e.global_position}
+			if C["f"] and pr > 0.42 and pr < 0.62:
+				var kk := (pr - 0.42) / 0.2
+				for e in C["tg"]:
+					if not is_instance_valid(e) or e.dead or e.hook.is_empty() or e.d.has("boss"):
+						continue
+					var tp: Vector3 = p + f * (1.3 + e.hit_radius)
+					e.global_position = (e.hook["from"] as Vector3).lerp(tp, kk)
+			if not C.has("f2") and pr >= 0.62:
+				C["f2"] = true
+				if C["tg"].size():
+					Sfx.play("hit_heavy")
+					W.shake(0.4)
+				for e in C["tg"]:
+					if not is_instance_valid(e) or e.dead:
+						continue
+					e.hook = {}
+					W.hit(e, A * 1.2 * m, 2.0, f, false, {"col": Color(1.0, 0.23, 0.35), "hs": 0.05, "sk": k})
+					if e.dead:
+						continue
+					e.daze(1.0)
+					if L >= 10:
+						e.poison(A * 0.5, 4.0)
+		"juanchao":
+			spin = t * 17.0
+			if w.length() > 0.2:
+				mv = w.normalized() * 4.0
+			C["tk"] -= dt
+			if C["tk"] <= 0.0:
+				C["tk"] = 0.36
+				var R9 := 4.0 if L >= 5 else 3.6
+				Sfx.play("swing_heavy")
+				Fx.ring(W, p, R9, Color(0.42, 0.78, 1.0), 0.4)
+				Fx.slash(W, p, facing + spin, R9, TAU * 0.9, Color(0.6, 0.86, 1.0), 0.24)
+				W.shake(0.3)
+				_ring_hit(p, R9, 1.15 * m, 11.0, true, k, Color(0.42, 0.78, 1.0), Vector3.ZERO, 0.04)
+			if t >= float(C["d"]) and L >= 10:
+				Sfx.play("boom")
+				for i3 in 8:
+					_proj(i3 / 8.0 * TAU, 16.0, 0.6, 1.6, 1.3 * m, Color(0.6, 0.86, 1.0), k, {"len": 1.8})
+		"qianxing":
+			if w.length() > 0.2:
+				facing = rotate_toward(facing, atan2(w.x, w.z), dt * 5.0)
+			_loop_clip("Punch_Jab", 0.14, C)
+			var due := int(floor((t - 0.12) / 0.07)) + 1
+			while C["n"] < C["nn"] and C["n"] < due and t >= 0.12:
+				C["n"] += 1
+				var last2: bool = C["n"] == C["nn"]
+				var a2 := facing + (0.0 if last2 else randf_range(-0.18, 0.18))
+				var R10 := 5.2 if last2 else 4.4
+				if C["n"] % 2 == 1 or last2:
+					Sfx.play("thrust")
+				Fx.beam(W, p + Vector3(sin(a2), 0, cos(a2)) * 0.5, a2, R10 - 0.5, 0.3 if last2 else 0.12, Color(1.0, 0.75, 0.54) if last2 else Color(1.0, 0.54, 0.35), 0.12)
+				var keep := facing
+				facing = a2
+				_cone_hit(R10, 0.75 if last2 else 0.82, (2.2 if L >= 10 else 1.6 if last2 else 0.42) * m if last2 else 0.42 * m, 14.0 if last2 else 1.5, last2, k, Color(1.0, 0.54, 0.35), false, 0.06 if last2 else 0.0)
+				facing = keep
+				if last2:
+					W.shake(0.5)
+	if t >= float(C["d"]):
+		cast = {}
+		spin = 0.0
+		model.position.y = 0.0
+		cur_anim = ""
+		if buf_a > 0.0:
+			buf_a = 0.0
+			_start_atk(0)
+	return mv
+
+func _beam(L: int, mul: float) -> void:
+	var W = Game.world
+	var f := fwd()
+	var length := 13.0 if L >= 10 else 11.0
+	var wd := 1.7 if L >= 5 else 1.2
+	var o := global_position
+	Fx.beam(W, o + f * 0.4, facing, length, wd, Color(1.0, 0.94, 0.69), 0.45, 1.15)
+	Fx.beam(W, o + f * 0.4, facing, length, wd * 0.35, Color.WHITE, 0.45, 1.17)
+	Sfx.play("thrust")
+	Sfx.play("boom")
+	W.shake(0.6)
+	for e in W.targets():
+		var dv: Vector3 = e.global_position - o
+		dv.y = 0.0
+		var along := dv.dot(f)
+		var side := absf(dv.x * f.z - dv.z * f.x)
+		if along < -0.5 or along > length + 0.4 + e.hit_radius or side > wd * 0.5 + e.hit_radius:
+			continue
+		W.hit(e, Game.attack() * 3.0 * mul * Game.sk_mul("chunyang"), 14.0, f, true, {"col": Color(1.0, 0.94, 0.69), "hs": 0.08, "sk": "chunyang"})
+
+func _frost(c: Vector3, R: float, sec: float, mul: float) -> void:
+	var W = Game.world
+	var col := Color(0.81, 0.93, 1.0)
+	Sfx.play("bell")
+	W.shake(0.5)
+	Fx.disc(W, c, R, Color(0.68, 0.89, 1.0), 1.2, 0.35)
+	Fx.ring(W, c, R, col, 0.5)
+	Fx.burst(W, c + Vector3(0, 0.3, 0), 36, col, 9.0, 0.8)
+	for e in _ring_hit(c, R, 1.3 * mul * Game.sk_mul("hanyue"), 3.0, false, "hanyue", col):
+		if e is Enemy and not e.dead:
+			e.daze(sec)
+			Fx.number(W, e.global_position + Vector3(0, 2.4 * e.sc, 0), "冻", col, 56)
+
+func _bell_show() -> void:
+	if bell_mesh == null:
+		bell_mesh = MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1.25
+		sm.height = 2.6
+		sm.is_hemisphere = false
+		sm.radial_segments = 20
+		sm.rings = 10
+		bell_mesh.mesh = sm
+		bell_mesh.material_override = Fx.glow(Color(1.0, 0.78, 0.31), 0.26)
+		bell_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bell_mesh.position.y = 1.1
+		add_child(bell_mesh)
+	bell_mesh.visible = true
+
+# ---- 流云剑阵: blades of sword-qi circling the hero
+func _start_orbs(L: int) -> void:
+	_end_orbs(true)
+	var n := 8 if L >= 5 else 6
+	var nodes := []
+	for i in n:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.09, 0.05, 1.0)
+		mi.mesh = bm
+		mi.material_override = Fx.glow(Color(0.8, 0.97, 1.0), 0.95)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Game.world.add_child(mi)
+		nodes.append(mi)
+	orb = {"t": 7.0 if L >= 10 else 5.0, "L": L, "a": 0.0, "n": nodes, "hit": {}}
+
+func _end_orbs(quiet: bool) -> void:
+	if orb.is_empty():
+		return
+	var O := orb
+	orb = {}
+	var nodes: Array = O["n"]
+	for i in nodes.size():
+		var g: MeshInstance3D = nodes[i]
+		if not is_instance_valid(g):
+			continue
+		if not quiet and int(O["L"]) >= 10:
+			var a := float(O["a"]) + float(i) / nodes.size() * TAU
+			_proj(a, 22.0, 0.55, 0.9, 1.3 * Game.sk_mul("liuyun"), Color(0.75, 0.96, 1.0), "liuyun", {"pos": g.global_position, "w": 0.5, "len": 1.2})
+		g.queue_free()
+
+func _orbs_tick(dt: float) -> void:
+	if orb.is_empty():
+		return
+	var W = Game.world
+	var O := orb
+	O["t"] -= dt
+	O["a"] += dt * (4.2 if int(O["L"]) >= 7 else 3.4)
+	var R := 1.9
+	var nodes: Array = O["n"]
+	for i in nodes.size():
+		var a := float(O["a"]) + float(i) / nodes.size() * TAU
+		var g: MeshInstance3D = nodes[i]
+		g.global_position = global_position + Vector3(cos(a) * R, 1.05 + sin(float(O["a"]) * 2.0 + i) * 0.12, sin(a) * R)
+		g.rotation.y = -a
+	for e in W.foes():
+		var dv: Vector3 = e.global_position - global_position
+		dv.y = 0.0
+		var d := dv.length()
+		if d < R - 0.9 - e.hit_radius or d > R + 0.7 + e.hit_radius:
+			continue
+		var id: int = e.get_instance_id()
+		if W.now < float(O["hit"].get(id, 0.0)):
+			continue
+		O["hit"][id] = W.now + 0.35
+		W.hit(e, Game.attack() * (0.6 if int(O["L"]) >= 5 else 0.5) * Game.sk_mul("liuyun"), 3.0, dv.normalized(), false, {"col": Color(0.75, 0.96, 1.0), "hs": 0.0, "sk": "liuyun"})
+	if float(O["t"]) <= 0.0 or dead:
+		_end_orbs(dead)
+
+# ---------------------------------------------------------------- frame
+func _unhandled_input(e: InputEvent) -> void:
+	if not controls_on or e.is_echo():
+		return
+	if Controls.mouse_mode() and e is InputEventMouseButton and e.pressed:
+		# Right button: the chosen art. Wheel: choose among the arts on the bar.
+		var n: int = Game.state["sk"].size()
+		if e.button_index == MOUSE_BUTTON_RIGHT:
+			if n > 0:
+				want_skill = clampi(Game.sel_skill, 0, n - 1)
+			return
+		if n > 0 and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			Game.sel_skill = posmod(clampi(Game.sel_skill, 0, n - 1) + (1 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), n)
+			Sfx.play("ui")
+			return
+	if e.is_action_pressed("attack"):
+		want_attack = true
+	elif e.is_action_pressed("dodge"):
+		want_dodge = true
+	elif e.is_action_pressed("salve"):
+		use_salve()
+	elif e.is_action_pressed("swap_weapon"):
+		cycle_weapon()
+	else:
+		for i in 4:
+			if e.is_action_pressed("skill_%d" % (i + 1)):
+				want_skill = i
+
+func _physics_process(rdt: float) -> void:
+	var W = Game.world
+	if W == null or W.frozen():
+		want_attack = false
+		want_dodge = false
+		want_skill = -1
+		return
+	var dt: float = rdt * W.time_scale()
+	var st := Game.state
+	tick_actor(dt)
+	rcd -= dt
+	salve_cd -= dt
+	buf_a -= dt
+	for k in cds:
+		cds[k] = float(cds[k]) - dt
+	st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 6.0 * dt)
+	if shield > 0.0:
+		shield -= dt
+		if bell_mesh:
+			bell_mesh.rotation.y += dt * 0.8
+			bell_mesh.visible = shield > 1.0 or int(W.now * 12.0) % 2 == 0
+			if shield <= 0.0:
+				bell_mesh.visible = false
+	var mv := Vector3.ZERO
+	if dead:
+		kvel *= exp(-dt * 8.0)
+		velocity = kvel
+		move_and_slide()
+		return
+	var w := _wish()
+	if not buf.is_empty():
+		buf["t"] -= dt
+		buf["tk"] -= dt
+		if buf["tk"] <= 0.0:
+			buf["tk"] = 0.5
+			Fx.ring(W, global_position, 1.5, Color(1.0, 0.85, 0.38), 0.5)
+			if buf["heal"]:
+				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + float(st["mhp"]) * 0.025)
+		if buf["t"] <= 0.0:
+			buf = {}
+			Game.hero_buff = 0.0
+	if not regen.is_empty():
+		st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + minf(float(regen["t"]), dt) * float(regen["per"]))
+		regen["t"] -= dt
+		reg_t -= dt
+		if reg_t <= 0.0:
+			reg_t = 0.6
+			Fx.number(W, global_position + Vector3(0, 2.2, 0), "+%d" % int(round(float(regen["per"]) * 0.6)), Color(0.5, 1.0, 0.6), 48)
+		if regen["t"] <= 0.0:
+			regen = {}
+	if _flash_t > 0.0:
+		_flash_t -= dt
+		if _flash_t <= 0.0:
+			for m in _meshes:
+				if is_instance_valid(m):
+					(m as MeshInstance3D).material_overlay = null
+	if down > 0.0 or stagger > 0.0:
+		# Reeling or on the ground: no blows, no walking. A roll breaks out of it.
+		want_attack = false
+		want_skill = -1
+		var can_roll := rcd <= 0.0 and (down <= 0.0 or down < DOWN_T - 0.4)
+		if want_dodge and can_roll:
+			down = 0.0
+			stagger = 0.0
+			model.position.y = 0.0
+		else:
+			want_dodge = false
+			stagger = maxf(0.0, stagger - dt)
+			if down > 0.0:
+				down -= dt
+				if _air < 0.34:
+					_air += dt
+					model.position.y = maxf(0.0, sin(_air / 0.34 * PI)) * 0.3
+				if not _rising and down <= RISE_T:
+					_rising = true
+					model.position.y = 0.0
+					anim.play("Death01", 0.05, -anim.current_animation_position / (RISE_T - 0.08))
+			if down <= 0.0 and stagger <= 0.0:
+				cur_anim = ""
+			_orbs_tick(dt)
+			model.rotation.y = facing
+			kvel *= exp(-dt * 8.0)
+			velocity = kvel * W.time_scale()
+			velocity.y = 0.0 if is_on_floor() else -9.0
+			move_and_slide()
+			W.keep_inside(self)
+			return
+	if want_dodge:
+		want_dodge = false
+		if rcd <= 0.0 and dashing.is_empty():
+			atk = -1
+			cast = {}
+			spin = 0.0
+			model.position.y = 0.0
+			roll_dir = w.normalized() if w.length() > 0.2 else fwd()
+			facing = atan2(roll_dir.x, roll_dir.z)
+			roll = 0.36
+			invulnerable = maxf(invulnerable, 0.36)
+			rcd = 0.55
+			perf = false
+			Sfx.play("dodge")
+			Fx.dust(Game.world, global_position, 5, Color(0.62, 0.56, 0.48), 0.7)
+			_replay("Roll", 0.42)
+	if want_skill >= 0:
+		_use_skill(want_skill)
+		want_skill = -1
+	if want_attack:
+		want_attack = false
+		if W.talk_target and W.near == 0 and atk < 0 and not busy():
+			W.dialogue.emit("@talk")
+		else:
+			_press_atk()
+	elif controls_on and Input.is_action_pressed("attack") and not busy() and atk >= 0 and at > float(_combo()[atk]["h"]):
+		aq = true
+	if not dashing.is_empty():
+		var D := dashing
+		D["t"] -= dt
+		mv = D["dir"] * 34.0
+		for e in W.targets():
+			if e in D["hit"]:
+				continue
+			if World._d2(e.global_position, global_position) < 1.7 + e.hit_radius:
+				D["hit"].append(e)
+				W.hit(e, Game.attack() * 1.3 * Game.sk_mul("dash"), 7.0, D["dir"], false, {"col": Color(0.62, 0.91, 1.0), "hs": 0.03, "sk": "dash"})
+		if D["t"] <= 0.0:
+			dashing = {}
+			cur_anim = ""
+			Fx.slash(W, global_position, facing, 1.9, 2.2, Color(0.62, 0.91, 1.0), 0.18)
+			if int(D["L"]) >= 5:
+				Fx.ring(W, global_position, 2.6, Color(0.62, 0.91, 1.0), 0.3)
+				_ring_hit(global_position, 2.2, 0.9 * Game.sk_mul("dash"), 8.0, false, "dash", Color(0.62, 0.91, 1.0))
+	elif roll > 0.0:
+		roll -= dt
+		var prr := 1.0 - roll / 0.36
+		mv = roll_dir * 16.0 * (1.0 - prr * 0.65)
+		if roll <= 0.0:
+			cur_anim = ""
+	elif not cast.is_empty():
+		mv = _cast_tick(dt, w)
+	elif atk >= 0:
+		var cb := _combo()
+		if atk >= cb.size():
+			atk = 0
+		var c: Dictionary = cb[atk]
+		at += dt
+		if at < float(c["h"]):
+			mv = fwd() * 3.0
+		if c["fx"] == "spin":
+			spin = clampf(at / float(c["d"]), 0.0, 1.0) * TAU
+		var hits := int(c.get("hits", 1))
+		while ahit < hits and at >= float(c["h"]) + ahit * 0.14:
+			ahit += 1
+			_strike_fx(c)
+			_melee(c)
+		if at >= float(c["d"]):
+			last_i = atk
+			last_t = W.now
+			spin = 0.0
+			if aq and atk < cb.size() - 1:
+				_start_atk(atk + 1)
+			else:
+				atk = -1
+				cur_anim = ""
+	elif w.length() > 0.05:
+		# Keyboard only: turn to the way you walk. With the mouse: always face where the camera looks.
+		facing = lerp_angle(facing, _cam_face() if Controls.mouse_mode() else atan2(w.x, w.z), 1.0 - exp(-dt * 18.0))
+		mv = w * SPEED
+		var sp := w.length() * SPEED
+		_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 2.6 else "Walk", 0.18)
+		_step_d += sp * dt
+		if _step_d >= (2.3 if sp > 5.6 else 1.7 if sp > 2.6 else 1.2):
+			_step_d = 0.0
+			Sfx.step(sp > 5.6)
+	else:
+		if Controls.mouse_mode() and controls_on:
+			facing = lerp_angle(facing, _cam_face(), 1.0 - exp(-dt * 18.0))
+		_play("Sword_Idle", 0.2)
+	_orbs_tick(dt)
+	model.rotation.y = facing + spin
+	# 残影: martial arts and the dodge leave fading copies of the body behind.
+	if not cast.is_empty() or not dashing.is_empty() or roll > 0.0:
+		_ghost_t -= dt
+		if _ghost_t <= 0.0 and Q.level > 0:
+			var fast := not dashing.is_empty() or roll > 0.0
+			_ghost_t = 0.045 if fast else 0.09
+			if _meshes.is_empty():
+				for m in model.find_children("*", "MeshInstance3D", true, false):
+					_meshes.append(m)
+			var gk: String = cast.get("k", "dash")
+			var gc: Color = Game.col(int(SkillFx.LOOK[gk][0])) if SkillFx.LOOK.has(gk) else Color(0.62, 0.9, 1.0)
+			Fx.afterimage(W, _meshes, Color(0.75, 0.9, 1.0) if roll > 0.0 else gc, 0.3 if fast else 0.42, 0.3 if roll > 0.0 else 0.42 if velocity.length() > 1.5 or spin != 0.0 else 0.2)
+	else:
+		_ghost_t = 0.0
+	kvel *= exp(-dt * 8.0)
+	velocity = (mv + kvel) * W.time_scale()
+	velocity.y = 0.0 if is_on_floor() else -9.0
+	move_and_slide()
+	W.keep_inside(self)

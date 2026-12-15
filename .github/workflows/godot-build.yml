@@ -1,0 +1,234 @@
+name: Godot - build game and screenshots
+on:
+  workflow_dispatch:
+  push:
+    branches: [godot, main]
+    paths: ["godot/**", ".github/workflows/godot-build.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: godot-build
+  cancel-in-progress: true
+env:
+  GODOT_VERSION: "4.6.3"
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Software Vulkan (lavapipe) and a virtual screen
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb libgl1 > /dev/null
+          ls /usr/share/vulkan/icd.d/
+          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> $GITHUB_ENV
+          xvfb-run -a vulkaninfo --summary 2>&1 | head -40 || true
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Import
+        run: timeout 1200 godot --headless --path godot --import
+      - name: Render review shots (Forward+, high and phone settings)
+        run: |
+          mkdir -p shots
+          timeout 1500 xvfb-run -a -s "-screen 0 1600x900x24" godot --path godot --resolution 1600x900 -- --shots=$PWD/shots/high --quality=2 2>&1 | grep -vE "ALSA|^\s*$" | tail -40 || true
+          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --path godot --rendering-method mobile --resolution 1280x720 -- --shots=$PWD/shots/phone --quality=1 --phone --views=plaza,hero,gate,ui_hud,ui_fight,ui_menu 2>&1 | grep -vE "ALSA|^\s*$" | tail -20 || true
+          # One view of each place beyond the town.
+          for a in bamboo mountain marsh valley dock temple firefly; do
+            timeout 500 xvfb-run -a -s "-screen 0 1280x720x24" godot --path godot --resolution 1280x720 -- --shots=$PWD/shots/areas/$a --quality=1 --area=$a --views=camp,gate,altar,stele,river,court,pond 2>&1 | grep -E "SHOT|ERROR" | tail -5 || true
+          done
+          ls -R shots
+          # Software rendering on the runner is slow and can time out; that should not block the builds, but say so.
+          for f in high/plaza.png phone/plaza.png; do [ -s "shots/$f" ] || echo "::warning::Review shot $f was not produced"; done
+      - name: Publish shots to the godot-shots branch
+        run: |
+          cd shots
+          git init -q -b godot-shots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "Shots from ${GITHUB_SHA}" > README.md
+          git add -A && git commit -qm "Shots for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:godot-shots
+
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Cache export templates
+        id: tcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-templates-${{ env.GODOT_VERSION }}
+      - name: Get export templates
+        if: steps.tcache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          D=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $D
+          unzip -q -j t.tpz "templates/version.txt" "templates/windows_release_x86_64.exe" "templates/windows_debug_x86_64.exe" \
+            "templates/linux_release.x86_64" "templates/linux_debug.x86_64" "templates/macos.zip" \
+            "templates/android_release.apk" "templates/android_debug.apk" -d $D
+          ls -la $D
+          rm t.tpz
+      # Android only installs an update over an older copy when both are signed with the same key.
+      # With the ANDROID_KEYSTORE_BASE64 secret set, builds are release builds signed with that key.
+      # Without it, one debug key is generated once and kept in the Actions cache so previews keep
+      # the same signature from build to build (a cache unused for 7 days is dropped by GitHub).
+      - name: Restore the preview signing key
+        id: kcache
+        uses: actions/cache@v4
+        with:
+          path: ~/keys/debug.keystore
+          key: godot-preview-debug-keystore-v1
+      - name: Android signing and SDK paths
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p ~/keys ~/.config/godot
+          if [ ! -s ~/keys/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/keys/debug.keystore -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          fi
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > ~/keys/release.keystore
+            echo "ANDROID_MODE=release" >> $GITHUB_ENV
+          else
+            echo "ANDROID_MODE=debug" >> $GITHUB_ENV
+            echo "::notice::No ANDROID_KEYSTORE_BASE64 secret: building a debug APK signed with the cached preview key."
+          fi
+          V=$(echo $GODOT_VERSION | cut -d. -f1,2)
+          cat > ~/.config/godot/editor_settings-$V.tres <<EOS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/keys/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOS
+          sed -i 's/^          //' ~/.config/godot/editor_settings-$V.tres
+      - name: Import
+        run: timeout 1200 godot --headless --path godot --import
+      - name: Leave unused assets out
+        run: python3 godot/tools/set_export_filter.py
+      - name: Export
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/keys/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /home/runner/keys/release.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p build/windows build/macos build/linux build/android
+          fail=0
+          # Godot can print an error and still exit 0, so each build must also leave a real file behind.
+          one() { # name, output file, godot arguments...
+            local name="$1" out="$2"; shift 2
+            if godot --headless --path godot "$@" && [ -s "$out" ] && [ "$(stat -c %s "$out")" -gt 1000000 ]; then
+              echo "$name: ok ($(du -h "$out" | cut -f1))"
+            else
+              echo "::error::$name export failed"; fail=1
+            fi
+          }
+          one Windows build/windows/QingchuanJianying.exe --export-release "Windows" ../build/windows/QingchuanJianying.exe
+          one Linux build/linux/QingchuanJianying.x86_64 --export-release "Linux" ../build/linux/QingchuanJianying.x86_64
+          one macOS build/macos/QingchuanJianying-mac.zip --export-release "macOS" ../build/macos/QingchuanJianying-mac.zip
+          one Android build/android/QingchuanJianying.apk --export-$ANDROID_MODE "Android" ../build/android/QingchuanJianying.apk
+          ls -laR build
+          exit $fail
+      - name: Package
+        run: |
+          cd build
+          (cd windows && zip -q -r ../QingchuanJianying-Windows.zip .)
+          (cd linux && zip -q -r ../QingchuanJianying-Linux.zip .)
+          cp macos/QingchuanJianying-mac.zip QingchuanJianying-Mac.zip
+          cp android/QingchuanJianying.apk QingchuanJianying-Android.apk
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qingchuan-godot-builds
+          if-no-files-found: error
+          path: |
+            build/QingchuanJianying-Windows.zip
+            build/QingchuanJianying-Mac.zip
+            build/QingchuanJianying-Android.apk
+            build/QingchuanJianying-Linux.zip
+      # Only builds of the godot and main branches replace the public preview; manual runs elsewhere stop at the artifact above.
+      - name: Update the "godot-preview" pre-release
+        if: github.ref_name == 'godot' || github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build
+          FILES="QingchuanJianying-Windows.zip QingchuanJianying-Mac.zip QingchuanJianying-Android.apk QingchuanJianying-Linux.zip"
+          NOTES="青川剑影 Godot 版试玩包（自动生成，提交 ${GITHUB_SHA::7}）。
+          Windows：解压后运行 exe。
+          Mac：解压后打开 App；若提示无法验证开发者，到「系统设置 > 隐私与安全性」底部点「仍要打开」。
+          安卓：下载 APK 安装。若提示与已安装的版本签名不一致，先卸载旧版再安装。"
+          if gh release view godot-preview > /dev/null 2>&1; then
+            # Move the tag too, so the release's source download matches the builds.
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/godot-preview" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit godot-preview --notes "$NOTES"
+            gh release upload godot-preview $FILES --clobber
+          else
+            gh release create godot-preview $FILES --prerelease --title "青川剑影 Godot 试玩版" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
+
+  # The browser version. It goes to its own Cloudflare Pages project and to the main site (the classic browser game moved to a preview address, see deploy-pages.yml).
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Cache the web export template
+        id: wcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ env.GODOT_VERSION }}
+      - name: Get the web export template
+        if: steps.wcache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          D=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $D
+          unzip -q -j t.tpz "templates/version.txt" "templates/web_nothreads_release.zip" "templates/web_nothreads_debug.zip" -d $D
+          rm t.tpz
+      - name: Import
+        run: timeout 1200 godot --headless --path godot --import
+      - name: Leave unused assets out
+        run: python3 godot/tools/set_export_filter.py
+      - name: Build the site
+        run: |
+          cd godot && GODOT=godot tools/web_build.sh
+          ls -la ../build/site ../build/site/d
+      - name: Deploy to Cloudflare Pages
+        if: github.ref_name == 'godot' || github.ref_name == 'main'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy build/site --project-name=qingchuan-jianying-3d --branch=main --commit-dirty=true
+      # The main site (qingchuan-jianying.aitomate.it.com) is the older Pages project; its production branch is "production".
+      - name: Deploy to the main site
+        if: github.ref_name == 'godot' || github.ref_name == 'main'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy build/site --project-name=qingchuan-jianying --branch=production --commit-dirty=true

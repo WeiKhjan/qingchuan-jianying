@@ -1,0 +1,52 @@
+			<style>
+#status { background: radial-gradient(ellipse at 50% 35%, #2a1611 0%, #0c0706 75%); }
+#status-splash { display: none !important; }
+#status-progress { position: static; width: min(520px, 78vw); height: 10px; margin: 0; appearance: none; -webkit-appearance: none; border: 1px solid #7a5a2c; border-radius: 6px; background: #1c100c; overflow: hidden; }
+#status-progress::-webkit-progress-bar { background: #1c100c; }
+#status-progress::-webkit-progress-value { background: linear-gradient(90deg, #a8742a, #f0c96a); }
+#status-progress::-moz-progress-bar { background: linear-gradient(90deg, #a8742a, #f0c96a); }
+#qc-load { display: flex; flex-direction: column; align-items: center; gap: 12px; order: -1; margin-bottom: 14px; font-family: 'Noto Serif SC', 'Songti SC', 'PingFang SC', 'Microsoft YaHei', Georgia, serif; color: #e9d9b4; text-align: center; padding: 0 16px; }
+#qc-load img { width: min(560px, 80vw); max-height: 46vh; object-fit: cover; border-radius: 10px; border: 1px solid #7a5a2c; box-shadow: 0 10px 40px #000a; }
+#qc-pct { font-size: 20px; letter-spacing: 1px; color: #f0c96a; }
+#qc-tip { order: 2; margin-top: 14px; min-height: 2.6em; max-width: min(560px, 86vw); font-size: 15px; line-height: 1.4; color: #cdbb93; text-align: center; padding: 0 16px; font-family: 'Noto Serif SC', 'Songti SC', 'PingFang SC', 'Microsoft YaHei', Georgia, serif; transition: opacity .4s; }
+#qc-note { order: 3; margin-top: 6px; font-size: 12px; color: #8d7d5e; font-family: Arial, sans-serif; text-align: center; padding: 0 16px; }
+@media (max-height: 460px) { #qc-load img { max-height: 30vh; width: auto; } #qc-tip { margin-top: 8px; font-size: 13px; } }
+			</style>
+			<div id="qc-load">
+				<img src="og.jpg" alt="青川剑影 · Qingchuan: Shadow of the Sword">
+				<div id="qc-pct">正在载入 · Loading…</div>
+			</div>
+			<div id="qc-tip"></div>
+			<div id="qc-note"></div>
+			<script>
+(function () {
+	var bar = document.getElementById('status-progress');
+	var pct = document.getElementById('qc-pct');
+	var tip = document.getElementById('qc-tip');
+	var note = document.getElementById('qc-note');
+	var mb = 0;
+	var tips = [
+		'敌人脚下亮起红色范围时翻滚躲开 · Roll away when a red zone lights up under an enemy',
+		'贴着敌人出手的一瞬翻滚，会进入慢动作 · Roll just as a blow lands to slow time',
+		'左上角写着眼下要办的事，金色标记指着去路 · Your goal is at the top left; follow the gold marker',
+		'武学越用越熟，层数越高威力越大 · Skills grow stronger the more you use them',
+		'在「志 → 设置」里可切换中文与英文 · Switch between Chinese and English under Menu → Settings',
+		'头目气血过半会发怒，出手更快 · Bosses turn furious at half health and strike faster'
+	];
+	var i = Math.floor(Math.random() * tips.length);
+	function next() { tip.style.opacity = 0; setTimeout(function () { tip.textContent = tips[i++ % tips.length]; tip.style.opacity = 1; }, 400); }
+	next();
+	var tt = setInterval(next, 5000);
+	var t = setInterval(function () {
+		if (!document.body.contains(bar)) { clearInterval(t); clearInterval(tt); return; }
+		if (!mb && window.__QC && window.__QC.bytes) {
+			mb = Math.round(window.__QC.bytes / 1048576);
+			note.textContent = '首次载入约 ' + mb + ' MB，建议使用 Wi-Fi · First load is about ' + mb + ' MB, Wi-Fi recommended';
+		}
+		if (bar.hasAttribute('value') && bar.max > 0) {
+			var p = Math.min(100, Math.floor(bar.value / bar.max * 100));
+			pct.textContent = p >= 100 ? '即将开始 · Starting…' : '正在载入 · Loading ' + p + '%' + (mb > 0 ? '（' + Math.round(mb * p / 100) + ' / ' + mb + ' MB）' : '');
+		}
+	}, 150);
+})();
+			</script>

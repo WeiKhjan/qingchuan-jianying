@@ -1,0 +1,25 @@
+name: Godot - fetch CC0 assets
+on:
+  workflow_dispatch:
+  push:
+    branches: [godot]
+    paths: [godot/tools/polyhaven_manifest.json, godot/tools/fetch_polyhaven.py]
+permissions:
+  contents: write
+concurrency: godot-assets
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Poly Haven assets (CC0)
+        run: python3 godot/tools/fetch_polyhaven.py
+      - name: Commit assets back to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add godot/assets/polyhaven
+          git diff --cached --quiet && exit 0
+          git commit -m "Godot: fetch Poly Haven CC0 assets"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

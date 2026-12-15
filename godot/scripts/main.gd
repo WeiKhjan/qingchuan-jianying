@@ -1,0 +1,514 @@
+extends Node3D
+## 青川剑影 (Godot): loads the area being played, the hero, the camera, the
+## lighting and the HUD, and moves the hero between areas.
+
+## Every place in the game. Add new areas here (and their scenery in wild_area.gd).
+const AREAS := {
+	"town": "res://scripts/town.gd",
+	"bamboo": "res://scripts/wild_area.gd", "mountain": "res://scripts/wild_area.gd",
+	"marsh": "res://scripts/wild_area.gd", "valley": "res://scripts/wild_area.gd",
+	"dock": "res://scripts/wild_area.gd", "temple": "res://scripts/wild_area.gd",
+	"firefly": "res://scripts/wild_area.gd", "cave": "res://scripts/wild_area.gd",
+	"cliff": "res://scripts/wild_area.gd",
+}
+## The look of the sky, sun and haze when an area does not say otherwise.
+const MOOD := {"top": Color(0.26, 0.4, 0.64), "horizon": Color(0.93, 0.74, 0.55), "sun": Color(1.0, 0.8, 0.6), "sun_e": 2.6,
+	"amb": 0.75, "fog": Color(0.74, 0.74, 0.72), "fog_d": 0.0032, "mode": "gong", "root": 293.7, "dark": false, "night": false}
+
+var env: Environment
+var ps: ProceduralSkyMaterial
+var cloud_mat: ShaderMaterial
+var sun: DirectionalLight3D
+var area: GameArea
+var world: World
+var hero: Actor
+var rig: Node3D
+var ui: CanvasLayer
+var shots_dir := ""
+var moving := false
+var had_save := false      # was there a saved game when the app started?
+
+
+func _ready() -> void:
+	# The HUD and menus keep working while the world is paused.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().set_quit_on_go_back(false)
+	var start := ""
+	var skip_title := false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			shots_dir = a.substr(8)
+		elif a.begins_with("--quality="):
+			Q.level = int(a.substr(10))
+			Q.auto_adjust = false
+		elif a == "--phone":
+			# Use the phone presets on a PC, for review shots and testing.
+			Q.is_mobile = true
+		elif a.begins_with("--area="):
+			start = a.substr(7)
+			skip_title = true
+		elif a == "--play":
+			skip_title = true
+		elif a.begins_with("--run="):
+			# Development hook: run a test script inside the game.
+			skip_title = true
+			add_child.call_deferred(load(a.substr(6)).new())
+	had_save = Game.has_save
+	_environment()
+	hero = Actor.new()
+	hero.set_script(load("res://scripts/hero.gd"))
+	hero.name = "Hero"
+	hero.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(hero)
+	rig = Node3D.new()
+	rig.set_script(load("res://scripts/cam_rig.gd"))
+	rig.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(rig)
+	rig.target = hero
+	ui = CanvasLayer.new()
+	ui.set_script(load("res://scripts/ui.gd"))
+	ui.main = self
+	add_child(ui)
+	ui.touch.hero = hero
+	ui.touch.look.connect(func(d): rig.look(d))
+	ui.touch.attack.connect(_attack_or_talk)
+	ui.touch.dodge.connect(func(): hero.press_dodge())
+	ui.touch.skill.connect(func(i): hero.press_skill(i))
+	ui.touch.salve.connect(func(): hero.use_salve())
+	ui.touch.swap.connect(func(): hero.cycle_weapon())
+	Q.changed.connect(_apply_quality)
+	get_viewport().size_changed.connect(_fit_screen)
+	_fit_screen()
+	_enter(start if start != "" else str(Game.state.get("area", "town")), str(Game.state.get("from", "")) if start == "" else "", false)
+	if shots_dir != "":
+		_take_shots()
+	elif skip_title:
+		begin(false)
+	else:
+		ui.show_title()
+
+## Starts play from the title screen: a new story, or the saved one.
+func begin(fresh: bool) -> void:
+	if fresh:
+		new_game()
+	else:
+		if float(Game.state["hp"]) <= 0.0:
+			Game.heal_full()
+		ui.banner(area.display_name, area.subtitle)
+		if not Game.flag("intro"):
+			ui.open_dialogue("intro")
+
+func new_game() -> void:
+	had_save = true
+	# Starting over clears the story, not the player's settings.
+	var keep := {}
+	for k in ["snd", "mus", "vib", "ctl", "diff"]:
+		if Game.state.has(k):
+			keep[k] = Game.state[k]
+	Game.new_game()
+	Game.state.merge(keep, true)
+	hero.revive()
+	hero.cds = {}
+	await go("town", "")
+	ui.open_dialogue("intro")
+
+## Walks the hero to another area (fade out, build, fade in).
+func go(id: String, from: String) -> void:
+	if moving:
+		return
+	moving = true
+	if world:
+		world.transit = true
+	await ui.fade(1.0, 0.35)
+	_enter(id, from, true)
+	await get_tree().process_frame
+	await ui.fade(0.0, 0.45)
+	moving = false
+
+func _enter(id: String, from: String, announce: bool) -> void:
+	if not AREAS.has(id):
+		id = "town"
+	if world:
+		world.queue_free()
+		world = null
+	if area:
+		area.queue_free()
+	area = GameArea.new()
+	area.set_script(load(AREAS[id]))
+	area.name = "Area"
+	area.area_id = id
+	area.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(area)
+	area.build()
+	world = World.new()
+	world.name = "World"
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(world)
+	world.setup(area, hero)
+	Game.world = world
+	world.travel.connect(func(to): go(to, area.area_id))
+	world.dialogue.connect(func(key): ui.open_dialogue(key))
+	world.shook.connect(func(a): rig.shake(a))
+	world.hero_hurt.connect(ui.hurt_flash)
+	world.hero_died.connect(func(): ui.show_dead())
+	Game.state["area"] = id
+	Game.state["from"] = from
+	Game.set_flag("v_" + id, 1)
+	hero.global_position = area.entry_point(from)
+	hero.velocity = Vector3.ZERO
+	hero.facing = area.entry_yaw(from)
+	hero.model.rotation.y = hero.facing
+	rig.yaw = hero.facing + PI
+	rig.global_position = hero.global_position + Vector3(0, 1.45, 0)
+	_apply_mood()
+	_apply_quality(Q.level)
+	Game.save_game()
+	if announce:
+		ui.banner(area.display_name, area.subtitle)
+
+## After a defeat: fight on from where this area was entered, or rest in town.
+func retry(to_town: bool) -> void:
+	var st := Game.state
+	if not to_town:
+		st["silver"] = int(st["silver"]) - int(int(st["silver"]) * 0.1)
+	Game.heal_full()
+	hero.revive()
+	await go("town" if to_town else area.area_id, "" if to_town else str(st.get("from", "")))
+
+func _apply_mood() -> void:
+	var m: Dictionary = MOOD.duplicate()
+	m.merge(area.mood, true)
+	var dark: bool = m["dark"]
+	ps.sky_top_color = m["top"]
+	ps.sky_horizon_color = m["horizon"]
+	ps.ground_horizon_color = (m["horizon"] as Color).darkened(0.25)
+	sun.light_color = m["sun"]
+	sun.light_energy = m["sun_e"]
+	sun.rotation = Vector3(deg_to_rad(-52 if m["night"] else -27), deg_to_rad(-38), 0)
+	env.ambient_light_energy = m["amb"]
+	env.fog_light_color = m["fog"]
+	env.fog_density = m["fog_d"]
+	env.volumetric_fog_albedo = (m["fog"] as Color).lightened(0.2)
+	env.volumetric_fog_density = 0.0065 if not dark else 0.012
+	cloud_mat.set_shader_parameter("lit", (m["horizon"] as Color).lightened(0.25) if not m["night"] else Color(0.2, 0.26, 0.38))
+	cloud_mat.set_shader_parameter("shade", (m["top"] as Color).lerp(m["horizon"], 0.5))
+	Sfx.music(str(m["mode"]), float(m["root"]), str(area.area_id))
+
+## A phone held upright gets larger text and buttons.
+func _fit_screen() -> void:
+	var win := Vector2(DisplayServer.window_get_size())
+	get_window().content_scale_factor = 1.7 if win.y > win.x * 1.15 else 1.0
+
+func _environment() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	ps = ProceduralSkyMaterial.new()
+	# Warm late-afternoon sky: deep blue overhead, golden haze at the horizon.
+	ps.sky_top_color = Color(0.26, 0.4, 0.64)
+	ps.sky_horizon_color = Color(0.93, 0.74, 0.55)
+	ps.sky_curve = 0.12
+	ps.sky_energy_multiplier = 1.0
+	ps.ground_horizon_color = Color(0.72, 0.6, 0.48)
+	ps.ground_bottom_color = Color(0.18, 0.17, 0.15)
+	ps.ground_curve = 0.06
+	ps.sun_angle_max = 18.0
+	ps.sun_curve = 0.06
+	sky.sky_material = ps
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	sky.radiance_size = Sky.RADIANCE_SIZE_128 if Q.is_mobile else Sky.RADIANCE_SIZE_256
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.75
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 6.0
+	env.glow_enabled = true
+	env.glow_intensity = 0.4
+	env.glow_strength = 0.9
+	env.glow_bloom = 0.03
+	env.glow_hdr_threshold = 1.25
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 2.2
+	env.ssao_power = 1.6
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 0.8
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_cascades = 4
+	env.sdfgi_min_cell_size = 0.15
+	env.sdfgi_energy = 1.0
+	env.sdfgi_read_sky_light = true
+	env.fog_light_color = Color(0.74, 0.74, 0.72)
+	env.fog_density = 0.0032
+	env.fog_aerial_perspective = 0.55
+	env.fog_sky_affect = 0.15
+	env.volumetric_fog_density = 0.0065
+	env.volumetric_fog_albedo = Color(1.0, 0.9, 0.8)
+	env.volumetric_fog_anisotropy = 0.62
+	env.volumetric_fog_length = 48.0
+	env.volumetric_fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.07
+	env.adjustment_saturation = 1.06
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.rotation = Vector3(deg_to_rad(-27), deg_to_rad(-38), 0)
+	sun.light_color = Color(1.0, 0.8, 0.6)
+	sun.light_energy = 2.6
+	sun.light_angular_distance = 1.2
+	sun.light_volumetric_fog_energy = 1.6
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 1.2
+	add_child(sun)
+	_clouds()
+
+## A dome of soft drifting cloud above the town, so the sky is not a bare gradient.
+func _clouds() -> void:
+	var n := FastNoiseLite.new()
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.006
+	n.fractal_octaves = 5
+	n.fractal_gain = 0.55
+	n.seed = 7
+	var tex := NoiseTexture2D.new()
+	tex.width = 512
+	tex.height = 512
+	tex.seamless = true
+	tex.noise = n
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, blend_mix;
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform vec3 lit : source_color = vec3(1.0, 0.86, 0.72);
+uniform vec3 shade : source_color = vec3(0.62, 0.56, 0.66);
+void fragment() {
+	vec2 uv = UV * 2.4 + vec2(TIME * 0.0022, TIME * 0.0009);
+	float a = texture(noise_tex, uv).r;
+	float b = texture(noise_tex, uv * 2.7 + vec2(0.37, 0.11) - vec2(TIME * 0.003, 0.0)).r;
+	float d = smoothstep(0.5, 0.78, a * 0.72 + b * 0.38);
+	// Fade toward the rim of the dome so the clouds melt into the horizon haze.
+	float rim = 1.0 - smoothstep(0.2, 0.5, length(UV - vec2(0.5)));
+	ALBEDO = mix(shade, lit, smoothstep(0.35, 0.9, b));
+	ALPHA = d * rim * 0.85;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("noise_tex", tex)
+	cloud_mat = m
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1400, 1400)
+	var mi := MeshInstance3D.new()
+	mi.name = "Clouds"
+	mi.mesh = pm
+	mi.material_override = m
+	mi.position = Vector3(0, 130, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 2000.0
+	add_child(mi)
+
+func _apply_quality(_l: int) -> void:
+	Q.apply_viewport(get_viewport())
+	Q.apply_env(env)
+	Q.apply_sun(sun)
+	var shadows := Q.lamp_shadows()
+	var lit := Q.lamp_lights()
+	for i in area.lamp_lights.size():
+		area.lamp_lights[i].visible = i < lit
+		area.lamp_lights[i].shadow_enabled = i < shadows
+
+func toggle_full() -> void:
+	var m := DisplayServer.window_get_mode()
+	if m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+func _talk() -> bool:
+	var n: Npc = world.talk_target if world else null
+	if n == null or not is_instance_valid(n) or not world.fight.is_empty() or ui.blocking() or hero.dead or hero.busy():
+		return false
+	n.face_to(hero)
+	var d := n.global_position - hero.global_position
+	hero.facing = atan2(d.x, d.z)
+	ui.open_dialogue(n.dlg)
+	return true
+
+func _attack_or_talk() -> void:
+	if not _talk():
+		hero.press_attack()
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_action_pressed("quality"):
+		Q.cycle()
+	elif e.is_action_pressed("fullscreen"):
+		toggle_full()
+	elif e.is_action_pressed("interact"):
+		_talk()
+
+func _notification(what: int) -> void:
+	# Android back button: close what is open, or open the menu.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and ui:
+		ui.back()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and Q.is_mobile and ui and not ui.blocking():
+		ui.open_menu("q")
+
+func _process(_dt: float) -> void:
+	if hero == null or rig == null or ui == null or world == null:
+		return
+	var block: bool = ui.blocking()
+	world.busy = block
+	hero.controls_on = not block and not moving
+	hero.cam_yaw = rig.yaw
+	# Keyboard-and-mouse play hides the pointer while fighting and frees it for menus and talk.
+	if shots_dir == "":
+		var cap: bool = Controls.mouse_mode() and not block and not ui.touch.visible and not moving
+		var want := Input.MOUSE_MODE_CAPTURED if cap else Input.MOUSE_MODE_VISIBLE
+		if Input.mouse_mode != want:
+			Input.mouse_mode = want
+	hero.touch_move = ui.touch.move if ui.touch.visible and not block else Vector2.ZERO
+
+# ---------------------------------------------------------------- screenshots for review
+func _take_shots() -> void:
+	get_tree().create_timer(1400.0).timeout.connect(func(): get_tree().quit(1))
+	set_process(false)
+	ui.visible = false
+	DirAccess.make_dir_recursive_absolute(shots_dir)
+	var views := [
+		["plaza", Vector3(-1.5, 0.0, 4.0), PI * 0.85, Vector3(-3.5, 2.0, 9.5), Vector3(3, 2.6, -12)],
+		["houses", Vector3(2.0, 0.0, -4.5), PI * 0.8, Vector3(7, 2.0, 0.5), Vector3(-3, 3.2, -12)],
+		["hero", Vector3(1.0, 0.0, 5.0), 0.3, Vector3(2.0, 1.55, 7.6), Vector3(0.9, 1.1, 5.0)],
+		["street", Vector3(-6.0, 0.0, 0.0), 2.4, Vector3(-3.0, 1.7, 10.0), Vector3(-12, 2.5, -6)],
+		["gate", Vector3(0.0, 0.0, 12.0), 0.0, Vector3(0.0, 4.0, -6.0), Vector3(0, 2.6, 19)],
+		["portrait", Vector3(1.0, 0.0, 5.0), 0.25, Vector3(1.5, 1.55, 7.1), Vector3(1.0, 1.15, 5.0)],
+		["face", Vector3(1.0, 0.0, 5.0), 0.0, Vector3(1.0, 1.66, 5.75), Vector3(1.0, 1.62, 5.0)],
+	]
+	var wild := {
+		"bamboo": [["camp", Vector3(10, 0, -6), 2.2, Vector3(4, 3, -1), Vector3(18, 1.5, -10)], ["road", Vector3(-20, 0, 1), 1.6, Vector3(-25, 2.2, 3), Vector3(-8, 2.5, 0)]],
+		"mountain": [["gate", Vector3(0, 0, 2), PI, Vector3(2, 2.4, 8), Vector3(0, 2.5, -12)]],
+		"marsh": [["altar", Vector3(-12, 0, -4), -2.6, Vector3(-8, 2.5, 2), Vector3(-16, 1.5, -14)]],
+		"valley": [["stele", Vector3(0, 0, 2), 0.0, Vector3(2, 2, -4), Vector3(0, 4, 15)]],
+		"dock": [["river", Vector3(0, 0, 0), PI, Vector3(5, 3.5, 10), Vector3(-4, 1, -16)]],
+		"temple": [["court", Vector3(-6, 0, 0), 2.0, Vector3(-10, 2.6, 6), Vector3(4, 2.5, -12)]],
+		"firefly": [["pond", Vector3(2, 0, 0), -2.0, Vector3(8, 2.4, 4), Vector3(-8, 1.5, -9)]],
+	}
+	if wild.has(area.area_id):
+		views = wild[area.area_id]
+	# Views of the screen as the player sees it (HUD, a conversation, the menu).
+	views.append(["ui_hud", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	views.append(["ui_title", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	views.append(["ui_fight", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	views.append(["ui_dlg", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	views.append(["ui_menu", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	for extra in ["ui_gear", "ui_char", "ui_quest", "ui_fx", "ui_sk"]:
+		views.append([extra, hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	views.append(["ui_map", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	var only := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--views="):
+			only = a.get_slice("=", 1)
+	if only != "":
+		views = views.filter(func(v): return v[0] in only.split(","))
+	await get_tree().process_frame
+	var cam := Camera3D.new()
+	cam.fov = 58.0
+	cam.near = 0.08
+	cam.far = 400.0
+	add_child(cam)
+	cam.make_current()
+	rig.set_process(false)
+	rig.set_physics_process(false)
+	for v in views:
+		if String(v[0]).begins_with("ui_"):
+			ui.visible = true
+			ui.touch.visible = Q.is_mobile
+			ui.layout()
+			rig.cam.make_current()
+			rig.set_process(true)
+			Game.state["sk"] = ["dash", "arc", "palm", "bell"]
+			Game.state["known"] = Game.state["sk"].duplicate()
+			ui.title_ov.visible = false
+			match v[0]:
+				"ui_title": ui.show_title()
+				"ui_fight":
+					world.start_fight({"ks": ["zhao", "bandit"], "at": 1})
+					world.spawn_enemy("brute", hero.global_position + hero.fwd() * 3.0 + Vector3(1.5, 0, 0), {"elite": true})
+					for e in world.enemies:
+						e.cd = 0.0
+				"ui_dlg":
+					world.kill_quiet("!none")
+					ui.open_dialogue("lei")
+				"ui_menu":
+					ui.close_dialogue()
+					ui.open_menu("s")
+				"ui_gear":
+					for id in ["w1", "w6", "h2", "b1", "a2"]:
+						if not (id in Game.state["inv"]):
+							Game.state["inv"].append(id)
+					ui.open_menu("e")
+				"ui_char":
+					ui.open_menu("c")
+				"ui_quest":
+					ui.open_menu("q")
+				"ui_map":
+					ui.close_menu()
+					ui.open_map()
+			var settle := 45 if v[0] == "ui_fight" else 20
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--frames="):
+					settle = int(a.substr(9))   # let lighting that builds up over time settle
+			for i in settle:
+				ui.dlg_t = 1e6
+				Game.state["hp"] = Game.state["mhp"]
+				await get_tree().process_frame
+			if String(v[0]).begins_with("ui_sk"):
+				# One art's signature effect, part-way through. --art=ID --lv=N choose which.
+				world.kill_quiet("!none")
+				var art := "palm"
+				var lv := 10
+				for a in OS.get_cmdline_user_args():
+					if a.begins_with("--art="):
+						art = a.substr(6)
+					if a.begins_with("--lv="):
+						lv = int(a.substr(5))
+				for i in 4:
+					await get_tree().process_frame
+				Engine.time_scale = 0.05
+				SkillFx.cast(world, hero, art, lv, hero.facing, 0.8)
+				var el2 := 0.0
+				while el2 < 0.45:
+					await get_tree().process_frame
+					el2 += get_process_delta_time()
+			if v[0] == "ui_fx":
+				# A blow landing on one enemy straight ahead, caught part-way through
+				# (slowed right down, because the test renderer is far below real time).
+				world.kill_quiet("!none")
+				var e: Enemy = world.spawn_enemy("bandit", hero.global_position + hero.fwd() * 2.0, {})
+				for i in 6:
+					await get_tree().process_frame
+				Engine.time_scale = 0.05
+				hero._strike_fx({"fx": "slash", "r": 2.6, "ang": 130, "hv": true})
+				world.hit(e, 30.0, 4.0, hero.fwd(), true, {"sk": "sword"})
+				var el := 0.0
+				while el < 0.07:
+					await get_tree().process_frame
+					el += get_process_delta_time()
+			get_viewport().get_texture().get_image().save_png(shots_dir.path_join(v[0] + ".png"))
+			Engine.time_scale = 1.0
+			print("SHOT ", v[0])
+			continue
+		hero.global_position = v[1]
+		hero.velocity = Vector3.ZERO
+		hero.model.rotation.y = v[2]
+		cam.global_position = v[3]
+		cam.look_at(v[4])
+		for i in (12 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 60):
+			hero.global_position = v[1]
+			await get_tree().process_frame
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(shots_dir.path_join(v[0] + ".png"))
+		print("SHOT ", v[0])
+	get_tree().quit()
