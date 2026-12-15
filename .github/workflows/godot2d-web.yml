@@ -136,10 +136,15 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/keys/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
-          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /home/runner/keys/release.keystore
-          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          # release signing settings only when there is a release key, or Godot refuses half of them
+          if [ "$ANDROID_MODE" = "release" ]; then
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/home/runner/keys/release.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$KS_USER"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KS_PASS"
+          fi
           mkdir -p build2d/windows build2d/macos build2d/linux build2d/android
           fail=0
           # Godot can print an error and still exit 0, so each build must also leave a real file.
