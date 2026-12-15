@@ -107,6 +107,10 @@ var _area := ""          # where the hero is, for the sound of the ground
 var _step_i := 0
 var _last_v := {}
 var _maker: Thread
+# In the browser there are no Fx and Music channels (see _bus); their loudness is added per sound.
+var _web := OS.has_feature("web")
+var _fx_db := 0.0
+var _mus_db := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -132,6 +136,11 @@ func _exit_tree() -> void:
 ## Sound effects get their own channel with a touch of room echo, and the
 ## master channel a limiter so a busy fight never crackles.
 func _bus() -> void:
+	if _web:
+		# Godot's browser audio has no effects, and adding channels while running wires
+		# them into a loop with Master, so nothing reaches the speakers (no sound at all).
+		_fx_db = -8.5
+		return
 	if AudioServer.get_bus_index("Fx") >= 0:
 		return
 	AudioServer.add_bus()
@@ -323,7 +332,7 @@ func play(nm: String) -> void:
 	_last_v[nm] = v
 	p.stream = list[v]
 	p.pitch_scale = randf_range(0.95, 1.05)
-	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0)
+	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0) + _fx_db
 	p.play()
 
 ## Starts the music for an area. With recorded music the town, the open
@@ -340,7 +349,7 @@ func step(run: bool) -> void:
 	_step_i = (_step_i + 1) % list.size()   # left, right, left: the files alternate feet
 	p.stream = list[_step_i]
 	p.pitch_scale = randf_range(0.93, 1.07)
-	p.volume_db = float(SAMPLES[nm]) + (2.0 if run else 0.0) + randf_range(-1.5, 0.0)
+	p.volume_db = float(SAMPLES[nm]) + (2.0 if run else 0.0) + randf_range(-1.5, 0.0) + _fx_db
 	p.play()
 
 func music(mode: String, root: float, area := "") -> void:
@@ -403,7 +412,7 @@ func _switch(want: String) -> void:
 	p.volume_db = -40.0
 	var fight := want == "battle" or want == "boss"
 	p.play(0.0 if fight else float(_pos.get(want, 0.0)))
-	_fade(_on, float(TRACKS[want]), 0.35 if fight else 1.2, false)
+	_fade(_on, float(TRACKS[want]) + _mus_db, 0.35 if fight else 1.2, false)
 
 func _fade(i: int, to_db: float, secs: float, then_stop: bool) -> void:
 	if _fades[i] != null and _fades[i].is_valid():
@@ -417,6 +426,15 @@ func _fade(i: int, to_db: float, secs: float, then_stop: bool) -> void:
 
 ## Sets the two loudness steps from the settings.
 func volumes() -> void:
+	if _web:
+		if Game.state.is_empty():
+			return
+		_fx_db = -8.5 + float(Game.VOL_DB[Game.vol("snd")])
+		_mus_db = float(Game.VOL_DB[Game.vol("mus")])
+		_music.volume_db = -15.0 + _mus_db
+		if _on >= 0 and _tracks.has(_playing):
+			_fade(_on, float(TRACKS[_playing]) + _mus_db, 0.2, false)
+		return
 	var fi := AudioServer.get_bus_index("Fx")
 	var mi := AudioServer.get_bus_index("Music")
 	if fi < 0 or mi < 0 or Game.state.is_empty():

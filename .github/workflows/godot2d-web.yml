@@ -168,6 +168,12 @@ jobs:
           one Android build2d/android/QingchuanJianying2D.apk --export-release "Android" ../build2d/android/QingchuanJianying2D.apk
           ls -laR build2d
           exit $fail
+      # The game vibrates the phone on heavy hits; without this permission Android closes the app.
+      - name: Check the APK can vibrate
+        run: |
+          AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | sort -V | tail -1)
+          $AAPT dump permissions build2d/android/QingchuanJianying2D.apk | tee /tmp/perms.txt
+          grep -q "android.permission.VIBRATE" /tmp/perms.txt || { echo "::error::APK lacks the VIBRATE permission"; exit 1; }
       - name: Package
         run: |
           cd build2d
