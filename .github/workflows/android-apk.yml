@@ -3,7 +3,7 @@ name: Build Android APK
 on:
   push:
     branches: [main]
-    paths-ignore: ["godot/**", ".github/workflows/godot-*.yml"]
+    paths-ignore: ["godot/**", ".github/workflows/godot-*.yml", "godot2d/**", ".github/workflows/godot2d-*.yml"]
   workflow_dispatch:
 jobs:
   build:

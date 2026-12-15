@@ -1,4 +1,18 @@
-# 青川剑影 · 手机 App 项目
+# 青川剑影 · Qingchuan: Shadow of the Sword
+
+这个仓库里有三个版本 · Three versions live in this repository:
+
+| 版本 Version | 文件夹 Folder | 在线试玩 Play in the browser | 下载 Downloads |
+|---|---|---|---|
+| 3D 版（Godot 4，主版本 · the main one） | [`godot/`](godot/) | https://qingchuan-jianying.aitomate.it.com | [Releases → godot-preview](../../releases/tag/godot-preview)（Windows / Mac / Linux / Android） |
+| 2D 版（Godot 4） | [`godot2d/`](godot2d/) | https://qingchuan-jianying-2d.pages.dev | [Releases → godot2d-preview](../../releases/tag/godot2d-preview) |
+| 经典网页版 · Classic (three.js) | `www/` | https://classic.qingchuan-jianying.pages.dev | 见下文 · see below |
+
+3D 版的说明在 [`godot/README.md`](godot/README.md)，素材与音乐的出处在 [`godot/CREDITS.md`](godot/CREDITS.md)。
+
+---
+
+## 经典版 · 手机 App 项目
 
 这是游戏《青川剑影》的手机 App 版本（Capacitor 9）。游戏完全离线运行：three.js 和马善政书法字体都已打包在 `www/` 里。
 

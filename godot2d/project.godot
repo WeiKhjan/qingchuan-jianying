@@ -1,0 +1,48 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="青川剑影 2D"
+config/description="原创武侠动作角色扮演游戏 · 2D 版"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://icon.png"
+boot_splash/bg_color=Color(0.0823, 0.0705, 0.1098, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+D="*res://scripts/data.gd"
+G="*res://scripts/game.gd"
+Dlg="*res://scripts/dlg.gd"
+A="*res://scripts/audio.gd"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=6
+window/vsync/vsync_mode=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[gui]
+
+common/drop_mouse_on_gui_input_disabled=true
+theme/custom_font="res://fonts/NotoSansSC.ttf"
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.0823, 0.0705, 0.1098, 1)
+2d/snap/snap_2d_transforms_to_pixel=false

@@ -1,0 +1,1837 @@
+extends Control
+## The interface, ported from the web version's DOM: the HUD (bars, goal,
+## alignment, minimap, boss bar, banner, combo, toast, damage numbers, arrows),
+## the touch controls, the dialogue box, the menu, the world map and the
+## title / defeat / ending overlays. The HUD and the touch controls are drawn
+## here; the dialogue box and the overlays are ordinary Godot controls.
+
+const GOLD := Color("#e6c07a")
+const GOLD2 := Color("#a87a34")
+const CREAM := Color("#f6efe2")
+const PALE := Color("#ecd9b0")
+const INK := Color(0.047, 0.035, 0.059)
+const BLACK := Color(0, 0, 0)
+
+var FR: Font = preload("res://fonts/NotoSansSC.ttf")
+var FB: Font = preload("res://fonts/NotoSansSC-Bold.ttf")
+var FC: Font = preload("res://fonts/MaShanZheng.ttf")
+
+var W: Node = null
+
+# ---- state read by the rest of the game ----------------------------------------------
+var state := "title"
+var dl = null
+var vig := 0.0
+
+# ---- HUD state ------------------------------------------------------------------------
+var flash_v := 0.0
+var fade_a := 0.0
+var fade_to := 0.0
+var toast_t := 0.0
+var toast_a := 0.0
+var toast_txt := ""
+var banner_t := 0.0
+var banner_a := 0.0
+var banner_txt := ""
+var banner_sub := ""
+var boss_e = null
+var boss_lag := 1.0
+var boss_hold := 0.0
+var hp_lag := 1.0
+var hp_hold := 0.0
+var card_on := false
+var card_t := 0.0
+var card_a := 0.0
+var card_small := ""
+var card_big := ""
+var lb := 0.0
+var cine_a := 1.0
+var goal_txt := ""
+var goal_dim := 8.0
+var combo_a := 0.0
+var combo_n := 0
+var hud_t := 0.0
+var tip_on := false
+var tip_pf := 0.0
+var NUMS: Array = []
+var num_i := 0
+var t_now := 0.0
+var coarse := false
+var fs_ok := true
+
+# ---- controls -------------------------------------------------------------------------
+var BTN := {}            # name -> {c: Vector2, r: float}
+var SKB: Array = []      # {k, c, r, cd, rdy}
+var touch_of := {}       # touch index -> button name
+var pressed := {}        # button name -> true while held
+var joy := {"id": -1, "o": Vector2.ZERO, "k": Vector2.ZERO, "home": Vector2.ZERO, "on": false}
+var topr := {}           # name -> Rect2
+var mini_c := Vector2.ZERO
+var mini_r := 43.0
+var sm := 1.0
+var safe := {"l": 0.0, "t": 0.0, "r": 0.0, "b": 0.0}
+
+# ---- controls built from nodes ------------------------------------------------------------
+var dlg_box: PanelContainer
+var dlg_name: Label
+var dlg_text: Label
+var dlg_opts: VBoxContainer
+var OV := {}             # id -> {root, box}
+var menu_tab := "q"
+var reset_arm := false
+var menu_body: VBoxContainer
+var menu_tabs := {}
+var map_c: Control
+var map_cells: Array = []
+var bCont: Button
+var endT: Label
+var endX: Label
+var topfx: Control
+var VIG_T: GradientTexture2D
+var OV_T: GradientTexture2D
+
+func _ready() -> void:
+	W = G.W
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coarse = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
+	# In a browser, ask it whether a page may go full screen (Android Chrome and
+	# desktops can; iPhone Safari cannot, there the home-screen app is the way).
+	# Installed phone apps are full screen already.
+	if OS.has_feature("web"):
+		fs_ok = bool(JavaScriptBridge.eval("!!(document.fullscreenEnabled || document.webkitFullscreenEnabled)", true))
+	else:
+		fs_ok = not OS.has_feature("mobile")
+	for i in 28:
+		NUMS.append({"l": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "vx": 0.0, "t": "", "c": ""})
+	theme = _make_theme()
+	_build_dlg()
+	_build_overlays()
+	topfx = Control.new()
+	topfx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	topfx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(topfx)
+	topfx.draw.connect(_draw_top)
+	resized.connect(layout)
+	layout()
+
+## a soft frame: colour "out" at the screen edge fading to "inn" a distance d inside;
+## "mid" fills the centre
+static func _edge_frame(c: CanvasItem, sz: Vector2, d: float, out: Color, inn: Color, mid: Color) -> void:
+	var o := [Vector2.ZERO, Vector2(sz.x, 0), sz, Vector2(0, sz.y)]
+	var i := [Vector2(d, d), Vector2(sz.x - d, d), sz - Vector2(d, d), Vector2(d, sz.y - d)]
+	for k in 4:
+		var k2 := (k + 1) % 4
+		c.draw_polygon(PackedVector2Array([o[k], o[k2], i[k2], i[k]]), PackedColorArray([out, out, inn, inn]))
+	if mid.a > 0:
+		c.draw_rect(Rect2(i[0], i[2] - i[0]), mid)
+
+static func _radial(cin: Color, cout: Color, start: float) -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, cin)
+	g.set_color(1, cout)
+	g.set_offset(0, start)
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 128
+	t.height = 128
+	return t
+
+# ---- theme and small node helpers ------------------------------------------------------------
+static func _sb(bg: Color, border := Color(0, 0, 0, 0), bw := 0, rad := 2, pad := Vector4(10, 6, 10, 6)) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(bw)
+	s.set_corner_radius_all(rad)
+	s.content_margin_left = pad.x
+	s.content_margin_top = pad.y
+	s.content_margin_right = pad.z
+	s.content_margin_bottom = pad.w
+	s.anti_aliasing = true
+	return s
+
+func _make_theme() -> Theme:
+	var th := Theme.new()
+	th.default_font = FR
+	th.default_font_size = 16
+	th.set_color("font_color", "Label", CREAM)
+	th.set_color("font_color", "Button", CREAM)
+	th.set_color("font_hover_color", "Button", Color.WHITE)
+	th.set_color("font_pressed_color", "Button", Color.WHITE)
+	th.set_color("font_focus_color", "Button", CREAM)
+	th.set_color("font_disabled_color", "Button", Color(1, 1, 1, 0.35))
+	th.set_stylebox("normal", "Button", _sb(Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.2), 1, 2))
+	th.set_stylebox("hover", "Button", _sb(Color(0.9, 0.75, 0.48, 0.19), GOLD, 1, 2))
+	th.set_stylebox("pressed", "Button", _sb(Color(0.9, 0.75, 0.48, 0.3), GOLD, 1, 2))
+	th.set_stylebox("disabled", "Button", _sb(Color(1, 1, 1, 0.03), Color(1, 1, 1, 0.1), 1, 2))
+	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	th.set_color("default_color", "RichTextLabel", CREAM)
+	th.set_font("normal_font", "RichTextLabel", FR)
+	th.set_font("bold_font", "RichTextLabel", FB)
+	th.set_font_size("normal_font_size", "RichTextLabel", 15)
+	th.set_font_size("bold_font_size", "RichTextLabel", 15)
+	th.set_stylebox("panel", "PanelContainer", _sb(Color(0.114, 0.082, 0.098, 0.97), Color(0.9, 0.75, 0.48, 0.67), 1, 3, Vector4(14, 12, 14, 12)))
+	var sbg := StyleBoxFlat.new()
+	sbg.bg_color = Color(1, 1, 1, 0.04)
+	th.set_stylebox("scroll", "VScrollBar", sbg)
+	var gr := StyleBoxFlat.new()
+	gr.bg_color = Color(0.9, 0.75, 0.48, 0.45)
+	gr.set_corner_radius_all(3)
+	gr.content_margin_left = 3
+	gr.content_margin_right = 3
+	th.set_stylebox("grabber", "VScrollBar", gr)
+	th.set_stylebox("grabber_highlight", "VScrollBar", gr)
+	th.set_stylebox("grabber_pressed", "VScrollBar", gr)
+	return th
+
+func _lbl(t: String, sz := 16, col := CREAM, f: Font = null, align := HORIZONTAL_ALIGNMENT_CENTER) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.horizontal_alignment = align
+	l.add_theme_font_size_override("font_size", sz)
+	l.add_theme_color_override("font_color", col)
+	if f:
+		l.add_theme_font_override("font", f)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override("shadow_offset_x", 0)
+	l.add_theme_constant_override("shadow_offset_y", 1)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func _btn(t: String, cb: Callable, kind := "") -> Button:
+	var b := Button.new()
+	b.text = t
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(cb)
+	match kind:
+		"big":
+			b.custom_minimum_size = Vector2(220, 50)
+			b.add_theme_font_size_override("font_size", 19)
+			b.add_theme_stylebox_override("normal", _sb(Color("#a8301f"), GOLD, 2, 26, Vector4(22, 6, 22, 6)))
+			b.add_theme_stylebox_override("hover", _sb(Color("#c5402e"), Color("#ffd890"), 2, 26, Vector4(22, 6, 22, 6)))
+			b.add_theme_stylebox_override("pressed", _sb(Color("#8a2418"), GOLD, 2, 26, Vector4(22, 6, 22, 6)))
+		"alt":
+			b.custom_minimum_size = Vector2(220, 50)
+			b.add_theme_font_size_override("font_size", 19)
+			b.add_theme_stylebox_override("normal", _sb(Color(0, 0, 0, 0.53), Color(1, 1, 1, 0.4), 2, 26, Vector4(22, 6, 22, 6)))
+			b.add_theme_stylebox_override("hover", _sb(Color(0, 0, 0, 0.6), GOLD, 2, 26, Vector4(22, 6, 22, 6)))
+			b.add_theme_stylebox_override("pressed", _sb(Color(0, 0, 0, 0.7), GOLD, 2, 26, Vector4(22, 6, 22, 6)))
+		"gold":
+			b.custom_minimum_size = Vector2(0, 40)
+			b.add_theme_stylebox_override("normal", _sb(Color(0, 0, 0, 0.4), GOLD, 1, 2, Vector4(14, 4, 14, 4)))
+		"danger":
+			b.custom_minimum_size = Vector2(0, 44)
+			b.add_theme_color_override("font_color", Color("#ffb0a0"))
+			b.add_theme_stylebox_override("normal", _sb(Color(0, 0, 0, 0.4), Color("#e0483c"), 1, 2, Vector4(14, 4, 14, 4)))
+		"skb":
+			b.custom_minimum_size = Vector2(64, 34)
+			b.add_theme_font_size_override("font_size", 13)
+			b.add_theme_stylebox_override("normal", _sb(Color(0.9, 0.75, 0.48, 0.14), GOLD, 1, 2, Vector4(8, 2, 8, 2)))
+	return b
+
+func _rt(bb: String, sz := 15) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.add_theme_font_size_override("normal_font_size", sz)
+	r.add_theme_font_size_override("bold_font_size", sz)
+	r.text = bb
+	return r
+
+static func esc(s) -> String:
+	return str(s).replace("[", "[lb]")
+
+static func hint(s: String) -> String:
+	return "[font_size=13][color=#f6efe2c0]" + s + "[/color][/font_size]"
+
+static func gold(s: String) -> String:
+	return "[color=#e6c07a][b]" + s + "[/b][/color]"
+
+# ---- the dialogue box ---------------------------------------------------------------------------
+func _build_dlg() -> void:
+	dlg_box = PanelContainer.new()
+	dlg_box.add_theme_stylebox_override("panel", _sb(Color(0.086, 0.063, 0.075, 0.97), Color(0.9, 0.75, 0.48, 0.67), 1, 3, Vector4(20, 24, 20, 14)))
+	dlg_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	dlg_box.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and dl != null and dl.i < dl.nd.t.length():
+			finish_type())
+	add_child(dlg_box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	dlg_box.add_child(v)
+	dlg_text = _lbl("", 17, Color("#f4e8d0"), FR, HORIZONTAL_ALIGNMENT_LEFT)
+	dlg_text.custom_minimum_size = Vector2(0, 52)
+	dlg_text.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
+	v.add_child(dlg_text)
+	dlg_opts = VBoxContainer.new()
+	dlg_opts.add_theme_constant_override("separation", 8)
+	v.add_child(dlg_opts)
+	dlg_name = _lbl("", 24, Color("#2a1608"), FC, HORIZONTAL_ALIGNMENT_LEFT)
+	dlg_name.autowrap_mode = TextServer.AUTOWRAP_OFF
+	dlg_name.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	var ns := _sb(Color("#dbb466"), Color(0, 0, 0, 0), 0, 2, Vector4(16, 0, 16, 0))
+	ns.shadow_color = Color(0, 0, 0, 0.6)
+	ns.shadow_size = 6
+	dlg_name.add_theme_stylebox_override("normal", ns)
+	add_child(dlg_name)
+	dlg_name.hide()
+	dlg_box.visibility_changed.connect(func(): dlg_name.visible = dlg_box.visible)
+	dlg_box.hide()
+
+func open_dlg(k: String) -> void:
+	var nd = Dlg.node(k)
+	if nd == null:
+		close_dlg()
+		return
+	if not W.CAMF.on:
+		W.CAMF.on = 1
+		W.CAMF.x = W.P.x
+		W.CAMF.z = W.P.z
+	dl = {"nd": nd, "i": 0.0, "shown": false, "os": []}
+	dlg_name.text = str(nd.get("n", ""))
+	dlg_text.text = str(nd.get("t", ""))
+	dlg_text.visible_characters = 0
+	for c in dlg_opts.get_children():
+		c.queue_free()
+	dlg_box.show()
+	W.IN.atkHeld = false
+	W.IN.jx = 0.0
+	W.IN.jy = 0.0
+	_end_touches()
+	_layout_dlg()
+
+func finish_type() -> void:
+	if dl == null:
+		return
+	dl.i = float(dl.nd.t.length())
+	dlg_text.visible_characters = -1
+	_show_opts()
+
+func _show_opts() -> void:
+	if dl == null or dl.shown:
+		return
+	dl.shown = true
+	var all: Array = dl.nd.get("o", [{"t": "……"}])
+	var os := []
+	for o in all:
+		if not o.has("c") or o.c.call():
+			os.append(o)
+	dl.os = os
+	for i in os.size():
+		var o: Dictionary = os[i]
+		var b := _btn(((str(i + 1) + ". ") if os.size() > 1 else "") + str(o.t), func(): pick(o))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 44)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_theme_stylebox_override("normal", _sb(Color(0.9, 0.75, 0.48, 0.07), Color(0.9, 0.75, 0.48, 0.27), 1, 2, Vector4(16, 6, 14, 6)))
+		b.add_theme_stylebox_override("hover", _sb(Color(0.9, 0.75, 0.48, 0.19), GOLD, 1, 2, Vector4(16, 6, 14, 6)))
+		b.add_theme_stylebox_override("pressed", _sb(Color(0.9, 0.75, 0.48, 0.3), GOLD, 1, 2, Vector4(16, 6, 14, 6)))
+		dlg_opts.add_child(b)
+	_layout_dlg()
+
+func pick(o: Dictionary) -> void:
+	if dl == null:
+		return
+	A.sfx("ui")
+	var go := str(o.get("go", ""))
+	if go != "" and o.get("go") != null:
+		if o.has("f"):
+			o.f.call()
+		open_dlg(go)
+	else:
+		close_dlg()
+		if o.has("f"):
+			o.f.call()
+
+func close_dlg() -> void:
+	dl = null
+	W.CAMF.on = 0
+	dlg_box.hide()
+	G.save()
+
+func _layout_dlg() -> void:
+	var w := minf(size.x * 0.94, 720.0)
+	dlg_box.custom_minimum_size = Vector2(w, 0)
+	dlg_box.size = Vector2(w, 0)
+	dlg_box.reset_size()
+	await get_tree().process_frame
+	if not is_instance_valid(dlg_box):
+		return
+	dlg_box.size = Vector2(w, 0)
+	var h := dlg_box.get_combined_minimum_size().y
+	dlg_box.position = Vector2((size.x - w) / 2, size.y - 14 - safe.b - h)
+	dlg_name.size = dlg_name.get_combined_minimum_size()
+	dlg_name.position = dlg_box.position + Vector2(14, -dlg_name.size.y * 0.6)
+
+# ---- overlays -------------------------------------------------------------------------------------
+func _ov(id: String, bw: float, panel := false) -> VBoxContainer:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.draw.connect(func(): _edge_frame(root, root.size, minf(root.size.x, root.size.y) * 0.42, Color(0.043, 0.031, 0.07, 0.8), Color(0.043, 0.031, 0.07, 0.15), Color(0.043, 0.031, 0.07, 0.15)))
+	add_child(root)
+	var mc := MarginContainer.new()
+	mc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for s in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + s, 16)
+	root.add_child(mc)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	mc.add_child(sc)
+	var cc := CenterContainer.new()
+	cc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.add_child(cc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	var holder: Control = v
+	if panel:
+		var p := PanelContainer.new()
+		cc.add_child(p)
+		p.add_child(v)
+		holder = p
+	else:
+		cc.add_child(v)
+	OV[id] = {"root": root, "box": holder, "v": v, "w": bw, "cc": cc, "sc": sc}
+	root.hide()
+	return v
+
+func _btns(v: VBoxContainer, list: Array) -> void:
+	var bx := VBoxContainer.new()
+	bx.alignment = BoxContainer.ALIGNMENT_CENTER
+	bx.add_theme_constant_override("separation", 10)
+	for b in list:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		bx.add_child(b)
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 12)
+	v.add_child(sp)
+	v.add_child(bx)
+	var sp2 := Control.new()
+	sp2.custom_minimum_size = Vector2(0, 6)
+	v.add_child(sp2)
+
+func _h1(t: String, sz: int) -> Label:
+	var l := _lbl(t, sz, Color("#fff4dc"), FC)
+	l.add_theme_color_override("font_shadow_color", Color("#6a2a14"))
+	l.add_theme_constant_override("shadow_offset_y", 5)
+	l.add_theme_constant_override("shadow_offset_x", 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return l
+
+func _build_overlays() -> void:
+	# title
+	var v := _ov("title", 560)
+	v.add_child(_h1("青川剑影", 112))
+	v.add_child(_lbl("原创武侠动作冒险 · 第一卷", 17, Color("#f3dfb2")))
+	bCont = _btn("继续江湖", func(): _start(true), "big")
+	_btns(v, [bCont, _btn("新的江湖", func(): _start(false), "big")])
+	var h := _lbl("手机：左侧拖动移动 · 攻 连击 · 闪 翻滚 · 药 回血 · 靠近人物点 谈\n电脑：WASD 移动 · J 攻 · K 或空格 闪 · U I O L 武学 · H 用药 · E 交谈 · M 地图", 13, Color(1, 1, 1, 0.78))
+	v.add_child(h)
+	# defeat
+	v = _ov("dead", 560)
+	v.add_child(_h1("胜败乃兵家常事", 64))
+	v.add_child(_lbl("是就地重整旗鼓，还是回青川镇歇一歇？", 16))
+	_btns(v, [_btn("原地再战", func(): A.sfx("ui"); hide_ov(); W.retry(), "big"), _btn("回镇疗伤", func(): A.sfx("ui"); hide_ov(); W.revive(), "alt")])
+	v.add_child(_lbl("原地再战：回到此地入口，丢一成盘缠　回镇疗伤：丢两成盘缠", 13, Color(1, 1, 1, 0.8)))
+	# ending
+	v = _ov("end", 560)
+	v.add_child(_lbl("结局", 17, Color("#f3dfb2")))
+	endT = _h1("", 64)
+	endT.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	endT.custom_minimum_size = Vector2(0, 96)
+	endT.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	v.add_child(endT)
+	endX = _lbl("", 16)
+	v.add_child(endX)
+	_btns(v, [_btn("继续闯荡", func(): A.sfx("ui"); hide_ov(); W.load_area("town"), "big"), _btn("重新开始", func(): A.sfx("ui"); hide_ov(); W.new_game(), "alt")])
+	# menu
+	v = _ov("menu", 560, true)
+	OV.menu.box.add_theme_stylebox_override("panel", _sb(Color(0.114, 0.09, 0.149, 0.95), Color(0.94, 0.72, 0.29, 0.53), 2, 16, Vector4(16, 16, 16, 16)))
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	for p in [["q", "江湖志"], ["s", "武学"], ["e", "装备"], ["c", "人物"], ["o", "设置"]]:
+		var tk: String = p[0]
+		var b := _btn(p[1], func(): menu_tab = tk; A.sfx("ui"); render_menu())
+		b.custom_minimum_size = Vector2(0, 44)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(b)
+		menu_tabs[tk] = b
+	v.add_child(tabs)
+	menu_body = VBoxContainer.new()
+	menu_body.custom_minimum_size = Vector2(0, 220)
+	menu_body.add_theme_constant_override("separation", 0)
+	v.add_child(menu_body)
+	var row := HBoxContainer.new()
+	var cb := _btn("继续", func(): A.sfx("ui"); close_menu())
+	cb.custom_minimum_size = Vector2(0, 44)
+	cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(cb)
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 6)
+	v.add_child(sp)
+	v.add_child(row)
+	# world map
+	v = _ov("wmap", 760, true)
+	OV.wmap.box.add_theme_stylebox_override("panel", _sb(Color(0.114, 0.082, 0.098, 0.97), Color(0.9, 0.75, 0.48, 0.67), 1, 3, Vector4(14, 12, 14, 12)))
+	var t := _lbl("江湖地图", 24, Color("#f6e2b6"), FC)
+	v.add_child(t)
+	map_c = Control.new()
+	map_c.mouse_filter = Control.MOUSE_FILTER_STOP
+	map_c.draw.connect(_draw_map)
+	map_c.gui_input.connect(_map_input)
+	v.add_child(map_c)
+	v.add_child(_lbl("金框是你所在之地，「！」是有人等你的地方。点一下到过的地方可以直接赶路。", 13, Color(1, 1, 1, 0.78)))
+	var mb := _btn("关上地图", func(): A.sfx("ui"); close_map(), "gold")
+	mb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	mb.custom_minimum_size = Vector2(110, 38)
+	v.add_child(mb)
+
+func _start(cont: bool) -> void:
+	# on a phone, starting to play goes full screen (the tap allows it)
+	if fs_ok and (OS.has_feature("web_android") or OS.has_feature("web_ios")) and not _is_fs():
+		toggle_fs()
+	hide_ov()
+	W.start_game(cont)
+
+func show_title() -> void:
+	bCont.visible = G.has_save
+	show_ov("title")
+
+func show_ov(id: String) -> void:
+	for k in OV:
+		OV[k].root.visible = k == id
+	match id:
+		"end": state = "end"
+		"dead": state = "dead"
+		"menu": state = "menu"
+		"wmap": state = "map"
+		"title": state = "title"
+		_: state = "play"
+	_end_touches()
+	_layout_ov()
+
+func hide_ov() -> void:
+	for k in OV:
+		OV[k].root.hide()
+	state = "play"
+
+func show_end(title: String, text: String) -> void:
+	endT.text = title
+	endX.text = text
+	show_ov("end")
+	A.sfx("lvl")
+
+func _layout_ov() -> void:
+	for k in OV:
+		var o: Dictionary = OV[k]
+		var bw := minf(float(o.w), size.x - 32)
+		if k == "menu" and menu_tab == "e":
+			bw = minf(440.0, size.x * 0.54) if size.x > size.y else size.x - 32
+		o.v.custom_minimum_size = Vector2(bw - (32 if o.box != o.v else 0), 0)
+		for c in o.v.get_children():
+			if c is Label:
+				c.custom_minimum_size = Vector2(bw - (32 if o.box != o.v else 0), c.custom_minimum_size.y)
+	if map_c:
+		_size_map()
+
+# ---- the menu ---------------------------------------------------------------------------------------
+func open_menu() -> void:
+	if state != "play":
+		return
+	show_ov("menu")
+	W.IN.atkHeld = false
+	render_menu()
+
+func close_menu() -> void:
+	hide_ov()
+	reset_arm = false
+	if menu_tab == "o":
+		menu_tab = "q"
+	_layout_ov()
+
+func _li(parts: Array, btn: Control = null) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	var first := true
+	for p in parts:
+		var c: Control
+		if p is Control:
+			c = p
+		else:
+			c = _rt(str(p))
+		if first and btn:
+			var h := HBoxContainer.new()
+			h.add_child(c)
+			btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			h.add_child(btn)
+			v.add_child(h)
+		else:
+			v.add_child(c)
+		first = false
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_top", 7)
+	m.add_theme_constant_override("margin_bottom", 7)
+	var wrap := VBoxContainer.new()
+	wrap.add_theme_constant_override("separation", 0)
+	m.add_child(v)
+	wrap.add_child(m)
+	var line := ColorRect.new()
+	line.color = Color(1, 1, 1, 0.13)
+	line.custom_minimum_size = Vector2(0, 1)
+	wrap.add_child(line)
+	return wrap
+
+func _xpb(pr: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(0, 12)
+	c.draw.connect(func():
+		var r := Rect2(0, 4, c.size.x, 6)
+		c.draw_rect(r, Color(1, 1, 1, 0.13))
+		var w := r.size.x * clampf(pr, 0, 1)
+		if w > 0:
+			c.draw_polygon(PackedVector2Array([Vector2(0, 4), Vector2(w, 4), Vector2(w, 10), Vector2(0, 10)]),
+				PackedColorArray([Color("#9fe8ff"), Color("#9fe8ff").lerp(Color("#f0b84a"), pr), Color("#9fe8ff").lerp(Color("#f0b84a"), pr), Color("#9fe8ff")])))
+	return c
+
+func _eqh(t: String) -> Label:
+	var l := _lbl(t, 13, Color(1, 1, 1, 0.7), FR, HORIZONTAL_ALIGNMENT_LEFT)
+	l.custom_minimum_size = Vector2(0, 22)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return l
+
+func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> Control:
+	var S: Dictionary = G.S
+	var o: Dictionary = S.sl.get(k, {"lv": 1, "xp": 0})
+	var l := int(o.lv)
+	var pr := 1.0 if l >= 10 else float(o.xp) / G.sneed(l)
+	var left := 0 if l >= 10 else int(ceil(float(G.sneed(l) - int(o.xp)) / D.PAGE_XP))
+	var bb := gold(esc(G.sk_name(k)))
+	if tag != "":
+		bb += " [font_size=11][color=#e6c07acc]〔" + esc(tag) + "〕[/color][/font_size]"
+	bb += "　第" + D.CN[l] + "重 · " + D.SKT[l - 1]
+	if cost > 0:
+		bb += hint("　内力 " + str(cost))
+	var parts := [bb, _xpb(pr), hint("已练至最高重" if l >= 10 else "再集 " + str(left) + " 张残页突破第" + D.CN[l + 1] + "重")]
+	if desc != "":
+		parts.append(hint(esc(desc)))
+	var m := str(D.SKM.get(k, ""))
+	if m != "":
+		parts.append(hint(esc(m)))
+	return _li(parts, btn)
+
+func _cmp(id: String, cur) -> String:
+	var a: Dictionary = D.EQ[id]
+	var b: Dictionary = D.EQ.get(cur, {}) if cur != null else {}
+	var out := ""
+	for p in [["atk", "攻"], ["def", "防"], ["hp", "血"], ["qi", "内"], ["crit", "暴"]]:
+		var d := float(a.get(p[0], 0)) - float(b.get(p[0], 0))
+		if absf(d) < 0.0001:
+			continue
+		var v := (str(int(round(d * 100))) + "%") if p[0] == "crit" else str(int(d))
+		out += "[color=" + ("#7ad08a" if d > 0 else "#e07a6a") + "]" + p[1] + ("+" if d > 0 else "") + v + "[/color]  "
+	return ("\n[font_size=11]" + out + "[/font_size]") if out != "" else ""
+
+func render_menu() -> void:
+	if not menu_body:
+		return
+	for k in menu_tabs:
+		var b: Button = menu_tabs[k]
+		var on: bool = k == menu_tab
+		b.add_theme_stylebox_override("normal", _sb(Color(0.94, 0.72, 0.29, 0.2) if on else Color(1, 1, 1, 0.07), GOLD if on else Color(1, 1, 1, 0.2), 1, 10))
+	for c in menu_body.get_children():
+		menu_body.remove_child(c)
+		c.queue_free()
+	var S: Dictionary = G.S
+	var add := func(c: Control): menu_body.add_child(c)
+	match menu_tab:
+		"q":
+			for q in G.quests():
+				var done := G.truthy(q.get("d"))
+				var r := _rt(("[s][color=#f6efe280]" + esc(q.t) + "[/color][/s]") if done else esc(q.t))
+				add.call(_li([r]))
+			var cl := []
+			for k in S.clues:
+				cl.append(gold(esc(D.CLUE.get(k, k))))
+			var p := _rt("线索：" + ("、".join(cl) if cl.size() else "暂无"))
+			var m := MarginContainer.new()
+			m.add_theme_constant_override("margin_top", 10)
+			m.add_child(p)
+			add.call(m)
+		"s":
+			var cw := G.wc_of(S.eq.wep)
+			var full: bool = S.sk.size() >= 4
+			var off := []
+			for k in S.known:
+				if not S.sk.has(k):
+					off.append(k)
+			add.call(_eqh("兵器武学"))
+			add.call(_sk_row(cw, str(D.WC[cw].get("tx", "")), 0, null, ""))
+			add.call(_li(["[b]翻滚[/b]　翻滚中不受伤害；在敌人出招瞬间翻滚，可触发「身法」慢动作并回复内力。"]))
+			for k in D.WC:
+				if k != cw and S.sl.has(k):
+					add.call(_li([hint(gold(esc(G.sk_name(k))) + "　第" + D.CN[int(S.sl[k].lv)] + "重（换上" + esc(D.WC[k].get("n", "")) + "时生效）")]))
+			add.call(_eqh("招式栏（" + str(S.sk.size()) + "/4）"))
+			if S.sk.size():
+				for k in S.sk:
+					var kk: String = k
+					var b := _btn("卸下", func():
+						A.sfx("ui")
+						S.sk.erase(kk)
+						build_skills()
+						G.save()
+						render_menu(), "skb")
+					add.call(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk)))
+			else:
+				add.call(_li([hint("招式栏是空的，从下面装上武学。")]))
+			var offMP := []
+			var offJH := []
+			for k in off:
+				if D.SECT.get(k):
+					offMP.append(k)
+				else:
+					offJH.append(k)
+			for grp in [[offMP, "门派武学 · 未装上"], [offJH, "江湖武学 · 未装上"]]:
+				if grp[0].size():
+					add.call(_eqh(grp[1]))
+					for k in grp[0]:
+						var kk: String = k
+						var b := _btn("装上", func():
+							A.sfx("ui")
+							if S.sk.size() < 4 and not S.sk.has(kk):
+								S.sk.append(kk)
+								build_skills()
+								G.save()
+							render_menu(), "skb")
+						b.disabled = full
+						add.call(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk)))
+			if full and off.size():
+				add.call(_rt(hint("招式栏已满，先卸下一招再装上。")))
+			var got := 0
+			for k in D.JH_BOOK:
+				if G.has(k):
+					got += 1
+			add.call(_eqh("江湖秘籍（" + str(got) + "/" + str(D.JH_BOOK.size()) + "）"))
+			for k in D.JH_BOOK:
+				add.call(_li([hint(gold(esc(D.SK[k].n)) + "　已学会") if G.has(k) else hint(gold("？？？") + "　未得秘籍")]))
+			add.call(_eqh("门派传承"))
+			var ss := []
+			for s in D.SECT_ART:
+				if G.has(D.SECT_ART[s][0]):
+					ss.append(s)
+			if ss.is_empty():
+				add.call(_li([hint("拜入门派、完成师门的事，就能学到门派武学。每个门派有两到三门武学。")]))
+			else:
+				for s in ss:
+					var lv: Array = G.sect_lvs(s)
+					var L := []
+					var arts: Array = D.SECT_ART[s]
+					for i in arts.size():
+						L.append(esc(D.SK[arts[i]].n) if G.has(arts[i]) else "修为" + str(lv[i]) + "后向" + esc(D.SECT_WHO[s]) + "请教")
+					add.call(_li([hint(gold(esc(s)) + "　" + " · ".join(L))]))
+			add.call(_rt(hint("武学靠「秘籍残页」精进：小怪有 " + str(int(round(D.PAGE_RATE * 100))) + "% 机会掉落残页，精英必掉 2 张，首领必掉 3 张；残页多半落在招式栏里的武学和手上兵器的武学上。每突破一重威力更强、内力消耗更少，招式光效也越发华丽：第四重起身绕气旋，第七重真气冲霄，第十重「化境」金光大作；第五重与第十重还会领悟新变化。")))
+			add.call(_rt(hint("江湖秘籍不分门派，人人可学：首领有 " + str(int(round(D.BOOK_BOSS * 100))) + "% 机会掉落，精英有 " + str(int(round(D.BOOK_ELITE * 100))) + "%。精英带金色血条，偶尔混在敌群里出现。门派绝学则要靠各派的机缘：武当太极、少林金钟罩、峨眉飞针、杨家回马枪、春秋刀法力劈华山……")))
+		"e":
+			add.call(_rt("攻击 " + gold(str(G.ATK())) + "　防御 " + gold(str(G.DEF())) + "　会心 " + gold(str(int(round(G.CRIT() * 100))) + "%") + "　气血 " + gold(str(S.mhp)) + "　内力 " + gold(str(S.mqi))))
+			for p in D.SLOTS:
+				var sl: String = p[0]
+				var cur = S.eq.get(sl)
+				add.call(_eqh(p[1]))
+				var fl := HFlowContainer.new()
+				fl.add_theme_constant_override("h_separation", 6)
+				fl.add_theme_constant_override("v_separation", 6)
+				for id in S.inv:
+					if not D.EQ.has(id) or D.EQ[id].s != sl:
+						continue
+					var it: Dictionary = D.EQ[id]
+					var rc: String = D.RARC[int(it.get("r", 1))]
+					var bb = "[color=" + rc + "][b]" + esc(it.n) + "[/b][/color] [font_size=10][color=" + rc + "]" + D.RAR[int(it.get("r", 1))] + "[/color][/font_size]\n[font_size=11][color=#f6efe2cc]" + esc(G.stat_txt(it)) + "[/color][/font_size]"
+					if id != cur:
+						bb += _cmp(id, cur)
+					var iid: String = id
+					fl.add_child(_eqbtn(bb, id == cur, func(): A.sfx("ui"); G.equip(iid); render_menu()))
+				if sl == "head" or sl == "acc":
+					var ssl := sl
+					fl.add_child(_eqbtn("[b]不戴[/b]\n[font_size=11]无加成[/font_size]", cur == null or cur == "", func(): A.sfx("ui"); G.unequip(ssl); render_menu()))
+				add.call(fl)
+				if cur != null and D.EQ.has(cur):
+					add.call(_rt(hint(esc(D.EQ[cur].get("tx", "")))))
+			add.call(_rt(hint("铁铺的阿虎和布庄的阿秀有装备出售，江湖中的强敌也会留下好东西。")))
+		"c":
+			var al := "侠名远扬" if S.al >= 40 else "行侠仗义" if S.al >= 10 else "亦正亦邪" if S.al > -10 else "心术不正" if S.al > -40 else "恶名昭著"
+			add.call(_li(["修为：" + gold(str(S.lv)) + "（" + str(S.xp) + "/" + str(30 + S.lv * 25) + "）"]))
+			add.call(_li(["气血：" + str(int(ceil(S.hp))) + " / " + str(S.mhp)]))
+			add.call(_li(["攻击：" + str(G.ATK()) + "（长剑打磨 " + str(S.sw) + "/3）　防御：" + str(G.DEF()) + "　会心：" + str(int(round(G.CRIT() * 100))) + "%"]))
+			add.call(_li(["内力：" + str(int(ceil(S.qi))) + " / " + str(S.mqi)]))
+			add.call(_li(["银两：" + str(S.silver)]))
+			add.call(_li(["名声：" + gold(al) + "（" + str(S.al) + "）"]))
+			if S.get("ended") != null and D.ENDS.has(S.ended):
+				add.call(_li(["已达成结局：" + gold(esc(D.ENDS[S.ended][0]))]))
+		"o":
+			add.call(_eqh("声音与震动"))
+			var r := HFlowContainer.new()
+			r.add_theme_constant_override("h_separation", 8)
+			for p in [["mus", "音乐"], ["snd", "音效"], ["vib", "震动"]]:
+				var key: String = p[0]
+				var on: bool = S.get(key, true) != false
+				r.add_child(_btn(p[1] + "：" + ("开" if on else "关"), func():
+					S[key] = not (S.get(key, true) != false)
+					A.sfx("ui")
+					if key == "vib" and S.vib:
+						W.buzz(30)
+					G.save()
+					render_menu(), "gold"))
+			add.call(r)
+			add.call(_eqh("存档"))
+			add.call(_rt(hint("进度会在换地图、打完一场架、升级和对话结束后自动保存。")))
+			var r2 := HFlowContainer.new()
+			r2.add_child(_btn("确定重来？进度会清空" if reset_arm else "重新开始", func():
+				if reset_arm:
+					reset_arm = false
+					W.new_game()
+					close_menu()
+				else:
+					reset_arm = true
+					render_menu(), "danger"))
+			add.call(r2)
+			add.call(_eqh("鸣谢"))
+			add.call(_rt(hint("配乐：Kevin MacLeod（incompetech.com），以 CC BY 4.0 授权使用。音效取自 OpenGameArt 的 CC0 素材。")))
+	_layout_ov()
+
+func _eqbtn(bb: String, on: bool, cb: Callable) -> Button:
+	var b := _btn("", cb)
+	b.custom_minimum_size = Vector2(124, 54)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if on:
+		b.add_theme_stylebox_override("normal", _sb(Color(0.94, 0.72, 0.29, 0.2), GOLD, 1, 10))
+	else:
+		b.add_theme_stylebox_override("normal", _sb(Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.2), 1, 10))
+	var r := _rt(bb, 14)
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.offset_left = 8
+	r.offset_top = 5
+	r.offset_right = -6
+	r.offset_bottom = -4
+	r.fit_content = false
+	b.add_child(r)
+	b.resized.connect(func():
+		var h := r.get_content_height() + 10
+		if h > b.custom_minimum_size.y:
+			b.custom_minimum_size.y = h)
+	return b
+
+# ---- the world map --------------------------------------------------------------------------------
+var map_k := 1.0
+var map_grid := {}
+
+func _size_map() -> void:
+	var xs := []
+	var zs := []
+	for id in D.WPOS:
+		xs.append(D.WPOS[id][0])
+		zs.append(D.WPOS[id][1])
+	var tall := size.y > size.x
+	var CW := 108.0 if tall else 150.0
+	var CH := 112.0 if tall else 96.0
+	var x0: int = xs.min()
+	var z0: int = zs.min()
+	var wd := (int(xs.max()) - x0 + 1) * CW
+	var ht := (int(zs.max()) - z0 + 1) * CH
+	var bw := minf(760.0, size.x - 32) - 28
+	map_k = minf(bw / wd, maxf(0.3, (size.y - 170) / ht))
+	map_grid = {"CW": CW, "CH": CH, "x0": x0, "z0": z0, "tall": tall}
+	map_c.custom_minimum_size = Vector2(wd, ht) * map_k
+	map_c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	map_c.queue_redraw()
+
+func _seen(id: String) -> bool:
+	return G.truthy(G.S.f.get("v_" + id)) or id == G.S.area
+
+func _area_quest(id: String) -> bool:
+	if id == G.S.area:
+		for n in W.NPCS:
+			if W.npc_marked(n):
+				return true
+		return false
+	for n in D.AREAS[id].get("npcs", []):
+		var key: String = id + ".npc." + n.id + ".mark"
+		if D.has_cond(key) and D.cond(key):
+			return true
+	return false
+
+func _map_known() -> Array:
+	var known := []
+	for id in D.AREAS:
+		if not D.WPOS.has(id):
+			continue
+		if _seen(id):
+			if not known.has(id):
+				known.append(id)
+			for ex in D.AREAS[id].get("exits", []):
+				if D.WPOS.has(ex.to) and not known.has(ex.to):
+					known.append(ex.to)
+	return known
+
+func _cell_c(id: String) -> Vector2:
+	return Vector2((D.WPOS[id][0] - map_grid.x0 + 0.5) * map_grid.CW, (D.WPOS[id][1] - map_grid.z0 + 0.5) * map_grid.CH) * map_k
+
+func _draw_map() -> void:
+	if map_grid.is_empty():
+		return
+	var c := map_c
+	var k := map_k
+	var known := _map_known()
+	var drawn := {}
+	for id in known:
+		for ex in D.AREAS[id].get("exits", []):
+			var to: String = ex.to
+			if not known.has(to) or not D.WPOS.has(to):
+				continue
+			var key := "-".join([id, to] if id < to else [to, id])
+			if drawn.has(key):
+				continue
+			drawn[key] = 1
+			var both := _seen(id) and _seen(to)
+			var a := _cell_c(id)
+			var b := _cell_c(to)
+			if both:
+				c.draw_line(a, b, Color(0.9, 0.75, 0.48, 0.8), 3 * k, true)
+			else:
+				c.draw_dashed_line(a, b, Color(0.9, 0.75, 0.48, 0.45), 3 * k, 6 * k)
+	var FS := maxi(15, int((21 if map_grid.tall else 17) * k * 1.15))
+	var FS2 := maxi(11, int((12.5 if map_grid.tall else 10.0) * k * 1.2))
+	map_cells = []
+	for id in known:
+		var A2: Dictionary = D.AREAS[id]
+		var here: bool = id == G.S.area
+		var v := _seen(id)
+		var ctr := _cell_c(id)
+		var w: float = (map_grid.CW - 34) * k
+		var hh: float = (map_grid.CH - 34) * k
+		var r := Rect2(ctr - Vector2(w, hh) / 2, Vector2(w, hh))
+		var locked := false
+		if not v:
+			for o in D.AREAS:
+				for ex in D.AREAS[o].get("exits", []):
+					if ex.to == id and _seen(o) and D.has_cond(o + ".exit." + id):
+						locked = not D.cond(o + ".exit." + id)
+		var fill := D.col(A2.ground, 0.55) if v else Color(0.165, 0.141, 0.188, 0.8)
+		c.draw_rect(r, fill)
+		c.draw_rect(r, Color("#ffd060") if here else Color(0.9, 0.75, 0.48, 0.47), false, 4.0 if here else 1.5)
+		_ctext(c, FC, A2.name, ctr.x, ctr.y + (-2 if v else 4) * k + FS * 0.2, FS, Color("#f6e2b6") if v else Color("#9a8e86"), 4)
+		if v:
+			_ctext(c, FR, "你在这里" if here else "点此前往", ctr.x, ctr.y + 18 * k + FS2 * 0.3, FS2, Color("#e8dcc8"), 3)
+			if not here:
+				map_cells.append({"r": r, "id": id})
+		else:
+			_ctext(c, FR, "封印未破" if locked else "尚未踏足", ctr.x, ctr.y + 22 * k + FS2 * 0.3, FS2, Color("#9a8e86"), 0)
+		if v and _area_quest(id):
+			var q := Vector2(r.end.x - 6 * k, r.position.y + 6 * k)
+			c.draw_circle(q, 9 * k + 1.5, BLACK, true, -1, true)
+			c.draw_circle(q, 9 * k, Color("#ffd23a"), true, -1, true)
+			_ctext(c, FB, "！", q.x, q.y + 13 * k * 0.36, int(13 * k), BLACK, 0)
+		if here:
+			var p := r.position + Vector2(10, 10) * k
+			c.draw_circle(p, 5 * k + 1.5, BLACK, true, -1, true)
+			c.draw_circle(p, 5 * k, Color.WHITE, true, -1, true)
+
+func _map_input(ev: InputEvent) -> void:
+	if not (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT):
+		return
+	for m in map_cells:
+		if m.r.has_point(ev.position):
+			A.sfx("ui")
+			if W.fight != null or W.near > 0:
+				toast("敌人环伺，脱不开身", 1.8)
+				close_map()
+				return
+			close_map()
+			W.go_area(m.id)
+			return
+
+func open_map() -> void:
+	if state != "play" or dl != null or W.transit:
+		return
+	W.IN.atkHeld = false
+	W.IN.jx = 0.0
+	W.IN.jy = 0.0
+	show_ov("wmap")
+	_size_map()
+
+func close_map() -> void:
+	hide_ov()
+
+# ---- text helpers -------------------------------------------------------------------------------
+static func _ctext(c: CanvasItem, f: Font, s: String, cx: float, by: float, sz: int, col: Color, ow := 0, oc := Color(0, 0, 0, 0.88)) -> void:
+	if sz < 2:
+		return
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	var p := Vector2(cx - w / 2, by)
+	if ow > 0:
+		c.draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, ow, oc)
+	c.draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+
+func _text(f: Font, s: String, p: Vector2, sz: int, col: Color, ow := 0, oc := Color(0, 0, 0, 0.88)) -> void:
+	if ow > 0:
+		draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, ow, oc)
+	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+
+func _tw(f: Font, s: String, sz: int) -> float:
+	return f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+
+## text centred on a point
+func _tm(f: Font, s: String, c: Vector2, sz: int, col: Color, ow := 0, oc := Color(0, 0, 0, 0.88)) -> void:
+	_ctext(self, f, s, c.x, c.y + (f.get_ascent(sz) - f.get_descent(sz)) * 0.5, sz, col, ow, oc)
+
+# ---- the small API the game calls ---------------------------------------------------------------------
+func toast(t: String, d := 2.4) -> void:
+	toast_txt = t
+	toast_t = d
+	toast_a = 1.0
+
+func flash(v: float) -> void:
+	flash_v = maxf(flash_v, v)
+
+func banner(t: String, sub := "") -> void:
+	banner_txt = t
+	banner_sub = sub
+	banner_t = 2.2
+
+func num(x: float, y: float, z: float, t: String, cls := "") -> void:
+	var n: Dictionary = NUMS[num_i % NUMS.size()]
+	num_i += 1
+	n.t = t
+	n.c = cls
+	n.l = 0.85
+	n.x = x + randf_range(-0.3, 0.3)
+	n.y = y
+	n.z = z
+	n.vx = randf_range(-0.8, 0.8)
+
+func boss_bar(e) -> void:
+	boss_e = e
+	if e != null:
+		boss_lag = 1.0
+
+func boss_card(name: String) -> void:
+	var sp := name.rfind(" ")
+	card_small = name.substr(0, sp) if sp > 0 else ""
+	card_big = name.substr(sp + 1) if sp > 0 else name
+	card_on = true
+	card_t = 0.0
+	banner_t = 0.0
+
+func boss_card_off() -> void:
+	card_on = false
+
+func fade(a: float) -> void:
+	fade_to = a
+
+func upd_wbtn() -> void:
+	pass
+
+func cycle_wep() -> void:
+	var L: Array = G.owned_weps()
+	if L.size() < 2 or W.busy():
+		return
+	var i := L.find(G.S.eq.wep)
+	var n: String = L[(i + 1) % L.size()]
+	G.equip(n)
+	A.sfx("ui")
+	var wc := G.wc_of(n)
+	toast("换上「" + str(D.EQ[n].n) + "」· " + str(D.WC.get(wc, {}).get("art", "")), 1.8)
+	W.burst(W.P.x, 1.2, W.P.z, 16, D.col(0xfff0c0), 4, {"life": 0.4, "gr": 0})
+
+func build_skills() -> void:
+	SKB = []
+	for k in G.S.sk:
+		SKB.append({"k": k, "c": Vector2.ZERO, "r": 26.0, "cd": "", "rdy": 0.0})
+	layout()
+
+func upd_sk_badges() -> void:
+	pass
+
+func _is_fs() -> bool:
+	var m := DisplayServer.window_get_mode()
+	return m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+func toggle_fs() -> void:
+	if not fs_ok:
+		return
+	if _is_fs():
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+## keyboard shortcuts the interface owns; true when the key was used here
+func key(k: int) -> bool:
+	if state == "title":
+		if k == KEY_ENTER or k == KEY_KP_ENTER:
+			_start(G.has_save)
+		return true
+	if dl != null:
+		if k >= KEY_1 and k <= KEY_9:
+			var n := k - KEY_1
+			if dl.shown and n < dl.os.size():
+				pick(dl.os[n])
+		elif (k == KEY_SPACE or k == KEY_ENTER or k == KEY_KP_ENTER) and dl.i < dl.nd.t.length():
+			finish_type()
+		elif (k == KEY_SPACE or k == KEY_ENTER or k == KEY_KP_ENTER) and dl.shown and dl.os.size() == 1:
+			pick(dl.os[0])
+		return true
+	if state != "play":
+		if k == KEY_ESCAPE and state == "menu":
+			close_menu()
+		elif state == "map" and (k == KEY_ESCAPE or k == KEY_M):
+			close_map()
+		return true
+	match k:
+		KEY_M:
+			open_map()
+			return true
+		KEY_ESCAPE:
+			open_menu()
+			return true
+		KEY_F:
+			toggle_fs()
+			return true
+	return false
+
+# ---- layout -------------------------------------------------------------------------------------------
+func layout() -> void:
+	safe = {"l": 0.0, "t": 0.0, "r": 0.0, "b": 0.0}
+	if OS.has_feature("mobile"):
+		var ws := Vector2(DisplayServer.window_get_size())
+		var sa := DisplayServer.get_display_safe_area()
+		if sa.size.x > 0 and ws.x > 0:
+			var kk := size.x / ws.x
+			safe = {"l": maxf(0, sa.position.x * kk), "t": maxf(0, sa.position.y * kk), "r": maxf(0, (ws.x - sa.end.x) * kk), "b": maxf(0, (ws.y - sa.end.y) * kk)}
+	sm = 0.9 if minf(size.x, size.y) < 340 else 1.0
+	var cx = 70 * sm + 16 + safe.r
+	var cy = 74 * sm + 16 + safe.b
+	var at := func(r: float, b: float) -> Vector2: return Vector2(size.x - r, size.y - b)
+	BTN.atk = {"c": at.call(cx, cy), "r": 47.0 * sm}
+	var da := deg_to_rad(116.0)
+	var pa := deg_to_rad(34.0)
+	BTN.dodge = {"c": at.call(cx + sin(da) * 110 * sm, cy + cos(da) * 110 * sm), "r": 32.0 * sm}
+	BTN.salve = {"c": at.call(cx + sin(pa) * 178 * sm, cy + cos(pa) * 178 * sm), "r": 23.0 * sm}
+	var angs := [-12, 19, 50, 81]
+	for i in SKB.size():
+		var a := deg_to_rad(float(angs[i]))
+		SKB[i].c = at.call(cx + sin(a) * 104 * sm, cy + cos(a) * 104 * sm)
+		SKB[i].r = 29.0 * sm
+	joy.home = Vector2(90 + safe.l, size.y - 110 - safe.b)
+	if joy.id < 0:
+		joy.o = joy.home
+	var top = 10 + safe.t
+	var right = size.x - 12 - safe.r
+	topr = {}
+	var x = right
+	topr.menu = Rect2(x - 44, top, 44, 44)
+	x -= 52
+	if fs_ok:
+		topr.fs = Rect2(x - 44, top, 44, 44)
+		x -= 52
+	topr.wep = Rect2(x - 44, top, 44, 44)
+	topr.alg_x = x
+	mini_r = minf(43.0, size.y * 0.11)
+	mini_c = Vector2(right - mini_r, top + 46 + mini_r)
+	if dlg_box and dlg_box.visible:
+		_layout_dlg()
+	_layout_ov()
+
+# ---- touch input -------------------------------------------------------------------------------------
+func _ctl_on() -> bool:
+	return state == "play" and dl == null and W.CINE == null
+
+func _input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		if ev.pressed:
+			_touch_down(ev.index, ev.position)
+		else:
+			_touch_up(ev.index)
+	elif ev is InputEventScreenDrag:
+		if ev.index == joy.id:
+			_joy_move(ev.position)
+
+func _touch_down(i: int, p: Vector2) -> void:
+	if state == "play" and dl != null:
+		if dl.i < dl.nd.t.length() and not Rect2(dlg_opts.global_position, dlg_opts.size).has_point(p):
+			finish_type()
+		return
+	if state != "play" or W.transit:
+		return
+	# top-right buttons and the minimap
+	if cine_a > 0.5:
+		if topr.menu.has_point(p):
+			A.sfx("ui")
+			open_menu()
+			return
+		if topr.has("fs") and topr.fs.has_point(p):
+			A.sfx("ui")
+			toggle_fs()
+			return
+		if G.owned_weps().size() > 1 and topr.wep.has_point(p):
+			cycle_wep()
+			return
+		if p.distance_to(mini_c) < mini_r + 4:
+			A.sfx("ui")
+			open_map()
+			return
+	if not _ctl_on():
+		return
+	var hitb := ""
+	for b in ["atk", "dodge", "salve"]:
+		if p.distance_to(BTN[b].c) < BTN[b].r + 8:
+			hitb = b
+	for j in SKB.size():
+		if p.distance_to(SKB[j].c) < SKB[j].r + 6:
+			hitb = "sk" + str(j)
+	if hitb != "":
+		touch_of[i] = hitb
+		pressed[hitb] = true
+		match hitb:
+			"atk":
+				W.IN.atkHeld = true
+				W.IN.atkP = true
+			"dodge":
+				W.IN.dodgeP = true
+			"salve":
+				W.use_salve()
+			_:
+				W.IN.skP = int(hitb.substr(2))
+		return
+	if joy.id < 0 and p.x < size.x * 0.6:
+		joy.id = i
+		joy.o = p
+		joy.k = Vector2.ZERO
+		joy.on = true
+
+func _joy_move(p: Vector2) -> void:
+	var d = p - joy.o
+	var l = d.length()
+	var mx := 52.0
+	if l > mx:
+		d *= mx / l
+	joy.k = d
+	var k := minf(1.0, l / mx)
+	var dz := 0.0 if k < 0.16 else (k - 0.16) / 0.84
+	if l > 0:
+		W.IN.jx = d.x / minf(l, mx) * dz
+		W.IN.jy = d.y / minf(l, mx) * dz
+
+func _touch_up(i: int) -> void:
+	if i == joy.id:
+		joy.id = -1
+		joy.on = false
+		joy.k = Vector2.ZERO
+		joy.o = joy.home
+		W.IN.jx = 0.0
+		W.IN.jy = 0.0
+	if touch_of.has(i):
+		var b: String = touch_of[i]
+		touch_of.erase(i)
+		pressed.erase(b)
+		if b == "atk":
+			W.IN.atkHeld = false
+
+func _end_touches() -> void:
+	for i in touch_of.keys():
+		_touch_up(i)
+	if joy.id >= 0:
+		_touch_up(joy.id)
+
+# ---- per frame ------------------------------------------------------------------------------------------
+func _process(delta: float) -> void:
+	var rdt := minf(0.05, delta)
+	t_now += rdt
+	var S: Dictionary = G.S
+	if dl != null and dl.i < dl.nd.t.length():
+		dl.i += rdt * 55
+		dlg_text.visible_characters = int(dl.i)
+		if dl.i >= dl.nd.t.length():
+			finish_type()
+	# numbers
+	for n in NUMS:
+		if n.l <= 0:
+			continue
+		n.l -= rdt
+		n.y += rdt * (3.0 if n.l > 0.6 else 0.8)
+		n.x += n.vx * rdt
+	if state != "title":
+		var hf := maxf(0.0, float(S.hp) / float(S.mhp))
+		if hf >= hp_lag:
+			hp_lag = hf
+			hp_hold = 0.35
+		else:
+			hp_hold -= rdt
+			if hp_hold <= 0:
+				hp_lag = move_toward(hp_lag, hf, rdt * 1.4)
+		if boss_e != null:
+			var bf := maxf(0.0, float(boss_e.hp) / float(boss_e.mhp))
+			if bf >= boss_lag:
+				boss_lag = bf
+				boss_hold = 0.35
+			else:
+				boss_hold -= rdt
+				if boss_hold <= 0:
+					boss_lag = move_toward(boss_lag, bf, rdt * 1.2)
+		hud_t -= rdt
+		if hud_t <= 0:
+			hud_t = 0.3
+			_tutor()
+			var q = null
+			for x in G.quests():
+				if not G.truthy(x.get("d")):
+					q = x
+					break
+			var gtx: String = q.t if q != null else "江湖路远，随意闯荡"
+			if gtx != goal_txt:
+				goal_txt = gtx
+				goal_dim = 8.0
+			else:
+				goal_dim -= 0.3
+		if W.P.combo >= 2:
+			combo_n = W.P.combo
+		combo_a = move_toward(combo_a, 1.0 if W.P.combo >= 2 else 0.0, rdt * 4)
+		for b in SKB:
+			var cd := maxf(0.0, float(W.P.cd.get(b.k, 0.0)))
+			var cs := "" if cd <= 0.05 else (("%.1f" % cd) if cd < 1 else str(int(ceil(cd))))
+			if cs == "" and b.cd != "":
+				b.rdy = 0.5
+			b.cd = cs
+			b.rdy = maxf(0.0, b.rdy - rdt)
+	toast_t -= rdt
+	toast_a = move_toward(toast_a, 1.0 if toast_t > 0 else 0.0, rdt / 0.3)
+	banner_t -= rdt
+	banner_a = move_toward(banner_a, 1.0 if banner_t > 0 else 0.0, rdt / 0.6)
+	if card_on:
+		card_t += rdt
+	card_a = move_toward(card_a, 1.0 if card_on else 0.0, rdt / 0.4)
+	flash_v = maxf(0.0, flash_v - rdt * 3)
+	vig = maxf(0.0, vig - rdt * 2)
+	fade_a = move_toward(fade_a, fade_to, rdt / 0.35)
+	var lb_on: bool = dl != null or W.CINE != null or state == "end"
+	lb = move_toward(lb, 1.0 if lb_on else 0.0, rdt / 0.45)
+	cine_a = move_toward(cine_a, 0.0 if W.CINE != null else 1.0, rdt / 0.3)
+	if dl != null and not dlg_box.visible:
+		dlg_box.show()
+	queue_redraw()
+	topfx.queue_redraw()
+
+func _tutor() -> void:
+	var F: Dictionary = G.S.f
+	if G.truthy(F.get("t_done")) or state != "play" or dl != null or W.P.dead:
+		tip_on = false
+		return
+	var t := ""
+	if W.near > 0 or W.fight != null:
+		if not G.truthy(F.get("t_atk")):
+			if W.P.combo >= 3:
+				F.t_atk = 1
+			else:
+				t = "按住「攻」连续出招" if coarse else "按住 J 连续出招"
+		elif not G.truthy(F.get("t_dg")):
+			if W.P.roll > 0:
+				F.t_dg = 1
+			else:
+				t = "敌人脚下亮起红色范围时，点「闪」翻滚躲开" if coarse else "敌人脚下亮起红色范围时，按 K 或空格翻滚躲开"
+		elif not G.truthy(F.get("t_sk")):
+			var any := false
+			for v in W.P.cd.values():
+				if v > 0:
+					any = true
+			if any:
+				F.t_sk = 1
+			elif G.S.sk.size():
+				t = "内力够时，点「攻」旁边的招式施展武学" if coarse else "内力够时，按 U 施展武学"
+			else:
+				F.t_sk = 1
+		elif not G.truthy(F.get("t_pf")):
+			tip_pf += 0.3
+			if W.P.perf or tip_pf > 9:
+				F.t_pf = 1
+				F.t_done = 1
+			else:
+				t = "在敌人出招的一瞬间翻滚，可触发「身法」并回复内力"
+	if t != "":
+		if not tip_on or toast_t < 0.7:
+			toast(t, 0.9)
+			tip_on = true
+	else:
+		tip_on = false
+
+# ---- drawing: the HUD -----------------------------------------------------------------------------------------
+func _draw() -> void:
+	if W == null or W.cam == null:
+		return
+	_draw_world_text()
+	if state == "title":
+		_draw_banner()
+		return
+	var vv := maxf(vig, (0.45 + sin(t_now * 6) * 0.15) if (float(G.S.hp) < float(G.S.mhp) * 0.25 and state == "play") else 0.0)
+	if vv > 0.01:
+		_edge_frame(self, size, 130.0, Color(0.82, 0.06, 0.06, 0.5 * minf(1.0, vv)), Color(0.82, 0.06, 0.06, 0.0), Color(0, 0, 0, 0))
+	_draw_nums()
+	_draw_arrows()
+	# letterbox
+	if lb > 0.001:
+		var h := minf(size.y * 0.09, 64.0) * (1.0 - pow(1.0 - lb, 3))
+		draw_rect(Rect2(0, 0, size.x, h), BLACK)
+		draw_rect(Rect2(0, size.y - h, size.x, h), BLACK)
+	_draw_stat()
+	if cine_a > 0.01:
+		_draw_topr(cine_a)
+		_draw_mini(cine_a)
+		_draw_boss(cine_a)
+	_draw_card()
+	_draw_banner()
+	_draw_combo()
+	_draw_toast()
+	if _ctl_on() and cine_a > 0.01:
+		_draw_controls(cine_a)
+
+func _draw_top() -> void:
+	if flash_v > 0.001:
+		topfx.draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, flash_v * 0.7))
+	if fade_a > 0.001:
+		topfx.draw_rect(Rect2(Vector2.ZERO, size), Color(0.043, 0.031, 0.07, fade_a))
+
+## a slanted bar filled from the left with a vertical gradient
+func _pbar(x: float, y: float, w: float, h: float, f: float, top: Color, mid: Color, bot: Color) -> void:
+	if f <= 0.001:
+		return
+	var sl := minf(7.0, h * 0.6)
+	var fw := (w - sl) * clampf(f, 0, 1)
+	for band in 2:
+		var t0 := band * 0.5
+		var t1 := t0 + 0.5
+		var c0 := top if band == 0 else mid
+		var c1 := mid if band == 0 else bot
+		var l0 := x + sl * (1 - t0)
+		var l1 := x + sl * (1 - t1)
+		draw_polygon(PackedVector2Array([Vector2(l0, y + h * t0), Vector2(l0 + fw, y + h * t0), Vector2(l1 + fw, y + h * t1), Vector2(l1, y + h * t1)]),
+			PackedColorArray([c0, c0, c1, c1]))
+
+func _bar_frame(x: float, y: float, w: float, h: float) -> void:
+	var sl := minf(7.0, h * 0.6)
+	var pts := PackedVector2Array([Vector2(x + sl, y), Vector2(x + w, y), Vector2(x + w - sl, y + h), Vector2(x, y + h)])
+	draw_colored_polygon(pts, Color(0.03, 0.02, 0.03, 0.85))
+	pts.append(pts[0])
+	draw_polyline(pts, Color(0.9, 0.75, 0.48, 0.44), 1.0, true)
+
+func _draw_stat() -> void:
+	var S: Dictionary = G.S
+	var o := Vector2(10 + safe.l, 10 + safe.t)
+	var pw := minf(330.0, size.x * 0.58)
+	# backdrop fading to the right
+	draw_polygon(PackedVector2Array([o, o + Vector2(pw, 0), o + Vector2(pw, 68), o + Vector2(0, 68)]),
+		PackedColorArray([Color(0.047, 0.035, 0.059, 0.8), Color(0.047, 0.035, 0.059, 0), Color(0.047, 0.035, 0.059, 0), Color(0.047, 0.035, 0.059, 0.8)]))
+	var fc := o + Vector2(34, 34)
+	draw_circle(fc, 32, Color(0.66, 0.48, 0.2, 0.67), true, -1, true)
+	draw_circle(fc, 31, Color(0.05, 0.04, 0.06), true, -1, true)
+	draw_circle(fc, 28, GOLD, true, -1, true)
+	for i in 6:
+		var t := i / 5.0
+		draw_circle(fc + Vector2(0, -4) * (1 - t), 26.5 * (1 - t * 0.75), Color("#0c1218").lerp(Color("#3d6a74"), t), true, -1, true)
+	_tm(FC, "侠", fc + Vector2(0, 1), 28, Color("#fbecc8"), 4, Color(0.9, 0.75, 0.48, 0.25))
+	var bx := o.x + 78
+	var bw := pw - 92
+	var hf := clampf(float(S.hp) / float(S.mhp), 0, 1)
+	_bar_frame(bx, o.y + 12, bw, 14)
+	_pbar(bx + 1, o.y + 13, bw - 2, 12, hp_lag, Color("#fff3d6"), Color("#f0d0a0"), Color("#e8b878"))
+	_pbar(bx + 1, o.y + 13, bw - 2, 12, hf, Color("#ff9a78"), Color("#e0402e"), Color("#8e1a18"))
+	_ctext(self, FR, str(int(ceil(S.hp))) + " / " + str(S.mhp), bx + bw / 2, o.y + 23.5, 10, Color("#fff6e4"), 3)
+	_bar_frame(bx, o.y + 31, bw, 8)
+	var qf := clampf(float(S.qi) / float(S.mqi), 0, 1)
+	var sh := fmod(t_now / 2.4, 1.0)
+	var ca := Color("#1e6ab0").lerp(Color("#5cc8ff"), 0.5 + 0.5 * sin(sh * TAU))
+	_pbar(bx + 1, o.y + 32, bw - 2, 6, qf, Color("#8fd8ff"), ca, Color("#1e6ab0"))
+	_text(FR, "修为 " + str(S.lv) + " · 攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两", Vector2(bx, o.y + 56), 12, PALE, 3)
+	# goal
+	if goal_txt != "":
+		var ga := 0.5 if goal_dim <= 0 else 1.0
+		var gw := minf(maxf(_tw(FR, goal_txt, 13) + 40, 120), minf(300.0, size.x * 0.6))
+		var gy := o.y + 76
+		draw_polygon(PackedVector2Array([Vector2(o.x + 2, gy), Vector2(o.x + 2 + gw, gy), Vector2(o.x + 2 + gw, gy + 26), Vector2(o.x + 2, gy + 26)]),
+			PackedColorArray([Color(0.07, 0.05, 0.063, 0.88 * ga), Color(0.07, 0.05, 0.063, 0), Color(0.07, 0.05, 0.063, 0), Color(0.07, 0.05, 0.063, 0.88 * ga)]))
+		draw_rect(Rect2(o.x + 2, gy, 2, 26), Color(GOLD, ga))
+		_text(FR, "◆", Vector2(o.x + 12, gy + 17), 9, Color(GOLD, ga))
+		_text(FR, goal_txt, Vector2(o.x + 25, gy + 18), 13, Color(CREAM, ga), 3, Color(0, 0, 0, 0.7 * ga))
+
+func _ib(r: Rect2, glyph: String, a: float, font: Font = null, sz := 20) -> void:
+	var c := r.get_center()
+	draw_circle(c + Vector2(0, 3), 25, Color(0, 0, 0, 0.35 * a), true, -1, true)
+	draw_circle(c, 25, Color(0, 0, 0, 0.5 * a), true, -1, true)
+	draw_circle(c, 22, Color(GOLD, a), true, -1, true)
+	draw_circle(c, 20, Color(0.055, 0.043, 0.07, a), true, -1, true)
+	draw_circle(c + Vector2(0, -4), 13, Color(0.18, 0.15, 0.2, 0.7 * a), true, -1, true)
+	if glyph != "":
+		_tm(font if font else FC, glyph, c, sz, Color(Color("#f6e2b6"), a), 0)
+
+func _draw_topr(a: float) -> void:
+	_ib(topr.menu, "志", a)
+	if topr.has("fs"):
+		var r: Rect2 = topr.fs
+		_ib(r, "", a)
+		var c := r.get_center()
+		var col := Color(Color("#f6e2b6"), a)
+		for sx in [-1, 1]:
+			for sy in [-1, 1]:
+				var q := c + Vector2(sx * 7, sy * 7)
+				draw_line(q, q - Vector2(sx * 5, 0), col, 2)
+				draw_line(q, q - Vector2(0, sy * 5), col, 2)
+	var ax: float = topr.alg_x
+	if G.owned_weps().size() > 1:
+		_ib(topr.wep, "换", a)
+		ax = topr.wep.position.x - 8
+	# alignment
+	var w := 124.0
+	var r2 := Rect2(ax - w, topr.menu.position.y + 7, w, 30)
+	draw_rect(r2, Color(0.047, 0.035, 0.059, 0.75 * a))
+	draw_rect(r2, Color(0.9, 0.75, 0.48, 0.25 * a), false, 1)
+	_tm(FR, "正", Vector2(r2.position.x + 15, r2.get_center().y), 14, Color(CREAM, a))
+	_tm(FR, "邪", Vector2(r2.end.x - 15, r2.get_center().y), 14, Color(CREAM, a))
+	var bx := r2.position.x + 30
+	var by := r2.get_center().y - 4
+	var segs := 16
+	for i in segs:
+		var t := i / float(segs - 1)
+		var c := Color("#f6ead0").lerp(Color("#666666"), t * 2) if t < 0.5 else Color("#666666").lerp(Color("#8a1f3e"), (t - 0.5) * 2)
+		draw_rect(Rect2(bx + i * 4, by, 4, 8), Color(c, a))
+	var mx: float = bx + 64 * clampf((50 - float(G.S.al) / 2) / 100.0, 0, 1)
+	draw_rect(Rect2(mx - 4, by - 6, 8, 20), Color(GOLD, 0.35 * a))
+	draw_rect(Rect2(mx - 3, by - 4, 6, 16), Color(GOLD, a))
+
+func _draw_mini(a: float) -> void:
+	if W.AREA.is_empty():
+		return
+	var C := mini_c
+	var R := mini_r
+	var k: float = R / (D.AR + 4)
+	draw_circle(C + Vector2(0, 4), R + 5, Color(0, 0, 0, 0.4 * a), true, -1, true)
+	draw_circle(C, R + 5, Color(0, 0, 0, 0.6 * a), true, -1, true)
+	draw_circle(C, R, Color(D.col(W.AREA.get("edge", 0x555555)).darkened(0.28), a), true, -1, true)
+	draw_circle(C, D.AR * k, Color(D.col(W.AREA.get("ground", 0x777777)).darkened(0.28), a), true, -1, true)
+	for sg in W.AV.seg:
+		draw_line(C + Vector2(sg[0], sg[1]) * k, C + Vector2(sg[2], sg[3]) * k, Color(0.85, 0.77, 0.6, 0.55 * a), maxf(1.5, (sg[4] - 1.2) * 2 * k), true)
+	var npccols := {}
+	for n in W.NPCS:
+		npccols[n.col] = true
+	for c in W.COL:
+		if npccols.has(c):
+			continue
+		if c.get("b"):
+			var rr := Rect2(C + Vector2(c.x - c.hw, c.z - c.hd) * k, Vector2(c.hw * 2, c.hd * 2) * k)
+			draw_rect(rr, Color(0.29, 0.2, 0.157, a))
+			draw_rect(rr, Color(0.9, 0.75, 0.48, 0.53 * a), false, 1)
+		elif c.get("r", 0.0) > 0.7:
+			draw_circle(C + Vector2(c.x, c.z) * k, maxf(1.0, c.r * k), Color(0.118, 0.165, 0.11, 0.7 * a), true, -1, true)
+	for gt in W.GATES:
+		var key: String = W.AREA_ID + ".exit." + gt.to
+		var ok := not D.has_cond(key) or D.cond(key)
+		var p := C + Vector2(gt.x, gt.z) * k
+		var pts := PackedVector2Array([p + Vector2(0, -4), p + Vector2(4, 0), p + Vector2(0, 4), p + Vector2(-4, 0)])
+		draw_colored_polygon(pts, Color(Color("#ffd060") if ok else Color("#8a8a8a"), a))
+		pts.append(pts[0])
+		draw_polyline(pts, Color(0, 0, 0, a), 1.2)
+	for n in W.NPCS:
+		var q: bool = W.npc_marked(n)
+		var p := C + Vector2(n.x, n.z) * k
+		draw_circle(p, 3.6 if q else 2.4, Color(Color("#ffd23a") if q else Color("#bfe8ff"), a), true, -1, true)
+	for e in W.EN:
+		if e.dead:
+			continue
+		var big: bool = e.d.get("boss", false)
+		var el: bool = e.get("elite", false)
+		var col := Color("#7fd0ff") if e.get("spar") else Color("#ff3a3a") if big else Color("#ffc040") if el else Color("#e04a3a")
+		var p := C + Vector2(e.x, e.z) * k
+		var rr := 4.5 if big else 3.4 if el else 2.3
+		draw_circle(p, rr + 1, Color(0, 0, 0, a), true, -1, true)
+		draw_circle(p, rr, Color(col, a), true, -1, true)
+	var pp: Vector2 = C + Vector2(W.P.x, W.P.z) * k
+	var f: float = W.P.face
+	var dir := Vector2(sin(f), cos(f))
+	var side := Vector2(dir.y, -dir.x)
+	var tri := PackedVector2Array([pp + dir * 6.5, pp - dir * 4.5 + side * 4.5, pp - dir * 2, pp - dir * 4.5 - side * 4.5])
+	draw_colored_polygon(tri, Color(1, 1, 1, a))
+	tri.append(tri[0])
+	draw_polyline(tri, Color(0, 0, 0, a), 1.2, true)
+	draw_arc(C, R + 0.5, 0, TAU, 64, Color(GOLD, a), 2.0, true)
+	_ctext(self, FR, "图", C.x, C.y - R + 13, 9, Color(Color("#f6e2b6"), 0.75 * a), 3)
+	_ctext(self, FR, str(W.AREA.get("name", "")), C.x, C.y + R - 5, 10, Color(Color("#f6e2b6"), a), 3)
+
+func _draw_boss(a: float) -> void:
+	if boss_e == null:
+		return
+	var w := minf(size.x * 0.8, 520.0)
+	var x := (size.x - w) / 2
+	var y = 10 + safe.t + 96
+	var nm: String = boss_e.d.n
+	_ctext(self, FC, nm, size.x / 2, y + 22, 26, Color(Color("#fbe7c0"), a), 6, Color(0.1, 0, 0, 0.8 * a))
+	var nw := _tw(FC, nm, 26)
+	_tm(FR, "❖", Vector2(size.x / 2 - nw / 2 - 16, y + 13), 13, Color(GOLD, a))
+	_tm(FR, "❖", Vector2(size.x / 2 + nw / 2 + 16, y + 13), 13, Color(GOLD, a))
+	var by = y + 32
+	_bar_frame(x, by, w, 14)
+	_pbar(x + 1, by + 1, w - 2, 12, boss_lag, Color("#fff3d6"), Color("#f0d0a0"), Color("#e8b878"))
+	_pbar(x + 1, by + 1, w - 2, 12, maxf(0.0, float(boss_e.hp) / float(boss_e.mhp)), Color("#ffb070"), Color("#d0402a"), Color("#7a1410"))
+
+func _draw_card() -> void:
+	if card_a <= 0.01:
+		return
+	var y := size.y * 0.34
+	if card_small != "":
+		var sp := 7.0
+		var w := 0.0
+		for ch in card_small:
+			w += _tw(FR, ch, 14) + sp
+		var x := size.x / 2 - (w - sp) / 2
+		for ch in card_small:
+			_text(FR, ch, Vector2(x, y + 14), 14, Color(GOLD, card_a), 4)
+			x += _tw(FR, ch, 14) + sp
+	var k := clampf(card_t / 1.6, 0, 1)
+	var sz := int(clampf(size.x * 0.09, 40, 84))
+	var spacing := sz * lerpf(0.6, 0.18, 1 - pow(1 - k, 2))
+	var aa := card_a * clampf(card_t / 0.64, 0, 1)
+	var tw := 0.0
+	for ch in card_big:
+		tw += _tw(FC, ch, sz) + spacing
+	tw -= spacing
+	var x2 := size.x / 2 - tw / 2
+	for ch in card_big:
+		_text(FC, ch, Vector2(x2, y + 24 + sz * 0.85), sz, Color(Color("#fff4e0"), aa), 10, Color(0, 0, 0, 0.55 * aa))
+		x2 += _tw(FC, ch, sz) + spacing
+
+func _draw_banner() -> void:
+	if banner_a <= 0.01:
+		return
+	var sz := int(clampf(size.x * 0.1, 44, 80))
+	var y := size.y * 0.26
+	_ctext(self, FC, banner_txt, size.x / 2, y + sz * 0.9, sz, Color(1, 1, 1, banner_a), 12, Color(0, 0, 0, 0.5 * banner_a))
+	if banner_sub != "":
+		_ctext(self, FR, banner_sub, size.x / 2, y + sz * 1.1 + 20, 16, Color(1, 1, 1, 0.85 * banner_a), 4, Color(0, 0, 0, 0.6 * banner_a))
+
+func _draw_combo() -> void:
+	if combo_a <= 0.01:
+		return
+	var a := combo_a
+	var r = size.x - 16 - safe.r
+	var y := size.y * 0.34
+	var s := str(combo_n)
+	var sz := 66
+	var w := _tw(FC, s, sz)
+	_text(FC, s, Vector2(r - w, y + 3 + sz * 0.8), sz, Color(Color("#3a1a08"), a))
+	_text(FC, s, Vector2(r - w, y + sz * 0.8), sz, Color(Color("#f0c060"), a), 6, Color(0.94, 0.72, 0.29, 0.25 * a))
+	var lw := _tw(FC, "连击", 22)
+	draw_rect(Rect2(r - lw, y + sz * 0.92, lw, 2), Color(GOLD, 0.6 * a))
+	_text(FC, "连击", Vector2(r - lw, y + sz * 0.92 + 24), 22, Color(Color("#f3e0b8"), a), 3)
+	var c := combo_n
+	var rk := "神" if c >= 40 else "绝" if c >= 25 else "妙" if c >= 12 else "好" if c >= 5 else ""
+	if rk != "":
+		var rw := _tw(FC, rk, 34)
+		_text(FC, rk, Vector2(r - rw, y + sz * 0.92 + 62), 34, Color(Color("#ff6a48"), a), 6, Color(1, 0.23, 0.1, 0.5 * a))
+
+func _draw_toast() -> void:
+	if toast_a <= 0.01 or toast_txt == "":
+		return
+	var a := toast_a
+	var maxw := size.x * 0.86
+	var lines := toast_txt.split("\n")
+	var w := 0.0
+	for l in lines:
+		w = maxf(w, _tw(FR, l, 15))
+	w = minf(w, maxw - 32)
+	var h := lines.size() * 22.0 + 16
+	var r := Rect2(size.x / 2 - w / 2 - 16, size.y * 0.44, w + 32, h)
+	draw_rect(r.grow(3), Color(0, 0, 0, 0.53 * a))
+	draw_rect(r, Color(0.09, 0.063, 0.075, 0.94 * a))
+	draw_rect(r, Color(0.9, 0.75, 0.48, 0.6 * a), false, 1)
+	for i in lines.size():
+		_ctext(self, FR, lines[i], size.x / 2, r.position.y + 8 + 16 + i * 22, 15, Color(CREAM, a))
+
+const NUMSTY := {
+	"": [26, "#ffffff", false], "c": [46, "#ffe07a", true], "p": [30, "#ff6a5a", false], "h": [26, "#7dffa6", false],
+	"t": [34, "#cdf2ff", true], "g": [18, "#ffd76a", false], "v": [17, "#9cff5a", false],
+}
+
+func _draw_nums() -> void:
+	for n in NUMS:
+		if n.l <= 0:
+			continue
+		var p: Vector2 = W.to_screen(n.x, n.y, n.z)
+		var sty: Array = NUMSTY.get(n.c, NUMSTY[""])
+		var pop: float = (1.5 - (0.85 - n.l) * 4) if n.l > 0.72 else 1.0
+		var sz := int(sty[0] * pop)
+		var a := minf(1.0, n.l * 3)
+		var t: String = n.t + ("!" if n.c == "c" else "")
+		var f: Font = FC if sty[2] else FB
+		var oc := Color(0, 0, 0, a)
+		if n.c == "c":
+			oc = Color(0.35, 0.1, 0, a)
+		elif n.c == "t":
+			oc = Color(0, 0.1, 0.19, a)
+		elif n.c == "v":
+			oc = Color(0.1, 0.35, 0, a)
+		_ctext(self, f, t, p.x, p.y + sz * 0.35 + 2, sz, Color(0, 0, 0, a * 0.7), 0)
+		_ctext(self, f, t, p.x, p.y + sz * 0.35, sz, Color(Color(sty[1]), a), 5, oc)
+
+func _draw_arrows() -> void:
+	if state != "play" or dl != null or W.CINE != null:
+		return
+	var mg := 30.0
+	var ctr := size / 2
+	var hw := size.x / 2 - mg
+	var hh := size.y / 2 - mg
+	var n := 0
+	for e in W.EN:
+		if e.dead or n >= 8:
+			continue
+		var p: Vector2 = W.to_screen(e.x, 1.2 * float(e.d.get("scale", 1.0)), e.z)
+		var d := p - ctr
+		if absf(d.x) < size.x * 0.48 and absf(d.y) < size.y * 0.47:
+			continue
+		n += 1
+		var sc := minf(hw / maxf(1.0, absf(d.x)), hh / maxf(1.0, absf(d.y)))
+		var q := ctr + d * sc
+		var hot: bool = e.st == "wind" or e.get("dash") != null
+		var big: bool = e.d.get("boss", false)
+		var s := 13.0 if big else 9.0
+		var dir := d.normalized()
+		var side := Vector2(-dir.y, dir.x)
+		var tip := q + dir * s
+		var pts := PackedVector2Array([tip, q - dir * s + side * s, q - dir * s - side * s])
+		var col := Color("#ff4a3a") if hot else Color("#f0b84a")
+		col.a = 1.0 if hot else 0.75
+		draw_colored_polygon(PackedVector2Array([pts[0] + dir, pts[1] + side - dir, pts[2] - side - dir]), Color(0, 0, 0, 0.6))
+		draw_colored_polygon(pts, col)
+
+## names, signs and gate labels above the scenery
+func _draw_world_text() -> void:
+	var view := Rect2(Vector2(-80, -40), size + Vector2(160, 80))
+	for l in W.LABELS:
+		var p: Vector2 = W.to_screen(l.x, l.y, l.z)
+		if not view.has_point(p):
+			continue
+		var c: Color = l.get("c", Color.WHITE)
+		if l.get("cal"):
+			var sz := 20 if l.get("small") else 30
+			_ctext(self, FC, l.t, p.x, p.y + sz * 0.35, sz, c, 6, Color(0.08, 0.055, 0.1, 0.9))
+		else:
+			var sz2 := 15 if l.get("gate") else 13
+			_ctext(self, FB, l.t, p.x, p.y + sz2 * 0.35, sz2, c, 5, Color(0.08, 0.055, 0.1, 0.9))
+	for n in W.NPCS:
+		var sc := float(n.look.get("scale", 1.0))
+		var p: Vector2 = W.to_screen(n.x, 2.55 * sc, n.z)
+		if not view.has_point(p):
+			continue
+		_ctext(self, FB, n.n, p.x, p.y, 12, Color("#ffe9a8"), 4, Color(0.08, 0.055, 0.1, 0.9))
+		if W.npc_marked(n):
+			var m: Vector2 = W.to_screen(n.x, 3.25 * sc + sin(t_now * 4) * 0.12, n.z)
+			_ctext(self, FB, "！", m.x, m.y, 26, Color("#ffd23a"), 6, Color(0.08, 0.055, 0.1, 0.9))
+
+# ---- drawing: the touch controls ------------------------------------------------------------------------------
+func _cb(c: Vector2, r: float, rim: Color, c_in: Color, c_out: Color, on: bool, a: float) -> void:
+	if on:
+		r *= 0.9
+	draw_circle(c + Vector2(0, 5), r + 4, Color(0, 0, 0, 0.35 * a), true, -1, true)
+	draw_circle(c, r + 4, Color(0, 0, 0, 0.55 * a), true, -1, true)
+	draw_circle(c, r + 1, Color(rim, a * 0.27), true, -1, true)
+	draw_circle(c, r, Color(rim, a), true, -1, true)
+	var inner := r - 2
+	for i in 6:
+		var t := i / 5.0
+		var col := c_out.lerp(c_in, t)
+		if on:
+			col = col.lightened(0.2)
+		draw_circle(c + Vector2(0, -inner * 0.18) * t, inner * (1 - t * 0.7), Color(col, a), true, -1, true)
+
+func _fan(c: Vector2, r: float, p: float, col: Color) -> void:
+	if p <= 0.001:
+		return
+	var pts := PackedVector2Array([c])
+	var n := int(maxf(3, 40 * p))
+	for i in n + 1:
+		var ang := -PI / 2 + TAU * p * i / n
+		pts.append(c + Vector2(cos(ang), sin(ang)) * r)
+	draw_colored_polygon(pts, col)
+
+func _badge(p: Vector2, t: String, a: float) -> void:
+	var w := maxf(22.0, _tw(FB, t, 13) + 8)
+	var r := Rect2(p - Vector2(w / 2, 11), Vector2(w, 22))
+	draw_set_transform(p, -0.1, Vector2.ONE)
+	var rr := Rect2(-w / 2, -11, w, 22)
+	draw_rect(rr.grow(1), Color(0, 0, 0, 0.5 * a))
+	draw_polygon(PackedVector2Array([rr.position, Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y)]),
+		PackedColorArray([Color(Color("#9ee8c8"), a), Color(Color("#9ee8c8"), a), Color(Color("#2e8a6a"), a), Color(Color("#2e8a6a"), a)]))
+	draw_rect(rr, Color(GOLD, a), false, 1)
+	_tm(FB, t, Vector2.ZERO, 13, Color(Color("#06221a"), a))
+	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	r = r
+
+func _draw_controls(a: float) -> void:
+	var S: Dictionary = G.S
+	# joystick
+	var jo: Vector2 = joy.o
+	var ja := (0.9 if joy.on else 0.45) * a
+	draw_circle(jo, 64, Color(0.9, 0.75, 0.48, 0.07 * ja), true, -1, true)
+	draw_arc(jo, 64, 0, TAU, 64, Color(0.9, 0.75, 0.48, 0.31 * ja), 2, true)
+	draw_arc(jo, 56, 0, TAU, 64, Color(1, 1, 1, 0.04 * ja), 10, true)
+	var kp: Vector2 = jo + joy.k
+	draw_circle(kp + Vector2(0, 3), 29, Color(0, 0, 0, 0.4 * ja), true, -1, true)
+	for i in 5:
+		var t := i / 4.0
+		draw_circle(kp + Vector2(-4, -6) * t, 28 * (1 - t * 0.7), Color(Color("#8a6a3a").lerp(Color("#fff6e0"), t), ja), true, -1, true)
+	# attack
+	var talk: bool = W.talk_target != null and W.near == 0 and W.fight == null
+	var b: Dictionary = BTN.atk
+	draw_arc(b.c, b.r + 10, 0, TAU, 72, Color(0.9, 0.75, 0.48, 0.4 * a), 1, true)
+	if talk:
+		_cb(b.c, b.r, GOLD, Color("#f6d27a"), Color("#b07a20"), pressed.has("atk"), a)
+		_tm(FC, "谈", b.c, int(42 * sm), Color(Color("#2a1a08"), a))
+	else:
+		_cb(b.c, b.r, GOLD, Color("#4a2a2a"), Color("#0e080c"), pressed.has("atk"), a)
+		_tm(FC, "攻", b.c, int(42 * sm), Color(Color("#fbe9c2"), a), 6, Color(0.9, 0.75, 0.48, 0.2 * a))
+		var wl := G.slv(G.wc_cur())
+		if wl > 1:
+			_badge(b.c + Vector2(b.r * 0.78, -b.r * 0.78), D.CN[wl], a)
+	# dodge
+	b = BTN.dodge
+	_cb(b.c, b.r, Color("#8fd0ff"), Color("#263a4e"), Color("#080b10"), pressed.has("dodge"), a)
+	_tm(FC, "闪", b.c, int(26 * sm), Color(Color("#fbe9c2"), a), 5, Color(0.56, 0.82, 1, 0.2 * a))
+	# salve
+	b = BTN.salve
+	var pa := a * (0.35 if S.pot <= 0 else 1.0)
+	_cb(b.c, b.r, Color("#c9a35a"), Color("#34303e"), Color("#0b090e"), pressed.has("salve"), pa)
+	_tm(FC, "药", b.c, int(20 * sm), Color(Color("#fbe9c2"), pa))
+	_badge(b.c + Vector2(b.r * 0.8, -b.r * 0.8), str(S.pot), pa)
+	# skills
+	for i in SKB.size():
+		var sb: Dictionary = SKB[i]
+		var k: String = sb.k
+		if not D.SK.has(k):
+			continue
+		var low: bool = float(S.qi) < G.sk_q(k)
+		var cd := maxf(0.0, float(W.P.cd.get(k, 0.0)))
+		var on := pressed.has("sk" + str(i))
+		_cb(sb.c, sb.r, Color("#c9a35a"), Color("#34303e"), Color("#0b090e"), on, a)
+		if sb.rdy > 0:
+			var t: float = sb.rdy / 0.5
+			draw_arc(sb.c, sb.r + 2 + (1 - t) * 8, 0, TAU, 48, Color(1, 0.94, 0.75, t * a), 3, true)
+		var gc := Color("#6e6a78") if low else Color("#fbe9c2")
+		_tm(FC, D.SK[k].g, sb.c, int(26 * sm), Color(gc, a), 0 if low else 5, Color(0.9, 0.75, 0.48, 0.25 * a))
+		if cd > 0:
+			_fan(sb.c, sb.r - 1, cd / G.sk_cd(k), Color(0, 0, 0, 0.8 * a))
+			_tm(FB, sb.cd, sb.c, 20, Color(1, 1, 1, a), 4)
+		_ctext(self, FR, D.SK[k].n, sb.c.x, sb.c.y + sb.r + 15, 11, Color(PALE, a), 3)
+		var lv := G.slv(k)
+		if lv > 1:
+			_badge(sb.c + Vector2(sb.r * 0.78, -sb.r * 0.78), D.CN[lv], a)

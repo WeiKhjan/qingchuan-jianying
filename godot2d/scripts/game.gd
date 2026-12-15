@@ -1,0 +1,480 @@
+extends Node
+## Player state and the rules around it: the web version's S object and the
+## helpers that read and change it (stats, equipment, arts, clues, quests,
+## endings, saving). Function names follow the original so the two can be
+## read side by side.
+
+const SAVE_PATH := "user://qcjy_save_v1.json"
+
+var S: Dictionary = {}
+var has_save := false
+var W: Node = null      # the world (main.gd)
+var U: Node = null      # the user interface (ui.gd)
+var save_t := 0.0
+var SHOPOF := {}
+var BOOK_PEND := {}
+
+func _init() -> void:
+	S = fresh()
+
+func fresh() -> Dictionary:
+	return {"v": 1, "area": "town", "hp": 130, "mhp": 130, "bhp": 120, "qi": 100, "mqi": 100, "bqi": 100, "lv": 1, "xp": 0, "atk": 10,
+		"silver": 20, "al": 0, "sw": 0, "sk": ["dash"], "f": {}, "clues": [], "ended": null, "snd": true, "mus": true, "vib": true, "pot": 2, "from": null,
+		"sl": {}, "known": ["dash"], "ev": [], "inv": ["w0", "b0", "h0", "a0"], "eq": {"wep": "w0", "body": "b0", "head": "h0", "acc": "a0"}}
+
+## JSON turns every number into a float; numbers that were whole stay whole
+static func _ints(v):
+	if v is Dictionary:
+		var o := {}
+		for k in v:
+			o[k] = _ints(v[k])
+		return o
+	if v is Array:
+		var a := []
+		for x in v:
+			a.append(_ints(x))
+		return a
+	if v is float and is_finite(v) and v == floor(v) and absf(v) < 1e15:
+		return int(v)
+	return v
+
+func migrate(o: Dictionary) -> void:
+	if not o.has("bhp"):
+		S.bhp = max(120, o.get("mhp", 120))
+	if not o.has("bqi"):
+		S.bqi = o.get("mqi", 100)
+	if not (S.inv is Array) or S.inv.is_empty():
+		S.inv = ["w0", "b0", "h0", "a0"]
+	if not (S.eq is Dictionary):
+		S.eq = {"wep": "w0", "body": "b0", "head": "h0", "acc": "a0"}
+	if not (S.sl is Dictionary):
+		S.sl = {}
+	if not (S.known is Array):
+		S.known = S.sk.duplicate()
+	for k in S.sk:
+		if not S.known.has(k):
+			S.known.append(k)
+	if S.sk.size() > 4:
+		S.sk = S.sk.slice(0, 4)
+	if not (S.ev is Array):
+		S.ev = []
+	if not o.has("mus"):
+		S.mus = o.get("snd", true) != false
+	if not o.has("vib"):
+		S.vib = true
+	if not o.has("pot"):
+		S.pot = 2
+	recalc()
+
+func load_save() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var t := FileAccess.get_file_as_string(SAVE_PATH)
+	var o = JSON.parse_string(t)
+	if o is Dictionary and int(o.get("v", 0)) == 1:
+		o = _ints(o)
+		S = fresh()
+		for k in o:
+			S[k] = o[k]
+		migrate(o)
+		has_save = true
+
+func save() -> void:
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(S))
+		f.close()
+
+func save_soon() -> void:
+	if save_t <= 0:
+		save_t = 2.5
+
+# ---- small helpers ---------------------------------------------------------
+func F() -> Dictionary:
+	return S.f
+
+func fl(k: String):
+	return S.f.get(k)
+
+func has(k: String) -> bool:
+	return S.known.has(k)
+
+func clue_n() -> int:
+	return S.clues.size()
+
+func ev_n() -> int:
+	return S.ev.size()
+
+static func truthy(v) -> bool:
+	if v == null:
+		return false
+	match typeof(v):
+		TYPE_BOOL:
+			return v
+		TYPE_INT, TYPE_FLOAT:
+			return v != 0
+		TYPE_STRING, TYPE_STRING_NAME:
+			return v != ""
+	return true
+
+func later(t: float, f: Callable) -> void:
+	get_tree().create_timer(t, true).timeout.connect(f)
+
+func toast(t: String, d := 2.4) -> void:
+	if U:
+		U.toast(t, d)
+
+# ---- 门派 arts ---------------------------------------------------------------
+func sect_lvs(sec: String) -> Array:
+	return D.SECT_LV.get(sec, D.SECT_LV0)
+
+func sect_next(sec: String):
+	var a = D.SECT_ART.get(sec)
+	if a == null or not has(a[0]):
+		return null
+	for i in range(1, a.size()):
+		if not has(a[i]):
+			return {"k": a[i], "lv": sect_lvs(sec)[i]}
+	return null
+
+func sect_ready(sec: String) -> bool:
+	var n = sect_next(sec)
+	return n != null and S.lv >= n.lv and D.LESSON.has(n.k)
+
+func sect_lesson(sec: String, dk: String):
+	if not sect_ready(sec):
+		return null
+	var n = sect_next(sec)
+	return {"n": D.SECT_WHO[sec], "t": D.LESSON[n.k], "o": [{"t": "拜谢师父", "f": func(): learn(n.k); align(-3 if sec == "血蝎教" else 2), "go": dk}]}
+
+func sk_cat(k: String) -> String:
+	return ("门派·" + D.SECT[k]) if D.SECT.has(k) else "江湖"
+
+# ---- arts grow with pages: 10 levels (重) ---------------------------------
+func sk_name(k: String) -> String:
+	return D.WC[k].art if D.WC.has(k) else D.SK[k].n
+
+func slv(k: String) -> int:
+	if S.sl.has(k) and S.sl[k].has("lv"):
+		return int(S.sl[k].lv)
+	return 1
+
+func sneed(lv: int) -> int:
+	return 10 + lv * 8
+
+func sk_mul(k: String) -> float:
+	return 1.0 + (slv(k) - 1) * 0.1 + (0.25 if D.WC.has(k) and truthy(S.f.get("zc_" + k)) else 0.0)
+
+func sk_cd(k: String) -> float:
+	return D.SK[k].cd * (1.0 - (slv(k) - 1) * 0.035)
+
+func sk_q(k: String) -> int:
+	return int(round(D.SK[k].q * (1.0 - (slv(k) - 1) * 0.03)))
+
+func sk_xp(k: String, n: int) -> void:
+	if not S.sl.has(k):
+		S.sl[k] = {"lv": 1, "xp": 0}
+	var o: Dictionary = S.sl[k]
+	if o.lv >= 10:
+		return
+	o.xp += n
+	var up := false
+	while o.lv < 10 and o.xp >= sneed(o.lv):
+		o.xp -= sneed(o.lv)
+		o.lv += 1
+		up = true
+	if o.lv >= 10:
+		o.xp = 0
+	if up:
+		var nm := sk_name(k)
+		if U and U.state == "menu":
+			U.render_menu()
+		A.sfx("lvl")
+		if U:
+			U.flash(0.25)
+		toast("「" + nm + "」突破至第" + D.CN[o.lv] + "重 · " + D.SKT[o.lv - 1] + ("　领悟新变化！" if (o.lv == 5 or o.lv == 10) else ""), 3)
+		if W:
+			W.num(W.P.x, 2.9, W.P.z, nm + " 第" + D.CN[o.lv] + "重", "t")
+			W.burst(W.P.x, 1.3, W.P.z, 30, 0xbfe8ff, 5, {"life": 0.8, "gr": -2})
+			W.shock(W.P.x, W.P.z, 3.5, 0xbfe8ff, 0.5)
+		if U:
+			U.upd_sk_badges()
+
+# ---- equipment ---------------------------------------------------------------
+func wc_of(id) -> String:
+	var it = D.EQ.get(id)
+	if it and it.has("look") and it.look.has("wep"):
+		return it.look.wep
+	return "sword"
+
+func wc_cur() -> String:
+	return wc_of(S.eq.wep)
+
+func eq_sum(k: String) -> float:
+	var s := 0.0
+	for sl in S.eq:
+		var it = D.EQ.get(S.eq[sl]) if S.eq[sl] != null else null
+		if it and it.has(k):
+			s += it[k]
+	return s
+
+func ATK() -> int:
+	var a := int(S.atk + eq_sum("atk"))
+	if W and W.P.get("buf"):
+		return int(round(a * (1.0 + W.P.buf.atk)))
+	return a
+
+func DEF() -> int:
+	return int(eq_sum("def"))
+
+func CRIT() -> float:
+	return 0.15 + eq_sum("crit") + (0.1 if slv(wc_cur()) >= 10 else 0.0)
+
+func KBM() -> float:
+	var it = D.EQ.get(S.eq.wep)
+	return float(it.kb) if it and it.has("kb") else 1.0
+
+func recalc() -> void:
+	S.mhp = int(S.bhp + eq_sum("hp"))
+	S.mqi = int(S.bqi + eq_sum("qi"))
+	S.hp = min(S.hp, S.mhp)
+	S.qi = min(S.qi, S.mqi)
+
+func stat_txt(it: Dictionary) -> String:
+	var a := []
+	if it.s == "wep":
+		a.append(D.WC[it.look.wep if it.has("look") and it.look.has("wep") else "sword"].n)
+	if it.has("atk"): a.append("攻+" + str(it.atk))
+	if it.has("def"): a.append("防+" + str(it.def))
+	if it.has("hp"): a.append("气血+" + str(it.hp))
+	if it.has("qi"): a.append("内力+" + str(it.qi))
+	if it.has("crit"): a.append("会心+" + str(int(round(it.crit * 100))) + "%")
+	if it.has("kb"): a.append("击退更远")
+	return " ".join(a) if a.size() else "无加成"
+
+func give_item(id: String, wear := false) -> void:
+	if not D.EQ.has(id):
+		return
+	if not S.inv.has(id):
+		S.inv.append(id)
+		later(0.0, func(): if U: U.upd_wbtn())
+		later(1.5, func(): toast("获得装备「" + D.EQ[id].n + "」（" + stat_txt(D.EQ[id]) + "）· 在「志 → 装备」中换上", 3.4))
+	if wear:
+		equip(id)
+
+func equip(id: String) -> void:
+	var it = D.EQ.get(id)
+	if not it or not S.inv.has(id):
+		return
+	S.eq[it.s] = id
+	if it.s == "wep" and W:
+		W.P.atk = -1
+		W.P.lastI = -1
+		W.P.cast = null
+	recalc()
+	if W:
+		W.rebuild_player()
+	save()
+
+func unequip(sl: String) -> void:
+	if sl == "head" or sl == "acc":
+		S.eq[sl] = null
+		recalc()
+		if W:
+			W.rebuild_player()
+		save()
+
+func player_look() -> Dictionary:
+	var L := {"robe": 0x3d6fa8, "trim": 0xeadcbc, "scarf": 0xb8322a, "wep": "sword", "hat": null, "skin": 0xe2b892, "hair": 0x15110e}
+	for sl in ["body", "head", "wep"]:
+		var id = S.eq.get(sl)
+		var it = D.EQ.get(id) if id != null else null
+		if it and it.has("look"):
+			for k in it.look:
+				L[k] = it.look[k]
+	L["acc"] = S.eq.get("acc")
+	return L
+
+func owned_weps() -> Array:
+	return S.inv.filter(func(id): return D.EQ.has(id) and D.EQ[id].s == "wep")
+
+# ---- story helpers -----------------------------------------------------------
+func gain(n: int) -> void:
+	S.silver += n
+	if n > 0:
+		A.sfx("coin")
+		toast("获得 " + str(n) + " 两银子")
+
+func align(n: int) -> void:
+	S.al = clampi(S.al + n, -100, 100)
+	toast(("侠义 +" + str(n)) if n > 0 else ("邪气 +" + str(-n)), 1.8)
+
+func learn(k: String) -> void:
+	if has(k):
+		return
+	S.known.append(k)
+	if S.sk.size() < 4:
+		S.sk.append(k)
+	else:
+		later(1.8, func(): toast("招式栏已满，可在「志 → 武学」中替换", 3.2))
+	if U:
+		U.build_skills()
+		U.flash(0.5)
+	A.sfx("lvl")
+	toast("习得武学「" + D.SK[k].n + "」", 3)
+	if W:
+		W.burst(W.P.x, 1.2, W.P.z, 40, 0xfff0a0, 7, {"life": 0.9, "gr": -2})
+
+func evid(k: String) -> void:
+	if not S.ev.has(k):
+		S.ev.append(k)
+		later(0.9, func():
+			toast("获得证据：" + D.EVD[k] + "（" + str(ev_n()) + "/3）", 3.2)
+			if ev_n() == 2:
+				later(3.4, func(): toast("真相渐近……回青川镇看看", 3.4)))
+
+func clue(k: String) -> void:
+	if not S.clues.has(k):
+		S.clues.append(k)
+		later(0.9, func(): toast("获得线索：" + D.CLUE[k] + "（" + str(clue_n()) + "/3）", 3))
+
+func heal_full() -> void:
+	S.hp = S.mhp
+	S.qi = S.mqi
+
+# ---- shops -------------------------------------------------------------------
+func shop_dlg(who: String, ids: Array, line: String) -> Dictionary:
+	for id in ids:
+		SHOPOF[id] = who
+	var os := []
+	for id in ids:
+		if not S.inv.has(id):
+			os.append({"t": D.EQ[id].n + "（" + stat_txt(D.EQ[id]) + "）" + str(D.EQ[id].price) + "两", "go": "buy_" + id})
+	if os.is_empty():
+		return {"n": who, "t": "我这儿的好东西你都买齐了，下回再来看看！"}
+	os.append({"t": "不买了"})
+	return {"n": who, "t": line + "（你有 " + str(S.silver) + " 两）", "o": os}
+
+func buy_it(id: String) -> Dictionary:
+	var it: Dictionary = D.EQ[id]
+	var who: String = SHOPOF.get(id, "掌柜")
+	if S.inv.has(id):
+		return {"n": who, "t": "这件你已经有了。"}
+	if S.silver < it.price:
+		return {"n": who, "t": "银子不够，还差 " + str(it.price - S.silver) + " 两。"}
+	S.silver -= it.price
+	A.sfx("coin")
+	if U:
+		U.flash(0.25)
+	S.inv.append(id)
+	equip(id)
+	return {"n": who, "t": "「" + it.n + "」是你的了，已经替你换上。（" + stat_txt(it) + "）在「志 → 装备」里可以随时更换。"}
+
+# ---- quests ------------------------------------------------------------------
+func quests() -> Array:
+	var f = S.f
+	var q := []
+	var t := func(k): return truthy(f.get(k))
+	if t.call("bandit"):
+		q.append({"t": "你入伙了赵铁背的山寨" if f.bandit == "joined" else "竹海山贼之事已了", "d": 1})
+	elif t.call("q_bandit"):
+		q.append({"t": "前往东边竹海，摆平山贼头目赵铁背"})
+	if f.get("bandit") == "fought" and not t.call("reward"):
+		q.append({"t": "回青川镇找雷捕头领赏"})
+	if has("arc"):
+		q.append({"t": "竹翁传你月弧剑", "d": 1})
+	elif t.call("wine"):
+		q.append({"t": "把竹叶青送给竹海的竹翁"})
+	elif t.call("q_wine"):
+		q.append({"t": "去茶馆买一坛竹叶青给竹翁"})
+	if f.get("elder") == "enemy":
+		q.append({"t": "你击败了鹤松真人，夺得真武令", "d": 1})
+	elif has("palm"):
+		q.append({"t": "通过武当派试炼，习得太极拳", "d": 1})
+	elif f.get("spar") == 1:
+		q.append({"t": "通过武当派三名弟子的试炼"})
+	else:
+		q.append({"t": "北边武当山的武当派，似乎知道断碑谷的事"})
+	if t.call("cult"):
+		q.append({"t": "你加入了血蝎教" if f.cult == "joined" else "你击退了柳青萝", "d": 1})
+	else:
+		q.append({"t": "西边黑水泽有血蝎教出没"})
+	if f.get("dock") == "q" and not t.call("reed"):
+		q.append({"t": "去临江渡东边的芦苇荡，找到劫镖的鬼面人" if t.call("yu") else "问问临江渡码头上的老鱼，劫镖那晚看见了什么"})
+	elif t.call("reed"):
+		q.append({"t": "临江渡劫镖案水落石出", "d": 1})
+	elif t.call("dock"):
+		q.append({"t": "你帮长缨镖局赶走了刀堂" if f.dock == "yang" else "你帮刀堂砸了长缨镖局", "d": 1})
+	elif t.call("v_dock"):
+		q.append({"t": "临江渡的镖局与刀堂势同水火，去看看怎么回事"})
+	if f.get("temple") == "done":
+		q.append({"t": "破少林铜人阵，习得金钟罩", "d": 1})
+	elif f.get("temple") == "enemy":
+		q.append({"t": "你打伤了少林方丈了尘", "d": 1})
+	elif f.get("temple") == "trial":
+		q.append({"t": "闯过少林寺铜人阵，拿到师父的信"})
+	elif t.call("v_temple"):
+		q.append({"t": "少林方丈了尘似乎认得你的玉佩"})
+	if t.call("grove"):
+		q.append({"t": "救出小蝶，苏晚萤传你梅花飞针" if t.call("suZ") else "回峨眉派告诉苏晚萤，小蝶已经得救", "d": 1 if t.call("suZ") else 0})
+	elif f.get("face") == "joined":
+		q.append({"t": "你在峨眉后山投靠了无面堂", "d": 1})
+	elif t.call("q_grove"):
+		q.append({"t": "去峨眉后山东边的石阵，救出小蝶"})
+	if t.call("shen"):
+		q.append({"t": {"spared": "你饶了大师兄沈断云", "killed": "你亲手了结了沈断云", "ally": "你与沈断云结盟"}[f.shen], "d": 1})
+	elif ev_n() >= 2:
+		q.append({"t": "证据都指向一个人……回青川镇"})
+	elif ev_n() > 0:
+		q.append({"t": "追查无面堂（证据 " + str(ev_n()) + "/3，集齐两样即可）"})
+	if t.call("vboss"):
+		q.append({"t": "断碑谷之事已有了结局", "d": 1})
+	else:
+		q.append({"t": "集齐线索，进入南边断碑谷（" + str(clue_n()) + "/3，至少需要2）"})
+	if not t.call("q_bandit") and not t.call("bandit"):
+		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息"})
+	return q
+
+# ---- endings -----------------------------------------------------------------
+func ending(c: String) -> void:
+	var k: String
+	if c == "seal":
+		k = ("reunion" if S.f.get("shen") == "spared" else "hero") if S.al >= 20 else "turn"
+	elif c == "take" and S.f.get("shen") == "ally":
+		k = "faceless"
+	elif c == "take":
+		if S.al <= -20:
+			k = "cult" if S.f.get("cult") == "joined" else ("bandit" if S.f.get("bandit") == "joined" else "demon")
+		else:
+			k = "lost"
+	else:
+		k = "wander"
+	S.ended = k
+	save()
+	later(0.6, func():
+		if U:
+			U.show_end(D.ENDS[k][0], D.ENDS[k][1] + epilogue())
+		A.sfx("lvl"))
+
+func epilogue() -> String:
+	var f = S.f
+	var L := []
+	if f.get("dock") == "q" and truthy(f.get("reed")):
+		L.append("临江渡：长缨镖局与怒涛刀堂和好如初，两家合开了一条水路镖线。")
+	elif f.get("dock") == "yang":
+		L.append("临江渡：怒涛刀堂散了，杨红缨的红缨枪成了渡口唯一的规矩。")
+	elif f.get("dock") == "huo":
+		L.append("临江渡：长缨镖局的招牌被摘下，霍沉舟的刀堂独霸了江面。")
+	if f.get("temple") == "done":
+		L.append("少林寺：铜人阵上多了一道新刻的名字，小沙弥每天都去看。")
+	elif f.get("temple") == "enemy":
+		L.append("少林寺：了尘闭关不出，山门从此不再为外人而开。")
+	if truthy(f.get("grove")):
+		L.append("峨眉后山：小蝶拜了苏晚萤为师，夜里提灯巡山的人又多了一个。")
+	elif f.get("face") == "joined":
+		L.append("峨眉后山：峨眉派封了山门，萤火照不到的地方，多了几座新坟。")
+	if f.get("shen") == "killed":
+		L.append("沈断云：老槐树下立了一块无字碑。")
+	if f.get("dou") == "kind":
+		L.append("豆子：后来真的进了武当派，逢人就说是一位大侠救了他。")
+	return ("\n\n" + "\n".join(L)) if L.size() else ""

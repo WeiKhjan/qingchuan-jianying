@@ -1,7 +1,10 @@
-name: Deploy site to Cloudflare Pages
+name: Deploy the classic browser game (preview address)
 on:
   push:
     branches: [main]
+    # Only the classic browser game's own files start this. The 3D game (godot/)
+    # and the 2D game (godot2d/) are published by their own workflows.
+    paths: ["www/**", ".github/workflows/deploy-pages.yml"]
   workflow_dispatch:
 jobs:
   deploy:
@@ -11,21 +14,12 @@ jobs:
       deployments: write
     steps:
       - uses: actions/checkout@v4
-      # Deploy to the Pages project's own production branch, so the live
-      # domain gets the build (a different branch name only makes a preview).
-      - name: Find the production branch
-        id: pb
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          PB=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/qingchuan-jianying" \
-            | jq -r '.result.production_branch // empty')
-          echo "Production branch: ${PB:-main}"
-          echo "branch=${PB:-main}" >> "$GITHUB_OUTPUT"
+      # The live address (qingchuan-jianying.aitomate.it.com) serves the 3D game,
+      # which godot-build.yml publishes to this Pages project's production branch.
+      # The classic game goes to a preview branch of the same project, so it stays
+      # playable at https://classic.qingchuan-jianying.pages.dev without replacing the 3D game.
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy www --project-name=qingchuan-jianying --branch=${{ steps.pb.outputs.branch }} --commit-dirty=true
+          command: pages deploy www --project-name=qingchuan-jianying --branch=classic --commit-dirty=true

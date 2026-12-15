@@ -2,7 +2,7 @@ name: Godot - build game and screenshots
 on:
   workflow_dispatch:
   push:
-    branches: [godot]
+    branches: [godot, main]
     paths: ["godot/**", ".github/workflows/godot-build.yml"]
 permissions:
   contents: write
@@ -165,9 +165,9 @@ jobs:
             build/QingchuanJianying-Mac.zip
             build/QingchuanJianying-Android.apk
             build/QingchuanJianying-Linux.zip
-      # Only builds of the godot branch replace the public preview; manual runs elsewhere stop at the artifact above.
+      # Only builds of the godot and main branches replace the public preview; manual runs elsewhere stop at the artifact above.
       - name: Update the "godot-preview" pre-release
-        if: github.ref_name == 'godot'
+        if: github.ref_name == 'godot' || github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -186,7 +186,7 @@ jobs:
             gh release create godot-preview $FILES --prerelease --title "青川剑影 Godot 试玩版" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
 
-  # The browser version, on its own Cloudflare Pages project (the original browser game keeps its site).
+  # The browser version. It goes to its own Cloudflare Pages project and to the main site (the classic browser game moved to a preview address, see deploy-pages.yml).
   web:
     runs-on: ubuntu-latest
     steps:
@@ -218,7 +218,7 @@ jobs:
           cd godot && GODOT=godot tools/web_build.sh
           ls -la ../build/site ../build/site/d
       - name: Deploy to Cloudflare Pages
-        if: github.ref_name == 'godot'
+        if: github.ref_name == 'godot' || github.ref_name == 'main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -226,7 +226,7 @@ jobs:
           command: pages deploy build/site --project-name=qingchuan-jianying-3d --branch=main --commit-dirty=true
       # The main site (qingchuan-jianying.aitomate.it.com) is the older Pages project; its production branch is "production".
       - name: Deploy to the main site
-        if: github.ref_name == 'godot'
+        if: github.ref_name == 'godot' || github.ref_name == 'main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
