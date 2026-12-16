@@ -62,7 +62,7 @@ func _ready() -> void:
 	var F := func(k): return G.S.f.get(k)
 	var has := func(k): return G.has(k)
 	COND = {
-		"town.exit.valley": func(): return G.clue_n() >= 2,
+		"town.exit.valley": func(): return G.clue_n() >= 2 or F.call("dusk"),
 		"town.npc.qian.mark": func(): return F.call("q_wine") and not F.call("wine") and not has.call("arc"),
 		"town.npc.hu.mark": func(): return int(G.S.f.get("ore", 0)) == 1 or (G.S.sw < 3 and G.S.silver >= [30, 70, 120][G.S.sw]),
 		"cave.npc.jianchi.mark": func(): return not F.call("jianchi"),
@@ -89,7 +89,7 @@ func _ready() -> void:
 		"marsh.spawn.3": func(): return F.call("cult") != "joined",
 		"marsh.spawn.4": func(): return F.call("cult") != "joined",
 		"marsh.spawn.5": func(): return F.call("cult") != "joined",
-		"valley.trig.jian": func(): return not F.call("vboss") and (not F.call("stele") or F.call("hall") == "done"),
+		"valley.trig.jian": func(): return not F.call("vboss") and (not F.call("stele") or F.call("hall") == "done" or F.call("dusk")),
 		"valley.spawn.2": func(): return F.call("stele") and not F.call("vboss"),
 		"marsh.exit.cliff": func(): return not not F.call("shen"),
 		"cliff.npc.zuoshi.cond": func(): return not F.call("zuoshi"),

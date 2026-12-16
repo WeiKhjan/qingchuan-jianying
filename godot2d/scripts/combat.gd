@@ -427,7 +427,7 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	if crit:
 		dmg *= 1.8
 	if ao_live(str(o.get("sk", "")) if o.get("sk") != null else ""):
-		dmg *= AO_MUL
+		dmg *= AO_MUL + 0.2 * Saga.boon_n("tongming")
 	var di := maxi(1, int(round(dmg * (1.0 if exact else rand(0.9, 1.1)))))
 	var sc := sc_of(e)
 	if e.fx.has("break") and not exact:
@@ -509,6 +509,12 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 		return
 	var boss: bool = G.truthy(e.d.get("boss", 0))
 	if not e.spar:
+		Saga.count("kills")
+		if boss:
+			Saga.boss_down(e.k)
+		var lust := Saga.boon_n("shizhan")
+		if lust > 0 and not P.dead:
+			G.S.hp = minf(G.S.mhp, G.S.hp + G.S.mhp * 0.04 * lust)
 		G.S.xp += int(e.d.xp)
 		var s := 40 if boss else ri(1, 4)
 		G.S.silver += s
@@ -615,7 +621,7 @@ func _stagger(e: Dictionary, di: int, sk: String, heavy: bool) -> void:
 	if e.dead or e.daze > 0 or e.hp <= 0:
 		return
 	e.sgT = 0.0
-	e.sg += di * float(SG_W.get(sk, 1.0)) * (1.5 if heavy else 1.0)
+	e.sg += di * float(SG_W.get(sk, 1.0)) * (1.5 if heavy else 1.0) * (1.0 + 0.25 * Saga.boon_n("poshi"))
 	if e.sg >= e.sgm:
 		daze(e)
 
@@ -731,6 +737,7 @@ func try_exec() -> bool:
 	e.daze = EXE_T + 0.6
 	e.stun = e.daze
 	sfx("skill")
+	Saga.count("exe")
 	cine(e.x, e.z, EXE_T + 0.25, "处决", D.col(D.WC[G.wc_cur()].col))
 	return true
 
@@ -993,6 +1000,7 @@ func start_ao(k: String, sect: String, d: float) -> void:
 	var A: Array = AO[sect]
 	var col: Color = D.col(A[2])
 	G.S.f.t_ao = 1
+	Saga.count("ao")
 	P.ao = {"k": k, "t": now + d + 2.5}
 	P.inv = maxf(P.inv, 0.6)
 	var tx: float = P.x + sin(P.face) * 3.5
@@ -1635,6 +1643,7 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 			return
 		S.hp = 0
 		P.dead = true
+		Saga.count("deaths")
 		P.dt = 0.0
 		slowmo(1.2, 0.3)
 		fight = null

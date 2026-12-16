@@ -7,6 +7,8 @@ extends Node
 func node(k: String):
 	if k.begins_with("buy_"):
 		return G.buy_it(k.substr(4))
+	if k == "boon" or k.begins_with("qy_"):
+		return Saga.node(k)
 	var m := "d_" + k
 	if has_method(m):
 		return call(m)
@@ -474,6 +476,11 @@ func d_shenKill(): return {"n": "旁白", "t": "沈断云倒在老槐树下，�
 ## The stele needs both halves of the jade: the first visit sends the hero after 无面堂,
 ## and it only opens once 阎无相 has fallen on 鬼哭崖.
 func d_jian():
+	if t("dusk") and F.get("hall") != "done":
+		if not t("duskS"):
+			F.duskS = 1
+			return {"n": "旁白", "t": "夕阳沉下去的那一刻，碑面上「双玉合璧」八个字一个接一个暗了。夜色里封印最弱——只凭师父留下的半块玉佩，也推得开碑心。", "o": [{"t": "（上前）", "go": "jianpo"}]}
+		return d_jianpo()
 	if F.get("hall") != "done":
 		if t("shen"):
 			F.stele = 1
