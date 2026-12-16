@@ -45,6 +45,7 @@ var impact_v := 0.0
 var ents: Node2D        # y-sorted layer: characters and props
 var fx_lo: Node         # ground effects
 var fx_hi: Node         # glowing effects
+var fx_sp: Node         # 奥义 spirits
 var player_ch: Node2D = null
 
 func reset_player() -> void:
@@ -424,6 +425,8 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	var crit := randf() < G.CRIT() and not exact
 	if crit:
 		dmg *= 1.8
+	if ao_live(str(o.get("sk", "")) if o.get("sk") != null else ""):
+		dmg *= AO_MUL
 	var di := maxi(1, int(round(dmg * (1.0 if exact else rand(0.9, 1.1)))))
 	var sc := sc_of(e)
 	if e.fx.has("break") and not exact:
@@ -785,9 +788,164 @@ func upd_exec(dt: float) -> void:
 		P.inv = maxf(P.inv, 0.4)
 	_sync_p()
 
+# ---- 奥义: two arts of one sect in a row ----------------------------------------------------
+## Cast a second, different art of the same sect within AO_GAP seconds and it becomes an
+## 奥义: it hits half again as hard, its status always lands, and the sect's spirit beast
+## comes out for one more blow. Sects with three arts can keep the chain going.
+const AO_GAP := 4.0
+const AO_MUL := 1.5
+## sect -> [spirit, drawing, colour, what it does]
+const AO := {
+	"武当": ["仙鹤", "crane", 0xdff4ff, "仙鹤展翅横扫身前，扫中的敌人眩晕。"],
+	"少林": ["猛虎", "tiger", 0xffb040, "猛虎向前扑出，扑中的敌人破甲。"],
+	"峨眉": ["冰凤", "phoenix", 0x9fe8ff, "冰凤绕身腾起，四周敌人尽数冰冻。"],
+	"血蝎教": ["巨蝎", "tail", 0xff4a5a, "巨蝎尾当头刺落一处，中者中毒又流血。"],
+	"怒涛刀堂": ["水龙", "wdragon", 0x5ab8ff, "水龙沿一线奔涌而出，把敌人远远冲开。"],
+	"杨家枪": ["银龙", "sdragon", 0xe8f0ff, "银龙随枪直贯一线，又远又狠。"],
+	"恒山": ["金莲", "lotus", 0xffd870, "金莲在脚下盛开，回复气血并推开敌人。"],
+	"星宿": ["毒蟒", "serpent", 0x9cff5a, "毒蟒盘住一片地方，圈中敌人身中剧毒。"],
+}
+
+## seconds left in which casting art k would be an 奥义 (0 when it would not)
+func ao_ready(k: String) -> float:
+	var c = P.get("chain")
+	if c == null or c.k == k or str(D.SECT.get(k, "")) != c.sect:
+		return 0.0
+	return maxf(0.0, AO_GAP - (now - c.t))
+
+func ao_live(sk: String) -> bool:
+	var a = P.get("ao")
+	return a != null and sk != "" and a.k == sk and now < a.t
+
+## the other arts of k's sect that are on the bar now
+func ao_partners(k: String) -> Array:
+	var sect := str(D.SECT.get(k, ""))
+	return G.S.sk.filter(func(o): return o != k and str(D.SECT.get(o, "")) == sect) if sect != "" else []
+
+func _ao_tip(k: String, _sect: String) -> void:
+	if G.truthy(G.S.f.get("t_ao")) or ao_partners(k).is_empty():
+		return
+	G.S.f.t_ao = 1
+	toast("同门的两招在四秒内先后使出，后一招就化为奥义！看哪个招式按钮亮起光圈。", 5.5)
+
+func start_ao(k: String, sect: String, d: float) -> void:
+	var A: Array = AO[sect]
+	var col: Color = D.col(A[2])
+	G.S.f.t_ao = 1
+	P.ao = {"k": k, "t": now + d + 2.5}
+	P.inv = maxf(P.inv, 0.6)
+	var tx: float = P.x + sin(P.face) * 3.5
+	var tz: float = P.z + cos(P.face) * 3.5
+	var tg = nearest_enemy(7.0)
+	if tg != null:
+		tx = tg.x; tz = tg.z
+	num(P.x, 3.3, P.z, "奥义", "t")
+	shock_base(P.x, P.z, 3.6, A[2], 0.5, 0.1)
+	burst(P.x, 0.4, P.z, 40, A[2], 8, {"life": 0.7, "gr": 2, "up": 5})
+	flash(0.22); slowmo(0.5, 0.3); punch(0.7); buzz(35)
+	sfx("boom")
+	# a quick close-up as the art is named, then the view opens for the spirit
+	cine(tx, tz, 0.55, "奥义·" + A[0], col, sect, 1.5)
+	var f: float = P.face
+	later(0.2, func(): _spirit(k, sect, tx, tz, f))
+
+func _line_hit(x: float, z: float, face: float, ln: float, hw: float, mul: float, kb: float, o: Dictionary, each := Callable()) -> void:
+	var fx_ := sin(face)
+	var fz := cos(face)
+	for e in EN.duplicate():
+		if e.dead:
+			continue
+		var dx: float = e.x - x
+		var dz: float = e.z - z
+		var along := dx * fx_ + dz * fz
+		var side := absf(dx * fz - dz * fx_)
+		if along > -0.5 and along < ln + e.rad and side < hw + e.rad:
+			hit_e(e, G.ATK() * mul, kb, fx_, fz, true, o)
+			if each.is_valid() and not e.dead:
+				each.call(e)
+
+func _area_hit(x: float, z: float, R: float, mul: float, kb: float, o: Dictionary, each := Callable(), cone := -1.0, face := 0.0) -> void:
+	for e in EN.duplicate():
+		if e.dead:
+			continue
+		var dx: float = e.x - x
+		var dz: float = e.z - z
+		var d := hyp(dx, dz)
+		if d >= R + e.rad:
+			continue
+		if cone > 0 and d > 1.2 and absf(ang_d(atan2(dx, dz), face)) > cone:
+			continue
+		hit_e(e, G.ATK() * mul, kb, dx / maxf(d, 0.001), dz / maxf(d, 0.001), true, o)
+		if each.is_valid() and not e.dead:
+			each.call(e)
+
+## the spirit beast itself: the picture, then its blow a beat later
+func _spirit(k: String, sect: String, tx: float, tz: float, f: float) -> void:
+	if P.dead:
+		return
+	var A: Array = AO[sect]
+	var col = A[2]
+	var px: float = P.x
+	var pz: float = P.z
+	var m: float = G.sk_mul(k)
+	var o := {"col": col, "hs": 0.12}
+	fx_sp.add({"k": "spirit", "kind": A[1], "x": px, "z": pz, "face": f, "tx": tx, "tz": tz, "col": D.col(col), "l": 1.15})
+	sfx("skill")
+	var at := 0.28
+	match sect:
+		"武当":
+			later(at, func():
+				slash(px, pz, f, 1.0, 6.5, 2.4, col, 1.2, 0.3, 1.2)
+				_area_hit(px, pz, 6.5, 1.4 * m, 10, o, func(e): afflict(e, "stun", 1.6), 1.25, f))
+		"少林":
+			var cx := px + sin(f) * 4.6
+			var cz := pz + cos(f) * 4.6
+			later(at, func():
+				shock(cx, cz, 4.0, col, 0.45); crack(cx, cz, 3.2); shake(0.7)
+				burst(cx, 0.6, cz, 40, col, 10, {"life": 0.5, "gr": -8})
+				_area_hit(cx, cz, 3.4, 1.6 * m, 14, o, func(e): afflict(e, "break", 8.0)))
+		"峨眉":
+			later(at, func():
+				shock(px, pz, 5.6, col, 0.5); shock(px, pz, 3.4, 0xffffff, 0.35)
+				burst(px, 1.0, pz, 50, col, 9, {"life": 0.8, "gr": 2, "up": 3})
+				_area_hit(px, pz, 5.6, 1.3 * m, 4, o, func(e): afflict(e, "freeze", 2.4)))
+		"血蝎教":
+			at = 0.5
+			later(at, func():
+				shock(tx, tz, 2.8, col, 0.4); crack(tx, tz, 2.2); shake(0.8)
+				burst(tx, 0.5, tz, 30, 0x8cff4a, 8, {"life": 0.6, "gr": -6})
+				_area_hit(tx, tz, 2.5, 2.4 * m, 6, o, func(e):
+					afflict(e, "poison", 5.0, G.ATK() * 0.4 * m)
+					afflict(e, "bleed", 5.0, G.ATK() * 0.3 * m)))
+		"怒涛刀堂":
+			for i in 4:
+				later(at + i * 0.09, func():
+					var d := 2.0 + i * 2.6
+					shock(px + sin(f) * d, pz + cos(f) * d, 2.2, col, 0.4)
+					burst(px + sin(f) * d, 0.5, pz + cos(f) * d, 14, col, 7, {"life": 0.5, "gr": -9, "up": 5}))
+			later(at + 0.1, func(): shake(0.6); _line_hit(px, pz, f, 10.5, 1.5, 1.5 * m, 24, o))
+		"杨家枪":
+			later(at, func():
+				fx_hi.add({"k": "beam", "x": px, "z": pz, "face": f, "len": 12.5, "w": 0.5, "col": D.col(col), "l": 0.3})
+				shake(0.5)
+				_line_hit(px, pz, f, 12.5, 0.9, 2.0 * m, 6, o, func(e): afflict(e, "bleed", 4.0, G.ATK() * 0.3 * m)))
+		"恒山":
+			later(at, func():
+				var S: Dictionary = G.S
+				var h := int(S.mhp * 0.15)
+				S.hp = mini(S.mhp, S.hp + h)
+				num(P.x, 2.9, P.z, "+" + str(h), "h")
+				shock(px, pz, 4.8, col, 0.5)
+				_area_hit(px, pz, 4.8, 0.6 * m, 22, o))
+		"星宿":
+			later(at, func():
+				add_cloud(tx, tz, 4.0, 4.0, G.ATK() * 0.3 * m)
+				shock(tx, tz, 4.6, col, 0.5)
+				_area_hit(tx, tz, 4.6, 0.9 * m, 2, o, func(e): afflict(e, "poison", 6.0, G.ATK() * 0.6 * m)))
+
 ## a short cinematic moment: the camera closes in, bars slide on, a panel names the move
-func cine(x: float, z: float, d: float, title: String, col: Color, sub := "") -> void:
-	CAMX = {"x": (x + P.x) * 0.5, "z": (z + P.z) * 0.5, "t": 0.0, "d": d, "zoom": 1.9, "rot": (0.05 if x >= P.x else -0.05)}
+func cine(x: float, z: float, d: float, title: String, col: Color, sub := "", zoom := 1.9) -> void:
+	CAMX = {"x": (x + P.x) * 0.5, "z": (z + P.z) * 0.5, "t": 0.0, "d": d, "zoom": zoom, "rot": (0.05 if x >= P.x else -0.05)}
 	if G.U:
 		G.U.cutin(title, sub, col, d)
 
@@ -838,7 +996,7 @@ func fx_from_hit(e: Dictionary, sk: String, heavy: bool) -> void:
 	if D.WC.has(sk) and not heavy:
 		return
 	var a: Array = FX_ARTS[sk]
-	if randf() > a[3]:
+	if randf() > a[3] and not ao_live(sk):
 		return
 	afflict(e, a[0], a[1], G.ATK() * a[2] * G.sk_mul(sk))
 
@@ -1313,6 +1471,8 @@ func use_skill(i: int) -> void:
 	auto_face()
 	var m := move_vec()
 	sfx("skill")
+	var sect := str(D.SECT.get(k, ""))
+	var ao := ao_ready(k) > 0
 	var c := {"k": k, "L": L, "t": 0.0, "d": 0.5, "f": false, "n": 0}
 	match k:
 		"dash":
@@ -1381,6 +1541,13 @@ func use_skill(i: int) -> void:
 	if not c.is_empty():
 		P.cast = c
 	sk_aura(k, L)
+	if sect != "":
+		# the window for the next art of the sect opens as this one gets going
+		P.chain = {"sect": sect, "k": k, "t": now + float(c.get("d", 0.3)) * 0.5}
+		if ao:
+			start_ao(k, sect, float(c.get("d", 0.3)))
+		else:
+			_ao_tip(k, sect)
 
 func sk_aura(k: String, L: int) -> void:
 	if L < 4:

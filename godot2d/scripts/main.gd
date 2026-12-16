@@ -82,6 +82,11 @@ func _ready() -> void:
 	fx_hi.set_script(FxS)
 	hi.add_child(fx_hi)
 	fx_hi.setup(true, self)
+	fx_sp = Node2D.new()
+	fx_sp.set_script(FxS)
+	fx_sp.sp = true
+	hi.add_child(fx_sp)
+	fx_sp.setup(false, self)
 	cam = Camera2D.new()
 	cam.ignore_rotation = false   # the view tilts a little in a 处决
 	vp.add_child(cam)
@@ -645,6 +650,7 @@ func unload() -> void:
 	pending_dlg = null
 	fx_lo.clear_all()
 	fx_hi.clear_all()
+	fx_sp.clear_all()
 	player_ch = null
 	if G.U:
 		G.U.boss_bar(null)
@@ -1098,6 +1104,7 @@ func _process(delta: float) -> void:
 		upd_world_idle(rdt)
 		fx_lo.step(rdt)
 		fx_hi.step(rdt)
+		fx_sp.step(rdt)
 	else:
 		if run and dt > 0:
 			upd_player(dt)
@@ -1121,6 +1128,7 @@ func _process(delta: float) -> void:
 		if dt > 0:
 			fx_lo.step(dt)
 			fx_hi.step(dt)
+			fx_sp.step(dt)
 			upd_ghosts(dt)
 		impact_v = maxf(0, impact_v - rdt * 5)
 		if P.dead and P.dt > 1.3 and st == "play":

@@ -633,6 +633,11 @@ func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> C
 	if fk != "":
 		var fc: String = "#%06x" % int(W.FXK_[fk][1])
 		parts.append("[font_size=12][color=" + fc + "]◆ 属性异常" + ("（重击时有时触发）" if D.WC.has(k) else "") + " · " + esc(W.FX_TX[fk]) + "[/color][/font_size]")
+	var sect := str(D.SECT.get(k, ""))
+	if sect != "" and W:
+		var oth: Array = D.SECT_ART[sect].filter(func(x): return x != k).map(func(x): return "「" + G.sk_name(x) + "」")
+		var A: Array = W.AO[sect]
+		parts.append("[font_size=12][color=#%06x]◆ 连招 · 与%s四秒内先后使出，后一招化为奥义·%s：%s[/color][/font_size]" % [int(A[2]), esc("、".join(oth)), A[0], esc(A[3])])
 	return _li(parts, btn)
 
 func _cmp(id: String, cur) -> String:
@@ -2040,6 +2045,14 @@ func _draw_controls(a: float) -> void:
 		if sb.rdy > 0:
 			var t: float = sb.rdy / 0.5
 			draw_arc(sb.c, sb.r + 2 + (1 - t) * 8, 0, TAU, 48, Color(1, 0.94, 0.75, t * a), 3, true)
+		var ar: float = W.ao_ready(k)
+		if ar > 0 and cd <= 0:
+			# 奥义 ready: a glow that pulses, and a ring that runs down with the time left
+			var ac: Color = D.col(W.AO[D.SECT[k]][2])
+			var pu := 0.5 + 0.5 * sin(W.now * 10.0)
+			draw_circle(sb.c, sb.r + 9 + pu * 3, Color(ac, (0.16 + 0.14 * pu) * a))
+			draw_arc(sb.c, sb.r + 6, -PI * 0.5, -PI * 0.5 + TAU * ar / W.AO_GAP, 48, Color(ac, a), 4, true)
+			_tm(FC, "奥义", sb.c - Vector2(0, sb.r + 16), int(15 * sm), Color(ac, a), 4)
 		var gc := Color("#6e6a78") if low else Color("#fbe9c2")
 		_tm(FC, D.SK[k].g, sb.c, int(26 * sm), Color(gc, a), 0 if low else 5, Color(0.9, 0.75, 0.48, 0.25 * a))
 		if cd > 0:

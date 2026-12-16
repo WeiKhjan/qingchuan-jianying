@@ -1,4 +1,5 @@
 extends Node2D
+const SPIRIT = preload("res://scripts/spirit.gd")
 ## Effects, drawn in world units (x, z) projected to the 2D map.
 ## One instance draws on the ground under everyone (telegraphs, cracks,
 ## clouds); another draws glowing effects on top with additive blending
@@ -8,6 +9,7 @@ const U := 16.0      # pixels per world unit
 const HK := 0.75     # how much height (y) lifts a point on screen
 
 var top := false
+var sp := false     # the layer the 奥义 spirits are drawn on
 var items: Array = []
 var W: Node = null   # the world, for live lists (projectiles, telegraphs ...)
 
@@ -185,7 +187,11 @@ func rect_line(x: float, z: float, face: float, l: float, w: float, col: Color) 
 	cpoly(pts, col)
 
 func _draw() -> void:
-	if top:
+	if sp:
+		# spirit beasts: plain blending, so their shapes stay readable
+		for it in items:
+			SPIRIT.draw(self, it, clampf(it.l / it.m, 0.0, 1.0))
+	elif top:
 		_draw_top()
 	else:
 		_draw_ground()
