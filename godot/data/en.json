@@ -962,7 +962,6 @@
 "配乐：Kevin MacLeod（incompetech.com），以 CC BY 4.0 授权使用。音效取自 OpenGameArt 的 CC0 素材。": "Music by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0. Sound effects from CC0 packs on OpenGameArt.",
 "WASD 移动，按住 Shift 疾跑。头顶有「！」的人有话要说，走近按 E 交谈。": "Move with WASD; hold Shift to sprint. People with a \"!\" overhead have something to say: walk up and press E.",
 "WASD 移动，鼠标转动视角，按住 Shift 疾跑。头顶有「！」的人有话要说，走近按 E 交谈。": "Move with WASD, look with the mouse, hold Shift to sprint. People with a \"!\" overhead have something to say: walk up and press E.",
-"左下摇杆移动，拖动画面转动视角。头顶有「！」的人有话要说，走近点「谈」。": "Move with the left stick; drag the screen to look around. People with a \"!\" overhead have something to say: walk up and tap Talk.",
 "左上角写着眼下要办的事，金色标记指着去路。按 M 看地图，Esc 翻开江湖志。": "Your current goal is at the top left, and the gold marker points the way. Press M for the map, Esc for the journal.",
 "左上角写着眼下要办的事，金色标记指着去路。右上角可看地图和江湖志。": "Your current goal is at the top left, and the gold marker points the way. The map and journal are at the top right.",
 "按 J 出招，连按成套。敌人脚下亮起红色范围时，按空格翻滚躲开。": "Press J to attack; keep pressing for a combo. When a red area lights up under an enemy, press Space to roll clear.",
@@ -1029,5 +1028,6 @@
 "流血：持续掉血，最多叠三层，敌人走动时流得更快。": "Bleeding: loses health over time, stacks up to three times, and bleeds faster while moving.",
 "寒霜：动作变慢，叠满三层就冻住。": "Chilled: moves and attacks more slowly; three stacks freeze it solid.",
 "破甲：受到的伤害多三成，重甲也更容易打破。": "Sundered: takes 30% more damage, and heavy armor breaks more easily.",
-"敌人头上冒出「寒霜」「中毒」这类字，就是中了属性异常。冰冻时重击可以碎冰，中毒的敌人再被火烧会毒爆。每门武学带什么属性，翻开江湖志的武学页就能看到。": "Words like \"Chilled\" or \"Poisoned\" over an enemy mean a status effect. A heavy blow shatters a frozen enemy, and fire on a poisoned one sets off a toxic burst. The Arts page of the journal shows what each art inflicts."
+"敌人头上冒出「寒霜」「中毒」这类字，就是中了属性异常。冰冻时重击可以碎冰，中毒的敌人再被火烧会毒爆。每门武学带什么属性，翻开江湖志的武学页就能看到。": "Words like \"Chilled\" or \"Poisoned\" over an enemy mean a status effect. A heavy blow shatters a frozen enemy, and fire on a poisoned one sets off a toxic burst. The Arts page of the journal shows what each art inflicts.",
+"左下摇杆移动，拖动画面转动视角，双指捏合拉远镜头。头顶有「！」的人有话要说，走近点「谈」。": "Move with the left stick; drag the screen to look around, and pinch with two fingers to zoom out. People with a \"!\" overhead have something to say: walk up and tap Talk."
 }

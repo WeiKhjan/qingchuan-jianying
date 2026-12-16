@@ -71,6 +71,7 @@ func _ready() -> void:
 	add_child(ui)
 	ui.touch.hero = hero
 	ui.touch.look.connect(func(d): rig.look(d))
+	ui.touch.zoom.connect(func(f): rig.zoom(f))
 	ui.touch.attack.connect(_attack_or_talk)
 	ui.touch.dodge.connect(func(): hero.press_dodge())
 	ui.touch.skill.connect(func(i): hero.press_skill(i))
@@ -102,7 +103,7 @@ func new_game() -> void:
 	had_save = true
 	# Starting over clears the story, not the player's settings.
 	var keep := {}
-	for k in ["snd", "mus", "vib", "ctl", "diff"]:
+	for k in ["snd", "mus", "vib", "ctl", "diff", "camd"]:
 		if Game.state.has(k):
 			keep[k] = Game.state[k]
 	Game.new_game()

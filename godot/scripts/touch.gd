@@ -3,6 +3,7 @@ extends Control
 ## weapon swap, and drag-to-look for phones.
 
 signal look(delta: Vector2)
+signal zoom(f: float)          # two fingers pinching the view: < 1 closer, > 1 farther
 signal attack
 signal dodge
 signal skill(i: int)
@@ -14,6 +15,8 @@ var hero: Node                 # for cooldowns on the skill buttons
 var active := true             # false while a menu or conversation is open
 var stick_id := -1
 var look_id := -1
+var looks := {}                # fingers on the view (not the stick or a button): index -> position
+var pinch_d := 0.0
 var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
 var buttons := {}   # name -> [centre, radius, label]
@@ -54,6 +57,7 @@ func _input(e: InputEvent) -> void:
 	if not active:
 		stick_id = -1
 		look_id = -1
+		looks.clear()
 		move = Vector2.ZERO
 		return
 	_layout()
@@ -74,14 +78,19 @@ func _input(e: InputEvent) -> void:
 				stick_id = e.index
 				stick_origin = e.position
 				stick_pos = e.position
-			elif look_id < 0:
-				look_id = e.index
+			else:
+				looks[e.index] = e.position
+				if look_id < 0:
+					look_id = e.index
+				pinch_d = _pinch() if looks.size() >= 2 else 0.0
 		else:
 			if e.index == stick_id:
 				stick_id = -1
 				move = Vector2.ZERO
+			looks.erase(e.index)
+			pinch_d = _pinch() if looks.size() >= 2 else 0.0
 			if e.index == look_id:
-				look_id = -1
+				look_id = looks.keys()[0] if looks.size() else -1
 			pressed_btn.erase(e.index)
 		queue_redraw()
 	elif e is InputEventScreenDrag:
@@ -93,8 +102,20 @@ func _input(e: InputEvent) -> void:
 			stick_pos = e.position
 			move = ((stick_pos - stick_origin) / r).limit_length(1.0)
 			queue_redraw()
-		elif e.index == look_id:
-			look.emit(e.relative * 1.4)
+		elif looks.has(e.index):
+			looks[e.index] = e.position
+			if looks.size() >= 2:
+				# two fingers: pinch in to see more, spread them to come closer
+				var d := _pinch()
+				if pinch_d > 8.0 and d > 8.0:
+					zoom.emit(pinch_d / d)
+				pinch_d = d
+			elif e.index == look_id:
+				look.emit(e.relative * 1.4)
+
+func _pinch() -> float:
+	var k := looks.keys()
+	return (looks[k[0]] as Vector2).distance_to(looks[k[1]])
 
 func _process(_dt: float) -> void:
 	if visible and hero:
