@@ -33,6 +33,9 @@ var fx: Dictionary = {}         # 属性异常 the world puts on it: kind -> sta
 var _ft := 0.0                  # clock for the status drawings (runs while frozen)
 
 var _ol := false
+var _sm := []                   # the smear behind a moving weapon: [from, to, strength]
+var _posed := false             # standing (not rolling or fallen): the body takes poses
+var _base := Vector2.ZERO
 var _fl := 0.0
 var _tint := Color(0, 0, 0, 0)
 
@@ -181,6 +184,7 @@ func _wpose(view: int, sx: float) -> Array:
 	var pole := w in ["spear", "glaive", "staff"]
 	var ang: float
 	var ext := 1.0
+	_sm = []
 	if pole:
 		ang = -PI / 2 - 0.35 * sx
 	elif view == 2:
@@ -194,20 +198,43 @@ func _wpose(view: int, sx: float) -> Array:
 		var dir: float = act.get("dir", 1.0)
 		match act.ty:
 			"slash":
-				var k := 0.0 if p < 0.18 else _ease((p - 0.18) / 0.5)
-				ang = fa + dir * lerpf(1.7, -1.7, k)
+				# cock it a little further back, cut through, carry past, settle
+				if p < 0.18:
+					ang = fa + dir * (1.7 + 0.4 * sin(p / 0.18 * PI * 0.5))
+				elif p < 0.68:
+					var k := _ease((p - 0.18) / 0.5)
+					ang = fa + dir * lerpf(2.1, -2.0, k)
+					ext = 1.0 + 0.12 * sin(k * PI)
+					_sm = [ang + dir * minf(1.5, 4.1 * k), ang, sin(k * PI) * 0.75 + 0.1]
+				else:
+					ang = fa + dir * lerpf(-2.0, -1.35, _ease((p - 0.68) / 0.32))
 			"thrust":
 				ang = fa
-				ext = 0.75 if p < 0.22 else 1.3 - 0.3 * clampf((p - 0.6) / 0.4, 0, 1)
+				if p < 0.22:
+					ext = lerpf(1.0, 0.72, _ease(p / 0.22))
+				elif p < 0.42:
+					var k3 := _ease((p - 0.22) / 0.2)
+					ext = lerpf(0.72, 1.32, k3)
+					_sm = [0.0, 0.0, -(0.3 + 0.7 * k3)]      # negative: speed lines along a thrust
+				else:
+					ext = 1.32 - 0.32 * _ease((p - 0.6) / 0.4)
 			"spin":
 				ang = fa + dir * p * TAU * 1.2
+				_sm = [ang - dir * 1.5, ang, 0.6]
 			"heavy":
-				var k2 := 0.0 if p < 0.3 else _ease((p - 0.3) / 0.35)
-				ang = fa + dir * lerpf(PI * 0.9, -0.2, k2)
-				ext = 1.0 + 0.15 * k2
+				if p < 0.3:
+					ang = fa + dir * lerpf(1.9, PI * 0.95, _ease(p / 0.3))
+				else:
+					var k2 := _ease((p - 0.3) / 0.35)
+					ang = fa + dir * lerpf(PI * 0.95, -0.35, k2)
+					ext = 1.0 + 0.18 * sin(minf(1.0, k2) * PI * 0.5)
+					if p < 0.7:
+						_sm = [ang + dir * minf(1.6, 3.3 * k2), ang, sin(k2 * PI) * 0.8 + 0.1]
 			"wind":
-				ang = fa + dir * 1.9 + sin(t * 40.0) * 0.05
-			"cast", "palm":
+				ang = fa + dir * (1.9 + 0.25 * _ease(p)) + sin(t * 40.0) * 0.05
+			"back", "brace":
+				ang = fa + PI - 0.4 * sx
+			_:
 				pass
 	var behind := sin(ang) < -0.35 or (view == 1 and act == null)
 	return [ang, ext, behind]
@@ -256,13 +283,17 @@ func _draw() -> void:
 		_ol = pass_i == 0
 		_fl = 0.0 if _ol else flash
 		if roll > 0:
+			_posed = false
 			draw_set_transform(piv, rot, Vector2(0.85, 0.85))
 			_body(view, Vector2(0, 10), sx, 0.0)
 		elif dead > 0:
+			_posed = false
 			draw_set_transform(Vector2(0, lo), rot, Vector2.ONE)
 			_body(view, Vector2.ZERO, sx, 0.0)
 		else:
-			draw_set_transform(Vector2(0, lo), 0, Vector2.ONE)
+			_posed = true
+			_base = Vector2(0, lo)
+			draw_set_transform(_base, 0, Vector2.ONE)
 			_body(view, Vector2.ZERO, sx, bobw)
 	_ol = false
 	draw_set_transform(Vector2.ZERO)
@@ -514,6 +545,225 @@ func _flake(p: Vector2, s: float, rot: float, c: Color) -> void:
 		draw_line(p - d, p + d, c, 0.6)
 
 # ---- the human body ---------------------------------------------------------------
+## How the whole body sits in a move, as smooth functions of how far the move
+## has run: a stance, a wind-up, the strike, a hold and the recovery.
+##   ln lean (+ forward), cr crouch, sy stretch, st stance width, lg lunge,
+##   hp / fp where the weapon hand and the free hand go, measured from the chest,
+##   two both hands on the weapon, kick a leg thrown out, hd the head dipping.
+func _pose(wang: float, hs: float) -> Dictionary:
+	var q := {"ln": 0.0, "cr": 0.0, "sy": 1.0, "st": 0.0, "lg": 0.0, "kick": 0.0, "hd": 0.0, "two": false}
+	if not _posed:
+		return q
+	var F := Vector2(sin(face), cos(face))
+	var N := Vector2(-F.y, F.x) * hs
+	var W := Vector2(cos(wang), sin(wang) * 0.85)
+	if act == null:
+		if daze:
+			q.ln = sin(t * 3.2) * 2.4; q.cr = 1.6; q.hd = 1.2
+		elif stun > 0:
+			q.ln = sin(t * 7.0) * 1.1; q.cr = 0.8
+		elif flash > 0:
+			q.ln = -2.8; q.cr = 0.7          # struck: thrown back on the heels
+		elif mv > 0.05:
+			q.ln = 1.7 * minf(1.0, mv)
+		return q
+	var p: float = act.p
+	var dir: float = act.get("dir", 1.0)
+	match act.ty:
+		"wind":
+			var k := _ease(p * 1.6)
+			q.ln = -2.4 * k; q.cr = 1.9 * k; q.st = 1.5 * k
+			q.hp = W * 5.2
+			q.fp = F * 4.5 + Vector2(0, -1)
+		"slash":
+			if p < 0.18:
+				var a := p / 0.18
+				q.ln = -2.3 * a; q.cr = 1.6 * a; q.st = 1.6 * a
+				q.hp = W * 5.0
+				q.fp = F * 4.5 * a + Vector2(0, 3.0 * (1.0 - a))
+			elif p < 0.68:
+				var k2 := _ease((p - 0.18) / 0.5)
+				q.ln = lerpf(-2.3, 3.6, k2); q.cr = lerpf(1.6, 2.5, k2); q.lg = 3.2 * k2; q.st = 1.6
+				q.hp = W * (5.0 + 1.6 * sin(k2 * PI))
+				q.fp = (F * 4.5).rotated(-dir * 2.5 * k2) + Vector2(0, 1.5 * k2)
+			else:
+				var r := 1.0 - _ease((p - 0.68) / 0.32)
+				q.ln = 3.6 * r; q.cr = 2.5 * r; q.lg = 3.2 * r; q.st = 1.6 * r
+				q.hp = W * 5.0
+				q.fp = (F * 4.5).rotated(-dir * 2.5) * r + Vector2(0, 1.5 + 2.0 * (1.0 - r))
+		"thrust":
+			var hf := 0.0
+			if p < 0.22:
+				var a2 := _ease(p / 0.22)
+				q.ln = -2.7 * a2; q.cr = 1.3 * a2; q.lg = -1.6 * a2; q.st = 1.2 * a2
+				hf = lerpf(2.0, -3.0, a2)
+			elif p < 0.42:
+				var k3 := _ease((p - 0.22) / 0.2)
+				q.ln = lerpf(-2.7, 4.4, k3); q.lg = lerpf(-1.6, 5.0, k3); q.cr = lerpf(1.3, 2.2, k3); q.st = 1.2
+				hf = lerpf(-3.0, 8.0, k3)
+			else:
+				var r2 := 1.0 - _ease((p - 0.6) / 0.4)
+				q.ln = 4.4 * r2; q.lg = 5.0 * r2; q.cr = 2.2 * r2; q.st = 1.2 * r2
+				hf = lerpf(2.5, 8.0, r2)
+			q.hp = F * hf + Vector2(0, 1.0)
+			q.fp = F * (-hf * 0.55) + N * -2.0 + Vector2(0, 1.5)
+		"heavy":
+			q.two = true
+			if p < 0.3:
+				var a3 := _ease(p / 0.3)
+				q.sy = 1.0 + 0.09 * a3; q.ln = -2.3 * a3; q.cr = -1.0 * a3
+			elif p < 0.65:
+				var k4 := _ease((p - 0.3) / 0.35)
+				q.sy = lerpf(1.09, 0.86, k4); q.ln = lerpf(-2.3, 4.0, k4); q.cr = lerpf(-1.0, 3.3, k4); q.st = 2.2 * k4; q.lg = 2.4 * k4
+			else:
+				var r3 := 1.0 - _ease((p - 0.65) / 0.35)
+				q.sy = lerpf(1.0, 0.86, r3); q.ln = 4.0 * r3; q.cr = 3.3 * r3; q.st = 2.2 * r3; q.lg = 2.4 * r3
+			q.hp = W * 5.6 + Vector2(0, -1.5)
+		"spin":
+			q.cr = 1.6; q.st = 2.0; q.ln = 1.4
+			q.hp = W * 6.4
+			q.fp = -W * 5.0
+		"palm":
+			var hf2 := 0.0
+			if p < 0.3:
+				var a4 := _ease(p / 0.3)
+				q.cr = 2.3 * a4; q.st = 2.0 * a4; q.ln = -1.7 * a4
+				hf2 = -1.5 * a4
+			elif p < 0.55:
+				var k5 := _ease((p - 0.3) / 0.25)
+				q.cr = 2.3; q.st = 2.0; q.ln = lerpf(-1.7, 4.0, k5); q.lg = 3.6 * k5
+				hf2 = lerpf(-1.5, 8.6, k5)
+			else:
+				var r4 := 1.0 - _ease((p - 0.8) / 0.2)
+				q.cr = 2.3 * r4; q.st = 2.0 * r4; q.ln = 4.0 * r4; q.lg = 3.6 * r4
+				hf2 = 8.6 * r4
+			q.hp = F * hf2 + N * 1.6 + Vector2(0, 1.5 - 2.5 * clampf(hf2 / 8.6, 0, 1))
+			q.fp = F * hf2 - N * 1.6 + Vector2(0, 1.5 - 2.5 * clampf(hf2 / 8.6, 0, 1))
+		"cast":
+			var up := _ease(p / 0.3) * (1.0 - _ease((p - 0.8) / 0.2))
+			q.sy = 1.0 + 0.05 * up; q.st = 1.6 * up; q.cr = -0.5 * up
+			q.hp = N * 5.0 + Vector2(0, lerpf(4.0, -11.5, up))
+			q.fp = -N * 5.0 + Vector2(0, lerpf(4.0, -11.5, up))
+		"cloud":
+			# 云手: the hands turn a slow wheel in front of the chest, weight shifting under them
+			var th := p * TAU * 1.5
+			q.cr = 2.3; q.st = 2.3; q.ln = sin(th) * 1.5
+			q.hp = F * 4.0 + N * sin(th) * 4.6 + Vector2(0, cos(th) * 3.2)
+			q.fp = F * 4.0 - N * sin(th) * 4.6 + Vector2(0, -cos(th) * 3.2)
+		"punch":
+			var k6 := 0.0
+			if p < 0.25:
+				k6 = -0.3 * _ease(p / 0.25)
+			elif p < 0.5:
+				k6 = lerpf(-0.3, 1.0, _ease((p - 0.25) / 0.25))
+			else:
+				k6 = 1.0 - _ease((p - 0.7) / 0.3)
+			var kk := maxf(0.0, k6)
+			q.ln = 3.2 * k6; q.lg = 2.6 * kk; q.cr = 1.9; q.st = 1.8
+			var jab := F * lerpf(0.0, 8.6, kk) + F * (k6 - kk) * 6.0 + Vector2(0, -0.5)
+			var hip := -F * 2.2 + Vector2(0, 2.6)
+			q.hp = (jab if dir < 0 else hip) + N * 1.5
+			q.fp = (hip if dir < 0 else jab) - N * 1.5
+		"point":
+			var k7 := _ease((p - 0.25) / 0.22) * (1.0 - _ease((p - 0.8) / 0.2))
+			q.ln = 1.6 * k7; q.st = 1.0; q.cr = 0.5; q.lg = 1.5 * k7
+			q.hp = -F * 3.0 + Vector2(0, 3.0)                 # the sword hand rests behind the back
+			q.fp = F * lerpf(1.0, 9.0, k7) + Vector2(0, -1.0 * k7)
+		"throw":
+			var k8 := _ease((p - 0.32) / 0.2)
+			var r5 := 1.0 - _ease((p - 0.75) / 0.25)
+			q.ln = lerpf(-1.2, 2.8, k8) * r5; q.lg = 1.6 * k8 * r5; q.cr = 1.2; q.st = 1.4
+			q.hp = (F * lerpf(1.0, 6.5, k8) + N * lerpf(-2.2, 5.5, k8)) * r5 + Vector2(0, 2.5 * (1.0 - r5))
+			q.fp = (F * lerpf(1.0, 6.5, k8) - N * lerpf(-2.2, 5.5, k8)) * r5 + Vector2(0, 2.5 * (1.0 - r5))
+		"pray":
+			var k9 := _ease(p / 0.25) * (1.0 - _ease((p - 0.85) / 0.15))
+			q.sy = 1.0 + 0.03 * k9; q.cr = 0.4 * k9; q.hd = 0.8 * k9
+			q.hp = (F * 2.2 + N * 0.5 + Vector2(0, -2.5)) * k9 + (N * 5.0 + Vector2(0, 4.0)) * (1.0 - k9)
+			q.fp = (F * 2.2 - N * 0.5 + Vector2(0, -2.5)) * k9 + (-N * 5.0 + Vector2(0, 4.0)) * (1.0 - k9)
+		"smash":
+			# 裂石: a fist drawn high in the leap, then driven into the ground
+			if p < 0.5:
+				var a5 := _ease(p / 0.4)
+				q.sy = 1.0 + 0.08 * a5; q.ln = -1.6 * a5
+				q.fp = Vector2(0, lerpf(3.0, -13.0, a5)) + N * -2.0
+			else:
+				var k10 := _ease((p - 0.5) / 0.12)
+				var r6 := 1.0 - _ease((p - 0.8) / 0.2)
+				q.sy = lerpf(1.08, 0.84, k10) + 0.16 * (1.0 - r6); q.ln = lerpf(-1.6, 4.2, k10) * r6; q.cr = 4.0 * k10 * r6; q.st = 2.4 * k10 * r6
+				q.fp = (F * 4.5 + Vector2(0, lerpf(-13.0, 9.0, k10))) * r6 + Vector2(0, 3.0 * (1.0 - r6))
+			q.hp = -F * 2.5 + Vector2(0, 2.5)
+		"brace":
+			# 马步: sink, fists at the hips, then the arms burst outward
+			var s1 := _ease(p / 0.3)
+			var out := _ease((p - 0.45) / 0.12) * (1.0 - _ease((p - 0.85) / 0.15))
+			q.cr = 2.8 * s1 * (1.0 - _ease((p - 0.85) / 0.15)); q.st = 3.0 * s1; q.sy = 1.0 - 0.05 * s1 + 0.08 * out
+			q.hp = N * lerpf(4.5, 8.0, out) + Vector2(0, lerpf(3.5, -3.0, out))
+			q.fp = -N * lerpf(4.5, 8.0, out) + Vector2(0, lerpf(3.5, -3.0, out))
+		"kick":
+			q.kick = 1.0; q.cr = -1.4; q.ln = -1.8
+			q.hp = N * 6.0 + Vector2(0, -1.0)
+			q.fp = -N * 6.0 + Vector2(0, -1.0)
+		"back":
+			# a feigned retreat: bent low, looking over the shoulder
+			q.ln = -2.6; q.cr = 2.0; q.st = 1.4
+			q.hp = -F * 4.0 + Vector2(0, 2.0)
+			q.fp = F * 2.0 + Vector2(0, 2.0)
+	return q
+
+## an arm or leg in two parts: it bends at the middle when the end is drawn in
+func _limb(a: Vector2, h: Vector2, seg: float, w: float, c: Color, flip := 1.0) -> Vector2:
+	var d := h - a
+	var l := d.length()
+	var mid := (a + h) * 0.5
+	if l > 0.01 and l < seg * 2.0 - 0.05:
+		var n := Vector2(-d.y, d.x) / l
+		if n.y < -0.05 or (absf(n.y) <= 0.05 and n.x * a.x < 0):
+			n = -n
+		mid += n * flip * sqrt(seg * seg - l * l * 0.25)
+	_l(a, mid, w, c)
+	_l(mid, h, w, c)
+	return mid
+
+func _wlen() -> float:
+	match str(o.get("wep", "")):
+		"sword": return 14.0 * float(o.get("wlen", 1.0))
+		"twin": return 11.0
+		"blade": return 13.0
+		"big": return 24.0
+		"spear": return 27.0
+		"glaive": return 25.0
+		"staff": return 15.0
+		"club", "hammer": return 12.0
+	return 0.0
+
+## the pale crescent a fast blade leaves, or the lines along a thrust
+func _smear(h: Vector2, ext: float) -> void:
+	if _ol or _sm.is_empty():
+		return
+	var R := _wlen() * ext
+	if R <= 0:
+		return
+	var col := K(o.get("blade", 0xdfe6ee)).lightened(0.5)
+	var s: float = _sm[2]
+	if s < 0:
+		var d := Vector2(sin(face), cos(face))
+		var n := Vector2(-d.y, d.x)
+		for i in [-1.0, 0.0, 1.0]:
+			var a0: Vector2 = h + d * R * (0.1 + 0.15 * absf(i)) + n * i * 2.2
+			draw_line(a0 - d * R * 0.9 * -s, a0 + d * R * 0.55, Color(col, 0.5 * -s), 1.0)
+		return
+	var a1: float = _sm[0]
+	var a2: float = _sm[1]
+	var n2 := 7
+	for i in n2:
+		var u0 := float(i) / n2
+		var u1 := float(i + 1) / n2
+		var b0 := lerpf(a1, a2, u0)
+		var b1 := lerpf(a1, a2, u1)
+		var al := s * u1 * u1 * 0.6
+		cpoly(PackedVector2Array([h + Vector2(cos(b0), sin(b0)) * R * 0.5, h + Vector2(cos(b0), sin(b0)) * R * 1.03,
+			h + Vector2(cos(b1), sin(b1)) * R * 1.03, h + Vector2(cos(b1), sin(b1)) * R * 0.5]), Color(col, al))
+
 func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	var robe := K(o.get("robe", 0x3d6fa8))
 	var trim := K(o.get("trim", 0xe8d8b0))
@@ -526,43 +776,64 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	var arm_skin: bool = o.get("armSkin", false)
 	var hat = o.get("hat")
 	var y0 := off.y
-	var b := y0 + bobw
-	var casting: bool = act != null and act.ty == "cast"
-	var palm: bool = act != null and act.ty == "palm"
 	var wp := _wpose(view, sx)
 	var hand_side := -1.0 if view == 0 else 1.0
 	if view == 2:
 		hand_side = sx
-	var hand := Vector2(6.0 * hand_side, b - 6.5)
+	var q := _pose(wp[0], hand_side)
+	var b: float = y0 + bobw + q.cr
+	var F := Vector2(sin(face), cos(face))
+	var chest := Vector2(0.5 * sx if view == 2 else 0.0, b - 10.5)
+	var la := sin(ph) * 1.6 if mv > 0.05 else 0.0
+	var hand := Vector2(6.0 * hand_side, b - 6.5 + (la * 0.7 if act == null else 0.0))
 	if view == 2:
-		hand = Vector2(2.5 * sx, b - 7.5)
-	if palm:
-		var f := Vector2(sin(face), cos(face))
-		hand += f * 4.0
-	if casting:
-		hand = Vector2(5.0 * hand_side, b - 22.0)
+		hand = Vector2(2.5 * sx - (la * 0.9 * sx if act == null else 0.0), b - 7.5)
+	if q.has("hp"):
+		hand = chest + q.hp
+	# the upper body leans and stretches about the hem, so the feet stay planted
+	var hem: float = b - 4.0
+	var shx: float = q.ln * F.x / 11.0
+	var syy: float = q.sy * (1.0 - q.ln * F.y * 0.012)
+	var lean := Transform2D(Vector2(1, 0), Vector2(-shx, syy), Vector2(_base.x + shx * hem, _base.y + hem * (1.0 - syy)))
+	if _posed:
+		draw_set_transform_matrix(lean)
 	# the weapon behind the body
 	if wp[2]:
 		_weapon(hand, wp[0], wp[1], hand_side, view)
 	# long hair behind (front view)
 	if o.get("long", false) and hairv != null and view == 0:
 		_r(-6.6, b - 21, 13.2, 10, hair)
-	# legs
-	var la := sin(ph) * 1.6 if mv > 0.05 else 0.0
+	if _posed:
+		draw_set_transform(_base, 0, Vector2.ONE)
+	# legs: hip to knee to foot, so they can bend, stride and kick
+	var hipy: float = b - 5.5
+	var gy := y0 - 2.0
+	var lgv := Vector2(F.x * q.lg * 1.3, F.y * q.lg * 0.45)
+	var feet := []
 	if view == 2:
-		_r(-2.5 + la * sx, y0 - 5, 2.5, 5, pants)
-		_r(-0.5 - la * sx, y0 - 5, 2.5, 5, pants)
-		_r(-2.5 + la * sx, y0 - 2, 3, 2, boot)
-		_r(-0.5 - la * sx, y0 - 2, 3, 2, boot)
+		var step := la * 1.3
+		feet = [[Vector2(-0.6 * sx, hipy), Vector2(-1.2 * sx - (q.st + q.lg * 0.6) * sx - step * sx, gy - maxf(0.0, -cos(ph)) * 1.4 * (1.0 if mv > 0.05 else 0.0))],
+			[Vector2(0.6 * sx, hipy), Vector2(0.8 * sx + (q.st + q.lg) * sx + step * sx, gy - maxf(0.0, cos(ph)) * 1.4 * (1.0 if mv > 0.05 else 0.0))]]
 	else:
-		_r(-3.5, y0 - 5 - maxf(0, la), 2.5, 5, pants)
-		_r(1.0, y0 - 5 - maxf(0, -la), 2.5, 5, pants)
-		_r(-3.5, y0 - 2 - maxf(0, la), 2.5, 2, boot)
-		_r(1.0, y0 - 2 - maxf(0, -la), 2.5, 2, boot)
-		if not _ol:
-			draw_line(Vector2(-3.0, y0 - 1.6 - maxf(0, la)), Vector2(-2.0, y0 - 1.6 - maxf(0, la)), boot.lightened(0.35), 0.5)
-			draw_line(Vector2(1.5, y0 - 1.6 - maxf(0, -la)), Vector2(2.5, y0 - 1.6 - maxf(0, -la)), boot.lightened(0.35), 0.5)
-			draw_rect(Rect2(2.0, y0 - 5 - maxf(0, -la), 1.0, 3), pants.darkened(0.25))
+		var fl := Vector2(-2.25 - q.st, gy - maxf(0, la))
+		var fr := Vector2(2.25 + q.st, gy - maxf(0, -la))
+		if hand_side < 0:
+			fl += lgv; fr -= lgv * 0.6
+		else:
+			fr += lgv; fl -= lgv * 0.6
+		feet = [[Vector2(-2.25, hipy), fl], [Vector2(2.25, hipy), fr]]
+	if q.kick > 0:
+		# the leading leg thrown straight out
+		var ki := 1 if (view == 2 or hand_side > 0) else 0
+		feet[ki][1] = feet[ki][0] + Vector2(F.x, F.y * 0.6).normalized() * 9.5 + Vector2(0, -4.5)
+	for lg in feet:
+		var ft: Vector2 = lg[1]
+		_limb(lg[0], ft, 2.9, 2.5, pants, -1.0 if view == 2 and sx < 0 else 1.0)
+		_r(ft.x - 1.4, ft.y, 3.0 if view == 2 else 2.6, 2, boot)
+		if not _ol and view != 2:
+			draw_line(Vector2(ft.x - 0.6, ft.y + 0.4), Vector2(ft.x + 0.4, ft.y + 0.4), boot.lightened(0.35), 0.5)
+	if _posed:
+		draw_set_transform_matrix(lean)
 	# robe and skirt
 	var tw := 4.5 if view != 2 else 3.8
 	var bw := 6.2 if view != 2 else 5.2
@@ -600,18 +871,23 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 			draw_rect(Rect2(1.5 * (sx if view == 2 else 1.0), b - 9, 1.5, 2.5), K(0x7fc4a0))
 	# arms
 	var armc := skin if arm_skin else robe
-	var fh := Vector2(-6.0 * hand_side, b - 6.5)  # the free hand
+	var fh := Vector2(-6.0 * hand_side, b - 6.5 - (la * 0.7 if act == null else 0.0))  # the free hand
 	if view == 2:
 		fh = Vector2(-1.5 * sx + sin(ph) * 1.5 * sx, b - 7.0)
-	if casting:
-		fh = Vector2(-5.0 * hand_side, b - 22.0)
-	if palm:
-		fh = hand + Vector2(-2.0 * hand_side, 1)
+	if q.has("fp"):
+		fh = chest + q.fp
+	if q.two:
+		fh = hand - Vector2(cos(wp[0]), sin(wp[0])) * 2.4
+	var busy_arm: bool = q.has("fp") or q.two
+	if view == 2 and busy_arm:
+		# side on, the far arm shows when it has work to do
+		_limb(Vector2(-0.5 * sx, b - 13.5), fh, 3.8, 2.4, armc.darkened(0.12))
+		_sc(fh, 1.5, skin, 0.0)
 	if view != 2:
-		_l(Vector2(4.6 * hand_side, b - 13.5), hand, 2.6, armc)
-		_l(Vector2(-4.6 * hand_side, b - 13.5), fh, 2.6, armc)
+		var e1 := _limb(Vector2(4.6 * hand_side, b - 13.5), hand, 3.8, 2.6, armc)
+		var e2 := _limb(Vector2(-4.6 * hand_side, b - 13.5), fh, 3.8, 2.6, armc)
 		if not _ol:
-			for pr in [[Vector2(4.6 * hand_side, b - 13.5), hand], [Vector2(-4.6 * hand_side, b - 13.5), fh]]:
+			for pr in [[e1, hand], [e2, fh]]:
 				var dd: Vector2 = (pr[1] - pr[0]).normalized()
 				var nn := Vector2(-dd.y, dd.x)
 				if nn.x < 0:
@@ -628,16 +904,15 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 		var tail := Vector2(-sin(face), -cos(face)) * 5.0 + Vector2(sin(t * 6.0) * 1.0, 0)
 		draw_line(Vector2(2, b - 15), Vector2(2, b - 15) + tail + Vector2(2, 3), scf, 1.5)
 	# head
-	_head(view, sx, b, hair, hairv, skin, hat)
+	_head(view, sx, b + q.hd, hair, hairv, skin, hat)
 	if view == 2:
-		_l(Vector2(0.5 * sx, b - 13.5), hand, 2.6, armc)
+		var e3 := _limb(Vector2(0.5 * sx, b - 13.5), hand, 3.8, 2.6, armc)
 		if not _ol:
-			draw_line(Vector2(0.5 * sx, b - 13.5) + Vector2(0.7, 0.3), hand + Vector2(0.7, -0.5), armc.darkened(0.22), 0.9)
+			draw_line(e3 + Vector2(0.7, 0.3), hand + Vector2(0.7, -0.5), armc.darkened(0.22), 0.9)
 		_sc(hand, 1.6, skin, 0.0)
-		if casting or palm:
-			_c(fh, 1.6, skin)
 	if not wp[2]:
 		_weapon(hand, wp[0], wp[1], hand_side, view)
+	_smear(hand, wp[1])
 	if o.get("wep") == "twin":
 		var a2: float = wp[0] + (0.5 if act == null else 0.0)
 		if act != null and act.get("left", false):

@@ -1737,6 +1737,49 @@ const CAST_POSE := {"arc": "slash", "palm": "palm", "tide": "heavy", "star": "th
 	"xuan": "spin", "zhi": "thrust", "gui": "cast", "chun": "cast", "lian": "cast", "dupalm": "palm", "duwu": "palm", "liuyun": "spin",
 	"chunyang": "thrust", "fuhu": "palm", "fanyin": "cast", "qingying": "slash", "hanyue": "spin", "xiegou": "thrust", "juanchao": "spin", "qianxing": "thrust"}
 
+## An art as a string of body moves: [ends at (share of the cast), pose, side]. Each move
+## runs its own stance, wind-up, strike and recovery, timed to when the art's blows land.
+const ART_SEQ := {
+	"palm": [[0.66, "cloud", 1], [1.0, "palm", 1]],
+	"star": [[0.07, "wind", 1], [0.22, "thrust", 1], [0.37, "thrust", 1], [0.52, "thrust", 1], [0.72, "back", 1], [1.0, "thrust", 1]],
+	"fuhu": [[0.06, "wind", 1], [0.22, "punch", 1], [0.38, "punch", -1], [0.54, "punch", 1], [0.64, "wind", 1], [1.0, "palm", 1]],
+	"bell": [[1.0, "brace", 1]],
+	"fanyin": [[1.0, "brace", 1]],
+	"fly": [[1.0, "throw", 1]],
+	"duwu": [[0.3, "wind", 1], [1.0, "throw", 1]],
+	"lie": [[1.0, "smash", 1]],
+	"xuan": [[1.0, "kick", 1]],
+	"zhi": [[1.0, "point", 1]],
+	"gui": [[1.0, "pray", 1]],
+	"chun": [[1.0, "pray", 1]],
+	"lian": [[1.0, "pray", 1]],
+	"chunyang": [[0.4, "wind", 1], [1.0, "thrust", 1]],
+	"xiegou": [[0.5, "thrust", 1], [0.7, "back", 1], [1.0, "slash", 1]],
+	"hanyue": [[0.3, "wind", 1], [1.0, "spin", 1]],
+}
+
+func art_pose(k: String, p: float, c: Dictionary) -> Dictionary:
+	var dir := 1.0 if (int(c.get("n", 0)) % 2 == 0) else -1.0
+	if k == "qianxing":
+		# a flurry: one full thrust for every stab
+		var nn: int = maxi(1, int(c.get("nn", 8)))
+		var u := clampf((p - 0.08) / 0.84, 0.0, 0.999) * nn
+		return {"ty": "thrust", "p": 0.15 + fmod(u, 1.0) * 0.6, "dir": 1.0}
+	if k == "claw" or k == "qingying":
+		# one cut each way for every blow
+		var hits: float = 3.0 if k == "claw" else float(maxi(1, c.get("tg", []).size()))
+		var u2 := clampf(p, 0.0, 0.999) * hits
+		return {"ty": "slash", "p": 0.1 + fmod(u2, 1.0) * 0.75, "dir": 1.0 if int(u2) % 2 == 0 else -1.0}
+	var seq = ART_SEQ.get(k)
+	if seq == null:
+		return {"ty": CAST_POSE.get(k, "cast"), "p": p, "dir": dir}
+	var p0 := 0.0
+	for sg in seq:
+		if p <= sg[0]:
+			return {"ty": sg[1], "p": clampf((p - p0) / (sg[0] - p0), 0.0, 1.0), "dir": float(sg[2])}
+		p0 = sg[0]
+	return {"ty": seq[-1][1], "p": 1.0, "dir": 1.0}
+
 func upd_cast(dt: float, m: Array) -> void:
 	var C: Dictionary = P.cast
 	C.t += dt
@@ -2377,7 +2420,7 @@ func upd_player(dt: float) -> void:
 		ch.roll = clampf(pr, 0, 1)
 	elif P.cast != null:
 		var k: String = P.cast.k
-		ch.act = {"ty": CAST_POSE.get(k, "cast"), "p": clampf(P.cast.t / P.cast.d, 0, 1), "dir": 1.0 if (P.cast.n % 2 == 0) else -1.0}
+		ch.act = art_pose(k, clampf(P.cast.t / P.cast.d, 0, 1), P.cast)
 		upd_cast(dt, m)
 	elif P.atk >= 0:
 		if P.atk >= CB.size():
