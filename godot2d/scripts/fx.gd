@@ -328,6 +328,17 @@ func _draw_top() -> void:
 				var L: float = it.len * U
 				cpoly(PackedVector2Array([c + s2 * w * 0.5 * U, c + s2 * w * 0.5 * U + f * L, c - s2 * w * 0.5 * U + f * L, c - s2 * w * 0.5 * U]), Color(1.0, 0.94, 0.69, a))
 				cpoly(PackedVector2Array([c + s2 * w * 0.17 * U, c + s2 * w * 0.17 * U + f * L, c - s2 * w * 0.17 * U + f * L, c - s2 * w * 0.17 * U]), Color(1, 1, 1, k))
+			"spike":
+				# an ice spike: shoots up fast, stands, then fades
+				var up: float = minf(1.0, (1.0 - k) * 6.0)
+				var b0 := P(it.x, it.z, 0.0)
+				var tip := P(it.x, it.z, it.h * up) + Vector2(2, 0)
+				var hw := 0.34 * U
+				var ak := minf(1.0, k * 3.0)
+				cpoly(PackedVector2Array([b0 + Vector2(-hw, 0), tip, b0 + Vector2(hw, 0)]), Color(it.col, 0.85 * ak))
+				cpoly(PackedVector2Array([b0 + Vector2(-hw * 0.2, 0), tip, b0 + Vector2(hw, 0)]), Color(0.62, 0.84, 1.0, 0.7 * ak))
+				cpoly(PackedVector2Array([b0 + Vector2(-hw * 1.5, 1), P(it.x - 0.3, it.z, it.h * 0.45 * up), b0 + Vector2(-hw * 0.5, 1)]), Color(it.col, 0.7 * ak))
+				cpoly(PackedVector2Array([b0 + Vector2(hw * 0.6, 1), P(it.x + 0.35, it.z, it.h * 0.55 * up), b0 + Vector2(hw * 1.6, 1)]), Color(0.62, 0.84, 1.0, 0.7 * ak))
 			"hook":
 				var p0: Vector2 = P(it.x0, it.z0, 1.2)
 				var p1: Vector2 = P(it.x1, it.z1, 1.2)

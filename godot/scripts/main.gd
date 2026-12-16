@@ -21,6 +21,7 @@ var env: Environment
 var ps: ProceduralSkyMaterial
 var cloud_mat: ShaderMaterial
 var sun: DirectionalLight3D
+var _mood_k := -1
 var area: GameArea
 var world: World
 var hero: Actor
@@ -147,6 +148,7 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	world.name = "World"
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(world)
+	Saga.place(area, from)
 	world.setup(area, hero)
 	Game.world = world
 	world.travel.connect(func(to): go(to, area.area_id))
@@ -184,13 +186,15 @@ func retry(to_town: bool) -> void:
 func _apply_mood() -> void:
 	var m: Dictionary = MOOD.duplicate()
 	m.merge(area.mood, true)
+	Saga.tint(m)
+	_mood_k = _mood_key()
 	var dark: bool = m["dark"]
 	ps.sky_top_color = m["top"]
 	ps.sky_horizon_color = m["horizon"]
 	ps.ground_horizon_color = (m["horizon"] as Color).darkened(0.25)
 	sun.light_color = m["sun"]
 	sun.light_energy = m["sun_e"]
-	sun.rotation = Vector3(deg_to_rad(-52 if m["night"] else -27), deg_to_rad(-38), 0)
+	sun.rotation = Vector3(deg_to_rad(-52 if m["night"] else -27 + 13.0 * float(m.get("low", 0.0))), deg_to_rad(-38 - 30.0 * float(m.get("low", 0.0))), 0)
 	env.ambient_light_energy = m["amb"]
 	env.fog_light_color = m["fog"]
 	env.fog_density = m["fog_d"]
@@ -362,9 +366,15 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and Q.is_mobile and ui and not ui.blocking():
 		ui.open_menu("q")
 
+## the sky follows the hour: one small step every forty seconds or so, and at sunset
+func _mood_key() -> int:
+	return 99 if Saga.dusk() else int(Saga.phase() * 40.0)
+
 func _process(_dt: float) -> void:
 	if hero == null or rig == null or ui == null or world == null:
 		return
+	if not moving and _mood_key() != _mood_k:
+		_apply_mood()
 	var block: bool = ui.blocking()
 	world.busy = block
 	hero.controls_on = not block and not moving

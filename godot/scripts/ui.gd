@@ -65,6 +65,8 @@ var menu_split: BoxContainer
 var menu_side: PanelContainer
 var menu_side_body: VBoxContainer
 var map_ov: Control
+var clock: Label
+var _clock_s := -1
 var map_draw: Control
 var title_ov: Control
 var dead_ov: Control
@@ -281,6 +283,9 @@ func _build_hud() -> void:
 	fps_label = label("", 22, Color(1, 1, 1, 0.8))
 	fps_label.visible = false
 	top_bar.add_child(fps_label)
+	clock = label("", 24, Color(1.0, 0.9, 0.7))
+	clock.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	top_bar.add_child(clock)
 	top_bar.add_child(button("地图", open_map))
 	top_bar.add_child(button("志", func(): open_menu("q")))
 	boss_box = VBoxContainer.new()
@@ -572,6 +577,11 @@ func _process(dt: float) -> void:
 	info.text = "修为 %d　银 %d　药 %d" % [int(st["lv"]), int(st["silver"]), int(st["pot"])]
 	if show_fps:
 		fps_label.text = "%d 帧" % int(round(Q.fps))
+	var ct := Game.stat_get("t")
+	if ct != _clock_s:
+		_clock_s = ct
+		clock.text = "%s %s · %d:%02d" % ["☾" if Saga.dusk() else "☀", Lang.t(Saga.hour()), ct / 60, ct % 60]
+		clock.modulate = Color(0.72, 0.8, 1.0) if Saga.dusk() else (Color(1.0, 0.72, 0.5) if Saga.phase() > 0.8 else Color.WHITE)
 	banner_t -= dt
 	var ba := clampf(minf(banner_t / 1.2, (3.6 - banner_t) / 0.8), 0.0, 1.0)
 	banner_l.modulate.a = ba
@@ -1453,6 +1463,13 @@ func _render_menu() -> void:
 			sf.add_child(chip("金创药", str(int(st["pot"])), Color("7ad08a")))
 			if str(st.get("ended", "")) != "":
 				_row("已达成结局：[b]%s[/b]" % Story.ENDS[st["ended"]][0])
+			if str(st.get("origin", "")) != "":
+				_row("出身：%s" % Lang.t(str(Story.ORIGIN[st["origin"]][0])))
+			var bn: Dictionary = st.get("boons", {})
+			if not bn.is_empty():
+				_head("悟道")
+				for bk in bn:
+					_row("[color=#ffe6b8]%s[/color]%s　%s" % [Lang.t(Saga.BOONS[bk][0]), "" if int(bn[bk]) < 2 else " ×%d" % int(bn[bk]), Lang.t(Saga.BOONS[bk][1])])
 			_head("这一路")
 			var rf := _flow()
 			rf.add_child(chip("历时", Game.time_txt(Game.stat_get("t")), Color("9fd8ff")))
@@ -1460,6 +1477,9 @@ func _render_menu() -> void:
 			rf.add_child(chip("最高连击", str(Game.stat_get("combo")), Color("f0c060")))
 			rf.add_child(chip("身法闪避", str(Game.stat_get("perf")), Color("8fd0c0")))
 			rf.add_child(chip("倒下", str(Game.stat_get("deaths")), Color("d06a6a")))
+			_head("江湖名录")
+			_hint("每一次走到结局，都会记在这里；重新开始也不会抹去。")
+			_record(menu_body)
 		"o":
 			if not Q.is_mobile:
 				_head("操作")
@@ -1747,12 +1767,52 @@ func show_ending(key: String) -> void:
 	res.add_child(chip("身法闪避", str(Game.stat_get("perf")), Color("8fd0c0")))
 	res.add_child(chip("倒下", str(Game.stat_get("deaths")), Color("d06a6a")))
 	v.add_child(res)
+	var nt: Array = Game.state.get("new_titles", [])
+	if not nt.is_empty():
+		var tl := label(Lang.t("新得称号") + "：" + "、".join(nt.map(func(k): return Lang.t(Saga.TITLES[k][0]))), 30, Color(1.0, 0.82, 0.4))
+		tl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tl.custom_minimum_size = Vector2(minf(vp.x - 80, 900), 0)
+		v.add_child(tl)
+	var rb := VBoxContainer.new()
+	rb.add_theme_constant_override("separation", 6)
+	rb.custom_minimum_size = Vector2(minf(vp.x - 80, 900), 0)
+	v.add_child(rb)
+	_record(rb)
 	var big := Vector2(340, 72)
 	v.add_child(button("继续闯荡", func(): end_ov.visible = false, 30, big))
 	v.add_child(button("重新开始", func():
 		end_ov.visible = false
 		main.new_game(), 30, big))
 	end_ov.visible = true
+
+## The record kept across journeys: endings, origins and titles, those not yet seen in grey.
+func _record(into: Control) -> void:
+	var m: Dictionary = Saga.rec()
+	var line := func(head: String, all: Array, got: Array, name_of: Callable, hide: bool):
+		var parts := []
+		for k in all:
+			if k in got:
+				parts.append("[color=#ffe6b8]%s[/color]" % Lang.t(str(name_of.call(k))))
+			else:
+				parts.append("[color=#6f685c]%s[/color]" % ("？？？" if hide else Lang.t(str(name_of.call(k)))))
+		var r := rich("[color=#f0c060]%s %d/%d[/color]　%s" % [Lang.t(head), all.filter(func(k): return k in got).size(), all.size(), " · ".join(parts)], 20)
+		r.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		into.add_child(r)
+	line.call("结局", Story.ENDS.keys(), m["ends"], func(k): return Story.ENDS[k][0], true)
+	line.call("出身", Story.ORIGIN.keys(), m["origins"], func(k): return Story.ORIGIN[k][0], false)
+	line.call("称号", Saga.TITLES.keys(), m["titles"], func(k): return Saga.TITLES[k][0], false)
+	var hints := []
+	for k in Saga.TITLES:
+		if not (k in m["titles"]):
+			hints.append("%s：%s" % [Lang.t(Saga.TITLES[k][0]), Lang.t(Saga.TITLES[k][1])])
+	if not hints.is_empty():
+		var h := rich("[color=#8f8676]%s[/color]" % "　".join(hints.slice(0, 4)), 17)
+		h.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		into.add_child(h)
+	if int(m["runs"]) > 0:
+		into.add_child(label(Lang.t("走到结局 %d 次") % int(m["runs"]) + " · " + Lang.t("最快") + " " + Lang.t(Game.time_txt(int(m["best"]))), 18, DIM))
 
 func fade(to: float, sec: float) -> void:
 	var tw := create_tween()

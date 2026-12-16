@@ -125,6 +125,10 @@ func toast(t: String, d := 2.4) -> void:
 		U.toast(t, d)
 
 # ---- 门派 arts ---------------------------------------------------------------
+## a hero who came from this sect knows its first art already, but has not yet been received there
+func origin_owes(sec: String) -> bool:
+	return sec == "武当" and str(S.get("origin", "")) == "武当" and not truthy(S.f.get("heZ"))
+
 func sect_lvs(sec: String) -> Array:
 	return D.SECT_LV.get(sec, D.SECT_LV0)
 
@@ -447,6 +451,14 @@ func quests() -> Array:
 		q.append({"t": "线索已够：前往南边断碑谷"})
 	else:
 		q.append({"t": "集齐线索，进入南边断碑谷（" + str(clue_n()) + "/3，至少需要2）"})
+	for sq in [["hua", "guajian", "华山", "huashan", "少林寺东边的华山论剑台，顾长风在等接得住剑阵的人"], ["gb", "lianhua", "丐帮", "beggar", "临江渡南边的破庙里，丐帮帮主葛三碗有事相求"],
+			["tm", "xingyu", "唐门", "tang", "峨眉后山北边的唐家堡，唐门卖暗器，也设机关阵"], ["kl", "hanfeng", "昆仑", "kunlun", "武当山西边的昆仑雪岭，聂寒川只问功夫"]]:
+		if f.get(sq[0]) == 9:
+			q.append({"t": "你与" + sq[2] + "结下了死仇", "d": 1})
+		elif has(sq[1]):
+			q.append({"t": "你学得了" + sq[2] + "的武学", "d": 1})
+		elif t.call("v_" + sq[3]):
+			q.append({"t": sq[4]})
 	if not t.call("q_bandit") and not t.call("bandit"):
 		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息"})
 	return q
@@ -499,4 +511,18 @@ func epilogue() -> String:
 		L.append("试剑洞：洞里的剑影少了许多。樵夫说，夜里常听见洞底有人大笑。")
 	if f.get("dou") == "kind":
 		L.append("豆子：后来真的进了武当派，逢人就说是一位大侠救了他。")
+	if f.get("hua") == 9:
+		L.append("华山：论剑台空了。有人说，华山弟子下山时，每人都带着一张你的画像。")
+	elif has("guajian"):
+		L.append("华山：论剑台的石壁上多了一道剑痕，顾长风不许弟子们磨掉。")
+	if f.get("gb") == 9:
+		L.append("丐帮：天下的叫花子都记住了你的脸。从此你走到哪里，都讨不到一口热汤。")
+	elif has("lianhua"):
+		L.append("丐帮：破庙翻修成了义学，葛三碗说，教孩子们识字比教棍法要紧。")
+	if f.get("tm") == 9:
+		L.append("唐门：唐家堡的悬赏榜上，你的名字排在第一位。")
+	elif has("xingyu"):
+		L.append("唐门：唐七娘托人带话，说你那笔账两清了——下回再来，价钱另算。")
+	if has("hanfeng"):
+		L.append("昆仑：雪岭上的老人还站在雪里。他说，山下总算有个接得住他三招的人。")
 	return ("\n\n" + "\n".join(L)) if L.size() else ""

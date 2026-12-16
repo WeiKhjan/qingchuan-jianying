@@ -93,6 +93,7 @@ static func run(acts: Array) -> void:
 			"atk": st["atk"] = int(st["atk"]) + int(a[1])
 			"fight": Game.world.start_fight(a[1])
 			"kill": Game.world.kill_quiet(a[1])
+			"call": a[1].call()
 			"end": ending(a[1])
 			"origin":
 				var og: Array = ORIGIN[a[1]]
@@ -166,6 +167,8 @@ static func node(k: String) -> Dictionary:
 	var silver := int(st["silver"])
 	if k.begins_with("buy_"):
 		return _buy(k.substr(4))
+	if k == "boon" or k.begins_with("qy_"):
+		return Saga.node(k)
 	if SHOPS.has(k):
 		return _shop(k)
 	if CHAT.has(k):
@@ -628,7 +631,10 @@ static func node(k: String) -> Dictionary:
 		"shenKill":
 			return _n("旁白", "沈断云倒在老槐树下，手里还攥着一柄细长的剑。剑脊上刻着两个字：断云。他怀里没有玉佩，只有一张染血的地图——黑水泽以南，鬼哭崖——和半句没写完的话：「阿蘅，哥哥对不起……」你分不清，心里那一下抽痛，是恨还是别的什么。", [_o("（收起地图）", "", [["toast", "新的去处：穿过黑水泽，南下鬼哭崖"]])])
 		"jian":
-			if f.get("hall") != "done":
+			if f.get("dusk") and f.get("hall") != "done" and not f.get("duskS"):
+				f["duskS"] = 1
+				return _n("旁白", "夕阳沉下去的那一刻，碑面上「双玉合璧」八个字一个接一个暗了。夜色里封印最弱——只凭师父留下的半块玉佩，也推得开碑心。", [_o("（上前）", "jian")])
+			if f.get("hall") != "done" and not f.get("dusk"):
 				if f.get("shen"):
 					f["stele"] = 1
 					return _n("旁白", "巨碑纹丝不动，断霜的寒光隔着石头一明一暗。碑心要双玉合璧——另外半块玉佩，还在鬼哭崖。")
@@ -698,6 +704,7 @@ static func ending(c: String) -> void:
 	elif c == "take":
 		k = ("cult" if f.get("cult") == "joined" else "bandit" if f.get("bandit") == "joined" else "demon") if al <= -20 else "lost"
 	S()["ended"] = k
+	S()["new_titles"] = Saga.on_end(k)
 	Game.save_game()
 	Game.later(0.6, func(): Game.ended.emit(k))
 
@@ -809,6 +816,8 @@ static func quests() -> Array:
 		add.call("穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵", false, "cliff")
 	if f.get("vboss"):
 		add.call("断碑谷之事已有了结局", true)
+	elif f.get("dusk"):
+		add.call("日已西沉：断碑谷的封印松动了，随时可以进谷了结断霜", false, "valley")
 	elif f.get("hall") == "done":
 		add.call("双玉已合璧：回南边断碑谷，了结断霜", false, "valley")
 	elif f.get("stele"):

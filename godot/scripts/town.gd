@@ -25,7 +25,7 @@ func build() -> void:
 		{"pos": Vector3(-21, 0, 27), "to": "marsh", "label": "← 黑水泽"},
 		{"pos": Vector3(-8, 0, 37), "to": "mountain", "label": "武当山"},
 		{"pos": Vector3(8, 0, 37), "to": "valley", "label": "断碑谷",
-			"cond": func(): return Game.clue_n() >= 2,
+			"cond": func(): return Game.clue_n() >= 2 or Saga.dusk(),
 			"msg": func(): return "谷口剑气森然。你需要至少两条线索才能破开封印（已有 %d/3）" % Game.clue_n()},
 	]
 	trig_defs = [{"pos": Vector3(0, 0, 25), "r": 4.0, "key": "shen",

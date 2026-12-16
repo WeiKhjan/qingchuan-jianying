@@ -98,7 +98,7 @@ static func attackers(me: Enemy) -> int:
 static func stagger(e: Enemy, n: int, heavy: bool, sk: String) -> void:
 	if e.dead or e.dazed > 0.0 or e.spar and false:
 		return
-	e.sg += n * (1.5 if heavy else 1.0) * float(SG_W.get(sk, 1.0))
+	e.sg += n * (1.5 if heavy else 1.0) * float(SG_W.get(sk, 1.0)) * (1.0 + 0.25 * Saga.boon_n("poshi"))
 	e.sg_t = 3.0
 	if e.sg >= e.sgm:
 		wind_out(e)
@@ -321,6 +321,7 @@ static func exec_tick(h, dt: float) -> void:
 				e.sgm *= 1.25
 				e.stun = 0.6
 				W.hit(e, dmg, 6.0 if boss else 16.0, dir, true, {"exe": true, "exact": true, "hs": 0.16, "sk": Game.wc_cur(), "nofx": true})
+				Game.stat("exe")
 				Sfx.play("boom")
 				Sfx.play("thump")
 				var st := Game.state
@@ -367,6 +368,7 @@ static func on_cast(h, k: String, dur: float) -> void:
 		Game.say("同门的两招在四秒内先后使出，后一招就化为奥义！看哪个招式按钮亮起光圈。")
 
 static func _start_ao(h, k: String, sect: String, dur: float) -> void:
+	Game.stat("ao")
 	var W = Game.world
 	var A: Array = AO[sect]
 	var col: Color = A[2]

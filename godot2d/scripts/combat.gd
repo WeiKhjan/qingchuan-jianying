@@ -810,6 +810,10 @@ const BOSS_SPIRIT := {
 	"huo": {"kind": "wdragon", "sect": "怒涛刀堂", "sh": "line", "len": 12.0, "wd": 3.2, "w": 1.0},
 	"yang": {"kind": "sdragon", "sect": "杨家枪", "sh": "line", "len": 14.0, "wd": 1.9, "w": 0.85},
 	"liaochen": {"kind": "tiger", "sect": "少林", "sh": "spot", "r": 3.5, "w": 1.0},
+	"gu": {"kind": "eagle", "sect": "华山", "sh": "line", "len": 13.0, "wd": 2.0, "w": 0.9},
+	"ge": {"kind": "monkey", "sect": "丐帮", "sh": "spot", "r": 3.6, "w": 1.0},
+	"tangqi": {"kind": "wasps", "sect": "唐门", "sh": "spot", "r": 3.2, "w": 0.95},
+	"nie": {"kind": "wolf", "sect": "昆仑", "sh": "spot", "r": 3.6, "w": 1.0},
 }
 
 func _boss_stage(e: Dictionary) -> void:
@@ -957,6 +961,10 @@ const AO := {
 	"杨家枪": ["银龙", "sdragon", 0xe8f0ff, "银龙随枪直贯一线，又远又狠。"],
 	"恒山": ["金莲", "lotus", 0xffd870, "金莲在脚下盛开，回复气血并推开敌人。"],
 	"星宿": ["毒蟒", "serpent", 0x9cff5a, "毒蟒盘住一片地方，圈中敌人身中剧毒。"],
+	"华山": ["苍鹰", "eagle", 0xc7e0ff, "苍鹰沿一线俯冲而过，抓中的敌人流血、眩晕。"],
+	"丐帮": ["金猴", "monkey", 0xffcc5c, "金猴翻着筋斗一棍砸落，一片敌人破甲、眩晕。"],
+	"唐门": ["蜂群", "wasps", 0xcc99ff, "机关蜂群扑向一处，圈中的敌人中毒、封穴。"],
+	"昆仑": ["雪狼", "wolf", 0xd1edff, "雪狼向前扑出，扑中的敌人尽数冰冻。"],
 }
 
 ## seconds left in which casting art k would be an 奥义 (0 when it would not)
@@ -1016,6 +1024,26 @@ func _line_hit(x: float, z: float, face: float, ln: float, hw: float, mul: float
 			hit_e(e, G.ATK() * mul, kb, fx_, fz, true, o)
 			if each.is_valid() and not e.dead:
 				each.call(e)
+
+## everyone inside a cone in front of the hero; returns those still standing
+func _cone_hit(R: float, half: float, mul: float, kb: float, heavy: bool, o: Dictionary) -> Array:
+	var out := []
+	var fx_ := sin(P.face)
+	var fz := cos(P.face)
+	for e in EN.duplicate():
+		if e.dead:
+			continue
+		var dx: float = e.x - P.x
+		var dz: float = e.z - P.z
+		var d := hyp(dx, dz)
+		if d > R + e.rad:
+			continue
+		if d > 1.2 and absf(ang_d(P.face, atan2(dx, dz))) > half:
+			continue
+		hit_e(e, G.ATK() * mul, kb, fx_, fz, heavy, o)
+		if not e.dead:
+			out.append(e)
+	return out
 
 func _area_hit(x: float, z: float, R: float, mul: float, kb: float, o: Dictionary, each := Callable(), cone := -1.0, face := 0.0) -> void:
 	for e in EN.duplicate():
@@ -1095,6 +1123,34 @@ func _spirit(k: String, sect: String, tx: float, tz: float, f: float) -> void:
 				add_cloud(tx, tz, 4.0, 4.0, G.ATK() * 0.3 * m)
 				shock(tx, tz, 4.6, col, 0.5)
 				_area_hit(tx, tz, 4.6, 0.9 * m, 2, o, func(e): afflict(e, "poison", 6.0, G.ATK() * 0.6 * m)))
+		"华山":
+			later(at, func():
+				fx_hi.add({"k": "beam", "x": px, "z": pz, "face": f, "len": 11.0, "w": 0.7, "col": D.col(col), "l": 0.3})
+				shake(0.5)
+				_line_hit(px, pz, f, 11.0, 1.5, 1.8 * m, 8, o, func(e):
+					afflict(e, "bleed", 4.0, G.ATK() * 0.3 * m)
+					afflict(e, "stun", 1.2)))
+		"丐帮":
+			later(0.5, func():
+				shock(tx, tz, 4.2, col, 0.45); crack(tx, tz, 3.0); shake(0.9); sfx("thump")
+				burst(tx, 0.6, tz, 34, col, 10, {"life": 0.5, "gr": -8})
+				_area_hit(tx, tz, 3.8, 2.0 * m, 12, o, func(e):
+					afflict(e, "break", 8.0)
+					afflict(e, "stun", 1.2)))
+		"唐门":
+			later(0.55, func():
+				shock(tx, tz, 3.6, col, 0.45)
+				burst(tx, 0.8, tz, 30, col, 7, {"life": 0.6, "gr": 0})
+				_area_hit(tx, tz, 3.4, 1.4 * m, 2, o, func(e):
+					afflict(e, "poison", 6.0, G.ATK() * 0.5 * m)
+					afflict(e, "seal", 2.0)))
+		"昆仑":
+			var kx := px + sin(f) * 4.6
+			var kz := pz + cos(f) * 4.6
+			later(at, func():
+				shock(kx, kz, 4.2, col, 0.45); shock(kx, kz, 2.6, 0xffffff, 0.3); shake(0.6)
+				burst(kx, 0.6, kz, 40, col, 9, {"life": 0.7, "gr": 2, "up": 2})
+				_area_hit(kx, kz, 3.8, 1.5 * m, 6, o, func(e): afflict(e, "freeze", 2.6)))
 
 ## a short cinematic moment: the camera closes in, bars slide on, a panel names the move
 func cine(x: float, z: float, d: float, title: String, col: Color, sub := "", zoom := 1.9) -> void:
@@ -1123,9 +1179,11 @@ const FX_ARTS := {
 	"lie": ["break", 6.0, 0.0, 1.0], "fuhu": ["break", 6.0, 0.0, 1.0],
 	"blade": ["bleed", 3.5, 0.25, 0.35], "glaive": ["break", 5.0, 0.0, 0.35],
 	"spear": ["break", 5.0, 0.0, 0.35], "staff": ["stun", 0.8, 0.0, 0.35],
+	"guajian": ["bleed", 4.0, 0.3, 1.0], "luoyan": ["break", 5.0, 0.0, 0.5], "pofeng": ["break", 6.0, 0.0, 0.4],
+	"xingyu": ["poison", 5.0, 0.3, 1.0], "jili": ["bleed", 3.0, 0.2, 1.0], "hanfeng": ["chill", 4.0, 0.0, 1.0],
 }
 ## arts whose own code applies their status
-const FX_OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison"}
+const FX_OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison", "lianhua": "stun", "binghe": "freeze"}
 const FX_TX := {
 	"freeze": "冰冻：动弹不得；这时重击可以碎冰，伤害大增。",
 	"seal": "点穴：被定在原地，动弹不得。",
@@ -1691,6 +1749,22 @@ func use_skill(i: int) -> void:
 			var n2 := 16 if L >= 10 else (12 if L >= 5 else 8)
 			c.d = 0.25 + n2 * 0.07
 			c.nn = n2
+		"guajian":
+			c.d = 0.55
+			P.inv = 0.5
+			c.ox = P.x
+			c.oz = P.z
+		"luoyan": c.d = 1.05
+		"lianhua":
+			c.d = 1.15 if L >= 5 else 0.9
+			c.f0 = P.face
+		"pofeng":
+			c.d = 1.1
+			c.nn = 8 if L >= 5 else 6
+		"xingyu": c.d = 0.45
+		"jili": c.d = 0.5
+		"hanfeng": c.d = 0.55
+		"binghe": c.d = 0.8
 	if not c.is_empty():
 		P.cast = c
 	sk_aura(k, L)
@@ -1735,7 +1809,8 @@ func _ring_hit(x: float, z: float, R: float, mul: float, kb: float, heavy: bool,
 ## the pose the figure shows for an art, as a chara act type
 const CAST_POSE := {"arc": "slash", "palm": "palm", "tide": "heavy", "star": "thrust", "bell": "cast", "fly": "palm", "claw": "slash", "lie": "cast",
 	"xuan": "spin", "zhi": "thrust", "gui": "cast", "chun": "cast", "lian": "cast", "dupalm": "palm", "duwu": "palm", "liuyun": "spin",
-	"chunyang": "thrust", "fuhu": "palm", "fanyin": "cast", "qingying": "slash", "hanyue": "spin", "xiegou": "thrust", "juanchao": "spin", "qianxing": "thrust"}
+	"chunyang": "thrust", "fuhu": "palm", "fanyin": "cast", "qingying": "slash", "hanyue": "spin", "xiegou": "thrust", "juanchao": "spin", "qianxing": "thrust",
+	"guajian": "thrust", "luoyan": "heavy", "lianhua": "spin", "pofeng": "thrust", "xingyu": "throw", "jili": "throw", "hanfeng": "heavy", "binghe": "smash"}
 
 ## An art as a string of body moves: [ends at (share of the cast), pose, side]. Each move
 ## runs its own stance, wind-up, strike and recovery, timed to when the art's blows land.
@@ -1756,6 +1831,12 @@ const ART_SEQ := {
 	"chunyang": [[0.4, "wind", 1], [1.0, "thrust", 1]],
 	"xiegou": [[0.5, "thrust", 1], [0.7, "back", 1], [1.0, "slash", 1]],
 	"hanyue": [[0.3, "wind", 1], [1.0, "spin", 1]],
+	"guajian": [[0.2, "wind", 1], [1.0, "thrust", 1]],
+	"luoyan": [[0.3, "slash", 1], [0.56, "slash", -1], [0.66, "wind", 1], [1.0, "heavy", 1]],
+	"xingyu": [[0.25, "wind", 1], [1.0, "throw", 1]],
+	"jili": [[0.3, "wind", 1], [1.0, "throw", 1]],
+	"hanfeng": [[0.25, "wind", 1], [1.0, "heavy", 1]],
+	"binghe": [[1.0, "smash", 1]],
 }
 
 func art_pose(k: String, p: float, c: Dictionary) -> Dictionary:
@@ -1765,6 +1846,13 @@ func art_pose(k: String, p: float, c: Dictionary) -> Dictionary:
 		var nn: int = maxi(1, int(c.get("nn", 8)))
 		var u := clampf((p - 0.08) / 0.84, 0.0, 0.999) * nn
 		return {"ty": "thrust", "p": 0.15 + fmod(u, 1.0) * 0.6, "dir": 1.0}
+	if k == "pofeng":
+		# a storm of staff blows, then the last one into the ground
+		if p >= 0.7:
+			return {"ty": "smash", "p": clampf((p - 0.7) / 0.3, 0.0, 1.0), "dir": 1.0}
+		var nn2: int = maxi(1, int(c.get("nn", 6)))
+		var u3 := clampf((p - 0.06) / 0.62, 0.0, 0.999) * nn2
+		return {"ty": "thrust" if int(u3) % 2 == 0 else "slash", "p": 0.15 + fmod(u3, 1.0) * 0.6, "dir": 1.0 if int(u3) % 2 == 0 else -1.0}
 	if k == "claw" or k == "qingying":
 		# one cut each way for every blow
 		var hits: float = 3.0 if k == "claw" else float(maxi(1, c.get("tg", []).size()))
@@ -2275,6 +2363,166 @@ func upd_cast(dt: float, m: Array) -> void:
 				if last:
 					flash(0.15); shake(0.5); punch(0.6); impact(0.4); buzz(40)
 			var _u := ax0 + az0
+		# ---- 华山
+		"guajian":
+			var ln := 10.5 if L >= 5 else 8.5
+			var col := 0xb8dcff
+			if pr > 0.18 and pr < 0.6:
+				var sp: float = ln / (0.42 * C.d)
+				P.x += fx * sp * dt
+				P.z += fz * sp * dt
+				P.ghT -= dt
+				if P.ghT <= 0:
+					P.ghT = 0.03; ghost(col)
+			if not C.f and pr >= 0.3:
+				C.f = true
+				sfx("thrust"); shake(0.35); punch(0.5)
+				fx_hi.add({"k": "beam", "x": C.ox, "z": C.oz, "face": P.face, "len": ln + 1.0, "w": 0.45, "col": D.col(col), "l": 0.3})
+				_line_hit(C.ox, C.oz, P.face, ln + 1.2, 1.5, 2.3 * G.sk_mul("guajian"), 6, {"col": col, "hs": 0.07, "sk": "guajian"})
+			if L >= 10 and not C.get("f2") and pr >= 0.82:
+				C.f2 = true
+				sfx("swing")
+				slash(P.x, P.z, P.face + PI, 0.6, 3.2, TAU * 0.6, col, 1.1, 0.2, 1.2)
+				_ring_hit(P.x, P.z, 3.2, 1.2 * G.sk_mul("guajian"), 6, false, {"col": col, "hs": 0.04, "sk": "guajian"})
+		"luoyan":
+			var hs3 := [0.22, 0.48, 0.8]
+			var col := 0xcce6ff
+			var big := 1.25 if L >= 5 else 1.0
+			player_ch.lift = sin(clampf(pr / 0.8, 0.0, 1.0) * PI) * 1.1 if pr < 0.8 else 0.0
+			if C.n < 3 and pr >= hs3[C.n]:
+				var i: int = C.n
+				C.n += 1
+				var last := i == 2
+				sfx("swing_heavy" if last else "swing")
+				var R: float = (3.0 + i * 0.7) * big
+				slash(P.x, P.z, P.face, 0.6, R, 2.2 + i * 0.5, col, 1.2, 0.22, 1.2 if i % 2 == 0 else -1.2)
+				_cone_hit(R, 1.2 + i * 0.15, (1.0 + i * 0.6) * G.sk_mul("luoyan"), 4.0 + i * 5.0, last, {"col": col, "hs": 0.05 + i * 0.03, "sk": "luoyan"})
+				if last:
+					shake(0.7); sfx("boom"); punch(0.8); impact(0.5); buzz(45)
+					shock(P.x + fx * 1.8, P.z + fz * 1.8, R, col, 0.4); crack(P.x + fx * 1.8, P.z + fz * 1.8, R * 0.7)
+					if L >= 10:
+						shock(P.x, P.z, R + 1.2, 0xffffff, 0.45)
+						_ring_hit(P.x, P.z, R + 1.2, 1.0 * G.sk_mul("luoyan"), 9, false, {"col": col, "hs": 0.03, "sk": "luoyan"})
+		# ---- 丐帮
+		"lianhua":
+			var turns := 4 if L >= 5 else 3
+			var col := 0xdbb86b
+			P.face = C.f0 + pr * TAU * turns
+			if m[2] > 0.2:
+				P.x += m[0] / m[2] * 3 * dt
+				P.z += m[1] / m[2] * 3 * dt
+			if C.n < turns and pr >= (float(C.n) + 0.5) / turns:
+				C.n += 1
+				var last: bool = C.n == turns
+				sfx("swing_heavy" if last else "swing")
+				slash(P.x, P.z, P.face, 0.8, 3.8, TAU * 0.95, col, 0.9, 0.22, 1.4)
+				for e in EN.duplicate():
+					if e.dead or hyp(e.x - P.x, e.z - P.z) > 3.8 + e.rad: continue
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := maxf(hyp(dx, dz), 0.001)
+					hit_e(e, G.ATK() * (1.3 if last else 0.75) * G.sk_mul("lianhua"), 9 if last else 2, dx / d, dz / d, last, {"col": col, "hs": 0.05 if last else 0.02, "sk": "lianhua"})
+					if e.dead: continue
+					if last:
+						afflict(e, "stun", 1.2)
+					elif L >= 10 and not e.d.get("boss", 0):
+						e.x -= dx * 0.35
+						e.z -= dz * 0.35
+				if last:
+					shake(0.5); shock(P.x, P.z, 4.0, col, 0.4)
+			if C.t >= C.d:
+				P.face = C.f0
+		"pofeng":
+			var col := 0xebbd66
+			if C.n < C.nn and pr >= 0.08 + 0.6 * float(C.n) / C.nn:
+				C.n += 1
+				sfx("swing")
+				var a: float = P.face + rand(-0.35, 0.35)
+				slash(P.x, P.z, a, 0.5, 3.6, 0.3, col, 1.15, 0.1, 0)
+				_cone_hit(3.6, 1.1, 0.42 * G.sk_mul("pofeng"), 1.5, false, {"col": col, "hs": 0.02, "sk": "pofeng"})
+			if not C.f and pr >= 0.82:
+				C.f = true
+				var cx: float = P.x + fx * 2.0
+				var cz: float = P.z + fz * 2.0
+				sfx("boom"); sfx("thump"); shake(0.8); punch(0.8); impact(0.5); buzz(50); hitstop(0.06)
+				shock(cx, cz, 3.4, col, 0.45); crack(cx, cz, 2.6)
+				burst(cx, 0.3, cz, 20, 0xc8a070, 8, {"life": 0.6, "gr": -8, "up": 6})
+				_ring_hit(cx, cz, 3.0, 2.0 * G.sk_mul("pofeng"), 11, true, {"col": col, "hs": 0.1, "sk": "pofeng"})
+				if L >= 10:
+					proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 18.0, "l": 0.5, "r": 1.6, "own": "p", "dmg": G.ATK() * 1.2 * G.sk_mul("pofeng"), "col": col, "sk": "pofeng", "y": 0.6, "vis": {"t": "sector", "r0": 1.0, "r1": 1.8, "ang": 1.4}})
+		# ---- 唐门
+		"xingyu":
+			if not C.f and pr >= 0.4:
+				C.f = true
+				sfx("thrust"); sfx("swing")
+				var nd := 9 if L >= 5 else 7
+				for i in nd:
+					var a: float = P.face + (float(i) / (nd - 1) - 0.5) * 1.1
+					var ax := sin(a)
+					var az := cos(a)
+					var o := {"x": P.x + ax * 0.6, "z": P.z + az * 0.6, "dx": ax, "dz": az, "sp": 24.0, "l": 0.42, "r": 0.6, "own": "p", "dmg": G.ATK() * 0.62 * G.sk_mul("xingyu"), "col": 0xb880ff, "sk": "xingyu", "vis": {"t": "needle"}}
+					if L < 10:
+						o.once = true
+					proj(o)
+		"jili":
+			if not C.f and pr >= 0.45:
+				C.f = true
+				var R6 := 3.9 if L >= 5 else 3.2
+				var cx: float = P.x + fx * 3.4
+				var cz: float = P.z + fz * 3.4
+				var col := 0x9e9eb3
+				var mm: float = G.sk_mul("jili")
+				sfx("thrust")
+				shock(cx, cz, R6, col, 0.4)
+				fx_lo.add({"k": "haz", "x": cx, "z": cz, "r": R6, "col": D.col(0x8a7aa8), "l": 4.2})
+				for i in 7:
+					later(0.15 + i * 0.6, func():
+						if P.dead:
+							return
+						burst(cx + rand(-R6, R6) * 0.6, 0.2, cz + rand(-R6, R6) * 0.6, 8, col, 3, {"life": 0.35, "gr": -4, "up": 3})
+						for e in EN.duplicate():
+							if e.dead or (e.spar and fight == null) or hyp(e.x - cx, e.z - cz) > R6 + e.rad: continue
+							hit_e(e, G.ATK() * 0.4 * mm, 0, 0, 0, false, {"col": col, "hs": 0.0, "sk": "jili"})
+							if not e.dead:
+								afflict(e, "chill", 2.0)
+						if i == 6 and L >= 10:
+							sfx("boom"); shock(cx, cz, R6 + 0.8, 0xffffff, 0.4)
+							_ring_hit(cx, cz, R6 + 0.8, 1.6 * mm, 9, true, {"col": col, "hs": 0.05, "sk": "jili"}))
+		# ---- 昆仑
+		"hanfeng":
+			if not C.f and pr >= 0.4:
+				C.f = true
+				var col := 0xb3e6ff
+				sfx("swing_heavy"); shake(0.3)
+				for da in ([-0.5, 0.5] if L >= 10 else [0.0]):
+					slash(P.x, P.z, P.face + da, 0.6, 4.6, 2.6, col, 1.1, 0.28, 0)
+				burst(P.x + fx * 2.2, 1.0, P.z + fz * 2.2, 24, col, 7, {"life": 0.6, "gr": 1, "dx": fx * 6, "dz": fz * 6})
+				for e in _cone_hit(4.8, 1.37 if L < 10 else 1.67, 1.5 * G.sk_mul("hanfeng"), 6, false, {"col": col, "hs": 0.06, "sk": "hanfeng"}):
+					if L >= 5:
+						afflict(e, "chill", 4.0)
+		"binghe":
+			if not C.f and pr >= 0.5:
+				C.f = true
+				var n3 := 7 if L >= 5 else 5
+				var col := 0xa8e0ff
+				var ox: float = P.x
+				var oz: float = P.z
+				var mm: float = G.sk_mul("binghe")
+				sfx("boom"); shake(0.6); punch(0.6); buzz(40)
+				shock(ox, oz, 2.6, col, 0.4); crack(ox + fx, oz + fz, 1.6)
+				for i in range(1, n3 + 1):
+					later(i * 0.09, func():
+						var x: float = ox + fx * (1.0 + i * 1.6)
+						var z: float = oz + fz * (1.0 + i * 1.6)
+						shock(x, z, 1.9, col, 0.35)
+						fx_hi.add({"k": "spike", "x": x, "z": z, "h": rand(1.6, 2.4), "col": D.col(0xd8f4ff), "l": 0.7})
+						burst(x, 0.4, z, 12, col, 6, {"life": 0.5, "gr": -6, "up": 5})
+						sfx("hit"); shake(0.2)
+						for e in EN.duplicate():
+							if e.dead or hyp(e.x - x, e.z - z) > (1.9 if L < 10 else 2.6) + e.rad: continue
+							hit_e(e, G.ATK() * 0.9 * mm, 2, fx, fz, i == n3, {"col": col, "hs": 0.02, "sk": "binghe"})
+							if not e.dead:
+								afflict(e, "freeze", 1.6))
 	if P.cast != null and C.t >= C.d:
 		P.cast = null
 		player_ch.lift = 0.0
