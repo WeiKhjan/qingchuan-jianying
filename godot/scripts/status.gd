@@ -57,13 +57,13 @@ const OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": 
 static var _mats := {}
 
 ## Called for every blow the hero lands that the foe survives.
-static func from_hit(e: Enemy, sk: String, heavy: bool) -> void:
+static func from_hit(e: Enemy, sk: String, heavy: bool, sure := false) -> void:
 	if not ARTS.has(sk) or e.dead:
 		return
 	if Game.weapon_classes.has(sk) and not heavy:
 		return
 	var a: Array = ARTS[sk]
-	if randf() > float(a[3]):
+	if randf() > float(a[3]) and not sure:     # an 奥义 always lands its status
 		return
 	e.afflict(str(a[0]), float(a[1]), Game.attack() * float(a[2]) * Game.sk_mul(sk))
 

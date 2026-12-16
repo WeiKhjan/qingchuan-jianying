@@ -158,6 +158,12 @@ func _draw() -> void:
 			fill.a = minf(1.0, fill.a + 0.2)
 		draw_circle(bt[0], bt[1], fill)
 		draw_arc(bt[0], bt[1], 0, TAU, 48, Color(rim, rim.a * (0.4 if dim else 1.0)), 2.5, true)
+		if nm.begins_with("skill") and hero and cd <= 0.0 and not dim:
+			var left := Brawl.ao_ready(hero, str(st["sk"][int(nm.substr(5))]))
+			if left > 0.0:
+				# an 奥义 waits on this art: a gold ring that closes in as the time runs out
+				var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
+				draw_arc(bt[0], bt[1] * (1.08 + 0.3 * left / Brawl.AO_GAP), 0, TAU, 48, Color(1.0, 0.86, 0.4, pulse), 4.0, true)
 		if cd > 0.0:
 			draw_circle(bt[0], bt[1], Color(0, 0, 0, 0.45))
 			draw_arc(bt[0], bt[1] * 0.86, -PI * 0.5, -PI * 0.5 + TAU * clampf(cd / cdm, 0.0, 1.0), 32, Color(1, 1, 1, 0.75), 4.0, true)

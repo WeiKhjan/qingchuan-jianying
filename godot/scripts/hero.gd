@@ -88,6 +88,12 @@ var buf_a := 0.0
 var salve_cd := 0.0
 var bell_mesh: MeshInstance3D
 var want_attack := false
+# 拳拳到肉 (see brawl.gd)
+var sw_t := -9.0            # the moment of the last swing, for 拼招
+var exe := {}               # a 处决 in progress
+var chain := {}             # the last sect art cast: {sect, k, t}
+var ao := {}                # the 奥义 in force: {k, t}
+var slow_t := 0.0           # caught in frost
 var want_dodge := false
 var want_skill := -1
 
@@ -157,7 +163,7 @@ func passable() -> bool:
 	return roll > 0.0 or not dashing.is_empty()
 
 func busy() -> bool:
-	return roll > 0.0 or not dashing.is_empty() or not cast.is_empty() or dead or down > 0.0 or stagger > 0.0
+	return roll > 0.0 or not dashing.is_empty() or not cast.is_empty() or dead or down > 0.0 or stagger > 0.0 or not exe.is_empty()
 
 func _combo() -> Array:
 	return COMBOS.get(Game.wc_cur(), COMBOS["sword"])
@@ -217,6 +223,9 @@ func _start_atk(i: int) -> void:
 	_replay(clip, float(c["d"]) * (1.25 if c["fx"] != "slam" else 1.05))
 
 func _press_atk() -> void:
+	sw_t = Game.world.now
+	if Brawl.try_exec(self):
+		return
 	if busy():
 		if not cast.is_empty() or not dashing.is_empty():
 			buf_a = 0.2
@@ -573,6 +582,7 @@ func _use_skill(i: int) -> void:
 			_replay(clip, float(cast["d"]) * 1.15)
 	# Each art's own seal, emblem and name; it grows more complete with the art's level.
 	SkillFx.cast(W, self, k, L, facing, 0.3 if k == "dash" else float(cast.get("d", 0.6)))
+	Brawl.on_cast(self, k, float(cast.get("d", 0.3)))
 	if L >= 10 and randf() < 0.35:
 		Fx.number(W, global_position + Vector3(0, 3.1, 0), "化境", GOLD, 96)
 	Game.skills_changed.emit()
@@ -1146,6 +1156,13 @@ func _physics_process(rdt: float) -> void:
 		velocity = kvel
 		move_and_slide()
 		return
+	slow_t = maxf(0.0, slow_t - dt)
+	if not exe.is_empty():
+		want_attack = false
+		want_dodge = false
+		want_skill = -1
+		Brawl.exec_tick(self, dt)
+		return
 	var w := _wish()
 	if not buf.is_empty():
 		buf["t"] -= dt
@@ -1283,8 +1300,8 @@ func _physics_process(rdt: float) -> void:
 	elif w.length() > 0.05:
 		# Keyboard only: turn to the way you walk. With the mouse: always face where the camera looks.
 		facing = lerp_angle(facing, _cam_face() if Controls.mouse_mode() else atan2(w.x, w.z), 1.0 - exp(-dt * 18.0))
-		mv = w * SPEED
-		var sp := w.length() * SPEED
+		var sp := w.length() * SPEED * (0.5 if slow_t > 0.0 else 1.0)
+		mv = w.normalized() * sp
 		_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 2.6 else "Walk", 0.18)
 		_step_d += sp * dt
 		if _step_d >= (2.3 if sp > 5.6 else 1.7 if sp > 2.6 else 1.2):

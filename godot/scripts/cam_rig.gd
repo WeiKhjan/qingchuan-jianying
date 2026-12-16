@@ -12,6 +12,7 @@ var arm: SpringArm3D
 var cam: Camera3D
 var dragging := false
 var trauma := 0.0        # screen shake, fades by itself
+var cine := {}            # a cinematic cut in progress: {mid, t, d, side}
 
 func _ready() -> void:
 	dist = clampf(float(Game.state.get("camd", dist)), DMIN, DMAX)
@@ -36,6 +37,12 @@ func shake(a: float) -> void:
 	# A heavy blow also kicks the view out a little; it eases back by itself.
 	if a >= 0.5:
 		cam.fov += minf(4.0, a * 4.0)
+
+## A close-up: for a moment the camera sits low and close to one side of the action.
+func cut(mid: Vector3, sec: float) -> void:
+	if not Game.state.get("cine", true):
+		return
+	cine = {"mid": mid, "t": 0.0, "d": sec, "side": 1.0 if randf() < 0.5 else -1.0}
 
 func zoom(f: float) -> void:
 	set_dist(dist * f)
@@ -94,3 +101,19 @@ func _process(dt: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	cam.fov = lerpf(cam.fov, 58.0 if vs.x >= vs.y else 82.0, 1.0 - exp(-6.0 * dt))
 	arm.spring_length = lerpf(arm.spring_length, dist, 1.0 - exp(-6.0 * dt))
+	if not cine.is_empty():
+		cine["t"] += dt / maxf(0.05, Engine.time_scale)
+		var ct: float = cine["t"]
+		var cd: float = cine["d"]
+		var ck := smoothstep(0.0, 0.12, ct) * (1.0 - smoothstep(cd - 0.2, cd, ct))
+		var mid: Vector3 = cine["mid"]
+		var right := Vector3(cos(yaw), 0, -sin(yaw))
+		var back := Vector3(sin(yaw), 0, cos(yaw))
+		var from := mid + right * 3.1 * float(cine["side"]) + back * 1.5 + Vector3(0, 0.75, 0)
+		var want := Transform3D(Basis.IDENTITY, from).looking_at(mid + Vector3(0, 1.15, 0), Vector3.UP)
+		var base := arm.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0, arm.get_hit_length()))
+		cam.global_transform = base.interpolate_with(want, ck)
+		cam.fov = lerpf(cam.fov, 46.0, ck * 0.5)
+		if ct >= cd:
+			cine = {}
+			cam.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0, arm.get_hit_length()))

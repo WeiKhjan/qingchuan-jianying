@@ -8,6 +8,7 @@ signal travel(to: String)         # the hero walked through an exit
 signal shook(amount: float)
 signal hero_died
 signal hero_hurt
+signal cinematic(mid: Vector3, sec: float, title: String, sub: String, col: Color)
 
 var hero: Actor
 var area: GameArea
@@ -23,6 +24,7 @@ var combo := 0
 var combo_t := 0.0
 var _projs: Array = []
 var _clouds: Array = []
+var _hazards: Array = []            # pools elites leave behind
 var _delays: Array = []
 var _orbs: Array = []
 var _spawns: Array = []
@@ -159,8 +161,8 @@ func spawn_enemy(k: String, at: Vector3, opts := {}) -> Enemy:
 	e.rotation.y = atan2(to.x, to.z)
 	enemies.append(e)
 	if e.elite:
-		Fx.ring(self, at, 2.6, Color(1.0, 0.75, 0.25), 0.5)
-		Game.say("精英「%s」现身：击败必得残页，还可能掉落江湖秘籍" % Game.enemies[k]["n"])
+		Fx.ring(self, at, 2.6, Brawl.TRAIT[e.trt][1], 0.5)
+		Game.say(Lang.t("「%s」现身 · ") % Lang.t(str(e.d["n"])) + Lang.t(str(Brawl.TRAIT[e.trt][2])))
 	Fx.burst(self, at + Vector3(0, 1, 0), 10, Color(0.68, 0.9, 1.0) if e.spar else Color(0.7, 0.55, 1.0), 4.0, 0.5)
 	return e
 
@@ -221,21 +223,31 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	var en: Enemy = e
 	if en.dead:
 		return 0
-	var crit := randf() < Game.crit()
+	var exact: bool = o.get("exact", false)       # a 处决 deals just what it means to
+	var sk := str(o.get("sk", ""))
+	var ao: bool = Brawl.ao_live(hero, sk)
+	if ao:
+		dmg *= Brawl.AO_MUL
+	var crit := randf() < Game.crit() and not exact
 	if crit:
 		dmg *= 1.8
-	dmg = maxf(1.0, round(dmg * randf_range(0.9, 1.1)))
+	dmg = maxf(1.0, round(dmg * (1.0 if exact else randf_range(0.9, 1.1))))
 	var col: Color = o.get("col", Color(1.0, 0.94, 0.78))
-	var dealt := en.hit(dmg, kb * (1.0 if o.has("raw_kb") else 1.0), dir, heavy, float(o.get("pb", 1.0)))
+	var dealt := en.hit(dmg, kb * (1.0 if o.has("raw_kb") else 1.0), dir, heavy, float(o.get("pb", 1.0)), o)
+	if dealt <= 0:
+		return 0
 	var top := en.global_position + Vector3(0, 1.9 * en.sc if not en.scorp else 1.0, 0)
 	Fx.number(self, top, str(dealt), Color(1.0, 0.82, 0.4) if crit else Color(1, 0.96, 0.85), 96 if crit else 68)
 	var mid := en.global_position + Vector3(0, 1.15 * en.sc if not en.scorp else 0.4, 0) - dir * en.hit_radius * 0.6
 	Fx.impact(self, mid, dir, Color(1.0, 0.85, 0.5) if crit else col, heavy or crit)
-	if en.bleeds():
-		Fx.burst(self, mid, 9 if heavy or crit else 4, Color(0.55, 0.04, 0.03), 5.5 if heavy else 3.5, 0.5, 1.0, dir, false)
+	if en.bleeds() and Brawl.blood_on():
+		Fx.burst(self, mid, 12 if heavy or crit else 5, Color(0.55, 0.04, 0.03), 5.5 if heavy else 3.5, 0.5, 1.0, dir, false)
+	elif not en.bleeds():
+		Fx.burst(self, mid, 8 if heavy else 4, Color(1.0, 0.85, 0.5), 6.0, 0.3, 1.0, dir)      # sparks off armour, bronze and spirits
 	if heavy:
 		Fx.dust(self, en.global_position, 5)
-	hitstop(float(o.get("hs", 0.09 if heavy else 0.05)))
+		Sfx.play("thump")
+	hitstop(float(o.get("hs", 0.1 if heavy else 0.06)) * 1.3)
 	shake(0.42 if heavy else 0.2)
 	combo += 1
 	combo_t = 2.2
@@ -245,7 +257,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	if heavy and st.get("vib", true):
 		Input.vibrate_handheld(18)
 	if en.hp > 0 and not o.get("nofx", false):
-		Status.from_hit(en, str(o.get("sk", "")), heavy)
+		Status.from_hit(en, sk, heavy, ao)
 	if en.hp <= 0:
 		kill_enemy(en)
 	return dealt
@@ -288,6 +300,7 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 		slowmo(0.75, 0.3)
 		shake(0.6)
 	if boss:
+		cine(at, 1.3, "胜负已分", Lang.t(str(e.d["n"])).split(" ")[-1], Color(1.0, 0.95, 0.8))
 		slowmo(1.6, 0.22)
 		Sfx.play("boom")
 		Fx.ring(self, at, 9.0, Color.WHITE, 0.6)
@@ -381,6 +394,37 @@ func _spawn_orb(at: Vector3) -> void:
 func hurt_hero(dmg: float, src: Vector3) -> void:
 	hero.hurt(dmg, src)
 
+## a short cinematic moment: the camera cuts in low and close, bars slide on, the move is named
+func cine(mid: Vector3, sec: float, title: String, sub := "", col := Color(1.0, 0.92, 0.7)) -> void:
+	cinematic.emit(mid, sec, title, sub, col)
+
+## a pool an elite leaves behind: standing in it wears the hero down
+func add_hazard(at: Vector3, r: float, sec: float, k: String) -> void:
+	var col: Color = Brawl.TRAIT[k][1]
+	var n := Fx.disc(self, Vector3(at.x, 0.06, at.z), r, col, sec, 0.3)
+	_hazards.append({"pos": Vector3(at.x, 0, at.z), "r": r, "t": sec, "k": k, "tk": 0.35, "n": n})
+
+func _hazards_tick(dt: float) -> void:
+	for i in range(_hazards.size() - 1, -1, -1):
+		var h: Dictionary = _hazards[i]
+		h["t"] -= dt
+		h["tk"] -= dt
+		if h["t"] <= 0.0:
+			_hazards.remove_at(i)
+			continue
+		if hero.dead or _d2(hero.global_position, h["pos"]) > float(h["r"]):
+			continue
+		if h["k"] == "frost":
+			hero.slow_t = 0.5
+		if h["tk"] <= 0.0 and hero.invulnerable <= 0.0:
+			h["tk"] = 0.6
+			var st := Game.state
+			var dmg := maxf(1.0, round(float(st["mhp"]) * (0.035 if h["k"] == "fire" else (0.015 if h["k"] == "frost" else 0.025))))
+			st["hp"] = maxf(1.0, float(st["hp"]) - dmg)        # a pool never lands the killing blow
+			Fx.number(self, hero.global_position + Vector3(0, 2.3, 0), "-%d" % int(dmg), Color(1, 0.45, 0.4), 56)
+			Fx.burst(self, hero.global_position + Vector3(0, 0.6, 0), 6, Brawl.TRAIT[h["k"]][1], 3.0, 0.4)
+			Game.state_changed.emit()
+
 func add_proj(q: Dictionary) -> void:
 	var dir: Vector3 = q["dir"]
 	q["hit"] = []
@@ -453,6 +497,7 @@ func _physics_process(dt: float) -> void:
 	_delays_tick(dt)
 	_projs_tick(dt)
 	_clouds_tick(dt)
+	_hazards_tick(dt)
 	_separate()
 	if hero.dead:
 		return
@@ -472,7 +517,9 @@ func _physics_process(dt: float) -> void:
 		if _d2(sp, hp) < 14.0:
 			s["done"] = true
 			var eli := randf() < float(s.get("elite", Game.ELITE_RATE))
-			var ks: Array = s["ks"]
+			var ks: Array = (s["ks"] as Array).duplicate()
+			if ks.size() >= 3:
+				ks.remove_at(1)      # foes are far tougher now, so packs run one smaller
 			var opts := {}
 			if s.has("mul"):
 				# Cave enemies keep pace with the hero, so the cave stays worth fighting in.

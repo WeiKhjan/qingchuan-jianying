@@ -150,6 +150,9 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	world.travel.connect(func(to): go(to, area.area_id))
 	world.dialogue.connect(func(key): ui.open_dialogue(key))
 	world.shook.connect(func(a): rig.shake(a))
+	world.cinematic.connect(func(mid, sec, title, sub, col):
+		rig.cut(mid, sec)
+		ui.cutin(title, sub, col, sec))
 	world.hero_hurt.connect(ui.hurt_flash)
 	world.hero_died.connect(func(): ui.show_dead())
 	Game.state["area"] = id

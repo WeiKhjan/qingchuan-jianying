@@ -1,0 +1,545 @@
+class_name Brawl
+## 拳拳到肉: what makes a fight a fight.
+##   · foes take a real fight to bring down; blows fill their 气绝 bar and a winded
+##     foe is open to a 处决 with its own close-up
+##   · 拼招: swing into a yellow warning as it lands and the blow is turned
+##   · only two foes strike at once; a foe thrown into a wall is hurt again
+##   · 奥义: two arts of one sect in a row call the sect's spirit beast
+##   · bosses fight in three stages, elites carry one trait
+## The state lives on each Enemy and on the Hero; this file holds the rules.
+
+const HP_MOB := 2.5
+const HP_BOSS := 1.6
+## how much harder some weapons and arts wind a foe
+const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6, "bell": 1.4, "fanyin": 1.4, "xuan": 1.4, "zhi": 1.3}
+const EXE_T := 0.86
+const EXE_BEATS := [0.16, 0.34, 0.6]
+const CLASH_T := 0.26
+const AO_GAP := 4.0
+const AO_MUL := 1.5
+## sect -> [spirit, drawing, colour, what it does]
+const AO := {
+	"武当": ["仙鹤", "crane", Color(0.87, 0.96, 1.0), "仙鹤展翅横扫身前，扫中的敌人眩晕。"],
+	"少林": ["猛虎", "tiger", Color(1.0, 0.69, 0.25), "猛虎向前扑出，扑中的敌人破甲。"],
+	"峨眉": ["冰凤", "phoenix", Color(0.62, 0.91, 1.0), "冰凤绕身腾起，四周敌人尽数冰冻。"],
+	"血蝎教": ["巨蝎", "tail", Color(1.0, 0.29, 0.35), "巨蝎尾当头刺落一处，中者中毒又流血。"],
+	"怒涛刀堂": ["水龙", "wdragon", Color(0.35, 0.72, 1.0), "水龙沿一线奔涌而出，把敌人远远冲开。"],
+	"杨家枪": ["银龙", "sdragon", Color(0.91, 0.94, 1.0), "银龙随枪直贯一线，又远又狠。"],
+	"恒山": ["金莲", "lotus", Color(1.0, 0.85, 0.44), "金莲在脚下盛开，回复气血并推开敌人。"],
+	"星宿": ["毒蟒", "serpent", Color(0.61, 1.0, 0.35), "毒蟒盘住一片地方，圈中敌人身中剧毒。"],
+}
+## sect masters call their sect's spirit against the hero from the second stage on
+const BOSS_SPIRIT := {
+	"he": {"kind": "crane", "sect": "武当", "sh": "cone", "r": 7.0, "a": 130, "w": 1.0},
+	"liu": {"kind": "tail", "sect": "血蝎教", "sh": "spot", "r": 2.7, "w": 0.9},
+	"huo": {"kind": "wdragon", "sect": "怒涛刀堂", "sh": "line", "len": 12.0, "wd": 3.2, "w": 1.0},
+	"yang": {"kind": "sdragon", "sect": "杨家枪", "sh": "line", "len": 14.0, "wd": 1.9, "w": 0.85},
+	"liaochen": {"kind": "tiger", "sect": "少林", "sh": "spot", "r": 3.5, "w": 1.0},
+}
+## elite trait -> [mark, colour, what to expect]
+const TRAIT := {
+	"swift": ["迅", Color(0.48, 0.91, 1.0), "【迅】身法极快，出手更密。"],
+	"armor": ["甲", Color(0.78, 0.78, 0.82), "【甲】一身硬甲，伤害大减；打到气绝，甲就碎了。"],
+	"rage": ["狂", Color(1.0, 0.35, 0.23), "【狂】血量见底时发狂，更快更狠。"],
+	"poison": ["毒", Color(0.55, 1.0, 0.29), "【毒】走过之处留下毒潭，别踩。"],
+	"frost": ["寒", Color(0.66, 0.88, 1.0), "【寒】走过之处结出寒冰，踩上去寸步难行。"],
+	"fire": ["火", Color(1.0, 0.54, 0.18), "【火】走过之处燃起火焰，别踩。"],
+}
+const YELLOW := Color(1.0, 0.75, 0.16)
+
+static func blood_on() -> bool:
+	return Game.state.get("blood", true) != false
+
+static func flag(k: String) -> bool:
+	var f: Dictionary = Game.state.get("tips", {})
+	if f.get(k, false):
+		return true
+	if not Game.state.has("tips"):
+		Game.state["tips"] = f
+	f[k] = true
+	return false
+
+# ---------------------------------------------------------------- foes: toughness, 气绝
+static func setup(e: Enemy, opts: Dictionary) -> void:
+	var boss: bool = e.d.has("boss")
+	e.max_hp = int(round(e.max_hp * (HP_BOSS if boss else HP_MOB)))
+	e.hp = e.max_hp
+	e.sgm = e.max_hp * (0.22 if boss else (0.45 if e.elite else 0.6))
+	if e.elite:
+		var ks := TRAIT.keys()
+		var want := str(opts.get("trait", ""))
+		var k: String = want if TRAIT.has(want) else ks.pick_random()
+		e.trt = k
+		e.d["n"] = str(e.d["n"]).replace("精英·", "精英【" + str(TRAIT[k][0]) + "】")
+		match k:
+			"swift":
+				e.spk = 1.35
+				e.cdk = 0.65
+			"armor":
+				e.shell = true
+				e.sgm *= 0.7
+
+## how many other foes are winding up or striking right now
+static func attackers(me: Enemy) -> int:
+	var n := 0
+	for e in Game.world.enemies:
+		if is_instance_valid(e) and e != me and not e.dead and (e.st == "wind" or not e.dash.is_empty()):
+			n += 1
+	return n
+
+static func stagger(e: Enemy, n: int, heavy: bool, sk: String) -> void:
+	if e.dead or e.dazed > 0.0 or e.spar and false:
+		return
+	e.sg += n * (1.5 if heavy else 1.0) * float(SG_W.get(sk, 1.0))
+	e.sg_t = 3.0
+	if e.sg >= e.sgm:
+		wind_out(e)
+
+## 气绝: the foe reels, helpless, open to a 处决
+static func wind_out(e: Enemy) -> void:
+	var W = Game.world
+	var boss: bool = e.d.has("boss")
+	e.sg = e.sgm
+	e.dazed = 3.0 if boss else 4.5
+	e.stun = maxf(e.stun, e.dazed)
+	e._interrupt()
+	Fx.number(W, e.global_position + Vector3(0, 2.7 * e.sc, 0), "气绝", Color(1.0, 0.9, 0.4), 96)
+	Fx.ring(W, e.global_position, 2.2, Color(1.0, 0.88, 0.35), 0.4)
+	Sfx.play("parry")
+	if e.shell:
+		e.shell = false
+		Fx.number(W, e.global_position + Vector3(0, 3.3 * e.sc, 0), "甲碎", Color(0.95, 0.78, 0.62), 88)
+		Fx.burst(W, e.global_position + Vector3(0, 1.2, 0), 22, Color(0.8, 0.8, 0.85), 8.0, 0.6)
+		Sfx.play("boom")
+	if not flag("t_exe"):
+		Game.say("敌人气绝了！趁他头晕眼花，靠近按攻击键处决。拳、棍打得人气绝最快。")
+
+## every frame for a living foe. Returns true when the frame is spent (a boss changing stage).
+static func tick(e: Enemy, dt: float) -> bool:
+	var W = Game.world
+	e.wall_cd -= dt
+	e.iv -= dt
+	e.sp_cd -= dt
+	if e.dazed > 0.0:
+		e.dazed -= dt
+		if e.dazed <= 0.0:
+			e.sg = 0.0
+	elif e.sg > 0.0:
+		e.sg_t -= dt
+		if e.sg_t <= 0.0:
+			e.sg = maxf(0.0, e.sg - e.sgm * 0.35 * dt)
+	_show(e)
+	match e.trt:
+		"rage":
+			if not e.raged and e.hp < e.max_hp * 0.4:
+				e.raged = true
+				e.spk = 1.3
+				e.cdk = 0.65
+				for at in e.d["atks"]:
+					if at.has("d"):
+						at["d"] = int(round(float(at["d"]) * 1.3))
+				Fx.number(W, e.global_position + Vector3(0, 2.9 * e.sc, 0), "发狂", Color(1.0, 0.4, 0.3), 88)
+				Fx.ring(W, e.global_position, 3.2, Color(1.0, 0.23, 0.16), 0.45)
+				Sfx.play("warn")
+		"poison", "frost", "fire":
+			e.hz_t -= dt
+			if e.hz_t <= 0.0 and e.stun <= 0.0 and e.born <= 0.0:
+				e.hz_t = 1.2
+				W.add_hazard(e.global_position, 1.5, 4.5, e.trt)
+	if e.d.has("boss") and e.stage < 3 and W.hero.exe.is_empty() and not W.hero.dead and e.hp <= e.max_hp * (0.6 if e.stage == 1 else 0.3):
+		boss_stage(e)
+		return true
+	return false
+
+## the 气绝 bar under the health bar, and the mark over a winded foe
+static func _show(e: Enemy) -> void:
+	if e.bar_sg == null and e.bar_bg != null:
+		e.bar_sg = e._bar_sprite(Color(1.0, 0.86, 0.3), e.bar_bg.position.y - 0.09, 2)
+		e.bar_sg.scale = Vector3(1, 0.55, 1)
+	if e.bar_sg:
+		e.bar_sg.visible = e.bar_bg.visible and e.sg > 0.0
+		e.bar_sg.region_rect = Rect2(0, 0, 8.0 * clampf(e.sg / maxf(1.0, e.sgm), 0.0, 1.0), 1)
+		e.bar_sg.modulate = Color(1, 1, 1) if e.dazed > 0.0 else Color(1.0, 0.86, 0.3)
+	if e.dazed > 0.0:
+		if e.exe_lbl == null:
+			var l := Label3D.new()
+			l.text = Lang.t("处决")
+			l.font = Fx.font()
+			l.font_size = 96
+			l.pixel_size = 0.006
+			l.outline_size = 22
+			l.modulate = Color(1.0, 0.9, 0.4)
+			l.outline_modulate = Color(0.2, 0.05, 0.0, 0.9)
+			l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			l.no_depth_test = true
+			l.render_priority = 6
+			l.position.y = 2.75 * e.sc if not e.scorp else 1.5
+			e.add_child(l)
+			e.exe_lbl = l
+		e.exe_lbl.visible = true
+		var p := 1.0 + 0.12 * sin(Game.world.now * 9.0)
+		e.exe_lbl.scale = Vector3(p, p, p)
+	elif e.exe_lbl:
+		e.exe_lbl.visible = false
+
+## thrown hard into a wall or the edge of the ground: hurt again, winded further
+static func wall_slam(e: Enemy) -> void:
+	var W = Game.world
+	e.wall_cd = 1.0
+	var dir := -e.kvel.normalized()
+	e.kvel = Vector3.ZERO
+	e.sg += e.sgm * 0.25
+	Fx.number(W, e.global_position + Vector3(0, 2.5 * e.sc, 0), "撞！", Color(1.0, 0.85, 0.5), 88)
+	Fx.dust(W, e.global_position, 8)
+	Fx.ring(W, e.global_position, 1.8, Color(0.85, 0.8, 0.7), 0.3)
+	W.shake(0.4)
+	Sfx.play("thump")
+	W.hit(e, Game.attack() * 0.7, 0.0, dir, true, {"exact": true, "sk": "", "hs": 0.1, "wall": true})
+
+# ---------------------------------------------------------------- 拼招
+## A foe's cut or charge is about to land. If the hero swung into it just now, it is turned.
+static func try_clash(e: Enemy) -> bool:
+	var W = Game.world
+	var h = W.hero
+	if h.dead or h.roll > 0.0 or W.now - h.sw_t > CLASH_T:
+		return false
+	var to: Vector3 = e.global_position - h.global_position
+	to.y = 0.0
+	if to.length() > 0.5 and to.normalized().dot(h.fwd()) < 0.3:
+		return false
+	var boss: bool = e.d.has("boss")
+	var mid: Vector3 = h.global_position + to * 0.5 + Vector3(0, 1.2, 0)
+	h.sw_t = -9.0
+	Fx.number(W, mid + Vector3(0, 1.2, 0), "拼招！", Color(1.0, 0.86, 0.4), 104)
+	Fx.impact(W, mid, -to.normalized(), Color(1.0, 0.92, 0.6), true)
+	Fx.burst(W, mid, 26, Color(1.0, 0.86, 0.45), 9.0, 0.45)
+	Fx.ring(W, mid - Vector3(0, 1.1, 0), 2.4, Color(1.0, 0.9, 0.6), 0.3)
+	Sfx.play("parry")
+	Sfx.play("clang")
+	W.shake(0.5)
+	W.hitstop(0.14)
+	W.slowmo(0.3, 0.3)
+	if Game.state.get("vib", true):
+		Input.vibrate_handheld(25)
+	var st := Game.state
+	st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 10.0)
+	h.invulnerable = maxf(h.invulnerable, 0.35)
+	e._interrupt()
+	e.stun = maxf(e.stun, 0.5 if boss else 0.9)
+	e.kvel += to.normalized() * (3.0 if boss else 7.0)
+	e.sg += e.sgm * (0.25 if boss else 0.45)
+	if e.sg >= e.sgm and e.dazed <= 0.0:
+		wind_out(e)
+	if not flag("t_cl"):
+		Game.say("拼招！黄色范围的招，都可以这样迎着出手顶回去；红色范围的只能闪开。")
+	return true
+
+# ---------------------------------------------------------------- 处决
+static func try_exec(h) -> bool:
+	var W = Game.world
+	if h.busy() or not h.exe.is_empty():
+		return false
+	var best: Enemy = null
+	var bd := 3.4
+	for e in W.enemies:
+		if not is_instance_valid(e) or e.dead or e.dazed <= 0.0:
+			continue
+		var d: float = World._d2(e.global_position, h.global_position) - e.hit_radius
+		if d < bd:
+			bd = d
+			best = e
+	if best == null:
+		return false
+	var to: Vector3 = best.global_position - h.global_position
+	to.y = 0.0
+	var dist := to.length()
+	var dir: Vector3 = to / maxf(dist, 0.001)
+	var stand: Vector3 = best.global_position - dir * (1.35 + best.hit_radius)
+	h.exe = {"e": best, "t": 0.0, "n": 0, "from": h.global_position, "to": Vector3(stand.x, h.global_position.y, stand.z)}
+	h.atk = -1
+	h.invulnerable = maxf(h.invulnerable, EXE_T + 0.3)
+	best.dazed = maxf(best.dazed, EXE_T + 0.2)
+	best.stun = maxf(best.stun, EXE_T + 0.2)
+	h.facing = atan2(dir.x, dir.z)
+	W.slowmo(0.5, 0.45)
+	W.cine(h.global_position.lerp(best.global_position, 0.5), 1.0, "处决", str(Game.weapon_classes.get(Game.wc_cur(), {}).get("art", "")), Color(1.0, 0.92, 0.7))
+	h._replay("Sword_Attack", 0.3)
+	Sfx.play("swing_heavy")
+	return true
+
+static func exec_tick(h, dt: float) -> void:
+	var W = Game.world
+	var X: Dictionary = h.exe
+	var e: Enemy = X["e"]
+	X["t"] = float(X["t"]) + dt
+	var t: float = X["t"]
+	var k := clampf(t / 0.14, 0.0, 1.0)
+	var p: Vector3 = (X["from"] as Vector3).lerp(X["to"], k)
+	h.global_position = p
+	h.kvel = Vector3.ZERO
+	h.velocity = Vector3.ZERO
+	var alive := is_instance_valid(e) and not e.dead
+	var dir: Vector3 = h.fwd()
+	if alive:
+		var to: Vector3 = e.global_position - h.global_position
+		to.y = 0.0
+		if to.length() > 0.05:
+			dir = to.normalized()
+			h.facing = atan2(dir.x, dir.z)
+	h.model.rotation.y = h.facing
+	var n: int = X["n"]
+	if n < 3 and t >= float(EXE_BEATS[n]):
+		X["n"] = n + 1
+		if alive:
+			var col: Color = h._wcol()
+			if n < 2:
+				Fx.slash(W, h.global_position, h.facing, 2.6, 2.2, col, 0.16, 1.1, 0.5 if n == 0 else -0.5, n == 1)
+				W.hit(e, Game.attack() * 0.7, 0.5, dir, false, {"exe": true, "hs": 0.07, "sk": Game.wc_cur(), "nofx": true})
+				Sfx.play("cut")
+				h._replay("Sword_Attack", 0.26)
+			else:
+				var boss: bool = e.d.has("boss")
+				var dmg: float = e.max_hp * 0.12 if boss else (e.max_hp * 0.35 if e.elite else float(e.hp))
+				Fx.slash(W, h.global_position, h.facing, 2.8, 2.4, Color(1.0, 0.96, 0.85), 0.2, 1.1)
+				Fx.ring(W, e.global_position, 3.0, Color.WHITE, 0.4)
+				W.slowmo(0.35, 0.22)
+				W.shake(0.8)
+				if Game.state.get("vib", true):
+					Input.vibrate_handheld(45)
+				if blood_on() and e.bleeds():
+					Fx.burst(W, e.global_position + Vector3(0, 1.2 * e.sc, 0), 30, Color(0.6, 0.04, 0.05), 9.0, 0.6, 1.0, dir, false)
+				e.dazed = 0.0
+				e.sg = 0.0
+				e.sgm *= 1.25
+				e.stun = 0.6
+				W.hit(e, dmg, 6.0 if boss else 16.0, dir, true, {"exe": true, "exact": true, "hs": 0.16, "sk": Game.wc_cur(), "nofx": true})
+				Sfx.play("boom")
+				Sfx.play("thump")
+				var st := Game.state
+				st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 15.0)
+				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + float(st["mhp"]) * 0.04)
+				Game.state_changed.emit()
+	# a small leap into the last blow
+	var q := clampf((t - 0.42) / 0.18, 0.0, 1.0)
+	h.model.position.y = sin(q * PI) * 0.55 if t < 0.62 else 0.0
+	if t >= EXE_T:
+		h.exe = {}
+		h.model.position.y = 0.0
+		h.cur_anim = ""
+		h.invulnerable = maxf(h.invulnerable, 0.4)
+
+# ---------------------------------------------------------------- 奥义
+## seconds left in which casting art k would be an 奥义 (0 when it would not)
+static func ao_ready(h, k: String) -> float:
+	var c: Dictionary = h.chain
+	if c.is_empty() or c["k"] == k or str(Game.sect_of.get(k, "")) != c["sect"]:
+		return 0.0
+	return maxf(0.0, AO_GAP - (Game.world.now - float(c["t"])))
+
+static func ao_live(h, sk: String) -> bool:
+	return sk != "" and not h.ao.is_empty() and h.ao["k"] == sk and Game.world.now < float(h.ao["t"])
+
+## the other arts of k's sect that are on the bar now
+static func partners(k: String) -> Array:
+	var sect := str(Game.sect_of.get(k, ""))
+	if sect == "":
+		return []
+	return Game.state["sk"].filter(func(o): return o != k and str(Game.sect_of.get(o, "")) == sect)
+
+## called when an art is cast: keeps the chain, and turns the art into an 奥义 when it is one
+static func on_cast(h, k: String, dur: float) -> void:
+	var sect := str(Game.sect_of.get(k, ""))
+	if sect == "":
+		return
+	var ao := ao_ready(h, k) > 0.0
+	h.chain = {"sect": sect, "k": k, "t": Game.world.now + dur * 0.5}
+	if ao:
+		_start_ao(h, k, sect, dur)
+	elif not partners(k).is_empty() and not flag("t_ao"):
+		Game.say("同门的两招在四秒内先后使出，后一招就化为奥义！看哪个招式按钮亮起光圈。")
+
+static func _start_ao(h, k: String, sect: String, dur: float) -> void:
+	var W = Game.world
+	var A: Array = AO[sect]
+	var col: Color = A[2]
+	flag("t_ao")
+	h.ao = {"k": k, "t": W.now + dur + 2.5}
+	h.invulnerable = maxf(h.invulnerable, 0.6)
+	var target: Vector3 = h.global_position + h.fwd() * 3.5
+	var tg: Node3D = W.nearest(7.0)
+	if tg:
+		target = tg.global_position
+	Fx.number(W, h.global_position + Vector3(0, 3.3, 0), "奥义", col, 110)
+	Fx.ring(W, h.global_position, 3.6, col, 0.5)
+	Fx.burst(W, h.global_position + Vector3(0, 0.4, 0), 36, col, 8.0, 0.7, 2.0)
+	W.slowmo(0.5, 0.3)
+	W.shake(0.4)
+	Sfx.play("boom")
+	W.cine(h.global_position.lerp(target, 0.5), 0.55, "奥义·" + str(A[0]), sect, col)
+	var face: float = h.facing
+	W.delay(0.2, func(): _spirit(h, k, sect, target, face))
+
+static func _area(c: Vector3, R: float, mul: float, kb: float, col: Color, each := Callable(), cone := -1.0, face := 0.0) -> void:
+	var W = Game.world
+	for e in W.foes():
+		var dv: Vector3 = e.global_position - c
+		dv.y = 0.0
+		var d := dv.length()
+		if d >= R + e.hit_radius:
+			continue
+		if cone > 0.0 and d > 1.2 and absf(angle_difference(atan2(dv.x, dv.z), face)) > cone:
+			continue
+		W.hit(e, Game.attack() * mul, kb, dv.normalized() if d > 0.01 else Vector3(sin(face), 0, cos(face)), true, {"col": col, "hs": 0.12, "sk": "", "nofx": true})
+		if each.is_valid() and is_instance_valid(e) and not e.dead:
+			each.call(e)
+
+static func _line(c: Vector3, face: float, ln: float, hw: float, mul: float, kb: float, col: Color, each := Callable()) -> void:
+	var W = Game.world
+	var f := Vector3(sin(face), 0, cos(face))
+	for e in W.foes():
+		var dv: Vector3 = e.global_position - c
+		dv.y = 0.0
+		var along := dv.dot(f)
+		var side := absf(dv.x * f.z - dv.z * f.x)
+		if along > -0.5 and along < ln + e.hit_radius and side < hw + e.hit_radius:
+			W.hit(e, Game.attack() * mul, kb, f, true, {"col": col, "hs": 0.12, "sk": "", "nofx": true})
+			if each.is_valid() and is_instance_valid(e) and not e.dead:
+				each.call(e)
+
+## the spirit beast itself: the picture, then its blow a beat later
+static func _spirit(h, k: String, sect: String, target: Vector3, face: float) -> void:
+	var W = Game.world
+	if h.dead:
+		return
+	var A: Array = AO[sect]
+	var col: Color = A[2]
+	var at: Vector3 = h.global_position
+	var f := Vector3(sin(face), 0, cos(face))
+	var m: float = Game.sk_mul(k)
+	var atk := Game.attack()
+	SpiritFx.spawn(W, str(A[1]), at, face, target, col, 1.15)
+	Sfx.play("skill")
+	var wait := 0.28
+	match sect:
+		"武当":
+			W.delay(wait, func():
+				Fx.slash(W, at, face, 6.5, 2.4, col, 0.3, 1.2)
+				_area(at, 6.5, 1.4 * m, 10.0, col, func(e): e.afflict("stun", 1.6), 1.25, face))
+		"少林":
+			var c := at + f * 4.6
+			W.delay(wait, func():
+				Fx.ring(W, c, 4.0, col, 0.45)
+				Fx.dust(W, c, 10)
+				Fx.burst(W, c + Vector3(0, 0.6, 0), 36, col, 10.0, 0.5)
+				W.shake(0.7)
+				_area(c, 3.4, 1.6 * m, 14.0, col, func(e): e.afflict("break", 8.0)))
+		"峨眉":
+			W.delay(wait, func():
+				Fx.ring(W, at, 5.6, col, 0.5)
+				Fx.ring(W, at, 3.4, Color.WHITE, 0.35)
+				Fx.burst(W, at + Vector3(0, 1.0, 0), 44, col, 9.0, 0.8, 2.0)
+				_area(at, 5.6, 1.3 * m, 4.0, col, func(e): e.afflict("freeze", 2.4)))
+		"血蝎教":
+			W.delay(0.5, func():
+				Fx.ring(W, target, 2.8, col, 0.4)
+				Fx.dust(W, target, 8)
+				Fx.burst(W, target + Vector3(0, 0.5, 0), 28, Color(0.55, 1.0, 0.29), 8.0, 0.6)
+				W.shake(0.8)
+				_area(target, 2.5, 2.4 * m, 6.0, col, func(e):
+					e.afflict("poison", 5.0, atk * 0.4 * m)
+					e.afflict("bleed", 5.0, atk * 0.3 * m)))
+		"怒涛刀堂":
+			for i in 4:
+				W.delay(wait + i * 0.09, func():
+					var p := at + f * (2.0 + i * 2.6)
+					Fx.ring(W, p, 2.2, col, 0.4)
+					Fx.burst(W, p + Vector3(0, 0.5, 0), 12, col, 7.0, 0.5, 2.0))
+			W.delay(wait + 0.1, func():
+				W.shake(0.6)
+				_line(at, face, 10.5, 1.5, 1.5 * m, 24.0, col))
+		"杨家枪":
+			W.delay(wait, func():
+				Fx.beam(W, at, face, 12.5, 0.5, col, 0.3)
+				W.shake(0.5)
+				_line(at, face, 12.5, 0.9, 2.0 * m, 6.0, col, func(e): e.afflict("bleed", 4.0, atk * 0.3 * m)))
+		"恒山":
+			W.delay(wait, func():
+				var st := Game.state
+				var heal := float(st["mhp"]) * 0.15
+				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + heal)
+				Fx.number(W, h.global_position + Vector3(0, 2.9, 0), "+%d" % int(heal), Color(0.5, 1.0, 0.6), 80)
+				Fx.ring(W, at, 4.8, col, 0.5)
+				Game.state_changed.emit()
+				_area(at, 4.8, 0.6 * m, 22.0, col))
+		"星宿":
+			W.delay(wait, func():
+				W.add_cloud(target, 4.0, 4.0, atk * 0.3 * m)
+				Fx.ring(W, target, 4.6, col, 0.5)
+				_area(target, 4.6, 0.9 * m, 2.0, col, func(e): e.afflict("poison", 6.0, atk * 0.6 * m)))
+
+# ---------------------------------------------------------------- bosses in three stages
+static func boss_stage(e: Enemy) -> void:
+	var W = Game.world
+	e.stage += 1
+	var n := e.stage
+	var col := Color(1.0, 0.63, 0.25) if n == 2 else Color(1.0, 0.29, 0.23)
+	var nm: String = Lang.t(str(e.d["n"])) if Lang.en else str(e.d["n"]).split(" ")[-1]
+	e.iv = 1.1
+	e.stun = 0.0
+	e.down = 0.0
+	e.dazed = 0.0
+	e.sg = 0.0
+	e._interrupt()
+	e.st = "rec"
+	e.t = 1.0
+	e.cur_anim = ""
+	e._play("Sword_Idle", 0.1)
+	e.spk = 1.1 if n == 2 else 1.22
+	e.cdk = 0.85 if n == 2 else 0.7
+	var top := 10
+	var arc := {}
+	for at in e.d["atks"]:
+		if at.has("d"):
+			top = maxi(top, int(at["d"]))
+		if at["ty"] == "arc" and arc.is_empty():
+			arc = at
+	var tip := ""
+	if n == 2:
+		if BOSS_SPIRIT.has(e.kind):
+			var sp: Dictionary = BOSS_SPIRIT[e.kind].duplicate()
+			sp["ty"] = "spirit"
+			sp["rec"] = 0.9
+			sp["d"] = int(round(top * 1.35))
+			e.d["atks"].append(sp)
+			tip = Lang.t("%s唤出了%s！地上的红圈拼不得，只能闪开。") % [nm, Lang.t(str(AO[sp["sect"]][0]))]
+		elif not arc.is_empty():
+			var fl: Dictionary = arc.duplicate()
+			fl["ch"] = 2
+			e.d["atks"].append(fl)
+			tip = Lang.t("%s使出连斩：一连三刀，黄圈可以一刀一刀拼回去。") % nm
+	else:
+		for at in e.d["atks"]:
+			if at.has("d"):
+				at["d"] = int(round(float(at["d"]) * 1.15))
+		e.d["atks"].append({"ty": "nova", "r": 3.0, "w": 0.9, "rec": 1.0, "d": int(round(top * 0.9))})
+		tip = Lang.t("%s背水一战：出手更快更重，还会向四面放出剑气。") % nm
+		if not e.rage:
+			e.rage = true
+			e.heat()
+	Fx.ring(W, e.global_position, 7.0, col, 0.6)
+	Fx.ring(W, e.global_position, 4.0, Color.WHITE, 0.4)
+	Fx.burst(W, e.global_position + Vector3(0, 1.2 * e.sc, 0), 44, col, 10.0, 0.8, 2.0)
+	Fx.number(W, e.global_position + Vector3(0, 3.2 * e.sc, 0), "第二重" if n == 2 else "第三重", col, 104)
+	W.shake(0.8)
+	W.slowmo(0.6, 0.3)
+	Sfx.play("boom")
+	Sfx.play("thump")
+	var hero = W.hero
+	var to: Vector3 = hero.global_position - e.global_position
+	to.y = 0.0
+	if to.length() < 7.0:
+		hero.shove(to.normalized() * 13.0)
+	hero.invulnerable = maxf(hero.invulnerable, 1.0)
+	W.cine(e.global_position, 0.9, "真气暴涨" if n == 2 else "背水一战", nm, col)
+	if tip != "":
+		Game.say(tip)

@@ -39,6 +39,8 @@ var fps_label: Label
 var boss_box: Control
 var boss_name: Label
 var boss_bar: ProgressBar
+var boss_sg: ProgressBar
+var cut := {}               # a cinematic title on screen: {t, d, title, sub, col}
 var banner_l: Label
 var banner_sub: Label
 var toast_l: Label
@@ -100,7 +102,7 @@ const TIPS := {
 		"内力够了：点右侧的武学按钮施展。武学越用越熟，层数越高威力越大。"],
 	"salve": ["气血不多了：按 H 服一剂金创药。", "气血不多了：按 F 服一剂金创药。", "气血不多了：点「药」服一剂金创药。"],
 	"weapon": ["你有了第二件兵器：按 Q 轮换，不同兵器招式不同。", "你有了第二件兵器：按 Q 轮换，不同兵器招式不同。", "你有了第二件兵器：点「换」轮换，不同兵器招式不同。"],
-	"rage": ["首领气血过半会发狂：出手更快，间歇更短。稳住，多翻滚，等它收招再打。"],
+	"rage": ["首领有三重：气血到六成、三成各变一次，添新招，出手更快。黄圈可拼，红圈只能闪。"],
 	"status": ["敌人头上冒出「寒霜」「中毒」这类字，就是中了属性异常。冰冻时重击可以碎冰，中毒的敌人再被火烧会毒爆。每门武学带什么属性，翻开江湖志的武学页就能看到。"],
 }
 
@@ -289,6 +291,8 @@ func _build_hud() -> void:
 	boss_box.add_child(boss_name)
 	boss_bar = bar(Color(0.72, 0.12, 0.3), 16)
 	boss_box.add_child(boss_bar)
+	boss_sg = bar(Color(1.0, 0.78, 0.2), 6)
+	boss_box.add_child(boss_sg)
 	banner_l = label("", 64, GOLD)
 	banner_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_l.modulate.a = 0.0
@@ -369,6 +373,10 @@ func banner(t: String, sub: String) -> void:
 	banner_l.text = t
 	banner_sub.text = sub
 	banner_t = 3.6
+
+## Bars slide on and the move is named, while the camera is close (see CamRig.cut).
+func cutin(title: String, sub: String, col: Color, sec: float) -> void:
+	cut = {"t": 0.0, "d": sec, "title": title, "sub": sub, "col": col}
 
 func toast(t: String) -> void:
 	if toast_t > 0.6 and toast_l.text != t:
@@ -460,7 +468,7 @@ func _goal_tick(dt: float) -> void:
 	for e in W.enemies:
 		if is_instance_valid(e) and not e.dead and e.global_position.distance_to(hero.global_position) < 13.0:
 			near = true
-			boss_low = boss_low or e.rage
+			boss_low = boss_low or e.stage > 1
 			hurt_fx = hurt_fx or not e.fx.is_empty()
 	if not _tipped("move"):
 		tip("move")
@@ -572,6 +580,10 @@ func _process(dt: float) -> void:
 	if toast_t <= 0.0 and _toasts.size():
 		toast(_toasts.pop_front())
 	flash = maxf(0.0, flash - dt * 3.0)
+	if not cut.is_empty():
+		cut["t"] += dt / maxf(0.05, Engine.time_scale)
+		if cut["t"] >= cut["d"] + 0.25:
+			cut = {}
 	var low := float(st["hp"]) < float(st["mhp"]) * 0.25 and float(st["hp"]) > 0.0 and not blocking()
 	red.color.a = maxf(flash * 0.3, (0.17 + sin(Time.get_ticks_msec() * 0.006) * 0.07) if low else 0.0)
 	# A heartbeat while close to death: two thumps, a pause.
@@ -606,8 +618,15 @@ func _process(dt: float) -> void:
 			for sk2 in Status.KINDS:
 				if boss.fx.has(sk2):
 					bfx += " · " + str(Status.KINDS[sk2][0])
-			boss_name.text = str(boss.d["n"]) + (" · 狂怒" if boss.rage else "") + bfx
-			boss_name.modulate = Color(1.0, 0.5, 0.4) if boss.rage else Color(1, 1, 1)
+			var stg := ""
+			if boss.dazed > 0.0:
+				stg = " · " + Lang.t("气绝")
+			elif boss.stage > 1:
+				stg = " · " + Lang.t("第二重" if boss.stage == 2 else "第三重")
+			boss_name.text = Lang.t(str(boss.d["n"])) + stg + bfx
+			boss_name.modulate = Color(1.0, 0.5, 0.4) if boss.stage >= 3 else Color(1, 1, 1)
+			boss_sg.max_value = boss.sgm
+			boss_sg.value = boss.sgm if boss.dazed > 0.0 else boss.sg
 			boss_bar.max_value = boss.max_hp
 			boss_bar.value = boss.hp
 		var n: Npc = W.talk_target if W.fight.is_empty() and not blocking() else null
@@ -640,6 +659,13 @@ class Overlay extends Control:
 		var hero = main.hero
 		var W: World = main.world
 		var s: Vector4 = ui.safe()
+		_cine(font)
+		if ui.boss_box.visible:
+			# where the boss changes: six tenths and three tenths
+			var br := Rect2(ui.boss_bar.global_position - global_position, ui.boss_bar.size)
+			for f in [0.3, 0.6]:
+				var bx: float = br.position.x + br.size.x * float(f)
+				draw_line(Vector2(bx, br.position.y - 3), Vector2(bx, br.end.y + 3), Color(1, 0.95, 0.8, 0.9), 2.0)
 		if W.combo >= 2:
 			var t := Lang.t("%d 连" % W.combo)
 			var fs := 44 + mini(W.combo, 30)
@@ -739,6 +765,13 @@ class Overlay extends Control:
 				draw_rect(r.grow(5.0), Color(1.0, 0.86, 0.45, 0.95), false, 3.0)
 			draw_rect(r, Color(0.08, 0.04, 0.03, 0.7))
 			draw_rect(r, Color(col, 0.35 if dim else 0.9), false, 2.0)
+			if i < n and cd <= 0.0 and not dim:
+				var left := Brawl.ao_ready(hero, str(st["sk"][i]))
+				if left > 0.0:
+					# an 奥义 waits on this art: a gold frame that closes in as the time runs out
+					var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
+					draw_rect(r.grow(4.0 + 10.0 * left / Brawl.AO_GAP), Color(1.0, 0.86, 0.4, pulse), false, 3.0)
+					draw_string(font, r.position + Vector2(slot - 24, 20), "奥", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.9, 0.5))
 			var fs2 := 34
 			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
 			draw_string(font, r.position + Vector2((slot - tw) * 0.5, slot * 0.62), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.94, 0.8, 0.4 if dim else 1.0))
@@ -750,6 +783,32 @@ class Overlay extends Control:
 				var ct := "%.1f" % cd
 				var cw := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 				draw_string(font, r.position + Vector2((slot - cw) * 0.5, slot - 8), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
+
+	## Letterbox bars and the name of the move during a close-up.
+	func _cine(font: Font) -> void:
+		var c: Dictionary = ui.cut
+		if c.is_empty():
+			return
+		var t: float = c["t"]
+		var d: float = c["d"]
+		var k := clampf(t / 0.12, 0.0, 1.0) * clampf((d + 0.25 - t) / 0.25, 0.0, 1.0)
+		var bh := size.y * 0.1 * k
+		draw_rect(Rect2(0, 0, size.x, bh), Color(0, 0, 0, 0.92))
+		draw_rect(Rect2(0, size.y - bh, size.x, bh), Color(0, 0, 0, 0.92))
+		var title := Lang.t(str(c["title"]))
+		if title == "":
+			return
+		var col: Color = c["col"]
+		var fs := int(clampf(size.y * 0.11, 54, 110) * (1.0 + 0.5 * maxf(0.0, 1.0 - t / 0.14)))
+		var w := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var pos := Vector2((size.x - w) * 0.5, size.y * 0.3)
+		draw_string_outline(font, pos, title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 14, Color(0, 0, 0, 0.8 * k))
+		draw_string(font, pos, title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, k))
+		var sub := Lang.t(str(c["sub"]))
+		if sub != "":
+			var w2 := font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+			draw_string_outline(font, Vector2((size.x - w2) * 0.5, pos.y + 48), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, 8, Color(0, 0, 0, 0.8 * k))
+			draw_string(font, Vector2((size.x - w2) * 0.5, pos.y + 48), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1, 0.96, 0.86, k))
 
 	## A small round map of this area: ways out (gold), people (white, gold when
 	## they have something new to say), enemies (red) and the hero (arrow).
@@ -1138,6 +1197,16 @@ func _art_detail() -> void:
 	if sfx != "":
 		var lead := Lang.t("属性异常（重击时有时触发）" if is_w else "属性异常")
 		sb.add_child(rich("[color=#%s]◆ %s · %s[/color]" % [Status.col(sfx).to_html(false), lead, Lang.t(str(Status.TX[sfx]))], 20))
+	# 连招: the same sect's arts turn one another into an 奥义.
+	var sect := str(Game.sect_of.get(k, "")) if not is_w else ""
+	if sect != "" and Brawl.AO.has(sect):
+		var a: Array = Brawl.AO[sect]
+		var mates: Array = []
+		for mk in Game.sects["arts"].get(sect, []):
+			if mk != k and Game.skills.has(mk):
+				mates.append(Lang.t(str(Game.skills[mk]["n"])))
+		if mates.size():
+			sb.add_child(rich("[color=#ffd76a]◆ %s · %s[/color]" % [Lang.t("连招"), Lang.t("四秒内接在 %s 之后使出，化为奥义·%s：%s") % [Lang.t(" / ").join(mates), Lang.t(str(a[0])), Lang.t(str(a[3]))]], 20))
 	# What the fifth and tenth levels add: lit once reached.
 	for part in str(notes.get(k, "")).split("　", false):
 		var at := 5 if part.begins_with("第五重") else 10
@@ -1440,7 +1509,7 @@ func _render_menu() -> void:
 						Sfx.play("hit")
 					Game.save_game()
 					_render_menu(), 26, Vector2(190, 64)))
-			for o in [["vib", "震动"], ["shake", "镜头震动"]]:
+			for o in [["vib", "震动"], ["shake", "镜头震动"], ["blood", "血迹"], ["cine", "特写镜头"]]:
 				var key2: String = o[0]
 				h.add_child(button("%s：%s" % [o[1], "开" if st.get(key2, true) else "关"], func():
 					st[key2] = not st.get(key2, true)

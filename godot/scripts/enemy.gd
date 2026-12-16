@@ -46,6 +46,23 @@ var _rising := false
 var _air := 0.0             # seconds since being launched off the feet
 var rage := false           # a boss past half its health: faster, with shorter rests
 var _rage_mat: Material
+# 拳拳到肉 (see brawl.gd)
+var sg := 0.0               # the 气绝 bar: blows fill it
+var sgm := 1.0
+var sg_t := 0.0
+var dazed := 0.0            # seconds left winded, open to a 处决
+var wall_cd := 0.0
+var stage := 1              # bosses: 1, then 2 at 60% health and 3 at 30%
+var spk := 1.0              # speed and attack-pace factors (stages, traits)
+var cdk := 1.0
+var iv := 0.0               # cannot be hurt (a boss changing stage)
+var sp_cd := 0.0
+var trt := ""             # elites: swift, armor, rage, poison, frost, fire
+var shell := false
+var raged := false
+var hz_t := 1.0
+var bar_sg: Sprite3D
+var exe_lbl: Label3D
 const DOWN_T := 1.35
 const RISE_T := 0.5
 static var _flash_mat: StandardMaterial3D
@@ -84,6 +101,7 @@ static func make(k: String, opts := {}) -> Enemy:
 	e.scorp = e.d.has("scorp")
 	e.max_hp = int(e.d["hp"])
 	e.hp = e.max_hp
+	Brawl.setup(e, opts)
 	e.hit_radius = 0.55 * e.sc
 	e.cd = randf_range(0.6, 1.4)
 	e.name = "Enemy_" + k
@@ -181,12 +199,15 @@ func clear_tele() -> void:
 	tele.clear()
 
 ## Damage from the hero. Returns what was dealt (after rounding).
-func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
-	if dead:
+func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0, o := {}) -> int:
+	if dead or iv > 0.0:
 		return 0
 	var n := maxi(1, int(round(dmg)))
-	if fx.has("break"):
+	var exact: bool = o.get("exact", false)
+	if fx.has("break") and not exact:
 		n = int(round(n * 1.3))
+	if shell and not exact:
+		n = maxi(1, int(round(n * 0.4)))      # 甲: most of it glances off until the armour breaks
 	if fx.has("freeze") and heavy:
 		n = _shatter(n)
 	hp -= n
@@ -215,8 +236,8 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 	if bar_fg:
 		bar_bg.visible = true
 		bar_fg.visible = true
-	if d.has("boss") and not spar and not rage and hp > 0 and hp <= max_hp * 0.5:
-		_enrage()
+	if hp > 0 and not o.get("exe", false):
+		Brawl.stagger(self, n, heavy, str(o.get("sk", "")))
 	if hp <= 0:
 		# The killing blow throws the body the way it was struck.
 		kvel += dir * (7.0 if heavy else 3.5)
@@ -233,27 +254,8 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0) -> int:
 		_replay("Hit_Head" if heavy or randf() < 0.35 else "Hit_Chest", 0.04, 1.3)
 	return n
 
-## Half beaten, a boss throws the hero back and fights harder to the end.
-func _enrage() -> void:
-	rage = true
-	var W = Game.world
-	_interrupt()
-	stun = 0.0
-	down = 0.0
-	cd = 0.9
-	Fx.ring(W, global_position, 6.5, Color(1.0, 0.25, 0.15), 0.6)
-	Fx.burst(W, global_position + Vector3(0, 1.2 * sc, 0), 36, Color(1.0, 0.35, 0.2), 8.0, 0.7)
-	Fx.number(W, global_position + Vector3(0, 2.8 * sc, 0), "狂怒", Color(1.0, 0.4, 0.3), 96)
-	W.shake(0.8)
-	W.slowmo(0.5, 0.35)
-	Sfx.play("boom")
-	Sfx.play("warn")
-	var hero: Actor = W.hero
-	var to := hero.global_position - global_position
-	to.y = 0.0
-	if to.length() < 5.0 and hero.has_method("shove"):
-		hero.shove(to.normalized() * 11.0)
-	# A red heat on the body for the rest of the fight.
+## A red heat on the body for the rest of the fight (a boss in its last stage).
+func heat() -> void:
 	_rage_mat = Fx.glow(Color(1.0, 0.22, 0.12), 0.16, true)
 	if _meshes.is_empty() and body:
 		_meshes = body.find_children("*", "MeshInstance3D", true, false)
@@ -587,6 +589,8 @@ func _pick(dist: float) -> Dictionary:
 			"charge": good = dist > 2.5 and dist < float(at.get("len", 8)) + 1.0
 			"wave": good = dist > 3.0 and dist < 16.0
 			"blast": good = dist < 14.0
+			"spirit": good = dist < 11.0 and sp_cd <= 0.0
+			"nova": good = dist < 9.0 and sp_cd <= 0.0
 			"summon": good = W.alive() < 5 and hp < max_hp * 0.65 and sum_cd <= 0.0
 		if good:
 			ok.append(at)
@@ -634,6 +638,8 @@ func _physics_process(dt: float) -> void:
 	if bar_fg and bar_fg.visible:
 		bar_fg.region_rect = Rect2(0, 0, 8.0 * clampf(float(hp) / max_hp, 0.0, 1.0), 1)
 	sum_cd -= dt
+	if Brawl.tick(self, dt):
+		return
 	if d.has("float"):
 		body.position.y = 0.35 + sin(W.now * 2.0) * 0.12
 	if scorp:
@@ -670,6 +676,9 @@ func _physics_process(dt: float) -> void:
 		_play("Sprint", 0.05, 1.3)
 		if not dash["hit"] and dist < 1.1 + hit_radius:
 			dash["hit"] = true
+			if Brawl.try_clash(self):
+				dash = {}
+				return
 			W.hurt_hero(float(dash["dmg"]), global_position)
 		if dash["t"] <= 0.0:
 			dash = {}
@@ -679,12 +688,15 @@ func _physics_process(dt: float) -> void:
 		cd -= dt
 		rotation.y = rotate_toward(rotation.y, want, dt * (5.0 if d.has("boss") else 7.0))
 		var at := _pick(dist) if cd <= 0.0 else {}
+		if not at.is_empty() and not d.has("boss") and at["ty"] != "summon" and Brawl.attackers(self) >= 2:
+			at = {}                 # two are already striking: wait for a turn
+			cd = randf_range(0.3, 0.6)
 		if not at.is_empty():
 			_wind(at, want, hero.global_position)
 		else:
 			var pref := 2.4 * sc if d.has("boss") else 1.7
 			if dist > pref:
-				var sp := float(d["sp"]) * (0.85 if W.near > 3 and not d.has("boss") else 1.0) * (1.18 if rage else 1.0)
+				var sp := float(d["sp"]) * spk * (0.85 if W.near > 3 and not d.has("boss") else 1.0)
 				move = fwd() * sp
 				_play("Jog_Fwd" if sp > 3.0 else "Walk", 0.2, sp / 4.0)
 			else:
@@ -698,36 +710,60 @@ func _physics_process(dt: float) -> void:
 		for n in tele:
 			if is_instance_valid(n):
 				var fill: Node3D = n.get_node("Fill")
-				fill.scale = Vector3(1, 1, pr) if ty in ["charge", "wave"] else Vector3(pr, 1, pr)
+				fill.scale = Vector3(1, 1, pr) if ty in ["charge", "wave"] or a.get("sh", "") == "line" else Vector3(pr, 1, pr)
 		if t <= 0.0:
 			_exec()
 	elif st == "rec":
 		t -= dt
 		if t <= 0.0:
 			st = "chase"
-			cd = (randf_range(0.15, 0.5) if rage else randf_range(0.3, 0.9)) if d.has("boss") else randf_range(0.7, 1.6)
+			cd = (randf_range(0.3, 0.9) if d.has("boss") else randf_range(0.7, 1.6)) * cdk
 			a = {}
 			cur_anim = ""
 	if _fx_tick(real_dt):
 		return
+	var thrown := kvel.length() > 8.0 and wall_cd <= 0.0
 	kvel *= exp(-dt * 7.0)
 	velocity = move * cold + kvel
 	velocity.y = 0.0 if is_on_floor() else -9.0
 	move_and_slide()
+	var hit_wall := false
+	if thrown:
+		for i in get_slide_collision_count():
+			if absf(get_slide_collision(i).get_normal().y) < 0.5:
+				hit_wall = true
+	var before := global_position
 	W.keep_inside(self)
+	if thrown and (hit_wall or before.distance_to(global_position) > 0.02):
+		Brawl.wall_slam(self)
 
 func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 	var W = Game.world
 	a = at
 	st = "wind"
-	t = float(at["w"]) * (0.82 if rage else 1.0)
+	t = float(at["w"])
 	tw = t
 	rotation.y = want
 	var ty: String = at["ty"]
 	var col := Game.col(int(at["col"])) if at.has("col") else WARN
+	if not at.has("col") and ty in ["arc", "charge"]:
+		col = Brawl.YELLOW          # yellow can be met with a swing (拼招); red must be dodged
 	match ty:
 		"arc":
 			tele.append(Fx.warn_arc(self, float(at["r"]), float(at["a"]), col))
+		"nova":
+			tele.append(Fx.warn_circle(self, float(at["r"]), col))
+		"spirit":
+			# the beast rises as the warning shows, and lands as it ends
+			blast_pts = [Vector3(target.x, 0, target.z)]
+			match str(at["sh"]):
+				"cone": tele.append(Fx.warn_arc(self, float(at["r"]), float(at["a"]), col))
+				"line": tele.append(Fx.warn_lane(self, float(at["len"]), float(at["wd"]), col))
+				"spot":
+					var c0 := Fx.warn_circle(W, float(at["r"]), col)
+					c0.global_position = blast_pts[0]
+					tele.append(c0)
+			SpiritFx.spawn(W, str(at["kind"]), global_position, want, blast_pts[0], Brawl.AO[at["sect"]][2], t / 0.55)
 		"slam":
 			tele.append(Fx.warn_circle(self, float(at["r"]), col))
 		"charge":
@@ -751,7 +787,7 @@ func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 	if d.has("boss"):
 		Sfx.play("warn")
 	cur_anim = ""
-	if ty in ["blast", "summon"]:
+	if ty in ["blast", "summon", "spirit", "nova"]:
 		_play("Spell_Simple_Shoot", 0.1, 0.9 / maxf(0.2, tw))
 	elif ty == "charge":
 		_play("Sword_Idle", 0.1)
@@ -775,8 +811,60 @@ func _exec() -> void:
 		"arc":
 			Fx.slash(W, global_position, rotation.y, float(a["r"]), deg_to_rad(float(a["a"])), Color(1.0, 0.6, 0.45), 0.2, 1.0 * sc)
 			Sfx.play("swing")
+			var met := false
 			if dist < float(a["r"]) + 0.45 and (dist < 0.5 or to.normalized().dot(f) >= cos(deg_to_rad(float(a["a"])) * 0.5)):
-				W.hurt_hero(dmg, global_position)
+				met = Brawl.try_clash(self)
+				if not met:
+					W.hurt_hero(dmg, global_position)
+			if met:
+				return
+			if int(a.get("ch", 0)) > 0 and not hero.dead:
+				# 连斩: straight into the next cut, a step closer
+				var b: Dictionary = a.duplicate()
+				b["ch"] = int(a["ch"]) - 1
+				b["w"] = 0.34
+				if dist > float(a["r"]) * 0.6:
+					kvel += to.normalized() * 6.0
+				_wind(b, atan2(to.x, to.z), hero.global_position)
+		"spirit":
+			sp_cd = 7.0
+			var scol: Color = Brawl.AO[a["sect"]][2]
+			var got := false
+			var src := global_position
+			match str(a["sh"]):
+				"cone":
+					got = dist < float(a["r"]) + 0.3 and (dist < 0.8 or to.normalized().dot(f) >= cos(deg_to_rad(float(a["a"])) * 0.5))
+					Fx.slash(W, global_position, rotation.y, float(a["r"]), deg_to_rad(float(a["a"])), scol, 0.3, 1.2)
+				"line":
+					var along := to.dot(f)
+					got = along > -0.5 and along < float(a["len"]) + 0.3 and absf(to.x * f.z - to.z * f.x) < float(a["wd"]) * 0.5 + 0.3
+					for i in 4:
+						Fx.ring(W, global_position + f * float(a["len"]) * (i + 0.5) / 4.0, float(a["wd"]), scol, 0.4)
+				"spot":
+					src = blast_pts[0] if blast_pts.size() else global_position
+					var hd0: Vector3 = hero.global_position - src
+					hd0.y = 0.0
+					got = hd0.length() < float(a["r"]) + 0.3
+					Fx.ring(W, src, float(a["r"]) + 0.4, scol, 0.45)
+					Fx.burst(W, src + Vector3(0, 0.5, 0), 26, scol, 9.0, 0.5)
+					Fx.dust(W, src, 8)
+			blast_pts = []
+			W.shake(0.7)
+			Sfx.play("boom")
+			if got:
+				W.hurt_hero(dmg, src)
+		"nova":
+			sp_cd = 6.0
+			W.shake(0.5)
+			for v in 2:
+				W.delay(v * 0.42, func():
+					if dead:
+						return
+					Fx.ring(W, global_position, 3.0, Color(1.0, 0.35, 0.23), 0.35)
+					Sfx.play("swing")
+					for i in 10:
+						var an3: float = TAU * (i + v * 0.5) / 10.0
+						W.add_proj({"pos": global_position + Vector3(sin(an3), 1.0, cos(an3)), "dir": Vector3(sin(an3), 0, cos(an3)), "sp": 9.5, "l": 1.5, "r": 0.9, "own": "e", "dmg": dmg, "col": Color(1.0, 0.35, 0.23)}))
 		"slam":
 			Fx.ring(W, global_position, float(a["r"]), Color(1.0, 0.63, 0.38), 0.4)
 			Fx.burst(W, global_position + Vector3(0, 0.3, 0), 20, Color(0.8, 0.66, 0.47), 7.0, 0.5)
