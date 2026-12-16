@@ -22,6 +22,7 @@ D="*res://scripts/data.gd"
 G="*res://scripts/game.gd"
 Dlg="*res://scripts/dlg.gd"
 A="*res://scripts/audio.gd"
+Saga="*res://scripts/saga.gd"
 
 [display]
 

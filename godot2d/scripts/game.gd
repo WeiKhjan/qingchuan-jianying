@@ -20,7 +20,8 @@ func _init() -> void:
 func fresh() -> Dictionary:
 	return {"v": 1, "area": "town", "hp": 130, "mhp": 130, "bhp": 120, "qi": 100, "mqi": 100, "bqi": 100, "lv": 1, "xp": 0, "atk": 10,
 		"silver": 20, "al": 0, "sw": 0, "sk": ["dash"], "f": {}, "clues": [], "ended": null, "snd": true, "mus": true, "vib": true, "pot": 2, "from": null,
-		"sl": {}, "known": ["dash"], "ev": [], "inv": ["w0", "b0", "h0", "a0"], "eq": {"wep": "w0", "body": "b0", "head": "h0", "acc": "a0"}}
+		"sl": {}, "known": ["dash"], "ev": [], "inv": ["w0", "b0", "h0", "a0"], "eq": {"wep": "w0", "body": "b0", "head": "h0", "acc": "a0"},
+		"st": {"t": 0.0, "kills": 0, "deaths": 0, "ao": 0, "exe": 0}}
 
 ## JSON turns every number into a float; numbers that were whole stay whole
 static func _ints(v):
@@ -170,7 +171,7 @@ func sk_mul(k: String) -> float:
 	return 1.0 + (slv(k) - 1) * 0.1 + (0.25 if D.WC.has(k) and truthy(S.f.get("zc_" + k)) else 0.0)
 
 func sk_cd(k: String) -> float:
-	return D.SK[k].cd * (1.0 - (slv(k) - 1) * 0.035)
+	return D.SK[k].cd * (1.0 - (slv(k) - 1) * 0.035) * pow(0.9, Saga.boon_n("jifeng"))
 
 func sk_q(k: String) -> int:
 	return int(round(D.SK[k].q * (1.0 - (slv(k) - 1) * 0.03)))
@@ -229,10 +230,10 @@ func ATK() -> int:
 	return a
 
 func DEF() -> int:
-	return int(eq_sum("def"))
+	return int(eq_sum("def")) + int(S.get("bdef", 0)) + 3 * Saga.boon_n("jinshen")
 
 func CRIT() -> float:
-	return 0.15 + eq_sum("crit") + (0.1 if slv(wc_cur()) >= 10 else 0.0)
+	return 0.15 + eq_sum("crit") + (0.1 if slv(wc_cur()) >= 10 else 0.0) + 0.06 * Saga.boon_n("lingxi")
 
 func KBM() -> float:
 	var it = D.EQ.get(S.eq.wep)
@@ -461,6 +462,8 @@ func quests() -> Array:
 			q.append({"t": sq[4]})
 	if not t.call("q_bandit") and not t.call("bandit"):
 		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息"})
+	if t.call("dusk") and not t.call("vboss") and f.get("hall") != "done":
+		q.push_front({"t": "日已西沉：断碑谷的封印松动了，随时可以进谷了结断霜"})
 	return q
 
 # ---- endings -----------------------------------------------------------------
@@ -478,10 +481,11 @@ func ending(c: String) -> void:
 	else:
 		k = "wander"
 	S.ended = k
+	var fresh_t: Array = Saga.on_end(k)
 	save()
 	later(0.6, func():
 		if U:
-			U.show_end(D.ENDS[k][0], D.ENDS[k][1] + epilogue())
+			U.show_end(D.ENDS[k][0], D.ENDS[k][1] + epilogue(), fresh_t)
 		A.sfx("lvl"))
 
 func epilogue() -> String:

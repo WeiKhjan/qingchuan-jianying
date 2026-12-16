@@ -86,6 +86,7 @@ var map_cells: Array = []
 var bCont: Button
 var endT: Label
 var endX: Label
+var endR: RichTextLabel
 var topfx: Control
 var VIG_T: GradientTexture2D
 var OV_T: GradientTexture2D
@@ -454,15 +455,17 @@ func _build_overlays() -> void:
 	_btns(v, [_btn("原地再战", func(): A.sfx("ui"); hide_ov(); W.retry(), "big"), _btn("回镇疗伤", func(): A.sfx("ui"); hide_ov(); W.revive(), "alt")])
 	v.add_child(_lbl("原地再战：回到此地入口，丢一成盘缠　回镇疗伤：丢两成盘缠", 13, Color(1, 1, 1, 0.8)))
 	# ending
-	v = _ov("end", 560)
+	v = _ov("end", 720)
 	v.add_child(_lbl("结局", 17, Color("#f3dfb2")))
 	endT = _h1("", 64)
 	endT.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	endT.custom_minimum_size = Vector2(0, 96)
+	endT.custom_minimum_size = Vector2(0, 76)
 	endT.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	v.add_child(endT)
 	endX = _lbl("", 16)
 	v.add_child(endX)
+	endR = _rt("", 13)
+	v.add_child(endR)
 	_btns(v, [_btn("继续闯荡", func(): A.sfx("ui"); hide_ov(); W.load_area("town"), "big"), _btn("重新开始", func(): A.sfx("ui"); hide_ov(); W.new_game(), "alt")])
 	# menu
 	v = _ov("menu", 560, true)
@@ -535,9 +538,13 @@ func hide_ov() -> void:
 		OV[k].root.hide()
 	state = "play"
 
-func show_end(title: String, text: String) -> void:
+func show_end(title: String, text: String, fresh_t: Array = []) -> void:
 	endT.text = title
 	endX.text = text
+	var bb := "[center]" + gold("历时 " + Saga.time_txt(int(Saga.day_t()))) + "　击败 " + str(int(Saga.st("kills"))) + "　倒下 " + str(int(Saga.st("deaths"))) + " 次[/center]\n"
+	if fresh_t.size():
+		bb += "[center]" + gold("新得称号：" + "、".join(fresh_t.map(func(k): return str(Saga.TITLES[k][0])))) + "[/center]\n"
+	endR.text = bb + Saga.record_bb(false)
 	show_ov("end")
 	A.sfx("lvl")
 
@@ -793,6 +800,17 @@ func render_menu() -> void:
 			add.call(_li(["内力：" + str(int(ceil(S.qi))) + " / " + str(S.mqi)]))
 			add.call(_li(["银两：" + str(S.silver)]))
 			add.call(_li(["名声：" + gold(al) + "（" + str(S.al) + "）"]))
+			if str(S.get("origin", "")) != "" and Dlg.ORIGIN.has(S.origin):
+				add.call(_li(["出身：" + esc(Dlg.ORIGIN[S.origin][0])]))
+			add.call(_li(["这一路：" + Saga.hour() + " · " + Saga.time_txt(int(Saga.day_t())) + "　击败 " + str(int(Saga.st("kills"))) + "　倒下 " + str(int(Saga.st("deaths"))) + " 次"]))
+			var bl := []
+			for bk in S.get("boons", {}):
+				bl.append(gold(str(Saga.BOONS[bk][0])) + (("×" + str(int(S.boons[bk]))) if int(S.boons[bk]) > 1 else "") + " " + str(Saga.BOONS[bk][1]))
+			if bl.size():
+				add.call(_eqh("悟道"))
+				add.call(_li(["　".join(bl)]))
+			add.call(_eqh("江湖名录（重新开始也不会抹去）"))
+			add.call(_li([Saga.record_bb()]))
 			if S.get("ended") != null and D.ENDS.has(S.ended):
 				add.call(_li(["已达成结局：" + gold(esc(D.ENDS[S.ended][0]))]))
 		"o":
@@ -1674,6 +1692,19 @@ func _draw_topr(a: float) -> void:
 	var mx: float = bx + 64 * clampf((50 - float(G.S.al) / 2) / 100.0, 0, 1)
 	draw_rect(Rect2(mx - 4, by - 6, 8, 20), Color(GOLD, 0.35 * a))
 	draw_rect(Rect2(mx - 3, by - 4, 6, 16), Color(GOLD, a))
+	# the hour and the time on the road
+	var night: bool = Saga.dusk()
+	var sec := int(Saga.day_t())
+	var ct := Saga.hour() + " · %d:%02d" % [sec / 60, sec % 60]
+	var cw := _tw(FR, ct, 12)
+	var cy := r2.end.y + 15
+	var sc := Vector2(r2.end.x - cw - 12, cy - 4)
+	if night:
+		draw_circle(sc, 5, Color(0.72, 0.8, 1.0, a), true, -1, true)
+		draw_circle(sc + Vector2(2.5, -1.5), 4.2, Color(0.05, 0.05, 0.1, a), true, -1, true)
+	else:
+		draw_circle(sc, 4.5, Color(Color("#ffd76a").lerp(Color("#ff8a4a"), clampf((Saga.phase() - 0.6) / 0.4, 0, 1)), a), true, -1, true)
+	_text(FR, ct, Vector2(r2.end.x - cw, cy), 12, Color(PALE, a), 3)
 
 func _draw_mini(a: float) -> void:
 	if W.AREA.is_empty():

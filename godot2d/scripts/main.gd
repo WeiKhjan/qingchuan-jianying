@@ -866,7 +866,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 	AREA_ID = id
 	if not peek:
 		G.S.area = id
-	modul.color = MODUL.get(id, Color.WHITE)
+	modul.color = Saga.tint(MODUL.get(id, Color.WHITE), id)
 	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99, 110, 121, 132, 143, 154][D.AREA_ORDER.find(id)])
 	call("build_" + id, r)
 	for ex in A.exits:
@@ -900,6 +900,8 @@ func load_area(id: String, from = null, peek := false) -> void:
 	if from == "inn":
 		sx = -10.0
 		sz = -2.0
+	if not peek:
+		Saga.place(id, sx, sz)
 	P.shield = 0.0
 	CINE = null
 	CAMX = null
@@ -992,7 +994,7 @@ func start_fight(o: Dictionary) -> void:
 		var k: String = ks[i]
 		var a := float(i) / ks.size() * TAU + 0.4
 		var d := 0.0 if (i == 0 and D.ED[k].get("boss")) else rand(3, 5)
-		list.append(spawn_enemy(k, cx + cos(a) * d, cz + sin(a) * d, {"spar": o.get("spar")}))
+		list.append(spawn_enemy(k, cx + cos(a) * d, cz + sin(a) * d, {"spar": o.get("spar"), "elite": i == 0 and o.get("elite", false)}))
 	fight = {"list": list, "onClear": o.get("onClear"), "spar": o.get("spar"), "onFail": o.get("onFail")}
 	for e in list:
 		if e.d.get("boss"):
@@ -1033,7 +1035,7 @@ func try_talk() -> void:
 		sfx("ui")
 
 func npc_marked(n: Dictionary) -> bool:
-	return D.has_cond(AREA_ID + ".npc." + n.id + ".mark") and D.cond(AREA_ID + ".npc." + n.id + ".mark")
+	return n.get("mark_on", false) or (D.has_cond(AREA_ID + ".npc." + n.id + ".mark") and D.cond(AREA_ID + ".npc." + n.id + ".mark"))
 
 func upd_world(dt: float) -> void:
 	near = 0
@@ -1247,6 +1249,7 @@ func new_game() -> void:
 	G.S.snd = snd
 	G.S.mus = mus
 	G.S.vib = vib
+	Saga.roll()
 	P.cd = {}
 	if G.U:
 		G.U.build_skills()
@@ -1285,6 +1288,9 @@ func _notification(what: int) -> void:
 			G.U.key(KEY_ESCAPE)
 
 # ---- the main loop ----------------------------------------------------------------------------
+var _sky_t := 0.0
+var _boon_t := 0.0
+
 func _process(delta: float) -> void:
 	if DisplayServer.window_get_size() != _win:
 		_fit_vp()
@@ -1336,6 +1342,20 @@ func _process(delta: float) -> void:
 		impact_v = maxf(0, impact_v - rdt * 5)
 		if P.dead and P.dt > 1.3 and st == "play":
 			G.U.show_ov("dead")
+		if run:
+			if Saga.tick(rdt):
+				flash(0.3)
+			_sky_t -= rdt
+			if _sky_t <= 0 and AREA_ID != "":
+				_sky_t = 1.0
+				modul.color = modul.color.lerp(Saga.tint(MODUL.get(AREA_ID, Color.WHITE), AREA_ID), 0.35)
+			if Saga.boon_due() and fight == null and pending_dlg == null and near == 0 and not P.dead:
+				_boon_t += rdt
+				if _boon_t > 1.2:
+					_boon_t = 0.0
+					G.U.open_dlg("boon")
+			else:
+				_boon_t = 0.0
 		if pending_dlg != null and G.U.dl == null and st == "play":
 			pending_dlg.t -= rdt
 			if pending_dlg.t <= 0:
