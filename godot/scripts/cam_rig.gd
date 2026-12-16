@@ -1,9 +1,12 @@
 extends Node3D
 ## Third-person camera: follows the hero, orbits with right-drag / touch drag / right stick.
+## Zoom: the wheel, - and =, or a two-finger pinch on a phone. The distance is kept in the save.
 
 var target: Node3D
 var yaw := 0.0
 var pitch := -0.32
+const DMIN := 2.4
+const DMAX := 9.0
 var dist := 4.6
 var arm: SpringArm3D
 var cam: Camera3D
@@ -11,6 +14,7 @@ var dragging := false
 var trauma := 0.0        # screen shake, fades by itself
 
 func _ready() -> void:
+	dist = clampf(float(Game.state.get("camd", dist)), DMIN, DMAX)
 	arm = SpringArm3D.new()
 	arm.spring_length = dist
 	arm.margin = 0.2
@@ -33,6 +37,13 @@ func shake(a: float) -> void:
 	if a >= 0.5:
 		cam.fov += minf(4.0, a * 4.0)
 
+func zoom(f: float) -> void:
+	set_dist(dist * f)
+
+func set_dist(v: float) -> void:
+	dist = clampf(v, DMIN, DMAX)
+	Game.state["camd"] = dist
+
 func look(delta: Vector2) -> void:
 	delta *= Game.sens()
 	if Game.state.get("invy", false):
@@ -52,9 +63,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.button_index == MOUSE_BUTTON_RIGHT:
 			dragging = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			dist = clampf(dist - 0.3, 2.4, 8.0)
+			set_dist(dist - 0.3)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			dist = clampf(dist + 0.3, 2.4, 8.0)
+			set_dist(dist + 0.3)
 	elif e is InputEventMouseMotion and dragging:
 		look(e.relative)
 
@@ -68,7 +79,9 @@ func _process(dt: float) -> void:
 		var ky := Input.get_axis("cam_up", "cam_down")
 		if kx != 0.0 or ky != 0.0:
 			look(Vector2(kx * 420.0, ky * 300.0) * dt)
-		dist = clampf(dist + Input.get_axis("cam_in", "cam_out") * 4.0 * dt, 2.4, 8.0)
+		var kz := Input.get_axis("cam_in", "cam_out")
+		if kz != 0.0:
+			set_dist(dist + kz * 4.0 * dt)
 	if target:
 		var tp := target.global_position + Vector3(0, 1.45, 0)
 		global_position = global_position.lerp(tp, 1.0 - exp(-10.0 * dt))
