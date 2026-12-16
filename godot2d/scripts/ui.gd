@@ -206,7 +206,9 @@ func _btn(t: String, cb: Callable, kind := "") -> Button:
 	var b := Button.new()
 	b.text = t
 	b.focus_mode = Control.FOCUS_NONE
-	b.pressed.connect(cb)
+	b.pressed.connect(func():
+		if not _swiped:   # a finger that scrolled the list is not a tap
+			cb.call())
 	match kind:
 		"big":
 			b.custom_minimum_size = Vector2(220, 50)
@@ -385,6 +387,7 @@ func _ov(id: String, bw: float, panel := false) -> VBoxContainer:
 	root.add_child(mc)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.scroll_deadzone = 100000   # touch scrolling is done by _swipe(), which also works over the panels
 	mc.add_child(sc)
 	var cc := CenterContainer.new()
 	cc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1156,7 +1159,71 @@ func layout() -> void:
 func _ctl_on() -> bool:
 	return state == "play" and dl == null and W.CINE == null
 
+## Swiping a long page (the arts list, the journal...) scrolls it. The built-in
+## touch scrolling of ScrollContainer never sees a finger that lands on the
+## panel or a row, so the overlay pages are scrolled here instead.
+var _sw := {"id": -1, "sc": null, "acc": 0.0, "on": false, "v": 0.0, "y": 0.0}
+var _swiped := false
+
+func _ov_sc_at(p: Vector2) -> ScrollContainer:
+	if map_c and map_c.is_visible_in_tree() and (map_c.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, map_c.size)).has_point(p):
+		return null   # the world map pans itself
+	var best: ScrollContainer = null
+	var bi := -1
+	for k in OV:
+		var o: Dictionary = OV[k]
+		var sc: ScrollContainer = o.sc
+		# touches come in screen pixels; the UI layer is scaled
+		if not o.root.visible or not (sc.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, sc.size)).has_point(p):
+			continue
+		if sc.get_v_scroll_bar().max_value <= sc.size.y + 1:
+			continue
+		if o.root.get_index() > bi:
+			bi = o.root.get_index()
+			best = sc
+	return best
+
+func _swipe(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		if ev.pressed:
+			if _sw.id == -1:
+				_swiped = false
+				_sw.v = 0.0
+				var sc := _ov_sc_at(ev.position)
+				if sc:
+					_sw.id = ev.index
+					_sw.sc = sc
+					_sw.acc = 0.0
+					_sw.on = false
+					_sw.y = float(sc.scroll_vertical)
+		elif ev.index == _sw.id:
+			_sw.id = -1
+			if not _sw.on:
+				_sw.v = 0.0
+	elif ev is InputEventScreenDrag and ev.index == _sw.id and is_instance_valid(_sw.sc):
+		var k: float = 1.0 / maxf(0.01, _sw.sc.get_global_transform_with_canvas().get_scale().y)
+		_sw.acc += ev.relative.y
+		if not _sw.on and absf(_sw.acc) > 10.0:
+			_sw.on = true
+			_swiped = true
+		if _sw.on:
+			_sw.y = clampf(_sw.y - ev.relative.y * k, 0.0, _sw.sc.get_v_scroll_bar().max_value - _sw.sc.size.y)
+			_sw.sc.scroll_vertical = int(_sw.y)
+			_sw.v = lerpf(_sw.v, -ev.velocity.y * k, 0.5)
+
+## the list keeps gliding a little after the finger lets go
+func _swipe_glide(dt: float) -> void:
+	if _sw.id != -1:
+		return   # still under the finger
+	if absf(_sw.v) < 30.0 or not is_instance_valid(_sw.sc) or not _sw.sc.is_visible_in_tree():
+		_sw.v = 0.0
+		return
+	_sw.y = clampf(_sw.y + _sw.v * dt, 0.0, _sw.sc.get_v_scroll_bar().max_value - _sw.sc.size.y)
+	_sw.sc.scroll_vertical = int(_sw.y)
+	_sw.v *= exp(-dt * 4.0)
+
 func _input(ev: InputEvent) -> void:
+	_swipe(ev)
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
 			_touch_down(ev.index, ev.position)
@@ -1255,6 +1322,7 @@ func _end_touches() -> void:
 
 # ---- per frame ------------------------------------------------------------------------------------------
 func _process(delta: float) -> void:
+	_swipe_glide(delta)
 	var rdt := minf(0.05, delta)
 	t_now += rdt
 	var S: Dictionary = G.S
