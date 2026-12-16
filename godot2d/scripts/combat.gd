@@ -22,6 +22,7 @@ var TRIG: Array = []
 var SPAWNS: Array = []
 var GHOSTS: Array = []
 var fight = null
+var CAMX = null          # a 处决 / 奥义 close-up: {x, z, t, d, zoom, rot}
 var pending_dlg = null
 var near := 0
 var now := 0.0
@@ -50,7 +51,8 @@ func reset_player() -> void:
 	P = {"x": 0.0, "z": 6.0, "face": PI, "kx": 0.0, "kz": 0.0, "atk": -1, "at": 0.0, "ahit": 0, "aq": false, "lastI": -1, "lastT": 0.0,
 		"roll": 0.0, "rdx": 0.0, "rdz": 1.0, "rcd": 0.0, "inv": 0.0, "perf": false, "dash": null, "cast": null, "cd": {}, "combo": 0, "ct": 0.0,
 		"dead": false, "dt": 0.0, "stepT": 0.0, "shield": 0.0, "bellT": 0.0, "buf": null, "regen": null, "regT": 0.0, "orb": null, "fin": null,
-		"bufA": 0.0, "mvN": 0, "gw": 0.0, "ghT": 0.0}
+		"bufA": 0.0, "mvN": 0, "gw": 0.0, "ghT": 0.0,
+		"swT": -9.0, "exe": null, "chain": null, "ao": null}
 
 # ---- small helpers -----------------------------------------------------------------
 static func hyp(a: float, b: float) -> float:
@@ -236,7 +238,7 @@ func auto_face() -> void:
 		P.face = atan2(m[0], m[1])
 
 func busy() -> bool:
-	return P.roll > 0 or P.dash != null or P.cast != null or P.dead
+	return P.roll > 0 or P.dash != null or P.cast != null or P.dead or P.exe != null
 
 func start_atk(i: int) -> void:
 	P.atk = i
@@ -246,6 +248,9 @@ func start_atk(i: int) -> void:
 	auto_face()
 
 func press_atk() -> void:
+	P.swT = now   # the moment of the swing, for 拼招
+	if try_exec():
+		return
 	if busy():
 		if P.cast != null or P.dash != null:
 			P.bufA = 0.2
@@ -415,12 +420,13 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	if e.dead:
 		return 0
 	heavy = G.truthy(heavy)
-	var crit := randf() < G.CRIT()
+	var exact: bool = o.get("exact", false)      # a 处决 deals just what it means to
+	var crit := randf() < G.CRIT() and not exact
 	if crit:
 		dmg *= 1.8
-	var di := maxi(1, int(round(dmg * rand(0.9, 1.1))))
+	var di := maxi(1, int(round(dmg * (1.0 if exact else rand(0.9, 1.1)))))
 	var sc := sc_of(e)
-	if e.fx.has("break"):
+	if e.fx.has("break") and not exact:
 		di = int(round(di * 1.3))
 	if e.fx.has("freeze") and heavy:
 		di = _shatter(e, di)
@@ -455,19 +461,22 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	e.kx += nx * kb
 	e.kz += nz * kb
 	e.flz = -1 if randf() < 0.5 else 1
+	if not o.get("exe"):
+		_stagger(e, di, str(o.get("sk", "")) if o.get("sk") != null else "", heavy)
 	var oc = o.get("col")
 	sparks(e.x, 1.15 * sc, e.z, 18 if heavy else 9, 0xffd27a if crit else (oc if oc != null else 0xfff0c8), 15 if heavy else 10, nx, nz)
 	if heavy:
 		punch(0.45); impact(0.3)
 	if crit:
 		impact(0.22); punch(0.25)
-	var hs: float = o.get("hs", 0.09 if heavy else 0.055)
-	hitstop(hs)
+	# every blow lands with a pause; a heavy one holds longer
+	var hs: float = o.get("hs", 0.1 if heavy else 0.06)
+	hitstop(hs * 1.3)
 	shake(0.42 if heavy else 0.2)
 	if heavy:
 		buzz(18)
 	burst(e.x, 1.1 * sc, e.z, 18 if heavy else 10, oc if oc != null else (0xffe070 if crit else 0xfff2c0), 9 if heavy else 6, {"life": 0.32, "dx": nx * 4, "dz": nz * 4, "gr": -14})
-	burst(e.x, 1.1, e.z, 4, 0xff5040, 3, {"life": 0.4, "gr": -10})
+	blood(e, nx, nz, heavy)
 	P.combo += 1
 	P.ct = 2.2
 	G.S.qi = mini(G.S.mqi, G.S.qi + 3)
@@ -559,6 +568,228 @@ func upd_poison(dt: float) -> void:
 		if c.t <= 0:
 			CLOUDS.remove_at(i)
 	upd_status(dt)
+
+# ---- 拳拳到肉: weight, 气绝 and 处决, 拼招 ------------------------------------------------------
+const HP_MOB := 2.5
+const HP_BOSS := 1.6
+## blunt weapons and fist arts wind a foe faster
+const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6, "bell": 1.4, "fanyin": 1.4, "xuan": 1.4, "zhi": 1.3}
+const EXE_T := 0.86          # how long a 处决 lasts (game time)
+
+func blood_on() -> bool:
+	return G.S.get("blood", true) != false
+
+func _splat(x: float, z: float, r: float) -> void:
+	var pts := []
+	for i in 4:
+		pts.append([rand(-r, r), rand(-r, r) * 0.6, rand(0.12, 0.3) * (1.0 + r)])
+	fx_lo.add({"k": "splat", "x": x, "z": z, "pts": pts, "l": 7.0})
+
+## flesh bleeds along the cut; armour and spirits only throw sparks
+func blood(e: Dictionary, nx: float, nz: float, heavy: bool) -> void:
+	if not blood_on() or not bleeds(e):
+		return
+	var sc := sc_of(e)
+	burst(e.x, 1.1 * sc, e.z, 14 if heavy else 6, 0xb01018, 7 if heavy else 4, {"life": 0.45, "gr": -16, "dx": nx * 5, "dz": nz * 5})
+	if heavy or randf() < 0.35:
+		_splat(e.x + nx * rand(0.4, 1.2), e.z + nz * rand(0.4, 1.2), 0.6 if heavy else 0.35)
+
+func _attackers(me: Dictionary) -> int:
+	var n := 0
+	for x in EN:
+		if not x.dead and x.id != me.id and (x.st == "wind" or x.dash != null):
+			n += 1
+	return n
+
+## each blow fills the 气绝 bar; full, the foe reels and can be finished
+func _stagger(e: Dictionary, di: int, sk: String, heavy: bool) -> void:
+	if e.dead or e.daze > 0 or e.hp <= 0:
+		return
+	e.sgT = 0.0
+	e.sg += di * float(SG_W.get(sk, 1.0)) * (1.5 if heavy else 1.0)
+	if e.sg >= e.sgm:
+		daze(e)
+
+func daze(e: Dictionary) -> void:
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	e.sg = e.sgm
+	e.daze = 3.0 if boss else 4.5
+	e.stun = maxf(e.stun, e.daze)
+	e.st = "chase"; e.a = null; e.dash = null
+	clear_tele(e)
+	num(e.x, 2.7 * sc_of(e), e.z, "气绝", "fx_stun")
+	shock(e.x, e.z, 2.2, 0xffe05a, 0.4)
+	sfx("parry")
+	if not G.truthy(G.S.f.get("t_exe")):
+		G.S.f.t_exe = 1
+		toast("敌人气绝了！趁他头晕眼花，靠近按「攻」处决。拳、棍打得人气绝最快。", 5)
+
+func _stagger_tick(e: Dictionary, dt: float) -> void:
+	if e.daze > 0:
+		e.daze -= dt
+		e.stun = maxf(e.stun, 0.08)
+		if e.daze <= 0:
+			e.sg = 0.0
+		return
+	e.sgT += dt
+	if e.sgT > 3.0 and e.sg > 0:
+		e.sg = maxf(0.0, e.sg - e.sgm * 0.3 * dt)
+
+## thrown hard into a wall, a tree, a rock
+func _wall_slam(e: Dictionary) -> void:
+	e.wallcd = 1.2
+	e.kx *= -0.25
+	e.kz *= -0.25
+	e.stun = maxf(e.stun, 0.7)
+	var sc := sc_of(e)
+	burst(e.x, 0.9 * sc, e.z, 16, 0xd8c8a8, 6, {"life": 0.5, "gr": -8})
+	shock(e.x, e.z, 1.4, 0xfff0c8, 0.25)
+	num(e.x, 2.5 * sc, e.z, "撞！", "t")
+	shake(0.4); hitstop(0.1); sfx("boom")
+	e.sg += e.sgm * 0.25
+	var d := maxi(1, int(round(G.ATK() * 0.7)))
+	e.hp -= d
+	e.flash = 0.11
+	e.hpshow = true
+	num(e.x, 1.9 * sc, e.z, d, "")
+	if e.hp <= 0:
+		kill_enemy(e)
+	elif e.sg >= e.sgm and e.daze <= 0:
+		daze(e)
+
+## 拼招: a swing thrown as the foe's blow lands knocks it aside
+func try_clash(e: Dictionary) -> bool:
+	if P.dead or P.roll > 0 or now - P.swT > 0.26:
+		return false
+	var dx: float = e.x - P.x
+	var dz: float = e.z - P.z
+	var d := maxf(hyp(dx, dz), 0.001)
+	if (dx * sin(P.face) + dz * cos(P.face)) / d < 0.1:
+		return false          # it came from behind
+	P.swT = -9.0
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	var mx: float = (P.x + e.x) * 0.5
+	var mz: float = (P.z + e.z) * 0.5
+	sparks(mx, 1.2, mz, 30, 0xfff0a0, 18, -dx / d, -dz / d)
+	sparks(mx, 1.2, mz, 30, 0xffffff, 14, dx / d, dz / d)
+	shock(mx, mz, 2.0, 0xfff0a0, 0.3, 1.1)
+	num(P.x, 2.5, P.z, "拼招！", "c")
+	sfx("parry"); sfx("clang"); shake(0.5); hitstop(0.14); slowmo(0.3, 0.3); punch(0.6); flash(0.25); buzz(25)
+	G.S.qi = mini(G.S.mqi, G.S.qi + 10)
+	P.inv = maxf(P.inv, 0.35)
+	e.st = "chase"; e.a = null
+	e.cd = maxf(e.cd, 0.8)
+	e.stun = maxf(e.stun, 0.5 if boss else 0.9)
+	e.kx += dx / d * (3.0 if boss else 7.0)
+	e.kz += dz / d * (3.0 if boss else 7.0)
+	e.hpshow = true
+	e.sg += e.sgm * (0.25 if boss else 0.45)
+	if e.sg >= e.sgm and e.daze <= 0:
+		daze(e)
+	return true
+
+# ---- 处决 ------------------------------------------------------------------------------------
+func try_exec() -> bool:
+	if busy() or fight_locked():
+		return false
+	var best = null
+	var bd := 3.4
+	for e in EN:
+		if e.dead or e.daze <= 0:
+			continue
+		var d: float = hyp(e.x - P.x, e.z - P.z) - e.rad
+		if d < bd:
+			bd = d
+			best = e
+	if best == null:
+		return false
+	var e: Dictionary = best
+	var dx: float = e.x - P.x
+	var dz: float = e.z - P.z
+	var d := maxf(hyp(dx, dz), 0.001)
+	P.face = atan2(dx, dz)
+	P.atk = -1
+	P.exe = {"e": e, "t": 0.0, "n": 0, "x0": P.x, "z0": P.z, "x1": e.x - dx / d * (1.25 + e.rad), "z1": e.z - dz / d * (1.25 + e.rad)}
+	P.inv = EXE_T + 0.5
+	e.daze = EXE_T + 0.6
+	e.stun = e.daze
+	sfx("skill")
+	cine(e.x, e.z, EXE_T + 0.25, "处决", D.col(D.WC[G.wc_cur()].col))
+	return true
+
+func fight_locked() -> bool:
+	return false
+
+func upd_exec(dt: float) -> void:
+	var X: Dictionary = P.exe
+	var e: Dictionary = X.e
+	var ch := player_ch
+	X.t += dt
+	var t: float = X.t
+	var k := clampf(t / 0.14, 0.0, 1.0)
+	P.x = lerpf(X.x0, X.x1, k)
+	P.z = lerpf(X.z0, X.z1, k)
+	P.kx = 0.0; P.kz = 0.0
+	var dx: float = e.x - P.x
+	var dz: float = e.z - P.z
+	var d := maxf(hyp(dx, dz), 0.001)
+	var nx := dx / d
+	var nz := dz / d
+	if not e.dead:
+		P.face = atan2(dx, dz)
+	# three beats: cut, cut back, then the blow that ends it
+	var beats := [0.16, 0.34, 0.6]
+	if X.n < 3 and t >= beats[X.n]:
+		X.n += 1
+		if e.dead:
+			pass
+		elif X.n < 3:
+			var side := 1.0 if X.n == 1 else -1.0
+			slash(P.x, P.z, P.face, 0.5, 2.6, 2.2, D.WC[G.wc_cur()].trail, 1.1, 0.14, 2.6 * side)
+			hit_e(e, G.ATK() * 0.7, 0.5, nx, nz, false, {"exe": true, "hs": 0.07, "sk": G.wc_cur()})
+			sfx("cut")
+		else:
+			var boss: bool = G.truthy(e.d.get("boss", 0))
+			var dmg: float = e.mhp * 0.12 if boss else (e.mhp * 0.35 if e.elite else float(e.hp))
+			slash(P.x, P.z, P.face, 0.5, 2.7, 2.4, 0xfff4d8, 1.1, 0.16, 3.0)
+			shock(e.x, e.z, 3.0, 0xffffff, 0.4)
+			slowmo(0.35, 0.22); flash(0.35); punch(1.0); impact(0.8); shake(0.8); buzz(45)
+			if blood_on() and bleeds(e):
+				burst(e.x, 1.2 * sc_of(e), e.z, 34, 0xb01018, 10, {"life": 0.6, "gr": -14, "dx": nx * 7, "dz": nz * 7})
+				_splat(e.x + nx, e.z + nz, 1.0)
+			e.daze = 0.0
+			e.sg = 0.0
+			e.sgm *= 1.25          # harder to wind a second time
+			e.stun = 0.6
+			hit_e(e, dmg, 18 if not boss else 6, nx, nz, true, {"exe": true, "exact": true, "hs": 0.16, "sk": G.wc_cur()})
+			sfx("boom")
+			G.S.qi = mini(G.S.mqi, G.S.qi + 15)
+			G.S.hp = mini(G.S.mhp, int(G.S.hp + G.S.mhp * 0.04))
+	# the pose for each beat
+	if t < beats[0]:
+		ch.act = {"ty": "wind", "p": t / beats[0], "dir": 1}
+		ch.mv = 1.0
+	elif t < beats[1]:
+		ch.act = {"ty": "slash", "p": clampf((t - beats[0]) / 0.16, 0.0, 1.0), "dir": 1}
+	elif t < beats[2]:
+		var q: float = (t - beats[1]) / (beats[2] - beats[1])
+		ch.act = {"ty": "slash", "p": clampf(q * 1.6, 0.0, 1.0), "dir": -1} if q < 0.55 else {"ty": "wind", "p": (q - 0.55) / 0.45, "dir": 1}
+		ch.lift = sin(clampf((q - 0.4) / 0.6, 0.0, 1.0) * PI * 0.5) * 0.7
+	else:
+		var q2: float = clampf((t - beats[2]) / 0.2, 0.0, 1.0)
+		ch.act = {"ty": "heavy", "p": 0.55 + q2 * 0.45, "dir": 1}
+		ch.lift = maxf(0.0, 0.7 * (1.0 - q2 * 2.5))
+	if t >= EXE_T:
+		P.exe = null
+		ch.lift = 0.0
+		P.inv = maxf(P.inv, 0.4)
+	_sync_p()
+
+## a short cinematic moment: the camera closes in, bars slide on, a panel names the move
+func cine(x: float, z: float, d: float, title: String, col: Color, sub := "") -> void:
+	CAMX = {"x": (x + P.x) * 0.5, "z": (z + P.z) * 0.5, "t": 0.0, "d": d, "zoom": 1.9, "rot": (0.05 if x >= P.x else -0.05)}
+	if G.U:
+		G.U.cutin(title, sub, col, d)
 
 # ---- 属性异常: status effects --------------------------------------------------------------
 ## What arts (and heavy weapon blows) do besides damage. Mixing them:
@@ -1011,7 +1242,10 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 	num(P.x, 2.1, P.z, int(dmg), "p")
 	if G.U:
 		G.U.vig = 1.0
-	shake(0.5); hitstop(0.07); sfx("hurt"); buzz(40)
+	shake(0.5); hitstop(0.09); sfx("hurt"); buzz(40)
+	if blood_on():
+		burst(P.x, 1.1, P.z, 10, 0xb01018, 5, {"life": 0.45, "gr": -14, "dx": (P.x - sx) * 1.5, "dz": (P.z - sz) * 1.5})
+		_splat(P.x, P.z, 0.5)
 	var dx: float = P.x - sx
 	var dz: float = P.z - sz
 	var d := maxf(hyp(dx, dz), 0.001)
@@ -1732,6 +1966,9 @@ func upd_player(dt: float) -> void:
 		_sync_p()
 		return
 	ch.dead = 0.0
+	if P.exe != null:
+		upd_exec(dt)
+		return
 	var m := move_vec()
 	if P.buf:
 		P.buf.t -= dt
@@ -1967,6 +2204,15 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		"st": "chase", "t": 0.0, "tw": 1.0, "cd": rand(0.6, 1.4), "flash": 0.0, "stun": 0.0, "poise": 0.0, "rad": 0.55 * float(d.get("scale", 1.0)),
 		"spar": o.get("spar", false) == true or G.truthy(o.get("spar")), "born": 0.35, "a": null, "dash": null, "dead": false, "dt": 0.0,
 		"elite": o.get("elite", false), "pages": float(o.get("pages", -1.0)), "fx": {}, "immune": 0.0, "hk": null, "sumCd": 0.0, "tx": 0.0, "tz": 0.0, "extra": null, "flz": 1, "hpshow": false}
+	# Foes take a real fight to bring down; the 气绝 bar is what opens them to a finisher.
+	var isb: bool = G.truthy(d.get("boss", 0))
+	e.hp = int(round(d.hp * (HP_BOSS if isb else HP_MOB)))
+	e.mhp = e.hp
+	e.sg = 0.0
+	e.sgm = e.mhp * (0.22 if isb else (0.45 if e.elite else 0.6))
+	e.sgT = 0.0
+	e.daze = 0.0
+	e.wallcd = 0.0
 	if not d.get("boss"):
 		ch.hpc = D.col(0x7fd0ff if e.spar else (0xffc040 if e.elite else 0xe04a3a))
 	if e.elite:
@@ -1991,6 +2237,8 @@ func _sync_e(e: Dictionary) -> void:
 		ch.hp = -1.0
 	ch.stun = e.stun
 	ch.fx = e.fx
+	ch.sg = (e.sg / e.sgm) if (e.sgm > 0 and not e.dead and e.hpshow) else 0.0
+	ch.daze = e.daze > 0 and not e.dead
 
 func tele(e: Dictionary, a: Dictionary) -> void:
 	TELE.append({"e": e, "a": a, "x": e.x, "z": e.z, "tx": e.tx, "tz": e.tz})
@@ -2047,8 +2295,19 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		ch.alpha = 1.0 - maxf(0, e.born) / 0.35 * 0.7
 	e.flash -= dt
 	e.sumCd -= dt
-	e.x += e.kx * dt
-	e.z += e.kz * dt
+	e.wallcd -= dt
+	_stagger_tick(e, dt)
+	var bx: float = e.x + e.kx * dt
+	var bz: float = e.z + e.kz * dt
+	e.x = bx
+	e.z = bz
+	if hyp(e.kx, e.kz) > 8.0:
+		collide(e, e.rad)
+		if hyp(e.x - bx, e.z - bz) > 0.02 and e.wallcd <= 0:
+			_wall_slam(e)
+			if e.dead:
+				_sync_e(e)
+				return false
 	var kd := exp(-dt * 7)
 	e.kx *= kd
 	e.kz *= kd
@@ -2073,6 +2332,10 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		ch.act = {"ty": "thrust", "p": 0.6, "dir": 1}
 		if not Dd.hit and hyp(P.x - e.x, P.z - e.z) < 1.1 + e.rad:
 			Dd.hit = true
+			if try_clash(e):
+				e.dash = null
+				_sync_e(e)
+				return false
 			hurt_p(Dd.dmg, e.x, e.z)
 		burst(e.x, 0.4, e.z, 1, 0xd8c8a8, 2, {"life": 0.3, "gr": 1})
 		if Dd.t <= 0:
@@ -2087,6 +2350,9 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 			e.cd -= dt
 			e.face = turn(e.face, want, dt * (5.0 if boss else 7.0))
 			var a = pick_atk(e, d) if e.cd <= 0 else null
+			if a and not boss and a.ty != "summon" and _attackers(e) >= 2:
+				a = null          # two are already striking: wait for a turn
+				e.cd = rand(0.3, 0.6)
 			if a:
 				e.a = a
 				e.st = "wind"
@@ -2161,7 +2427,8 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 			var dz: float = P.z - e.z
 			var d := hyp(dx, dz)
 			if d < a.r + 0.45 and (d < 0.5 or (dx * fx + dz * fz) / d >= cos(a.a * PI / 360.0)):
-				hurt_p(a.d, e.x, e.z)
+				if not try_clash(e):
+					hurt_p(a.d, e.x, e.z)
 		"slam":
 			shock(e.x, e.z, a.r, 0xffa060, 0.4)
 			burst(e.x, 0.3, e.z, 30, 0xc8a878, 8, {"life": 0.5, "flat": true, "gr": -4})

@@ -211,6 +211,13 @@ func _draw_ground() -> void:
 				ring(it.x, it.z, it.r, 0.08, Color(0.6, 1.0, 0.35, a2 * 1.6))
 			"yy":
 				_yinyang(it, k)
+			"splat":
+				var c2 := P(it.x, it.z)
+				var a3: float = minf(1.0, it.l / 2.0) * 0.55
+				for q in it.pts:
+					draw_set_transform(c2 + Vector2(q[0], q[1]) * U, 0, Vector2(1, 0.55))
+					draw_circle(Vector2.ZERO, q[2] * U, Color(0.42, 0.02, 0.04, a3))
+				draw_set_transform(Vector2.ZERO)
 			"frost":
 				var s := 1.0 - k * 0.15
 				disc(it.x, it.z, it.r * s, Color(0.68, 0.89, 1.0, k * 0.35))
@@ -218,7 +225,8 @@ func _draw_ground() -> void:
 func _tele(t: Dictionary) -> void:
 	var a: Dictionary = t.a
 	var e: Dictionary = t.e
-	var col: Color = D.col(a.get("col", 0xff3a2a))
+	# yellow can be met with a swing (拼招); red must be dodged
+	var col: Color = D.col(a.get("col", 0xffc02a if a.ty in ["arc", "charge"] else 0xff3a2a))
 	var pr: float = clampf(1.0 - e.t / maxf(0.01, e.tw), 0.0, 1.0) if e.st == "wind" else 1.0
 	var cb := Color(col, 0.22)
 	var cf := Color(col, 0.38)

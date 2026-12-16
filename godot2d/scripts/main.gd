@@ -30,6 +30,7 @@ var portrait := false
 var box: SubViewportContainer
 var vp: SubViewport
 var cam: Camera2D
+var cam_zk := 0.35
 var world: Node2D
 var area_root: Node2D
 var ground: ColorRect
@@ -82,6 +83,7 @@ func _ready() -> void:
 	hi.add_child(fx_hi)
 	fx_hi.setup(true, self)
 	cam = Camera2D.new()
+	cam.ignore_rotation = false   # the view tilts a little in a 处决
 	vp.add_child(cam)
 	cam.make_current()
 	var layer := CanvasLayer.new()
@@ -693,6 +695,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 		sz = -2.0
 	P.shield = 0.0
 	CINE = null
+	CAMX = null
 	CAMF.on = 0
 	cam_w = 0.0
 	P.x = sx; P.z = sz
@@ -944,6 +947,9 @@ func upd_cam(rdt: float) -> void:
 	var fx = null
 	var fz = null
 	var wt := 0.0
+	var zk := 0.35
+	var rot_to := 0.0
+	var rate := 4.0
 	if CINE != null:
 		CINE.t += rdt
 		var e: Dictionary = CINE.e
@@ -954,11 +960,23 @@ func upd_cam(rdt: float) -> void:
 			CINE = null
 			if G.U:
 				G.U.boss_card_off()
+	elif CAMX != null:
+		CAMX.t += rdt
+		fx = CAMX.x
+		fz = CAMX.z
+		wt = 1.0 if CAMX.t < CAMX.d - 0.18 else 0.0
+		zk = float(CAMX.zoom) - 1.0
+		rot_to = float(CAMX.rot) * wt
+		rate = 14.0
+		if CAMX.t >= CAMX.d:
+			CAMX = null
 	elif CAMF.on and G.U and G.U.state == "play":
 		fx = CAMF.x
 		fz = CAMF.z
 		wt = 1.0
-	cam_w += (wt - cam_w) * (1.0 - exp(-rdt * 4))
+	cam_w += (wt - cam_w) * (1.0 - exp(-rdt * rate))
+	cam.rotation = lerpf(cam.rotation, rot_to, 1.0 - exp(-rdt * 12.0))
+	cam_zk = lerpf(cam_zk, zk, 1.0 - exp(-rdt * 10.0)) if cam_w > 0.01 else zk
 	if fx != null:
 		cam_wx = fx
 		cam_wz = fz
@@ -967,7 +985,7 @@ func upd_cam(rdt: float) -> void:
 	if cam_w > 0.002:
 		var k := cam_w * cam_w * (3 - 2 * cam_w)
 		off += (Vector2(cam_wx * U, cam_wz * U) - cam.position) * k
-		zoom *= 1.0 + 0.35 * k
+		zoom *= 1.0 + cam_zk * k
 	cam.offset = off
 	cam.zoom = Vector2(zoom, zoom) * vp_f
 

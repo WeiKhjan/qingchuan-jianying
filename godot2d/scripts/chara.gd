@@ -27,6 +27,8 @@ var hpc := Color(0.88, 0.29, 0.23)
 var aura := Color(0, 0, 0, 0)   # elite / boss glow under the feet
 var bob := 0.0                  # floating bosses
 var still := false              # statues
+var sg := 0.0                   # 气绝 bar, 0..1
+var daze := false               # reeling: open to a 处决
 var fx: Dictionary = {}         # 属性异常 the world puts on it: kind -> state
 var _ft := 0.0                  # clock for the status drawings (runs while frozen)
 
@@ -61,7 +63,7 @@ func _process(dt: float) -> void:
 	if not vr.has_point(sp):
 		_sig = []
 		return
-	var busy := mv > 0.05 or act != null or roll > 0 or flash > 0 or stun > 0 or (dead > 0 and dead < 1) or aura.a > 0 or bob != 0.0 or not fx.is_empty()
+	var busy := mv > 0.05 or act != null or roll > 0 or flash > 0 or stun > 0 or (dead > 0 and dead < 1) or aura.a > 0 or bob != 0.0 or not fx.is_empty() or daze or sg > 0
 	var sig := [face, hp, alpha, lift, dead, o.get("wep"), scale.x]
 	if busy or sig != _sig:
 		_sig = sig
@@ -282,6 +284,11 @@ func _stun_hp(lo: float) -> void:
 		var y := top - 3.0
 		draw_rect(Rect2(-w / 2 - 1, y - 1, w + 2, 3.0 / scale.x + 1), Color(0.1, 0.06, 0.09, 0.9))
 		draw_rect(Rect2(-w / 2, y, w * clampf(hp, 0, 1), 2.0 / scale.x), hpc)
+		if sg > 0.01:
+			var y2 := y + 3.4 / scale.x
+			draw_rect(Rect2(-w / 2 - 1, y2 - 0.5, w + 2, 1.6 / scale.x + 1), Color(0.1, 0.06, 0.09, 0.9))
+			var gc := Color(1.0, 0.86, 0.3) if not daze else Color(1.0, 1.0, 0.75 + 0.25 * sin(_ft * 18.0))
+			draw_rect(Rect2(-w / 2, y2, w * clampf(sg, 0, 1), 1.2 / scale.x), gc)
 		# one pip per status, in its colour, beside the bar
 		var i := 0
 		for k in fx.keys():
@@ -325,7 +332,7 @@ func _h(i: int, salt := 0.0) -> float:
 
 ## behind the body: frost and fire on the ground, the back half of the rings
 func _fx_under(lo: float) -> void:
-	if fx.is_empty():
+	if fx.is_empty() and not daze:
 		return
 	var b := _box(lo)
 	var hw: float = b[0]
@@ -339,12 +346,12 @@ func _fx_under(lo: float) -> void:
 			_flame(Vector2((i - 1) * hw * 0.7, b[2] - 1.0), 8.0 + _h(i) * 3.5, i * 1.7)
 	if fx.has("seal"):
 		_rings(b, false)
-	if fx.has("stun"):
+	if fx.has("stun") or daze:
 		_stars(b, false)
 
 ## in front of the body
 func _fx_over(lo: float) -> void:
-	if fx.is_empty():
+	if fx.is_empty() and not daze:
 		return
 	var b := _box(lo)
 	var hw: float = b[0]
@@ -404,8 +411,14 @@ func _fx_over(lo: float) -> void:
 		_rings(b, true)
 	if fx.has("freeze"):
 		_ice(b)
-	if fx.has("stun"):
+	if fx.has("stun") or daze:
 		_stars(b, true)
+	if daze:
+		# a pulsing ring at the feet: come and finish it
+		var pr := 0.5 + 0.5 * sin(_ft * 9.0)
+		draw_set_transform(Vector2(0, 1.5), 0, Vector2(1, 0.42))
+		draw_arc(Vector2.ZERO, hw + 5.0 + pr * 2.0, 0, TAU, 28, Color(1.0, 0.9, 0.4, 0.5 + 0.4 * pr), 1.6, true)
+		draw_set_transform(Vector2.ZERO)
 
 ## a block of ice round the whole body
 func _ice(b: Array) -> void:

@@ -786,7 +786,7 @@ func render_menu() -> void:
 			add.call(_eqh("声音与震动"))
 			var r := HFlowContainer.new()
 			r.add_theme_constant_override("h_separation", 8)
-			for p in [["mus", "音乐"], ["snd", "音效"], ["vib", "震动"]]:
+			for p in [["mus", "音乐"], ["snd", "音效"], ["vib", "震动"], ["blood", "血迹"]]:
 				var key: String = p[0]
 				var on: bool = S.get(key, true) != false
 				r.add_child(_btn(p[1] + "：" + ("开" if on else "关"), func():
@@ -1027,6 +1027,83 @@ func boss_bar(e) -> void:
 	boss_e = e
 	if e != null:
 		boss_lag = 1.0
+
+# ---- the cut-in: a band across the screen with the hero up close and the move's name ----------
+var cut = null            # {title, sub, col, t, d}
+var cut_clip: Control
+var cut_ch: Node2D
+
+func cutin(title: String, sub: String, col: Color, d: float) -> void:
+	cut = {"title": title, "sub": sub, "col": col, "t": 0.0, "d": d}
+	if cut_clip == null:
+		cut_clip = Control.new()
+		cut_clip.clip_contents = true
+		cut_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(cut_clip)
+		cut_ch = Node2D.new()
+		cut_ch.set_script(load("res://scripts/chara.gd"))
+		cut_clip.add_child(cut_ch)
+	cut_ch.setup(W.player_ch.o)
+	cut_ch.face = PI * 0.5
+	cut_clip.show()
+	_cut_step(0.0)
+
+func _cut_band() -> Rect2:
+	# across the lower third, so the fight in the middle stays in view
+	var h := clampf(size.y * 0.24, 100.0, 170.0)
+	return Rect2(0, size.y * 0.76 - h * 0.5, size.x, h)
+
+func _cut_k() -> float:
+	if cut == null:
+		return 0.0
+	return clampf(cut.t / 0.1, 0.0, 1.0) * clampf((cut.d - cut.t) / 0.14, 0.0, 1.0)
+
+func _cut_step(rdt: float) -> void:
+	if cut == null:
+		return
+	cut.t += rdt
+	if cut.t >= cut.d:
+		cut = null
+		cut_clip.hide()
+		return
+	var b := _cut_band()
+	var k := _cut_k()
+	cut_clip.position = b.position
+	cut_clip.size = b.size
+	var sc := b.size.y / 26.0
+	cut_ch.scale = Vector2(sc, sc)
+	# the figure slides in from the left and keeps drifting, sword arm swinging
+	cut_ch.position = Vector2(b.size.x * (0.26 - (1.0 - k) * 0.3) + cut.t * 26.0, b.size.y + sc * 13.0)
+	cut_ch.act = {"ty": "slash", "p": clampf(0.15 + cut.t / cut.d * 0.75, 0.0, 1.0), "dir": 1}
+	cut_ch.modulate.a = k
+	cut_ch.queue_redraw()
+
+func _draw_cut() -> void:
+	if cut == null:
+		return
+	var k := _cut_k()
+	var b := _cut_band()
+	var col: Color = cut.col
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.3 * k))
+	var ink := Color(0.05, 0.03, 0.08, 0.86 * k)
+	draw_rect(b, ink)
+	# speed lines racing across the band
+	for i in 14:
+		var yy := b.position.y + b.size.y * fposmod(sin(i * 12.9898) * 43758.5453, 1.0)
+		var ln := b.size.x * (0.15 + 0.3 * fposmod(sin(i * 78.233) * 43758.5453, 1.0))
+		var xx := fposmod(i * 211.0 + cut.t * (1800.0 + i * 90.0), b.size.x + ln) - ln
+		draw_line(Vector2(xx, yy), Vector2(xx + ln, yy), Color(col, 0.28 * k), 1.5)
+	draw_rect(Rect2(b.position.x, b.position.y - 3, b.size.x, 3), Color(col, k))
+	draw_rect(Rect2(b.position.x, b.end.y, b.size.x, 3), Color(col, k))
+	# the name, brushed in from the right
+	var sz := int(b.size.y * 0.46)
+	var tx := b.size.x * (0.68 + (1.0 - k) * 0.2)
+	var cy := b.position.y + b.size.y * 0.5
+	if str(cut.sub) != "":
+		_ctext(self, FC, cut.sub, tx, cy - sz * 0.42, int(sz * 0.42), Color(col.lightened(0.3), k), 5, Color(0, 0, 0, 0.8 * k))
+		_ctext(self, FC, cut.title, tx, cy + sz * 0.62, sz, Color(Color("#fff6e0"), k), 9, Color(col.darkened(0.55), k))
+	else:
+		_ctext(self, FC, cut.title, tx, cy + sz * 0.36, sz, Color(Color("#fff6e0"), k), 9, Color(col.darkened(0.55), k))
 
 func boss_card(name: String) -> void:
 	var sp := name.rfind(" ")
@@ -1391,8 +1468,9 @@ func _process(delta: float) -> void:
 	flash_v = maxf(0.0, flash_v - rdt * 3)
 	vig = maxf(0.0, vig - rdt * 2)
 	fade_a = move_toward(fade_a, fade_to, rdt / 0.35)
-	var lb_on: bool = dl != null or W.CINE != null or state == "end"
-	lb = move_toward(lb, 1.0 if lb_on else 0.0, rdt / 0.45)
+	var lb_on: bool = dl != null or W.CINE != null or state == "end" or cut != null
+	lb = move_toward(lb, 1.0 if lb_on else 0.0, rdt / (0.14 if cut != null else 0.45))
+	_cut_step(rdt)
 	cine_a = move_toward(cine_a, 0.0 if W.CINE != null else 1.0, rdt / 0.3)
 	if dl != null and not dlg_box.visible:
 		dlg_box.show()
@@ -1464,6 +1542,7 @@ func _draw() -> void:
 		_draw_topr(cine_a)
 		_draw_mini(cine_a)
 		_draw_boss(cine_a)
+	_draw_cut()
 	_draw_card()
 	_draw_banner()
 	_draw_combo()
@@ -1856,6 +1935,13 @@ func _draw_world_text() -> void:
 		else:
 			var sz2 := 15 if l.get("gate") else 13
 			_ctext(self, FB, l.t, p.x, p.y + sz2 * 0.35, sz2, c, 5, Color(0.08, 0.055, 0.1, 0.9))
+	if state == "play" and cut == null:
+		for e in W.EN:
+			if e.dead or e.daze <= 0:
+				continue
+			var pe: Vector2 = W.to_screen(e.x, 3.3 * W.sc_of(e) + sin(t_now * 6) * 0.1, e.z)
+			if view.has_point(pe):
+				_ctext(self, FC, "处决", pe.x, pe.y, 24, Color("#ffe27a"), 6, Color(0.25, 0.08, 0, 0.9))
 	for n in W.NPCS:
 		var sc := float(n.look.get("scale", 1.0))
 		var p: Vector2 = W.to_screen(n.x, 2.55 * sc, n.z)
