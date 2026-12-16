@@ -30,6 +30,8 @@ func setup(kind: String, params: Dictionary) -> void:
 		"pagoda": tall = 9.0 * U * H
 		"bellp": tall = 6.0 * U * H
 		"gate", "arch": tall = 4.0 * U * H
+		"maskgate": tall = 6.2 * U * H
+		"cage": tall = 3.0 * U * H
 		"bigstele": tall = 10.0 * U * H
 	set_process(animated)
 	queue_redraw()
@@ -165,6 +167,8 @@ func _draw() -> void:
 		"dummy": _dummy()
 		"crystal": _crystal()
 		"spire": _spire()
+		"maskgate": _maskgate()
+		"cage": _cage()
 
 # ---- trees and plants -----------------------------------------------------------------
 func _tree() -> void:
@@ -657,3 +661,48 @@ func cpoly(pts: PackedVector2Array, c: Color) -> void:
 	if pts.size() < 3 or Geometry2D.triangulate_polygon(pts).is_empty():
 		return
 	draw_colored_polygon(pts, c)
+
+## 无面堂's gate on 鬼哭崖: two dead-wood posts, a beam, and white masks hung from it
+func _maskgate() -> void:
+	var half: float = p.get("half", 3.4) * U
+	var hh := 6.0 * U * H
+	var wood := C(0x3a2e2a)
+	for sx in [-1, 1]:
+		ell(Vector2(sx * half, 0), 7, 3, Color(0, 0, 0, 0.3))
+		orect(Rect2(sx * half - 3.5, -hh, 7, hh), wood)
+		draw_line(Vector2(sx * half - 1, -hh + 4), Vector2(sx * half - 1, -6), wood.lightened(0.15), 1)
+	orect(Rect2(-half - 14, -hh - 6, half * 2 + 28, 8), C(0x2a2224))
+	draw_line(Vector2(-half - 12, -hh - 5), Vector2(half + 12, -hh - 5), C(0x4a3a3a), 1)
+	for i in 5:
+		var mx := (-2.4 + i * 1.2) * U
+		var my := -hh + 4 + (i % 2) * 3.0
+		draw_line(Vector2(mx, -hh + 2), Vector2(mx, my), C(0x1a1414), 1)
+		var face := PackedVector2Array([Vector2(mx - 4.5, my), Vector2(mx + 4.5, my), Vector2(mx + 4, my + 7), Vector2(mx, my + 10), Vector2(mx - 4, my + 7)])
+		opoly(face, C(0xe8e2d8))
+		draw_rect(Rect2(mx - 3, my + 3, 2, 1.4), C(0x1a1414))
+		draw_rect(Rect2(mx + 1, my + 3, 2, 1.4), C(0x1a1414))
+		draw_line(Vector2(mx - 1.5, my + 7), Vector2(mx + 1.5, my + 7), C(0x8a2a22), 1)
+
+## an iron cage: bars in front, dimmer bars behind and a barred roof between them
+func _cage() -> void:
+	var w: float = p.get("w", 3.0) * U
+	var dd: float = p.get("d", 2.4) * U
+	var hh := 2.8 * U * H
+	var iron := C(0x3a3a42)
+	shadow(w * 0.6, dd * 0.4)
+	# back bars, dimmer, so the cage reads as a box
+	for i in 7:
+		var x := -w / 2 + w * i / 6.0
+		draw_line(Vector2(x, -dd), Vector2(x, -dd - hh), iron.darkened(0.35), 1.5)
+	orect(Rect2(-w / 2 - 2, -dd - hh - 4, w + 4, 4), iron)
+	for i in 4:
+		var x := -w / 2 + w * (i + 0.5) / 4.0
+		draw_line(Vector2(x, -hh - 2), Vector2(x, -dd - hh - 2), iron.darkened(0.2), 2)
+	for i in 9:
+		var x := -w / 2 + w * i / 8.0
+		draw_line(Vector2(x, 0), Vector2(x, -hh), OL, 3)
+		draw_line(Vector2(x, 0), Vector2(x, -hh), iron.lightened(0.2), 1.5)
+	orect(Rect2(-w / 2 - 2, -hh - 3, w + 4, 4), iron)
+	orect(Rect2(-w / 2 - 2, -3, w + 4, 4), iron)
+	for sx in [-1, 1]:
+		draw_line(Vector2(sx * (w / 2 + 1), 0), Vector2(sx * (w / 2 + 1), -dd - hh), OL, 3)

@@ -42,7 +42,7 @@ var ui: Control
 
 const MODUL := {"town": Color(1.03, 1.0, 0.95), "bamboo": Color(0.97, 1.02, 0.95), "mountain": Color(1.0, 1.0, 1.02), "marsh": Color(0.76, 0.72, 0.9),
 	"valley": Color(0.98, 0.8, 0.82), "dock": Color(0.98, 1.0, 1.03), "temple": Color(1.04, 1.0, 0.93), "firefly": Color(0.5, 0.6, 0.86),
-	"cave": Color(0.56, 0.6, 0.8)}
+	"cave": Color(0.56, 0.6, 0.8), "cliff": Color(0.84, 0.66, 0.7)}
 
 func _ready() -> void:
 	G.W = self
@@ -439,6 +439,7 @@ func build_marsh(r: Callable) -> void:
 	for q in [[8, 14, 4], [-12, 18, 5], [18, -4, 3.5], [-4, -18, 4.5], [-24, -18, 3], [2, 22, 3]]:
 		shape_ell(q[0], q[1], q[2], q[2] * 0.8, 0x16262a, 2)
 	path(32, 0, -14, -8, 3, 0x6a6a52); path(-14, -8, -32, 0, 3, 0x6a6a52)
+	path(0, 2, 0, 32, 2.6, 0x5a5a48)
 	AV.c.append([-16, -14, 7])
 	shape_ell(-16, -14, 5.2, 5.2, 0x5a5560, 1)
 	col_c(-16, -14.5, 0.1)
@@ -634,6 +635,62 @@ func build_cave(r: Callable) -> void:
 		prop("spire", x, z, {"h": rand(6.0, 11.0), "w": rand(1.8, 2.8), "c": 0x2c2a34}))
 	rocks(r, 30, 32, 48, 0x2e2c38)
 
+## 鬼哭崖: 无面堂's stronghold. A narrow way climbs between jagged rock, through the gate
+## hung with masks, past the left envoy, up to the stone hall at the top and the cage beside it.
+func build_cliff(r: Callable) -> void:
+	for q in [[0, 32, 0, 12, 3.2], [0, 12, -5, 0, 3.0], [-5, 0, 0, -12, 3.0], [0, -12, 0, -20, 3.4]]:
+		path(q[0], q[1], q[2], q[3], q[4], 0x4e3e40)
+	shape_rect(0, -18.5, 8, 3.5, 0x4e4654, 1)        # the hall's stone forecourt
+	shape_rect(10.6, -22.2, 1.6, 1.3, 0x1e1a20, 1)   # the cage floor
+	AV.c.append_array([[0, -24, 12], [0, 26, 4]])
+	for sp in AREA.spawns:
+		AV.c.append([sp.x, sp.z, 3.0])
+	# Jagged cliffs on both sides of the way up, closing in near the top.
+	for i in 30:
+		var z := 30.0 - i * 2.1
+		for sd in [-1.0, 1.0]:
+			var x: float = sd * (17.0 + rand(-2.0, 3.0) - maxf(0.0, -z) * 0.12)
+			prop("spire", x, z, {"h": rand(6.0, 12.0), "w": rand(2.0, 3.0), "c": [0x3a3036, 0x342a30, 0x423640][ri(0, 2)]})
+			col_c(x, z, 2.2)
+			AV.c.append([x, z, 3.5])
+	for i in 9:
+		var x := -13.0 + i * 3.25
+		prop("spire", x, -32.0 + rand(-1.0, 1.0), {"h": rand(9.0, 13.0), "w": rand(2.2, 3.0), "c": 0x342a30})
+		col_c(x, -32, 2.2)
+	# The gate: two posts and a beam hung with white masks, a fire on each side.
+	prop("maskgate", 0, 13, {"half": 3.4})
+	for sd in [-1.0, 1.0]:
+		col_c(sd * 3.4, 13, 0.5)
+		AV.c.append([sd * 3.4, 13, 1.5])
+		fire(sd * 5.2, 12)
+	LABELS.append({"x": 0, "z": 13, "y": 6.6, "t": "无面堂", "c": Color("#ffd8c8"), "cal": true})
+	# Red banners along the path.
+	for q in [[-8.5, 5], [3.0, -5], [-4.8, -9]]:
+		prop("flag", q[0], q[1], {"c": 0x9a2a2a})
+		col_c(q[0], q[1], 0.3)
+		AV.c.append([q[0], q[1], 1.2])
+	# The stone hall at the top, purple fire at its door, and the iron cage beside it.
+	house(0, -25.5, 16, 7, 0x4a4250, 0x221c28, 1, "无相殿")
+	for sd in [-1.0, 1.0]:
+		var tx: float = sd * 6.5
+		prop("torch", tx, -19.5)
+		col_c(tx, -19.5, 0.45)
+		light(tx, -19.5, 4.1, 2.4, 0xc04aff, {"core": 2.5, "f": 12.0, "fa": 0.12})
+		FIRES.append({"x": tx, "z": -19.5, "y": 4.0, "c": 0xc04aff})
+	light(0, -21.9, 2.0, 4.5, 0xd872ff, {"a": 0.5, "core": 0.0, "f": 1.5})
+	prop("cage", 10.6, -21.0, {"w": 3.0, "d": 2.4})
+	col_b(10.6, -22.3, 1.6, 1.3)
+	for q in [[0, 11, 3.5], [-4, -2, 3.2], [0, -12, 3.5], [0, 22, 3.0]]:
+		light(q[0], q[1], 4.0, q[2], 0xff6a40, {"a": 0.35, "core": 0.0, "f": 2.0, "fa": 0.1})
+	dead_trees(r, 14, 4, 15)
+	rocks(r, 22, 5, 16, 0x4a3e44)
+	grass(r, 120, 3, 16, [0x5a4a40, 0x6a5444, 0x4e3e3a], 0.9)
+	# Beyond the cliffs: more rock, fading into the dark.
+	scatter(r, 60, 20, 48, 1.0, func(x, z, _k):
+		if absf(x) > 19.0 or z < -33.0:
+			prop("spire", x, z, {"h": rand(7.0, 13.0), "w": rand(2.0, 3.0), "c": 0x2a2228}))
+	rocks(r, 30, 34, 48, 0x2a2428)
+
 # ---- loading an area ----------------------------------------------------------------
 func unload() -> void:
 	if G.S.f.get("spar") == 1:
@@ -666,7 +723,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 	if not peek:
 		G.S.area = id
 	modul.color = MODUL.get(id, Color.WHITE)
-	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99][D.AREA_ORDER.find(id)])
+	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99, 110][D.AREA_ORDER.find(id)])
 	call("build_" + id, r)
 	for ex in A.exits:
 		gate(ex)

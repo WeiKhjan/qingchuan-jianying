@@ -45,7 +45,7 @@ const WPOS = GEN.WPOS
 const AR := 34.0          # arena radius, in world units
 const FXGOLD := 0xffd870
 const RARC := ["", "#c8c0b0", "#7ad08a", "#6ab0ff", "#ffb050"]
-const AREA_ORDER := ["town", "bamboo", "mountain", "marsh", "valley", "dock", "temple", "firefly", "cave"]
+const AREA_ORDER := ["town", "bamboo", "mountain", "marsh", "valley", "dock", "temple", "firefly", "cave", "cliff"]
 
 ## colours in the tables are written as 0xRRGGBB integers, like the original
 static func col(v, a := 1.0) -> Color:
@@ -89,7 +89,19 @@ func _ready() -> void:
 		"marsh.spawn.3": func(): return F.call("cult") != "joined",
 		"marsh.spawn.4": func(): return F.call("cult") != "joined",
 		"marsh.spawn.5": func(): return F.call("cult") != "joined",
-		"valley.trig.jian": func(): return not F.call("vboss"),
+		"valley.trig.jian": func(): return not F.call("vboss") and (not F.call("stele") or F.call("hall") == "done"),
+		"valley.spawn.2": func(): return F.call("stele") and not F.call("vboss"),
+		"marsh.exit.cliff": func(): return not not F.call("shen"),
+		"cliff.npc.zuoshi.cond": func(): return not F.call("zuoshi"),
+		"cliff.npc.wuxiang.cond": func(): return F.call("hall") != "done",
+		"cliff.npc.aheng.cond": func(): return F.call("hall") == "done",
+		"cliff.npc.aheng.mark": func(): return not F.call("aheng"),
+		"cliff.trig.zuoshi": func(): return not F.call("zuoshi"),
+		"cliff.trig.wuxiang": func(): return F.call("zuoshi") and F.call("hall") != "done",
+		"cliff.spawn.0": func(): return F.call("hall") != "done",
+		"cliff.spawn.1": func(): return F.call("hall") != "done",
+		"cliff.spawn.2": func(): return F.call("hall") != "done",
+		"cliff.spawn.3": func(): return F.call("hall") != "done",
 		"valley.spawn.0": func(): return not F.call("vboss"),
 		"valley.spawn.1": func(): return not F.call("vboss"),
 		"dock.npc.yang.cond": func(): return F.call("dock") != "huo",
@@ -126,6 +138,8 @@ func has_cond(key: String) -> bool:
 func exit_msg(area: String, to: String) -> String:
 	if area == "town" and to == "valley":
 		return "谷口剑气森然。你需要至少两条线索才能破开封印（已有 " + str(G.clue_n()) + "/3）"
+	if area == "marsh" and to == "cliff":
+		return "泽南雾瘴深重，辨不清路。（先查清无面堂的底细）"
 	return ""
 
 ## the spawn condition for spawn group i of an area
