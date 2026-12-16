@@ -643,7 +643,7 @@ func unload() -> void:
 	for c in area_root.get_children():
 		c.queue_free()
 	P.orb = null
-	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; EN = []; PROJ = []; TELE = []; ORBS = []; FIRES = []
+	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; PROJ = []; TELE = []; ORBS = []; FIRES = []
 	LIGHTS = []; LABELS = []; SHAPES = []; TALL = []; TUFTS = []; DELAY = []
 	AV = {"c": [], "seg": []}
 	fight = null
@@ -856,7 +856,9 @@ func upd_world(dt: float) -> void:
 		if hyp(s.x - P.x, s.z - P.z) < 14:
 			s.done = true
 			var eli := randf() < float(s.get("elite", D.ELITE_RATE))
-			var ks: Array = s.ks
+			var ks: Array = s.ks.duplicate()
+			if ks.size() >= 3:
+				ks.remove_at(1)      # foes are far tougher now, so packs run one smaller
 			var opts := {}
 			if s.has("mul"):
 				# Cave enemies keep pace with the hero, so the cave stays worth fighting in.

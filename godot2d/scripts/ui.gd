@@ -1498,7 +1498,7 @@ func _tutor() -> void:
 			if W.P.roll > 0:
 				F.t_dg = 1
 			else:
-				t = "敌人脚下亮起红色范围时，点「闪」翻滚躲开" if coarse else "敌人脚下亮起红色范围时，按 K 或空格翻滚躲开"
+				t = "红色范围：点「闪」翻滚躲开。黄色范围：也可以迎着出「攻」拼招" if coarse else "红色范围：按 K 或空格翻滚躲开。黄色范围：也可以迎着按 J 拼招"
 		elif not G.truthy(F.get("t_sk")):
 			var any := false
 			for v in W.P.cd.values():
@@ -1745,6 +1745,13 @@ func _draw_boss(a: float) -> void:
 	_bar_frame(x, by, w, 14)
 	_pbar(x + 1, by + 1, w - 2, 12, boss_lag, Color("#fff3d6"), Color("#f0d0a0"), Color("#e8b878"))
 	_pbar(x + 1, by + 1, w - 2, 12, maxf(0.0, float(boss_e.hp) / float(boss_e.mhp)), Color("#ffb070"), Color("#d0402a"), Color("#7a1410"))
+	# the marks where the next stage begins, and the 气绝 bar under the health
+	for q in [0.6, 0.3]:
+		var mx: float = x + 1 + (w - 2) * q
+		draw_line(Vector2(mx, by - 2), Vector2(mx, by + 16), Color(1.0, 0.92, 0.7, (0.9 if float(boss_e.hp) / float(boss_e.mhp) > q else 0.3) * a), 2.0)
+	var sgk: float = clampf(float(boss_e.get("sg", 0.0)) / maxf(1.0, float(boss_e.get("sgm", 1.0))), 0.0, 1.0)
+	draw_rect(Rect2(x + w * 0.2, by + 17, w * 0.6, 4), Color(0, 0, 0, 0.55 * a))
+	draw_rect(Rect2(x + w * 0.2, by + 17, w * 0.6 * sgk, 4), Color(1.0, 0.88, 0.35, a) if float(boss_e.get("daze", 0.0)) <= 0 else Color(1, 1, 1, a))
 
 func _draw_card() -> void:
 	if card_a <= 0.01:

@@ -217,6 +217,11 @@ func _draw_ground() -> void:
 				ring(it.x, it.z, it.r, 0.08, Color(0.6, 1.0, 0.35, a2 * 1.6))
 			"yy":
 				_yinyang(it, k)
+			"haz":
+				var ah: float = minf(1.0, minf(it.l, (it.m - it.l) * 5.0))
+				disc(it.x, it.z, it.r, Color(it.col, 0.3 * ah))
+				disc(it.x, it.z, it.r * (0.55 + 0.1 * sin(it.l * 6.0)), Color(it.col, 0.16 * ah))
+				ring(it.x, it.z, it.r, 0.07, Color(it.col, 0.55 * ah))
 			"splat":
 				var c2 := P(it.x, it.z)
 				var a3: float = minf(1.0, it.l / 2.0) * 0.55
@@ -250,6 +255,23 @@ func _tele(t: Dictionary) -> void:
 			disc(t.tx, t.tz, a.r, cb)
 			disc(t.tx, t.tz, a.r * pr, cf)
 			ring(t.tx, t.tz, a.r, 0.06, Color(col, 0.6))
+		"nova":
+			disc(t.x, t.z, a.r, cb)
+			disc(t.x, t.z, a.r * pr, cf)
+			ring(t.x, t.z, a.r, 0.06, Color(col, 0.6))
+		"spirit":
+			match a.sh:
+				"cone":
+					var h2: float = deg_to_rad(a.a) * 0.5
+					sector(t.x, t.z, 0.0, 0.3, a.r, e.face - h2, e.face + h2, cb, cb)
+					sector(t.x, t.z, 0.0, 0.3, 0.3 + (a.r - 0.3) * pr, e.face - h2, e.face + h2, cf, cf)
+				"line":
+					rect_line(t.x, t.z, e.face, a.len, a.wd, cb)
+					rect_line(t.x, t.z, e.face, a.len * pr, a.wd, cf)
+				"spot":
+					disc(t.tx, t.tz, a.r, cb)
+					disc(t.tx, t.tz, a.r * pr, cf)
+					ring(t.tx, t.tz, a.r, 0.06, Color(col, 0.6))
 		"charge", "wave":
 			rect_line(t.x, t.z, e.face, a.get("len", 9.0), a.get("wd", 1.2), cb)
 			rect_line(t.x, t.z, e.face, a.get("len", 9.0) * pr, a.get("wd", 1.2), cf)

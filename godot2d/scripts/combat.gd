@@ -14,6 +14,7 @@ var PROJ: Array = []
 var TELE: Array = []
 var ORBS: Array = []
 var CLOUDS: Array = []
+var HAZ: Array = []      # pools elites leave behind: {x, z, r, t, k, tk}
 var DELAY: Array = []
 var COL: Array = []
 var NPCS: Array = []
@@ -418,7 +419,7 @@ func strike_fx(C: Dictionary, Mv: Dictionary, hi: int) -> void:
 				sword_wave()
 
 func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o := {}) -> int:
-	if e.dead:
+	if e.dead or e.get("iv", 0.0) > 0:
 		return 0
 	heavy = G.truthy(heavy)
 	var exact: bool = o.get("exact", false)      # a 处决 deals just what it means to
@@ -431,6 +432,8 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	var sc := sc_of(e)
 	if e.fx.has("break") and not exact:
 		di = int(round(di * 1.3))
+	if e.get("shell", false) and not exact:
+		di = maxi(1, int(round(di * 0.4)))     # 甲: most of it glances off until the armour breaks
 	if e.fx.has("freeze") and heavy:
 		di = _shatter(e, di)
 	e.hp -= di
@@ -525,6 +528,8 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 	sfx("kill")
 	burst(e.x, 1, e.z, 60 if boss else 22, 0xffffff, 12 if boss else 8, {"life": 0.6, "gr": -6})
 	if boss:
+		if not quiet:
+			cine(e.x, e.z, 1.3, "胜负已分", Color(1.0, 0.95, 0.8), str(e.d.n).split(" ")[-1], 1.7)
 		slowmo(1.6, 0.22); flash(0.5); impact(1, 0.85); punch(1); sfx("boom"); shock(e.x, e.z, 9, 0xffffff, 0.6)
 	else:
 		punch(0.3)
@@ -571,6 +576,7 @@ func upd_poison(dt: float) -> void:
 		if c.t <= 0:
 			CLOUDS.remove_at(i)
 	upd_status(dt)
+	upd_hazards(dt)
 
 # ---- 拳拳到肉: weight, 气绝 and 处决, 拼招 ------------------------------------------------------
 const HP_MOB := 2.5
@@ -621,6 +627,11 @@ func daze(e: Dictionary) -> void:
 	e.st = "chase"; e.a = null; e.dash = null
 	clear_tele(e)
 	num(e.x, 2.7 * sc_of(e), e.z, "气绝", "fx_stun")
+	if e.get("shell", false):
+		e.shell = false
+		num(e.x, 3.3 * sc_of(e), e.z, "甲碎", "fx_break")
+		burst(e.x, 1.2, e.z, 26, 0xc8c8d0, 9, {"life": 0.6, "gr": -12})
+		sfx("boom")
 	shock(e.x, e.z, 2.2, 0xffe05a, 0.4)
 	sfx("parry")
 	if not G.truthy(G.S.f.get("t_exe")):
@@ -648,7 +659,7 @@ func _wall_slam(e: Dictionary) -> void:
 	burst(e.x, 0.9 * sc, e.z, 16, 0xd8c8a8, 6, {"life": 0.5, "gr": -8})
 	shock(e.x, e.z, 1.4, 0xfff0c8, 0.25)
 	num(e.x, 2.5 * sc, e.z, "撞！", "t")
-	shake(0.4); hitstop(0.1); sfx("boom")
+	shake(0.4); hitstop(0.1); sfx("thump"); A.hit(true)
 	e.sg += e.sgm * 0.25
 	var d := maxi(1, int(round(G.ATK() * 0.7)))
 	e.hp -= d
@@ -678,6 +689,9 @@ func try_clash(e: Dictionary) -> bool:
 	shock(mx, mz, 2.0, 0xfff0a0, 0.3, 1.1)
 	num(P.x, 2.5, P.z, "拼招！", "c")
 	sfx("parry"); sfx("clang"); shake(0.5); hitstop(0.14); slowmo(0.3, 0.3); punch(0.6); flash(0.25); buzz(25)
+	if not G.truthy(G.S.f.get("t_cl")):
+		G.S.f.t_cl = 1
+		toast("拼招！黄色范围的招，都可以这样迎着出手顶回去；红色范围的只能闪开。", 5)
 	G.S.qi = mini(G.S.mqi, G.S.qi + 10)
 	P.inv = maxf(P.inv, 0.35)
 	e.st = "chase"; e.a = null
@@ -765,7 +779,7 @@ func upd_exec(dt: float) -> void:
 			e.sgm *= 1.25          # harder to wind a second time
 			e.stun = 0.6
 			hit_e(e, dmg, 18 if not boss else 6, nx, nz, true, {"exe": true, "exact": true, "hs": 0.16, "sk": G.wc_cur()})
-			sfx("boom")
+			sfx("boom"); sfx("thump")
 			G.S.qi = mini(G.S.mqi, G.S.qi + 15)
 			G.S.hp = mini(G.S.mhp, int(G.S.hp + G.S.mhp * 0.04))
 	# the pose for each beat
@@ -787,6 +801,145 @@ func upd_exec(dt: float) -> void:
 		ch.lift = 0.0
 		P.inv = maxf(P.inv, 0.4)
 	_sync_p()
+
+# ---- 首领三重 and 精英 traits ---------------------------------------------------------------
+## sect masters call their sect's spirit against you from the second stage on
+const BOSS_SPIRIT := {
+	"he": {"kind": "crane", "sect": "武当", "sh": "cone", "r": 7.0, "a": 130, "w": 1.0},
+	"liu": {"kind": "tail", "sect": "血蝎教", "sh": "spot", "r": 2.7, "w": 0.9},
+	"huo": {"kind": "wdragon", "sect": "怒涛刀堂", "sh": "line", "len": 12.0, "wd": 3.2, "w": 1.0},
+	"yang": {"kind": "sdragon", "sect": "杨家枪", "sh": "line", "len": 14.0, "wd": 1.9, "w": 0.85},
+	"liaochen": {"kind": "tiger", "sect": "少林", "sh": "spot", "r": 3.5, "w": 1.0},
+}
+
+func _boss_stage(e: Dictionary) -> void:
+	e.stage += 1
+	var n: int = e.stage
+	var col = 0xffa040 if n == 2 else 0xff4a3a
+	var nm: String = str(e.d.n).split(" ")[-1]
+	e.iv = 1.1
+	e.stun = 0.0; e.daze = 0.0; e.sg = 0.0
+	e.dash = null; e.a = null
+	e.st = "rec"; e.t = 1.0
+	clear_tele(e)
+	e.spk = 1.1 if n == 2 else 1.22
+	e.cdk = 0.85 if n == 2 else 0.7
+	var top := 10
+	var arc = null
+	for a in e.d.atks:
+		if a.has("d"):
+			top = maxi(top, int(a.d))
+		if a.ty == "arc" and arc == null:
+			arc = a
+	var tip := ""
+	if n == 2:
+		if BOSS_SPIRIT.has(e.k):
+			var sp: Dictionary = BOSS_SPIRIT[e.k].duplicate()
+			sp.ty = "spirit"
+			sp.rec = 0.9
+			sp.d = int(round(top * 1.35))
+			e.d.atks.append(sp)
+			tip = nm + "唤出了" + AO[sp.sect][0] + "！地上的红圈拼不得，只能闪开。"
+		elif arc != null:
+			var fl: Dictionary = arc.duplicate()
+			fl.ch = 2
+			e.d.atks.append(fl)
+			tip = nm + "使出连斩：一连三刀，黄圈可以一刀一刀拼回去。"
+	else:
+		for a in e.d.atks:
+			if a.has("d"):
+				a.d = int(round(a.d * 1.15))
+		e.d.atks.append({"ty": "nova", "r": 3.0, "w": 0.9, "rec": 1.0, "d": int(round(top * 0.9))})
+		tip = nm + "背水一战：出手更快更重，还会向四面放出剑气。"
+	e.ch.aura = D.col(col)
+	shock(e.x, e.z, 7.0, col, 0.6); shock(e.x, e.z, 4.0, 0xffffff, 0.4)
+	burst(e.x, 1.2, e.z, 60, col, 11, {"life": 0.8, "gr": 2, "up": 4})
+	flash(0.3); shake(0.8); slowmo(0.6, 0.3); buzz(50)
+	sfx("boom"); sfx("thump")
+	# the surge throws you back, unhurt
+	var dx: float = P.x - e.x
+	var dz: float = P.z - e.z
+	var d := maxf(hyp(dx, dz), 0.001)
+	if d < 7.0:
+		P.kx += dx / d * 16.0
+		P.kz += dz / d * 16.0
+	P.inv = maxf(P.inv, 1.0)
+	num(e.x, 3.2 * sc_of(e), e.z, "第二重" if n == 2 else "第三重", "t")
+	cine(e.x, e.z, 0.9, "真气暴涨" if n == 2 else "背水一战", D.col(col), nm, 1.6)
+	if tip != "":
+		toast(tip, 4.5)
+
+## elite -> [mark, colour, what to expect]
+const TRAIT := {
+	"swift": ["迅", 0x7ae8ff, "【迅】身法极快，出手更密。"],
+	"armor": ["甲", 0xc8c8d0, "【甲】一身硬甲，伤害大减；打到气绝，甲就碎了。"],
+	"rage": ["狂", 0xff5a3a, "【狂】血量见底时发狂，更快更狠。"],
+	"poison": ["毒", 0x8cff4a, "【毒】走过之处留下毒潭，别踩。"],
+	"frost": ["寒", 0xa8e0ff, "【寒】走过之处结出寒冰，踩上去寸步难行。"],
+	"fire": ["火", 0xff8a2e, "【火】走过之处燃起火焰，别踩。"],
+}
+
+func _elite_trait(e: Dictionary, want: String) -> void:
+	var ks := TRAIT.keys()
+	var k: String = want if TRAIT.has(want) else ks[ri(0, ks.size() - 1)]
+	e.trait = k
+	e.d.n = str(e.d.n).replace("精英·", "精英【" + TRAIT[k][0] + "】")
+	match k:
+		"swift":
+			e.spk = 1.35
+			e.cdk = 0.65
+		"armor":
+			e.shell = true
+			e.sgm *= 0.7
+		"rage":
+			e.raged = false
+		_:
+			e.hzT = 1.0
+
+func _trait_tick(e: Dictionary, dt: float) -> void:
+	match e.trait:
+		"rage":
+			if not e.raged and e.hp < e.mhp * 0.4:
+				e.raged = true
+				e.spk = 1.3
+				e.cdk = 0.65
+				for a in e.d.atks:
+					if a.has("d"):
+						a.d = int(round(a.d * 1.3))
+				e.ch.aura = D.col(0xff3a2a)
+				num(e.x, 2.9 * sc_of(e), e.z, "发狂", "p")
+				shock(e.x, e.z, 3.2, 0xff3a2a, 0.45)
+				sfx("warn")
+		"poison", "frost", "fire":
+			e.hzT -= dt
+			if e.hzT <= 0 and e.stun <= 0 and e.born <= 0:
+				e.hzT = 1.2
+				hazard(e.x, e.z, 1.5, 4.5, e.trait)
+
+func hazard(x: float, z: float, r: float, t: float, k: String) -> void:
+	HAZ.append({"x": x, "z": z, "r": r, "t": t, "k": k, "tk": 0.35})
+	fx_lo.add({"k": "haz", "x": x, "z": z, "r": r, "col": D.col(TRAIT[k][1]), "l": t})
+
+func upd_hazards(dt: float) -> void:
+	P.slowT = maxf(0.0, float(P.get("slowT", 0.0)) - dt)
+	for i in range(HAZ.size() - 1, -1, -1):
+		var h: Dictionary = HAZ[i]
+		h.t -= dt
+		h.tk -= dt
+		if h.t <= 0:
+			HAZ.remove_at(i)
+			continue
+		if P.dead or hyp(P.x - h.x, P.z - h.z) > h.r:
+			continue
+		if h.k == "frost":
+			P.slowT = 0.5
+		if h.tk <= 0 and P.inv <= 0 and P.roll <= 0 and P.dash == null:
+			h.tk = 0.6
+			var S: Dictionary = G.S
+			var dmg := maxi(1, int(round(S.mhp * (0.035 if h.k == "fire" else (0.015 if h.k == "frost" else 0.025)))))
+			S.hp = maxi(1, int(S.hp) - dmg)        # a pool wears you down; it never lands the killing blow
+			num(P.x, 2.4, P.z, "-" + str(dmg), "p")
+			burst(P.x, 0.6, P.z, 6, TRAIT[h.k][1], 3, {"life": 0.4, "gr": 2})
 
 # ---- 奥义: two arts of one sect in a row ----------------------------------------------------
 ## Cast a second, different art of the same sect within AO_GAP seconds and it becomes an
@@ -2266,8 +2419,9 @@ func upd_player(dt: float) -> void:
 				P.gw = 1.0
 	elif m[2] > 0.05:
 		P.face = P.face + ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 18))
-		P.x += m[0] * 6.6 * dt
-		P.z += m[1] * 6.6 * dt
+		var wsp := 6.6 * (0.5 if float(P.get("slowT", 0.0)) > 0 else 1.0)
+		P.x += m[0] * wsp * dt
+		P.z += m[1] * wsp * dt
 		ch.mv = m[2]
 		P.mvN = 1
 		P.stepT -= dt
@@ -2380,14 +2534,23 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	e.sgT = 0.0
 	e.daze = 0.0
 	e.wallcd = 0.0
+	e.stage = 1          # bosses: 1, then 2 at 60% health and 3 at 30%
+	e.spk = 1.0          # speed and attack-pace factors (stages, traits)
+	e.cdk = 1.0
+	e.iv = 0.0
+	e.spCd = 0.0
+	e.trait = ""
+	if e.elite:
+		_elite_trait(e, str(o.get("trait", "")))
 	if not d.get("boss"):
 		ch.hpc = D.col(0x7fd0ff if e.spar else (0xffc040 if e.elite else 0xe04a3a))
 	if e.elite:
 		e.hpshow = true
-		ch.aura = D.col(0xffc040)
-		burst(x, 1.2, z, 30, 0xffc040, 6, {"life": 0.8, "gr": 0})
-		shock(x, z, 2.6, 0xffc040, 0.5)
-		toast("精英「" + d.n + "」现身：击败必得残页，还可能掉落江湖秘籍", 3)
+		var tc = TRAIT[e.trait][1]
+		ch.aura = D.col(tc)
+		burst(x, 1.2, z, 30, tc, 6, {"life": 0.8, "gr": 0})
+		shock(x, z, 2.6, tc, 0.5)
+		toast("「" + d.n + "」现身 · " + TRAIT[e.trait][2], 4)
 	burst(x, 1, z, 14, 0xaee6ff if e.spar else 0xb48cff, 4, {"life": 0.5, "gr": 2})
 	EN.append(e)
 	_sync_e(e)
@@ -2423,6 +2586,8 @@ func pick_atk(e: Dictionary, d: float):
 			"charge": return d > 2.5 and d < a.get("len", 8) + 1
 			"wave": return d > 3 and d < 16
 			"blast": return d < 14
+			"spirit": return d < 11 and e.spCd <= 0
+			"nova": return d < 9 and e.spCd <= 0
 			"summon": return EN.filter(func(x): return not x.dead).size() < 5 and e.hp < e.mhp * 0.65 and not (e.sumCd > 0)
 		return false)
 	if as_.is_empty():
@@ -2463,6 +2628,10 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	e.flash -= dt
 	e.sumCd -= dt
 	e.wallcd -= dt
+	e.iv -= dt
+	e.spCd -= dt
+	if e.trait != "":
+		_trait_tick(e, dt)
 	_stagger_tick(e, dt)
 	var bx: float = e.x + e.kx * dt
 	var bz: float = e.z + e.kz * dt
@@ -2484,6 +2653,10 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	var want := atan2(dx, dz)
 	var boss: bool = G.truthy(e.d.get("boss", 0))
 	ch.bob = (-6.0 + sin(now * 2) * 2.0) if e.d.get("float") else 0.0
+	if boss and e.stage < 3 and P.exe == null and not P.dead and e.hp <= e.mhp * (0.6 if e.stage == 1 else 0.3):
+		_boss_stage(e)
+		_sync_e(e)
+		return false
 	if e.stun > 0:
 		e.stun -= dt
 		_sync_e(e)
@@ -2525,7 +2698,10 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.st = "wind"
 				e.t = a.w
 				e.tw = a.w
-				if a.ty == "blast":
+				if a.ty == "spirit":
+					# the beast rises as the warning shows, and lands as it ends
+					fx_sp.add({"k": "spirit", "kind": a.kind, "x": e.x, "z": e.z, "face": want, "tx": P.x, "tz": P.z, "col": D.col(AO[a.sect][2]), "l": a.w / 0.55})
+				if a.ty == "blast" or a.get("sh") == "spot":
 					e.tx = P.x
 					e.tz = P.z
 					e.extra = []
@@ -2549,7 +2725,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 			else:
 				var pref := 2.4 * sc if boss else 1.7
 				if d > pref:
-					var sp: float = e.d.sp * (0.85 if near > 3 and not boss else 1.0)
+					var sp: float = e.d.sp * e.spk * (0.85 if near > 3 and not boss else 1.0)
 					e.x += sin(e.face) * sp * dt
 					e.z += cos(e.face) * sp * dt
 					ch.mv = sp / 4.0
@@ -2573,7 +2749,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 					ch.act = {"ty": "heavy", "p": 0.9, "dir": 1}
 			if e.t <= 0:
 				e.st = "chase"
-				e.cd = rand(0.3, 0.9) if boss else rand(0.7, 1.6)
+				e.cd = (rand(0.3, 0.9) if boss else rand(0.7, 1.6)) * e.cdk
 				e.a = null
 	collide(e, e.rad)
 	_sync_e(e)
@@ -2593,9 +2769,65 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 			var dx: float = P.x - e.x
 			var dz: float = P.z - e.z
 			var d := hyp(dx, dz)
+			var met := false
 			if d < a.r + 0.45 and (d < 0.5 or (dx * fx + dz * fz) / d >= cos(a.a * PI / 360.0)):
-				if not try_clash(e):
+				met = try_clash(e)
+				if not met:
 					hurt_p(a.d, e.x, e.z)
+			if int(a.get("ch", 0)) > 0 and not met and not P.dead:
+				# 连斩: straight into the next cut, a step closer
+				var b: Dictionary = a.duplicate()
+				b.ch = int(a.ch) - 1
+				b.w = 0.34
+				e.face = atan2(dx, dz)
+				if d > a.r * 0.6:
+					e.x += sin(e.face) * 1.3
+					e.z += cos(e.face) * 1.3
+				e.a = b
+				e.st = "wind"
+				e.t = b.w
+				e.tw = b.w
+				tele(e, b)
+		"spirit":
+			e.spCd = 7.0
+			var col = AO[a.sect][2]
+			var dx: float = P.x - e.x
+			var dz: float = P.z - e.z
+			var d := hyp(dx, dz)
+			var got := false
+			match a.sh:
+				"cone":
+					got = d < a.r + 0.3 and (d < 0.8 or (dx * fx + dz * fz) / d >= cos(a.a * PI / 360.0))
+					slash(e.x, e.z, e.face, 1.0, a.r, a.a * PI / 180.0, col, 1.2, 0.3, 1.2)
+				"line":
+					var along := dx * fx + dz * fz
+					got = along > -0.5 and along < a.len + 0.3 and absf(dx * fz - dz * fx) < a.wd * 0.5 + 0.3
+					for i in 4:
+						var q: float = a.len * (i + 0.5) / 4.0
+						shock(e.x + fx * q, e.z + fz * q, a.wd, col, 0.4)
+				"spot":
+					got = hyp(P.x - e.tx, P.z - e.tz) < a.r + 0.3
+					shock(e.tx, e.tz, a.r + 0.4, col, 0.45)
+					crack(e.tx, e.tz, a.r)
+					burst(e.tx, 0.5, e.tz, 30, col, 9, {"life": 0.5, "gr": -8})
+			shake(0.7)
+			sfx("boom")
+			if got:
+				hurt_p(a.d, e.tx if a.sh == "spot" else e.x, e.tz if a.sh == "spot" else e.z)
+		"nova":
+			e.spCd = 6.0
+			var gh: bool = D.LOOK.get(e.k, {}).get("ghost", false)
+			for v in 2:
+				later(v * 0.42, func():
+					if e.dead:
+						return
+					shock(e.x, e.z, 3.0, 0xff5a3a, 0.35)
+					sfx("swing")
+					for i in 10:
+						var an: float = TAU * (i + v * 0.5) / 10.0
+						proj({"x": e.x + sin(an), "z": e.z + cos(an), "dx": sin(an), "dz": cos(an), "sp": 9.5, "l": 1.5, "r": 0.9, "own": "e", "dmg": a.d,
+							"col": 0x7ae8ff if gh else 0xff5a3a, "vis": {"t": "sector", "r0": 0.7, "r1": 1.2, "ang": 1.5}}))
+			shake(0.5)
 		"slam":
 			shock(e.x, e.z, a.r, 0xffa060, 0.4)
 			burst(e.x, 0.3, e.z, 30, 0xc8a878, 8, {"life": 0.5, "flat": true, "gr": -4})

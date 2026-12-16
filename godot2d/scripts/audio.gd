@@ -9,6 +9,8 @@ const RATE := 32000
 # Sounds made in code: name: [start Hz, end Hz, seconds, noise share 0..1, volume, wave]
 const DEFS := {
 	"skill": [330.0, 990.0, 0.28, 0.25, 0.45, "sin"],
+	"thud": [130.0, 42.0, 0.2, 0.3, 0.8, "sin"],      # the body of a heavy blow, under the recorded hit
+	"thump": [95.0, 38.0, 0.34, 0.2, 0.95, "sin"],    # 处决, wall slams, a boss changing stage
 	"bell": [392.0, 388.0, 0.9, 0.0, 0.5, "bell"],
 	"warn": [660.0, 640.0, 0.22, 0.0, 0.35, "sq"],
 	"coin": [1320.0, 1980.0, 0.14, 0.0, 0.35, "sin"],
@@ -177,6 +179,8 @@ func sfx(nm: String, _vol := 0.0) -> void:
 
 func hit(heavy: bool) -> void:
 	sfx("hit_heavy" if heavy else "hit")
+	if heavy:
+		sfx("thud")
 
 ## Called every frame by the world with the current area. The town, the open
 ## country and the dark places each have their own piece; fight and boss music
