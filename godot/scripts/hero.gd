@@ -48,15 +48,30 @@ const COMBOS := {
 }
 ## How long each art takes to perform (seconds), and the clip that goes with it.
 const CAST := {
-	"arc": [0.46, "Sword_Attack"], "palm": [1.05, "Punch_Cross"], "tide": [0.85, "Sword_Attack"], "star": [1.15, "Punch_Jab"],
-	"bell": [0.6, "Spell_Simple_Shoot"], "fly": [0.5, "Spell_Simple_Shoot"], "claw": [0.6, "Punch_Jab"], "lie": [0.8, "Punch_Cross"],
-	"xuan": [0.9, "Sword_Attack"], "zhi": [0.42, "Spell_Simple_Shoot"], "gui": [0.7, "Spell_Simple_Shoot"], "chun": [0.65, "Spell_Simple_Shoot"],
-	"lian": [0.7, "Spell_Simple_Shoot"], "dupalm": [0.55, "Punch_Cross"], "duwu": [0.5, "Spell_Simple_Shoot"], "liuyun": [0.7, "Spell_Simple_Shoot"],
-	"chunyang": [0.95, "Spell_Simple_Shoot"], "fuhu": [1.0, "Punch_Jab"], "fanyin": [0.9, "Spell_Simple_Shoot"], "qingying": [0.6, "Sword_Attack"],
-	"hanyue": [0.75, "Sword_Attack"], "xiegou": [0.85, "Spell_Simple_Shoot"], "juanchao": [0.95, "Sword_Attack"], "qianxing": [0.8, "Punch_Jab"],
-	"guajian": [0.55, "Sword_Attack"], "luoyan": [1.05, "Sword_Attack"], "lianhua": [0.9, "Sword_Attack"], "pofeng": [1.1, "Punch_Jab"],
-	"xingyu": [0.45, "Spell_Simple_Shoot"], "jili": [0.5, "Spell_Simple_Shoot"], "hanfeng": [0.55, "Sword_Attack"], "binghe": [0.8, "Punch_Cross"],
+	"arc": [0.46, "Sword_Regular_A"], "palm": [1.05, "Punch_Cross"], "tide": [0.85, "Sword_GroundPound"], "star": [1.15, "Spear_Thrust_A"],
+	"bell": [0.6, "Shield_OneShot"], "fly": [0.5, "OverhandThrow"], "claw": [0.6, "Melee_Hook"], "lie": [0.8, "Sword_GroundPound"],
+	"xuan": [0.9, "Melee_Knee"], "zhi": [0.42, "Spell_Simple_Shoot"], "gui": [0.7, "Spell_Simple_Shoot"], "chun": [0.65, "Spell_Simple_Shoot"],
+	"lian": [0.7, "Spell_Simple_Shoot"], "dupalm": [0.55, "Melee_Hook"], "duwu": [0.5, "OverhandThrow"], "liuyun": [0.7, "Spell_Simple_Shoot"],
+	"chunyang": [0.95, "Spell_Simple_Shoot"], "fuhu": [1.0, "Melee_Hook"], "fanyin": [0.9, "Spell_Simple_Shoot"], "qingying": [0.6, "Spear_Lunge"],
+	"hanyue": [0.75, "Sword_Light_C"], "xiegou": [0.85, "OverhandThrow"], "juanchao": [0.95, "Sword_Regular_C"], "qianxing": [0.8, "Spear_Thrust_A"],
+	"guajian": [0.55, "Spear_Lunge"], "luoyan": [1.05, "Sword_Aerial_A"], "lianhua": [0.9, "Sword_Regular_C"], "pofeng": [1.1, "Sword_Heavy_A"],
+	"xingyu": [0.45, "OverhandThrow"], "jili": [0.5, "OverhandThrow"], "hanfeng": [0.55, "Sword_Heavy_B"], "binghe": [0.8, "Sword_GroundPound"],
 }
+
+## The clip for each blow of each weapon's combo (Animation Library 2, and the
+## spear strikes we captured from video). Missing clips fall back to the old pair.
+const COMBO_CLIPS := {
+	"sword": ["Sword_Regular_A", "Sword_Regular_B", "Sword_Regular_C", "Sword_GroundPound"],
+	"blade": ["Sword_Heavy_A", "Sword_Heavy_B", "Sword_Regular_C", "Sword_Heavy_C"],
+	"spear": ["Spear_Thrust_A", "Spear_Thrust_B", "Sword_Regular_C", "Spear_Lunge"],
+	"glaive": ["Sword_UpperCut", "Sword_Heavy_B", "Sword_Regular_C", "Sword_Heavy_D"],
+	"staff": ["Spear_Thrust_A", "Sword_UpperCut", "Sword_Regular_C", "Sword_Heavy_D"],
+	"talon": ["Melee_Hook", "Sword_Light_A", "Melee_Knee", "Melee_Uppercut", "Sword_GroundPound"],
+	"twin": ["Sword_Light_A", "Sword_Light_B", "Sword_Light_C", "Sword_Regular_C", "Sword_GroundPound"],
+}
+
+## When the blow lands inside each clip (see WuxiaBody.IMPACT).
+const IMPACT := WuxiaBody.IMPACT
 
 var model: Node3D
 var anim: AnimationPlayer
@@ -158,6 +173,36 @@ func _replay(a: String, dur: float, blend := 0.05) -> void:
 	anim.stop()
 	anim.play(a, blend, anim.get_animation(a).length / maxf(0.05, dur))
 
+## The spear clips captured from video place the left hand themselves; every other
+## clip has it pulled onto the shaft (Looks._two_hands). Blend between the two.
+func _grip_tick(dt: float) -> void:
+	if skel == null:
+		return
+	var ik := skel.get_node_or_null("GripIK") as SkeletonIK3D
+	if ik == null:
+		return
+	var want := 0.0 if cur_anim.begins_with("Spear_") else 1.0
+	ik.interpolation = move_toward(ik.interpolation, want, dt * 6.0)
+
+## Plays a clip so that its impact lands `hit_t` seconds from now.
+func _replay_hit(a: String, hit_t: float, blend := 0.05) -> void:
+	if not anim.has_animation(a) or not IMPACT.has(a):
+		_replay(a, hit_t * 2.6, blend)
+		return
+	cur_anim = a
+	anim.stop()
+	anim.play(a, blend, clampf(float(IMPACT[a]) / maxf(0.05, hit_t), 0.55, 2.8))
+
+## For blows dealt on the spot (inside an art): jump into the clip just before
+## its impact so the strike visibly lands `lead` seconds from now.
+func _strike(a: String, lead := 0.06, speed := 1.6) -> void:
+	if not anim.has_animation(a):
+		return
+	cur_anim = a
+	anim.stop()
+	anim.play(a, 0.04, speed)
+	anim.seek(maxf(0.0, float(IMPACT.get(a, 0.0)) - lead * speed), true)
+
 func fwd() -> Vector3:
 	return Vector3(sin(facing), 0, cos(facing))
 
@@ -220,6 +265,10 @@ func _start_atk(i: int) -> void:
 	aq = false
 	_auto_face()
 	var c: Dictionary = _combo()[i]
+	var seq: Array = COMBO_CLIPS.get(Game.wc_cur(), [])
+	if i < seq.size() and anim.has_animation(seq[i]):
+		_replay_hit(seq[i], float(c["h"]))
+		return
 	# Long weapons never use the punching clips: the fist would fly out while the weapon hangs behind.
 	var clip := "Punch_Cross" if c["fx"] == "thrust" and not (Game.wc_cur() in Looks.POLE) else "Sword_Attack"
 	_replay(clip, float(c["d"]) * (1.25 if c["fx"] != "slam" else 1.05))
@@ -531,6 +580,8 @@ func use_salve() -> void:
 	st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h)
 	Fx.number(Game.world, global_position + Vector3(0, 2.2, 0), "+%d" % int(h), Color(0.5, 1.0, 0.6))
 	Sfx.play("coin")
+	if not busy() and atk < 0 and velocity.length() < 0.5:
+		_replay_hit("Consume", 0.5)
 	Fx.burst(Game.world, global_position + Vector3(0, 1, 0), 14, Color(0.42, 1.0, 0.6), 4.0, 0.6)
 	Game.state_changed.emit()
 
@@ -595,8 +646,11 @@ func _use_skill(i: int) -> void:
 				invulnerable = float(cast["d"]) + 0.1
 			"xiegou": cast["tg"] = []
 		var clip: String = CAST[k][1]
-		if k in ["claw", "fuhu", "qianxing", "star", "pofeng", "luoyan", "lianhua"]:
-			_replay(clip, 0.22)
+		if k in ["claw", "fuhu", "qianxing", "star", "pofeng", "luoyan"]:
+			_replay_hit(clip, 0.16)
+		elif IMPACT.has(clip) and not (k in ["lianhua", "juanchao"]):
+			# Land the art's blow about a third of the way in, then let the clip recover.
+			_replay_hit(clip, float(cast["d"]) * 0.35)
 		else:
 			_replay(clip, float(cast["d"]) * 1.15)
 	# Each art's own seal, emblem and name; it grows more complete with the art's level.
@@ -616,7 +670,10 @@ func _loop_clip(clip: String, every: float, c: Dictionary) -> void:
 	c["lp"] = float(c.get("lp", 0.0)) - get_physics_process_delta_time()
 	if c["lp"] <= 0.0:
 		c["lp"] = every
-		_replay(clip, every * 1.1, 0.03)
+		if IMPACT.has(clip):
+			_strike(clip, every * 0.5, 2.6)
+		else:
+			_replay(clip, every * 1.1, 0.03)
 
 func _cast_tick(dt: float, w: Vector3) -> Vector3:
 	var W = Game.world
@@ -712,12 +769,12 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			if C["n"] < 3 and pr >= hs[C["n"]]:
 				C["n"] += 1
 				Sfx.play("thrust")
-				_replay("Punch_Jab", 0.16)
+				_strike("Spear_Thrust_A" if C["n"] % 2 else "Spear_Thrust_B", 0.05, 1.5)
 				Fx.beam(W, p + f * 0.5, facing, 3.6, 0.22, Color(1.0, 0.54, 0.35), 0.14)
 				_cone_hit(4.0, 0.6, 0.9 * m, 5.0, false, k, Color(1.0, 0.54, 0.35))
 			if not C["f"] and pr >= 0.84:
 				C["f"] = true
-				_replay("Punch_Cross", 0.25)
+				_strike("Spear_Lunge", 0.08, 1.4)
 				Sfx.play("thrust")
 				Sfx.play("boom")
 				W.shake(0.6)
@@ -749,7 +806,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			var nh := 4 if L >= 5 else 3
 			if C["n"] < nh and t >= times[C["n"]]:
 				C["n"] += 1
-				_replay("Punch_Jab" if C["n"] % 2 else "Punch_Cross", 0.13)
+				_strike("Melee_Hook" if C["n"] % 2 else "Sword_Light_B", 0.05, 1.7)
 				var tot := 0
 				for r in _cone_hit(2.8, 0.3, 0.95 * m, 4.0, C["n"] == nh, k, Color(1.0, 0.29, 0.42), true, 0.05):
 					tot += int(r[1])
@@ -854,7 +911,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				var i: int = C["n"]
 				C["n"] += 1
 				var last := i == 2
-				_replay("Sword_Attack", 0.24)
+				_strike(["Sword_Aerial_A", "Sword_Aerial_B", "Sword_Heavy_C"][i], 0.1, 1.3)
 				Sfx.play("swing_heavy" if last else "swing")
 				var R := (3.0 + i * 0.7) * big
 				Fx.slash(W, p, facing, R, 2.2 + i * 0.5, col, 0.22, 1.2, 1.2 if i % 2 == 0 else -1.2)
@@ -892,13 +949,13 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			var col := Color(0.92, 0.74, 0.4)
 			if C["n"] < nn and pr >= 0.08 + 0.6 * float(C["n"]) / nn:
 				C["n"] += 1
-				_replay("Punch_Jab" if C["n"] % 2 == 0 else "Sword_Attack", 0.14)
+				_strike("Sword_Heavy_A" if C["n"] % 2 == 0 else "Sword_Heavy_B", 0.05, 2.0)
 				Sfx.play("swing")
 				Fx.beam(W, p + f * 0.4, facing + randf_range(-0.35, 0.35), 3.4, 0.26, col, 0.12)
 				_cone_hit(3.6, 0.45, 0.42 * m, 1.5, false, k, col, false, 0.02)
 			if not C["f"] and pr >= 0.82:
 				C["f"] = true
-				_replay("Punch_Cross", 0.25)
+				_strike("Sword_GroundPound", 0.1, 1.3)
 				Sfx.play("boom")
 				Sfx.play("thump")
 				W.shake(0.8)
@@ -1006,14 +1063,14 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			var hs2 := [0.16, 0.32, 0.48]
 			if C["n"] < 3 and pr >= hs2[C["n"]]:
 				C["n"] += 1
-				_replay("Punch_Jab" if C["n"] % 2 else "Punch_Cross", 0.16)
+				_strike("Melee_Hook" if C["n"] % 2 else "Melee_Knee", 0.05, 1.5)
 				var R6 := 2.9 if L >= 5 else 2.5
 				Sfx.play("swing")
 				Fx.slash(W, p, facing, R6, 0.9, Color(1.0, 0.75, 0.38), 0.12, 1.25)
 				_cone_hit(R6, 0.45, (1.0 if L >= 5 else 0.85) * m, 4.0, false, k, Color(1.0, 0.75, 0.38))
 			if not C["f"] and pr >= 0.76:
 				C["f"] = true
-				_replay("Punch_Cross", 0.24)
+				_strike("Melee_Uppercut", 0.08, 1.4)
 				var R7 := 3.6 if L >= 5 else 3.1
 				Sfx.play("boom")
 				W.shake(0.6)
@@ -1048,7 +1105,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				var e2 = tg[C["n"]] if C["n"] < tg.size() else null
 				C["n"] += 1
 				Sfx.play("swing")
-				_replay("Sword_Attack", 0.2)
+				_strike("Spear_Lunge", 0.06, 2.2)
 				Fx.burst(W, p + Vector3(0, 1, 0), 8, Color(0.6, 1.0, 0.82), 4.0, 0.4)
 				if e2 != null and is_instance_valid(e2) and not e2.dead:
 					var dv3: Vector3 = e2.global_position - p
@@ -1129,7 +1186,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 		"qianxing":
 			if w.length() > 0.2:
 				facing = rotate_toward(facing, atan2(w.x, w.z), dt * 5.0)
-			_loop_clip("Punch_Jab", 0.14, C)
+			_loop_clip("Spear_Thrust_A" if int(t / 0.14) % 2 == 0 else "Spear_Thrust_B", 0.14, C)
 			var due := int(floor((t - 0.12) / 0.07)) + 1
 			while C["n"] < C["nn"] and C["n"] < due and t >= 0.12:
 				C["n"] += 1
@@ -1299,6 +1356,7 @@ func _physics_process(rdt: float) -> void:
 		return
 	var dt: float = rdt * W.time_scale()
 	var st := Game.state
+	_grip_tick(dt)
 	tick_actor(dt)
 	rcd -= dt
 	salve_cd -= dt
@@ -1373,7 +1431,12 @@ func _physics_process(rdt: float) -> void:
 				if not _rising and down <= RISE_T:
 					_rising = true
 					model.position.y = 0.0
-					anim.play("Death01", 0.05, -anim.current_animation_position / (RISE_T - 0.08))
+					if anim.has_animation("KipUp"):
+						cur_anim = "KipUp"
+						anim.play("KipUp", 0.08, (1.17 - 0.3) / RISE_T)
+						anim.seek(0.3, true)
+					else:
+						anim.play("Death01", 0.05, -anim.current_animation_position / (RISE_T - 0.08))
 			if down <= 0.0 and stagger <= 0.0:
 				cur_anim = ""
 			_orbs_tick(dt)

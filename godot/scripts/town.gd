@@ -916,7 +916,7 @@ func _townsfolk() -> void:
 	add_npc({"id": "qian", "n": "钱掌柜", "pos": Vector3(-6.4, 0, -8.35), "face": 0.05,
 		"outfit": {"robe": Color(0.42, 0.3, 0.2), "inner": Color(0.8, 0.76, 0.66), "trim": Color(0.3, 0.22, 0.14), "apron": Color(0.7, 0.66, 0.56), "sleeve": 0.02},
 		"mark": func(): return Game.flag("q_wine") and not Game.flag("wine") and not Game.has("arc")})
-	add_npc({"id": "lei", "n": "雷捕头", "pos": Vector3(3.8, 0, 17.4), "face": PI,
+	add_npc({"id": "lei", "n": "雷捕头", "pos": Vector3(3.8, 0, 17.4), "face": PI, "clip": "Idle_FoldArms",
 		"outfit": {"robe": Color(0.2, 0.18, 0.16), "trim": Color(0.55, 0.15, 0.1), "hat": true, "bun": false, "skirt": false},
 		"mark": func(): return (not Game.flag("q_bandit") and not Game.flag("bandit")) or (str(Game.flag("bandit")) == "fought" and not Game.flag("reward"))})
 	add_npc({"id": "hu", "n": "铁匠阿虎", "pos": Vector3(12.2, 0, 2.6), "face": -PI * 0.5,
@@ -934,7 +934,7 @@ func _townsfolk() -> void:
 		["teller", "说书先生", Vector3(3.9, 0, 3.4), -2.2, "Idle_Talking", {"robe": Color(0.55, 0.2, 0.18), "inner": Color(0.9, 0.85, 0.78), "trim": Color(0.75, 0.6, 0.3), "sleeve": 0.08}],
 		["listener", "镇民", Vector3(4.8, 0, 2.2), -0.9, "Idle", {"robe": Color(0.62, 0.6, 0.55), "trim": Color(0.2, 0.25, 0.3), "pants": Color(0.2, 0.22, 0.26), "skirt": false, "sleeve": 0.01}],
 		["pedlar", "行脚商", Vector3(-7.4, 0, 4.4), 2.6, "Idle", {"robe": Color(0.24, 0.32, 0.36), "trim": Color(0.6, 0.55, 0.42), "sleeve": 0.07}],
-		["coach", "武馆教头", Vector3(12.3, 0, -4.4), PI * 0.5, "Sword_Idle", {"robe": Color(0.85, 0.84, 0.8), "trim": Color(0.15, 0.15, 0.18), "sash": Color(0.15, 0.15, 0.18), "skirt": false, "sleeve": 0.0}],
+		["coach", "武馆教头", Vector3(12.3, 0, -4.4), PI * 0.5, "Idle_FoldArms", {"robe": Color(0.85, 0.84, 0.8), "trim": Color(0.15, 0.15, 0.18), "sash": Color(0.15, 0.15, 0.18), "skirt": false, "sleeve": 0.0}],
 	]
 	for f in folk:
 		add_npc({"id": f[0], "n": f[1], "pos": f[2], "face": f[3], "clip": f[4], "outfit": f[5]})

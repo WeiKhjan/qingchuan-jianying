@@ -662,7 +662,12 @@ func _physics_process(dt: float) -> void:
 			if not _rising and down <= RISE_T:
 				_rising = true
 				body.position.y = 0.0
-				anim.play("Death01", 0.05, -anim.current_animation_position / (RISE_T - 0.08))
+				if anim.has_animation("KipUp") and randf() < 0.5:
+					cur_anim = "KipUp"
+					anim.play("KipUp", 0.08, (1.17 - 0.3) / RISE_T)
+					anim.seek(0.3, true)
+				else:
+					anim.play("Death01", 0.05, -anim.current_animation_position / (RISE_T - 0.08))
 			if down <= 0.0:
 				stun = minf(stun, 0.0)
 		if stun <= 0.0:
@@ -791,10 +796,25 @@ func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 		_play("Spell_Simple_Shoot", 0.1, 0.9 / maxf(0.2, tw))
 	elif ty == "charge":
 		_play("Sword_Idle", 0.1)
+	elif anim and ty == "wave" and anim.has_animation("Sword_GroundPound"):
+		_play("Sword_GroundPound", 0.1, clampf(0.45 / maxf(0.2, tw), 0.3, 2.5))
 	elif anim and anim.has_animation("Sword_Attack"):
-		# Time the clip so the blade comes down as the warning fills.
-		var L := anim.get_animation("Sword_Attack").length
-		_play("Sword_Attack", 0.1, L * 0.38 / maxf(0.2, tw))
+		# Time the clip so the blow lands as the warning fills.
+		var clip := _attack_clip()
+		if WuxiaBody.IMPACT.has(clip):
+			_play(clip, 0.1, clampf(float(WuxiaBody.IMPACT[clip]) / maxf(0.2, tw), 0.3, 2.5))
+		else:
+			var L := anim.get_animation("Sword_Attack").length
+			_play("Sword_Attack", 0.1, L * 0.38 / maxf(0.2, tw))
+
+## A strike that suits the weapon in hand, varied from blow to blow.
+func _attack_clip() -> String:
+	var wep := str(Game.enemy_looks.get(kind, {}).get("wep", ""))
+	var opts: Array = WuxiaBody.FOE_ATTACKS.get(wep, WuxiaBody.FOE_ATTACKS["sword"])
+	opts = opts.filter(func(c): return anim.has_animation(c))
+	if opts.is_empty():
+		return "Sword_Attack"
+	return opts[randi() % opts.size()]
 
 func _exec() -> void:
 	var W = Game.world

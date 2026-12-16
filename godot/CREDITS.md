@@ -29,6 +29,16 @@ The sounds were trimmed, layered and in places re-pitched for the game.
 
 Bells, the level-up chime and the warning tone are generated in code.
 
+## Animation
+
+- Universal Animation Library and Universal Animation Library 2 by Quaternius
+  (quaternius.com), CC0. `assets/chars/mann.glb` and `assets/chars/ual2_set.glb`
+  (the sword, melee, throw, kip-up and idle clips the game uses, trimmed from the pack
+  with `tools/trim_glb.py`).
+- `assets/chars/spear_mocap.glb`: spear thrusts and the lunge, captured for this game
+  from reference video with our own pose-tracking and retargeting tool. It holds only
+  joint rotations on the Quaternius rig, no video.
+
 ## Art and fonts
 
 See `README.md` (Poly Haven models and textures, CC0; Ma Shan Zheng and
