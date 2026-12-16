@@ -539,6 +539,7 @@ func _build_mountain() -> void:
 	mood = {"top": Color(0.35, 0.5, 0.75), "horizon": Color(0.97, 0.9, 0.88), "sun": Color(1.0, 0.92, 0.8), "sun_e": 2.6, "fog": Color(0.92, 0.9, 0.92), "fog_d": 0.007, "mode": "gong", "root": 329.6}
 	_ex(0, 31, "town", "青川镇")
 	_ex(31, -4, "temple", "少林寺 →")
+	_ex(-31, -4, "kunlun", "← 昆仑雪岭")
 	var b := _floor("g_mountain")
 	for i in 9:
 		b.box("stone", Vector3(0, 0.06, 30 - i * 4.2), Vector3(4, 0.12, 3.6))
@@ -656,6 +657,7 @@ func _build_dock() -> void:
 	bounds = Rect2(-33, -13.6, 66, 47.0)
 	mood = {"top": Color(0.3, 0.5, 0.72), "horizon": Color(0.94, 0.88, 0.78), "sun": Color(1.0, 0.86, 0.68), "sun_e": 2.5, "fog": Color(0.86, 0.88, 0.85), "fog_d": 0.006, "mode": "gong", "root": 246.9}
 	_ex(-31, 0, "bamboo", "← 竹海")
+	_ex(0, 31, "beggar", "破庙")
 	var b := _floor("g_dock")
 	_avoid.append_array([[-16, -6, 8], [14, -6, 8], [0, 6, 4], [22, 10, 6], [-14, 8, 3]])
 	for x in range(-56, 57, 7):
@@ -738,7 +740,7 @@ func _build_dock() -> void:
 	_who("yu", "老鱼", 0.6, -12.4, {"robe": 0x6a6a58, "trim": 0x3a3a2e, "hair": 0xcccccc, "beard": 0xdddddd, "hat": "straw", "hatC": 0xa88a4a, "scale": 0.92},
 		{"face": PI, "mark": func(): return str(F().get("dock", "")) == "q" and not Game.flag("yu")})
 	_who("jinglan", "恒山派 静岚师太", -14, 8, {"robe": 0x8a8a90, "trim": 0xe8e4da, "hat": "cap", "hatC": 0x5a5a62, "hair": 0x2a2a2e, "bun": false, "scale": 0.96},
-		{"face": 2.4, "mark": func(): return int(S()["al"]) > -30 and ((not Game.flag("hs") and int(S()["silver"]) >= 30) or (Game.flag("hs") and not Game.flag("hs2") and (Game.flag("reed") or int(S()["lv"]) >= 7)))})
+		{"face": 2.4, "mark": func(): return int(S()["al"]) > -30 and ((not Game.flag("hua") and int(S()["silver"]) >= 30) or (Game.flag("hua") and not Game.flag("hs2") and (Game.flag("reed") or int(S()["lv"]) >= 7)))})
 	_who("sun", "孙掌柜", 0, 6.6, {"robe": 0x7a5a3a, "trim": 0xe8dcc0, "hair": 0x2a1e14, "beard": 0x2a1e14, "hat": "cap", "hatC": 0x3a2a1a}, {"face": PI})
 	_tr(22, 10, 6, "reeds", func(): return Game.flag("yu") and not Game.flag("reed"))
 	var pir := func(): return not Game.flag("reed")
@@ -758,6 +760,7 @@ func _build_temple() -> void:
 	spawn_yaw = PI * 0.5
 	mood = {"top": Color(0.34, 0.48, 0.72), "horizon": Color(0.96, 0.89, 0.82), "sun": Color(1.0, 0.84, 0.62), "sun_e": 2.6, "fog": Color(0.92, 0.88, 0.85), "fog_d": 0.006, "mode": "gong", "root": 293.7}
 	_ex(-31, 0, "mountain", "← 武当山")
+	_ex(31, 0, "huashan", "华山 →")
 	var b := _floor("g_temple")
 	_plane(b, "floor", Rect2(-14, -19, 28, 22), 0.05)
 	_avoid.append([0, -8, 15.5])
@@ -821,6 +824,7 @@ func _build_firefly() -> void:
 	spawn_yaw = -PI * 0.5
 	mood = {"top": Color(0.02, 0.04, 0.1), "horizon": Color(0.12, 0.18, 0.28), "sun": Color(0.55, 0.7, 1.0), "sun_e": 0.9, "amb": 0.85, "fog": Color(0.08, 0.13, 0.2), "fog_d": 0.014, "mode": "yu", "root": 207.7, "dark": true, "night": true}
 	_ex(31, 0, "marsh", "黑水泽 →")
+	_ex(0, -31, "tang", "唐家堡")
 	var b := _floor("g_firefly")
 	_path(b, 32, 0, 6, -2, 3.0, "dirt_dark")
 	_path(b, 6, -2, -12, -9, 3.0, "dirt_dark")
@@ -856,3 +860,198 @@ func _build_firefly() -> void:
 	_rocks(12, 8, 40, "rock_dark")
 	_plants(30, ["grass_medium_01", "fern_02"])
 	_motes(Color(0.85, 1.0, 0.5), 220, 4.5)
+
+# ---------------------------------------------------------------- 华山
+func _build_huashan() -> void:
+	display_name = "华山"
+	subtitle = "论剑台上，剑气凌云"
+	spawn = Vector3(-26, 0.1, 0)
+	spawn_yaw = PI * 0.5
+	mood = {"top": Color(0.3, 0.46, 0.74), "horizon": Color(0.92, 0.9, 0.9), "sun": Color(1.0, 0.94, 0.86), "sun_e": 2.8, "fog": Color(0.9, 0.92, 0.95), "fog_d": 0.009, "mode": "gong", "root": 349.2}
+	_ex(-31, 0, "temple", "← 少林寺")
+	var b := _floor("g_huashan")
+	_path(b, -32, 0, -10, 0, 3.4, "stone")
+	# The duelling terrace: a raised ring of stone with sword steles around it.
+	_plane(b, "floor", Rect2(-10, -20, 20, 22), 0.05)
+	_avoid.append([0, -10, 13])
+	for i in 8:
+		var a := i / 8.0 * TAU + 0.39
+		var p := Vector3(cos(a) * 10.5, 0, -10 + sin(a) * 10.5)
+		b.box("stele", p + Vector3(0, 1.5, 0), Vector3(0.7, 3.0, 0.35), Basis(Vector3.UP, -a + PI * 0.5))
+		b.box("steel", p + Vector3(0, 3.4, 0), Vector3(0.07, 1.4, 0.02), Basis(Vector3.UP, -a))
+		Kit.solid_cyl(self, p, 0.5, 3.0)
+	_gate(b, Vector3(-10.5, 0, 0), false, 2.8, "论剑台")
+	# Cliff walls of piled rock to the north, with lone pines.
+	for i in 16:
+		var x := -28.0 + i * 3.7
+		_rock(b, "rock", Vector3(x, 0, -27 + sin(i * 1.7) * 2.0), rng.randf_range(2.4, 4.2))
+	_avoid.append_array([[-14, -27, 16], [14, -27, 16]])
+	_done(b, "Ground")
+	_hall(0, -24.5, 11, 5, "plaster", "剑气堂")
+	for q in [[-6, -1.5], [6, -1.5]]:
+		_stone_lantern(Vector3(q[0], 0, q[1]))
+	var ok := func(): return int(F().get("hua", 0)) != 9
+	var calm := func(): return int(F().get("hua", 0)) != 9 and int(S()["al"]) > -25 and int(F().get("hua", 0)) != 1
+	_who("gu", "顾长风", 0, -17, _look("gu"), {"cond": ok, "mark": func(): return not Game.has("guajian") or Game.sect_ready("华山")})
+	_who("hs1", "华山弟子", -4.5, -13, _look("hsdis"), {"face": 0.5, "cond": calm, "dlg": "hsd"})
+	_who("hs2", "华山弟子", 4.5, -13, _look("hsdis"), {"face": -0.5, "cond": calm, "dlg": "hsd"})
+	_tr(0, -12, 7, "gu", func(): return int(S()["al"]) <= -25 and not Game.flag("hua"))
+	var foe := func(): return int(F().get("hua", 0)) == 9
+	_sp(-8, 10, ["hsdis", "hsdis"], foe)
+	_sp(12, 4, ["hsdis", "hsdis", "hsdis"], foe)
+	# Robbers on the mountain road, whoever you are.
+	_sp(-16, 12, ["assassin", "assassin", "bandit"])
+	_sp(16, 16, ["bandit", "bandit", "brute"])
+	_cones(46, 13, 46, "pine")
+	_rocks(40, 12, 46)
+	_plants(26, ["grass_medium_01", "fern_02"])
+	_motes(Color(1.0, 1.0, 1.0), 120, 10.0, false, 0.25)
+
+# ---------------------------------------------------------------- 丐帮破庙
+func _build_beggar() -> void:
+	display_name = "破庙"
+	subtitle = "丐帮总舵，天下叫花是一家"
+	spawn = Vector3(0, 0.1, -26)
+	spawn_yaw = 0.0
+	mood = {"top": Color(0.3, 0.36, 0.5), "horizon": Color(0.95, 0.7, 0.45), "sun": Color(1.0, 0.72, 0.45), "sun_e": 2.3, "fog": Color(0.8, 0.7, 0.58), "fog_d": 0.008, "mode": "yu", "root": 220.0}
+	_ex(0, -31, "dock", "临江渡")
+	var b := _floor("g_beggar")
+	_path(b, 0, -32, 0, -6, 3.0)
+	_plane(b, "floor", Rect2(-9, -8, 18, 14), 0.05)
+	_avoid.append([0, 0, 12])
+	# Broken walls around the temple yard.
+	for w in [[-9, -1, 0.6, 10], [9, 2, 0.6, 8], [-4, 6, 8, 0.6], [6, 6, 4, 0.6]]:
+		b.box("plaster_old", Vector3(w[0], 1.1, w[1]), Vector3(w[2], 2.2 + sin(w[0]) * 0.4, w[3]))
+		Kit.solid(self, Vector3(w[0], 1.1, w[1]), Vector3(maxf(w[2], 0.8), 2.2, maxf(w[3], 0.8)))
+	# A cooking fire, straw beds and cracked jars.
+	_fire(b, 3, -3)
+	for q in [[-5, -4], [-6, -1], [-4.5, 2], [5.5, 1]]:
+		b.box("reed", Vector3(q[0], 0.09, q[1]), Vector3(1.9, 0.14, 0.9), Basis(Vector3.UP, q[0] * 0.3))
+	for q in [[6.5, -5], [7.2, -4.2], [-7, 4]]:
+		b.lathe("wood_old", Vector3(q[0], 0, q[1]), [Vector2(0.3, 0), Vector2(0.5, 0.5), Vector2(0.32, 0.95), Vector2(0.02, 0.95)], 10)
+		Kit.solid_cyl(self, Vector3(q[0], 0, q[1]), 0.5, 1.0)
+	_tent(b, -14, -6)
+	_tent(b, 14, -10)
+	_done(b, "Ground")
+	_hall(0, 10.5, 12, 6, "plaster_old", "土地庙")
+	_lamp(Vector3(3, 1.2, -3), Color(1.0, 0.6, 0.3), 2.4, 10.0)
+	var ok := func(): return int(F().get("gb", 0)) != 9
+	var calm := func(): return int(F().get("gb", 0)) != 9 and int(S()["al"]) > -25
+	_who("ge", "葛三碗", 0, 4.2, _look("ge"), {"face": PI, "cond": ok, "mark": func(): return not Game.has("lianhua") or Game.sect_ready("丐帮")})
+	_who("gb1", "丐帮弟子", -3.5, -2.5, _look("gaidi"), {"face": 0.9, "cond": calm, "dlg": "gbd"})
+	_who("gb2", "丐帮弟子", 5, -1, _look("gaidi", {"scale": 0.8}), {"face": -1.2, "cond": calm, "dlg": "gbd"})
+	_tr(0, -2, 6, "ge", func(): return int(S()["al"]) <= -25 and not Game.flag("gb"))
+	var foe := func(): return int(F().get("gb", 0)) == 9
+	_sp(-12, -14, ["gaidi", "gaidi", "gaidi"], foe)
+	_sp(12, -16, ["gaidi", "gaidi"], foe)
+	_sp(16, 10, ["brute", "bandit", "bandit"], func(): return not Game.flag("gb"))
+	_sp(-18, 12, ["bandit", "bandit", "brute"])
+	_trees(16, 14, 30, ["broad"])
+	_cones(40, 16, 46, "autumn")
+	_cones(16, 12, 40, "deadwood", true)
+	_rocks(14, 10, 42)
+	_plants(40, ["grass_medium_01", "grass_medium_02"])
+	_motes(Color(1.0, 0.7, 0.35), 90, 6.0, false, 0.3)
+
+# ---------------------------------------------------------------- 唐家堡
+func _build_tang() -> void:
+	display_name = "唐家堡"
+	subtitle = "暗器机关，天下无双"
+	spawn = Vector3(0, 0.1, 26)
+	spawn_yaw = PI
+	mood = {"top": Color(0.05, 0.06, 0.14), "horizon": Color(0.2, 0.16, 0.32), "sun": Color(0.7, 0.6, 1.0), "sun_e": 1.1, "amb": 0.9, "fog": Color(0.12, 0.1, 0.2), "fog_d": 0.012, "mode": "yu", "root": 233.1, "dark": true, "night": true}
+	_ex(0, 31, "firefly", "峨眉后山")
+	var b := _floor("g_tang")
+	_path(b, 0, 32, 0, 6, 3.2, "dirt_dark")
+	_plane(b, "floor", Rect2(-12, -20, 24, 24), 0.05)
+	_avoid.append([0, -8, 16])
+	# The fortress wall with its gate, and lanterns of purple fire.
+	for sx in [-1.0, 1.0]:
+		b.box("stone", Vector3(sx * 9.5, 1.8, 4.5), Vector3(11, 3.6, 1.2))
+		Kit.solid(self, Vector3(sx * 9.5, 1.8, 4.5), Vector3(11, 3.6, 1.2))
+		b.box("roof", Vector3(sx * 9.5, 3.75, 4.5), Vector3(11.4, 0.3, 1.8))
+	_gate(b, Vector3(0, 0, 4.5), true, 3.2, "唐家堡")
+	for q in [[-5, 0], [5, 0], [-9, -9], [9, -9], [-5, -16], [5, -16]]:
+		b.cyl("dark", Vector3(q[0], 0, q[1]), 0.09, 2.6, 6)
+		_glow(b, "glow_purple", Vector3(q[0], 2.75, q[1]), 0.26)
+		_lamp(Vector3(q[0], 2.75, q[1]), Color(0.75, 0.5, 1.0), 2.4, 9.0)
+		Kit.solid_cyl(self, Vector3(q[0], 0, q[1]), 0.2, 2.6)
+	# Clockwork: dart racks and cog wheels standing in the yard.
+	for q in [[-9, -3], [9, -3]]:
+		b.box("wood", Vector3(q[0], 1.0, q[1]), Vector3(0.3, 2.0, 2.6))
+		for i in 5:
+			b.box("steel", Vector3(q[0], 0.5 + i * 0.3, q[1]), Vector3(0.5, 0.04, 2.2))
+		Kit.solid(self, Vector3(q[0], 1.0, q[1]), Vector3(0.6, 2.0, 2.6))
+	for q in [[-7.5, -14, 1.3], [7.5, -14, 1.0]]:
+		b.cyl("wood", Vector3(q[0], 0, q[1]), 0.16, 2.0, 8)
+		b.lathe("bronze", Vector3(q[0], 2.0, q[1]), [Vector2(0.2, 0), Vector2(q[2], 0), Vector2(q[2], 0.18), Vector2(0.2, 0.18)], 12)
+		for i in 8:
+			var ca := i / 8.0 * TAU
+			b.box("bronze", Vector3(q[0] + cos(ca) * (q[2] + 0.1), 2.09, q[1] + sin(ca) * (q[2] + 0.1)), Vector3(0.3, 0.18, 0.22), Basis(Vector3.UP, -ca))
+		Kit.solid_cyl(self, Vector3(q[0], 0, q[1]), 1.0, 2.4)
+	_done(b, "Ground")
+	_hall(0, -23, 13, 6, "plaster_old", "千机阁")
+	var ok := func(): return int(F().get("tm", 0)) != 9
+	_who("tangqi", "唐七娘", 0, -15.5, _look("tangqi"), {"cond": ok, "mark": func(): return not Game.has("xingyu") or Game.sect_ready("唐门")})
+	var tl := _look("tangdi")
+	tl.erase("mask")
+	_who("tm1", "唐门弟子", -4, -11, tl, {"face": 0.5, "cond": ok, "dlg": "tmd"})
+	_who("tm2", "唐门弟子", 4, -11, tl, {"face": -0.5, "cond": ok, "dlg": "tmd"})
+	var foe := func(): return int(F().get("tm", 0)) == 9
+	_sp(-6, -4, ["tangdi", "tangdi", "puppet"], foe)
+	_sp(6, 10, ["tangdi", "tangdi"], foe)
+	# Outside the wall the old trial puppets still walk, and robbers lie in wait.
+	_sp(-16, 14, ["puppet", "puppet"])
+	_sp(17, 16, ["assassin", "assassin", "assassin"])
+	_bamboo(40, 14, 46)
+	_cones(30, 16, 46, "teal")
+	_rocks(14, 10, 42, "rock_dark")
+	_plants(24, ["fern_02", "grass_medium_01"])
+	_motes(Color(0.75, 0.55, 1.0), 150, 5.0)
+
+# ---------------------------------------------------------------- 昆仑雪岭
+func _build_kunlun() -> void:
+	display_name = "昆仑雪岭"
+	subtitle = "万年积雪，只问功夫"
+	spawn = Vector3(26, 0.1, -4)
+	spawn_yaw = -PI * 0.5
+	mood = {"top": Color(0.42, 0.56, 0.78), "horizon": Color(0.95, 0.97, 1.0), "sun": Color(0.95, 0.97, 1.0), "sun_e": 2.4, "amb": 1.0, "fog": Color(0.93, 0.95, 0.98), "fog_d": 0.012, "mode": "yu", "root": 196.0}
+	_ex(31, -4, "mountain", "武当山 →")
+	var b := _floor("g_kunlun")
+	_path(b, 32, -4, 8, -6, 3.0, "snow")
+	_plane(b, "stone", Rect2(-9, -20, 18, 16), 0.05)
+	_avoid.append([0, -12, 12])
+	# A frozen tarn and pillars of ice.
+	_pool(b, -12, 8, 5.0, "ice")
+	_avoid.append([-12, 8, 6])
+	for i in 9:
+		var a := rng.randf_range(0, TAU)
+		var d := rng.randf_range(6.5, 9.5)
+		var p := Vector3(-12 + cos(a) * d, 0, 8 + sin(a) * d)
+		var h := rng.randf_range(1.6, 3.8)
+		b.lathe("ice", p, [Vector2(0.5, 0), Vector2(0.32, h * 0.6), Vector2(0.02, h)], 5)
+		Kit.solid_cyl(self, p, 0.5, 2.0)
+	for q in [[-7, -5], [7, -5], [-7, -19], [7, -19]]:
+		b.lathe("ice", Vector3(q[0], 0, q[1]), [Vector2(0.7, 0), Vector2(0.45, 2.6), Vector2(0.02, 4.4)], 6)
+		_glow(b, "glow_cyan", Vector3(q[0], 1.6, q[1]), 0.2)
+		_lamp(Vector3(q[0], 2.0, q[1]), Color(0.6, 0.85, 1.0), 1.6, 8.0)
+		Kit.solid_cyl(self, Vector3(q[0], 0, q[1]), 0.7, 3.0)
+	# Snow banks.
+	for i in 22:
+		var a2 := rng.randf_range(0, TAU)
+		var d2 := rng.randf_range(14, 40)
+		b.lathe("snow", Vector3(cos(a2) * d2, 0, sin(a2) * d2), [Vector2(rng.randf_range(1.5, 3.2), 0), Vector2(1.0, 0.45), Vector2(0.02, 0.7)], 9)
+	_done(b, "Ground")
+	_hall(0, -24, 11, 5, "plaster", "寒川阁")
+	var ok := func(): return int(F().get("kl", 0)) != 1
+	_who("nie", "聂寒川", 0, -14, _look("nie"), {"cond": ok, "mark": func(): return not Game.has("hanfeng") or Game.sect_ready("昆仑")})
+	_who("kl1", "昆仑弟子", -4.5, -9, _look("kldi"), {"face": 0.5, "dlg": "kld"})
+	_who("kl2", "昆仑弟子", 4.5, -9, _look("kldi"), {"face": -0.5, "dlg": "kld"})
+	# The snow road is thick with killers who use the storm for cover.
+	_sp(14, 8, ["assassin", "assassin", "saber"])
+	_sp(-16, -6, ["saber", "saber"])
+	_sp(8, 18, ["assassin", "assassin", "assassin"])
+	_cones(60, 13, 46, "snow_pine")
+	_cones(14, 12, 40, "deadwood", true)
+	_rocks(30, 10, 46)
+	_motes(Color(1.0, 1.0, 1.0), 260, 9.0, false, 1.1)

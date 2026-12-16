@@ -14,6 +14,18 @@ const LESSON := {
 	"xiegou": "教主很满意你的表现。这条「蝎尾钩」赏你——想跑的人，一钩就扯回来。",
 	"juanchao": "刀法长进了！刀堂的「卷潮回旋斩」，抡起刀来像江上的大潮，一圈接一圈。拿去练！",
 	"qianxing": "你使枪越来越有样子了。杨家枪的快枪「千星乱刺」，枪花抖起来，对面连眼都睁不开。",
+	"luoyan": "你的剑稳了。华山绝顶风大，站得住的人才学得了这一式「落雁三叠」——三剑连劈，一剑比一剑沉。",
+	"pofeng": "嘿，修为见长啊！老叫花再教你一手「泼风乱棍」，打起来别讲章法，越乱越好，最后一棍往地上砸。",
+	"jili": "手上的功夫配得上唐门的机关了。这一匣「铁蒺藜」拿去——撒在哪里，哪里就是你的地盘。",
+	"binghe": "你的内力够冷了。「冰河倒悬」，一掌按下去，让整条路都替你出手。",
+}
+## 出身: where the hero trained before coming down the mountain. [name, art, 侠义, silver, salves, line]
+const ORIGIN := {
+	"武当": ["武当俗家弟子", "palm", 8, 0, 0, "你在武当山下的道观里长大，跟着道长们学过一路太极拳。师父常说，你出手总带着三分道门的圆柔。"],
+	"少林": ["少林俗家弟子", "bell", 8, 0, 0, "你小时候在少林寺挑过三年水，偷学了一门金钟罩。师父笑你一身蛮力，却也由着你练。"],
+	"峨眉": ["峨眉记名弟子", "fly", 5, 0, 0, "你幼年被峨眉派的女侠救过一命，她教了你一手梅花飞针，从此你袖里总藏着几枚针。"],
+	"血蝎教": ["血蝎教弃徒", "claw", -12, 0, 0, "你是在黑水泽的毒雾里长大的。逃出血蝎教那年，你只带走了一门噬血爪——和一身洗不掉的名声。"],
+	"无门无派": ["江湖散人", "", 0, 60, 1, "你没进过任何山门。跟着师父走南闯北，学得杂，也攒下了些盘缠和一瓶上好的金创药。"],
 }
 const ENDS := {
 	"hero": ["青川大侠", "你以师父留下的半块玉佩重铸封印，断霜沉入碑底。此后江湖传言，青川镇出了一位不留名的大侠——有人说他戴着斗笠，有人说他总给小乞丐买包子。"],
@@ -82,6 +94,15 @@ static func run(acts: Array) -> void:
 			"fight": Game.world.start_fight(a[1])
 			"kill": Game.world.kill_quiet(a[1])
 			"end": ending(a[1])
+			"origin":
+				var og: Array = ORIGIN[a[1]]
+				st["origin"] = a[1]
+				if og[1] != "":
+					Game.learn(og[1])
+				if int(og[2]) != 0:
+					Game.align(int(og[2]))
+				st["silver"] = int(st["silver"]) + int(og[3])
+				st["pot"] = mini(5, int(st["pot"]) + int(og[4]))
 	Game.state_changed.emit()
 
 static func _shop(key: String) -> Dictionary:
@@ -153,7 +174,14 @@ static func node(k: String) -> Dictionary:
 		"intro":
 			return _n("旁白", "三年前的雪夜，师父浑身是血地回到草庐。他把半块青玉佩放进你掌心，只留下一句话：「断碑谷里的东西，绝不能落入恶人之手。」", [_o("（握紧玉佩）", "intro1")])
 		"intro1":
-			return _n("旁白", "那一夜，大师兄沈断云也不见了。有人说他杀了师父，有人说他被戴鬼面的人掳走。三年来，你一直不知道该恨他，还是该找他。", [_o("（总要问个明白）", "intro2")])
+			return _n("旁白", "那一夜，大师兄沈断云也不见了。有人说他杀了师父，有人说他被戴鬼面的人掳走。三年来，你一直不知道该恨他，还是该找他。", [_o("（总要问个明白）", "origin")])
+		"origin":
+			var oo := []
+			for ok in ORIGIN:
+				oo.append(_o("%s%s" % [ORIGIN[ok][0], "" if ORIGIN[ok][1] == "" else "（会「%s」）" % Game.skills[ORIGIN[ok][1]]["n"]], "origin2", [["origin", ok]]))
+			return _n("旁白", "拜入师父门下之前，你是什么出身？（出身决定你起步会的武学，也决定各门各派怎么看你。）", oo)
+		"origin2":
+			return _n("旁白", str(ORIGIN[str(st.get("origin", "无门无派"))][5]), [_o("（往事如烟）", "intro2")])
 		"intro2":
 			return _n("旁白", "如今你背剑下山，来到江湖人往来的青川镇。镇上的人，或许知道断碑谷的事。", [_o("（踏入青川镇）", "", [["flag", "intro", 1], ["toast", "靠近头顶有「！」的人物，按「谈」交谈"]])])
 		"lei":
@@ -231,6 +259,123 @@ static func node(k: String) -> Dictionary:
 		"xiu":
 			f["xiu"] = 1
 			return _n("绣娘阿秀", "客官，做身新衣裳吧？行走江湖，人靠衣装。我这儿的头巾发冠，也都是镇上独一份。", [_o("看看衣裳头饰", "shopXiu"), _o("告辞")])
+		# ---------------- 华山
+		"gu":
+			var NG := "华山掌门 顾长风"
+			if al <= -25 and not f.get("hua"):
+				return _n(NG, "（青衫人按住剑柄，山风忽然冷了）你身上的血腥气，隔着山门都闻得到。华山剑下不留邪魔——弟子们，结阵！", [
+					_o("正合我意！", "", [["fight", {"ks": ["gu", "hsdis", "hsdis"], "x": 0, "z": -12, "on_clear": "guEvil", "hide": ["gu", "hs1", "hs2"]}]]),
+					_o("（退下山去）")])
+			var zg := _lesson("华山", "gu")
+			if not zg.is_empty():
+				return zg
+			if Game.has("guajian"):
+				return _n(NG, "华山的剑，贵在一个「险」字。站在崖边出剑的人，心里不能有退路。")
+			if f.get("hua") == 2:
+				return _n(NG, "好剑！三名弟子的剑阵都拦不住你。华山不藏私——这一式「云台挂剑」，人随剑走，一剑贯穿。这件青衫也给你，往后在江湖上，算半个华山人。", [_o("多谢顾掌门", "", [["learn", "guajian"], ["align", 6], ["item", "b9"]])])
+			if f.get("hua") == 1:
+				return _n(NG, "论剑还没完，弟子们在台上等你。")
+			var hi := "听说武当出了个下山的俗家弟子，原来是你。" if st.get("origin", "") == "武当" else ("能把名声走到华山来的年轻人不多。" if al >= 25 else "年轻人，这里是华山论剑台。")
+			return _n(NG, hi + "想学华山剑法，规矩只有一条：上台，接我三名弟子的剑阵。赢了，我教；输了，下山再练。", [
+				_o("请赐教", "", [["flag", "hua", 1], ["fight", {"ks": ["hsdis", "hsdis", "hsdis"], "x": 0, "z": -10, "spar": true, "hide": ["hs1", "hs2"], "on_clear": "hsWin", "on_fail": "hsFail"}]]),
+				_o("改日再来")])
+		"hsWin":
+			f["hua"] = 2
+			return node("gu")
+		"hsFail":
+			f["hua"] = 0
+			return _n("华山掌门 顾长风", "剑是好剑，人还嫩了些。华山的台子一直在这里，随时再来。")
+		"guEvil":
+			run([["flag", "hua", 9], ["align", -8], ["item", "b9"], ["gain", 60]])
+			return _n("旁白", "顾长风以剑拄地，再没有站起来的力气。论剑台上只剩下风声，和一件被剑气割破的青衫。")
+		"hsd":
+			return _n("华山弟子", "你那一剑，我回去想了三天。" if f.get("hua") == 2 else "论剑台上不许用暗器，其余随意。")
+		# ---------------- 丐帮
+		"ge":
+			var NB := "丐帮帮主 葛三碗"
+			if al <= -25 and not f.get("gb"):
+				return _n(NB, "（老叫花把破碗往地上一扣）丐帮穷是穷，可不跟欺负穷人的人坐一张席。你走，还是老叫花送你走？", [
+					_o("老东西，找打！", "", [["fight", {"ks": ["ge", "gaidi", "gaidi"], "x": 0, "z": -6, "on_clear": "geEvil", "hide": ["ge", "gb1", "gb2"]}]]),
+					_o("（转身就走）")])
+			var zb := _lesson("丐帮", "ge")
+			if not zb.is_empty():
+				return zb
+			if Game.has("lianhua"):
+				return _n(NB, "讨饭的棍子，打狗也打恶人。记住，棍子是替没棍子的人拿的。")
+			if f.get("gb") == 2:
+				return _n(NB, ("豆子那孩子天天念叨你。" if f.get("dou") == "kind" else "好小子，够义气！") + "丐帮没什么好东西，就这套讨饭时唱的「莲花落」——抡圆了，谁也近不了身。这顶破毡帽你也戴上，天下的叫花子见了都认你。", [_o("多谢葛帮主", "", [["learn", "lianhua"], ["align", 5], ["item", "h7"]])])
+			if f.get("dou") == "kind" and not f.get("gb"):
+				f["gb"] = 2
+				return node("ge")
+			return _n(NB, "（破庙里，一个老叫花正把半只烧鸡分给一群孩子）江湖人？来得正好。庙后来了一伙恶霸，天天抢弟兄们讨来的口粮。你替老叫花把他们撵走，我教你一套棍法，不亏。", [
+				_o("交给我", "", [["flag", "gb", 1], ["fight", {"ks": ["brute", "brute", "bandit", "bandit"], "x": 12, "z": 8, "on_clear": "geWin"}]]),
+				_o("改日再说")])
+		"geWin":
+			f["gb"] = 2
+			Game.align(4)
+			return _n("旁白", "恶霸们丢下抢来的口粮，连滚带爬地逃了。破庙里的孩子们探出头来，葛三碗在门口冲你招手。")
+		"geEvil":
+			run([["flag", "gb", 9], ["align", -8], ["item", "h7"], ["gain", 30]])
+			return _n("旁白", "葛三碗靠着供桌坐下，喘着气笑了一声：「打得赢老叫花，打不赢天下的叫花子……」庙里的孩子们，一个也不见了。")
+		"gbd":
+			return _n("丐帮弟子", "帮主说你是自己人，往后有饭一起吃！" if f.get("gb") == 2 else "行行好——哦，是江湖人啊，那不讨了，你们比我们还穷。")
+		# ---------------- 唐门
+		"tangqi":
+			var NT := "唐门门主 唐七娘"
+			var zt := _lesson("唐门", "tangqi")
+			if not zt.is_empty():
+				return zt
+			if Game.has("xingyu"):
+				return _n(NT, "暗器没有正邪，只有准不准。别让我听说你失手。")
+			if f.get("tm") == 2:
+				return _n(NT, "机关阵拦不住你，够格了。这一手「满天星雨」，一把撒出去，躲得开的人不多。这枚千机扣系在腕上，出手更准。", [_o("多谢门主", "", [["learn", "xingyu"], ["item", "a9"]])])
+			var ot := [_o("闯机关阵", "", [["flag", "tm", 1], ["fight", {"ks": ["puppet", "puppet", "tangdi"], "x": 0, "z": -6, "spar": true, "on_clear": "tmWin", "on_fail": "tmFail"}]])]
+			var tt := ""
+			if al >= 25:
+				tt = "（紫衣女子头也不抬，指间转着一枚铁莲子）名门大侠？唐门的东西不卖给你们——怕你们学会了，回头就来跟我讲道理。想学，就凭本事过机关阵。"
+			else:
+				var price := 60 if al <= -25 else 100
+				tt = ("（紫衣女子打量了你一眼，笑了）手上沾过血的人，才知道暗器的好。老主顾的价，六十两。" if al <= -25 else "（紫衣女子指间转着一枚铁莲子）唐门做生意，不问来历。一百两学一手暗器；嫌贵，就去闯机关阵。")
+				if silver >= price:
+					ot.append(_o("付%d两" % price, "tangqi", [["pay", price], ["flag", "tm", 2], ["align", -3 if al <= -25 else 0]]))
+				if al <= -25 and not f.get("tm"):
+					ot.append(_o("何必买？抢就是了（邪）", "", [["fight", {"ks": ["tangqi", "tangdi", "tangdi"], "x": 0, "z": -8, "on_clear": "tqEvil", "hide": ["tangqi", "tm1", "tm2"]}]]))
+			ot.append(_o("告辞"))
+			return _n(NT, tt, ot)
+		"tmWin":
+			f["tm"] = 2
+			return node("tangqi")
+		"tmFail":
+			f["tm"] = 0
+			return _n("唐门门主 唐七娘", "机关人下手没轻重，躺一会儿再来。")
+		"tqEvil":
+			run([["flag", "tm", 9], ["align", -8], ["learn", "xingyu"], ["item", "a9"], ["gain", 80]])
+			return _n("旁白", "唐七娘退进暗门之前，把一袋铁莲子砸在你脚边：「拿去！唐门的账，从来没有人赖得掉。」你捡起暗器谱，背后总觉得有针尖对着。")
+		"tmd":
+			return _n("唐门弟子", "门主说你的手很稳。" if f.get("tm") == 2 else "别乱碰墙上的东西。真的，别碰。")
+		# ---------------- 昆仑
+		"nie":
+			var NK := "昆仑掌门 聂寒川"
+			var zk := _lesson("昆仑", "nie")
+			if not zk.is_empty():
+				return zk
+			if Game.has("hanfeng"):
+				return _n(NK, "雪不问落在谁的肩上。练你的功去。")
+			if f.get("kl") == 2:
+				return _n(NK, "……多少年没人能让我退三步了。昆仑不问正邪，只问手上的功夫：这一路「雪岭寒锋」是你的了。这块雪玉带着，心乱的时候握一握。", [_o("多谢聂掌门", "", [["learn", "hanfeng"], ["item", "a10"]])])
+			var evil := al <= -25
+			var tk := "（白发老人立在雪里，像一块石头）" + ("身上的血腥气不轻。昆仑不管山下的是非——赢了我，照教；输了，把命留在雪里。" if evil else ("侠名传到雪岭上来了。点到为止，让我看看名声底下有多少真功夫。" if al >= 25 else "上得了雪岭，脚力不错。想学昆仑的寒功，先接我几招，点到为止。"))
+			return _n(NK, tk, [
+				_o("请！", "", [["flag", "kl", 1], ["fight", {"ks": ["nie"], "x": 0, "z": -12, "spar": not evil, "hide": ["nie"], "on_clear": "nieWin", "on_fail": "nieFail"}]]),
+				_o("改日再来")])
+		"nieWin":
+			f["kl"] = 2
+			return node("nie")
+		"nieFail":
+			f["kl"] = 0
+			return _n("昆仑掌门 聂寒川", "雪还没化，你可以再来。")
+		"kld":
+			return _n("昆仑弟子", "掌门输了半招之后，在雪里站了一整夜。" if f.get("kl") == 2 else "雪岭上没有客房。要么打，要么走。")
 		"jinglan":
 			var N := "恒山派 静岚师太"
 			if al <= -30:
@@ -305,12 +450,19 @@ static func node(k: String) -> Dictionary:
 			var z := _lesson("武当", "he")
 			if not z.is_empty():
 				return z
-			if Game.has("palm"):
+			var mine: bool = st.get("origin", "") == "武当" and not f.get("heZ")
+			if Game.has("palm") and not mine:
 				return _n("鹤松真人", "太极拳以柔克刚，四两拨千斤。敌越猛，你越静。血蝎教觊觎断霜已久，你要当心。")
 			if f.get("spar") == 2:
-				return _n("鹤松真人", "好！剑走轻灵，心存正气。这一路「太极拳」你且记好：云手牵引，揽雀尾一推，借他的力打他。还有这枚真武令，凭它可以解开断碑谷的一重封印。", [_o("弟子谨记", "", [["learn", "palm"], ["clue", "token"], ["align", 10], ["item", "b3"]])])
+				if mine:
+					return _n("鹤松真人", "好，山下的道观没有白教你。太极拳你已经会了，为师不再啰嗦——这枚真武令你拿着，凭它可以解开断碑谷的一重封印。这件道袍，也是你该穿的。", [_o("弟子谨记", "", [["flag", "heZ", 1], ["clue", "token"], ["align", 10], ["item", "b3"], ["gain", 40]])])
+				return _n("鹤松真人", "好！剑走轻灵，心存正气。这一路「太极拳」你且记好：云手牵引，揽雀尾一推，借他的力打他。还有这枚真武令，凭它可以解开断碑谷的一重封印。", [_o("弟子谨记", "", [["flag", "heZ", 1], ["learn", "palm"], ["clue", "token"], ["align", 10], ["item", "b3"]])])
 			if f.get("spar") == 1:
 				return _n("鹤松真人", "试炼尚未结束，打起精神来。")
+			if mine:
+				return _n("鹤松真人", "山下道观的孩子？你的太极拳架子是本门的，错不了。可俗家弟子要拿真武令，一样得过三名师兄的试炼——武当不认人情，只认功夫。", [
+					_o("愿受试炼", "", [["flag", "spar", 1], ["fight", {"ks": ["disciple", "disciple", "disciple"], "x": 0, "z": -17, "spar": true, "hide": ["d1", "d2"], "on_clear": "sparWin", "on_fail": "sparFail"}]]),
+					_o("改日再来")])
 			return _n("鹤松真人", "年轻人，你的剑意里有你师父的影子。断碑谷的凶刀「断霜」，血蝎教一直在打主意。若你能过我门下三名弟子的试炼，我便传你本门绝学。", [
 				_o("愿受试炼", "", [["flag", "spar", 1], ["fight", {"ks": ["disciple", "disciple", "disciple"], "x": 0, "z": -17, "spar": true, "hide": ["d1", "d2"], "on_clear": "sparWin", "on_fail": "sparFail"}]]),
 				_o("改日再来")])
@@ -576,6 +728,20 @@ static func epilogue() -> String:
 		L.append("试剑洞：洞里的剑影少了许多。樵夫说，夜里常听见洞底有人大笑。")
 	if f.get("dou") == "kind":
 		L.append("豆子：后来真的进了武当派，逢人就说是一位大侠救了他。")
+	if f.get("hua") == 9:
+		L.append("华山：论剑台空了。有人说，华山弟子下山时，每人都带着一张你的画像。")
+	elif Game.has("guajian"):
+		L.append("华山：论剑台的石壁上多了一道剑痕，顾长风不许弟子们磨掉。")
+	if f.get("gb") == 9:
+		L.append("丐帮：天下的叫花子都记住了你的脸。从此你走到哪里，都讨不到一口热汤。")
+	elif Game.has("lianhua"):
+		L.append("丐帮：破庙翻修成了义学，葛三碗说，教孩子们识字比教棍法要紧。")
+	if f.get("tm") == 9:
+		L.append("唐门：唐家堡的悬赏榜上，你的名字排在第一位。")
+	elif Game.has("xingyu"):
+		L.append("唐门：唐七娘托人带话，说你那笔账两清了——下回再来，价钱另算。")
+	if Game.has("hanfeng"):
+		L.append("昆仑：雪岭上的老人还站在雪里。他说，山下总算有个接得住他三招的人。")
 	return "\n\n" + "\n".join(L) if L.size() else ""
 
 ## The quest log: [{"t": text, "d": done}].
@@ -651,6 +817,14 @@ static func quests() -> Array:
 		add.call("线索已够：前往南边断碑谷", false, "valley")
 	else:
 		add.call("集齐线索，进入南边断碑谷（%d/3，至少需要2）" % Game.clue_n())
+	for sq in [["hua", "guajian", "华山", "huashan", "少林寺东边的华山论剑台，顾长风在等接得住剑阵的人"], ["gb", "lianhua", "丐帮", "beggar", "临江渡南边的破庙里，丐帮帮主葛三碗有事相求"],
+			["tm", "xingyu", "唐门", "tang", "峨眉后山北边的唐家堡，唐门卖暗器，也设机关阵"], ["kl", "hanfeng", "昆仑", "kunlun", "武当山西边的昆仑雪岭，聂寒川只问功夫"]]:
+		if f.get(sq[0]) == 9:
+			add.call("你与%s结下了死仇" % sq[2], true)
+		elif Game.has(sq[1]):
+			add.call("你学得了%s的武学" % sq[2], true)
+		elif f.get("v_" + sq[3]):
+			add.call(sq[4], false, sq[3])
 	if f.get("bty_on"):
 		var b: Array = BOUNTY[mini(int(f.get("bty_i", 0)), BOUNTY.size() - 1)]
 		add.call("悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [Game.enemies[b[0]]["n"], mini(int(b[1]), _kills(b[0]) - int(f.get("bty_base", 0))), int(b[1])])

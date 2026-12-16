@@ -54,6 +54,8 @@ const CAST := {
 	"lian": [0.7, "Spell_Simple_Shoot"], "dupalm": [0.55, "Punch_Cross"], "duwu": [0.5, "Spell_Simple_Shoot"], "liuyun": [0.7, "Spell_Simple_Shoot"],
 	"chunyang": [0.95, "Spell_Simple_Shoot"], "fuhu": [1.0, "Punch_Jab"], "fanyin": [0.9, "Spell_Simple_Shoot"], "qingying": [0.6, "Sword_Attack"],
 	"hanyue": [0.75, "Sword_Attack"], "xiegou": [0.85, "Spell_Simple_Shoot"], "juanchao": [0.95, "Sword_Attack"], "qianxing": [0.8, "Punch_Jab"],
+	"guajian": [0.55, "Sword_Attack"], "luoyan": [1.05, "Sword_Attack"], "lianhua": [0.9, "Sword_Attack"], "pofeng": [1.1, "Punch_Jab"],
+	"xingyu": [0.45, "Spell_Simple_Shoot"], "jili": [0.5, "Spell_Simple_Shoot"], "hanfeng": [0.55, "Sword_Attack"], "binghe": [0.8, "Punch_Cross"],
 }
 
 var model: Node3D
@@ -346,6 +348,21 @@ func _ring_hit(c: Vector3, R: float, dm: float, kb: float, heavy: bool, sk: Stri
 			got.append(e)
 	return got
 
+## Hits everything in a straight lane from o along dir.
+func _lane_hit(o: Vector3, dir: Vector3, ln: float, hw: float, dm: float, kb: float, heavy: bool, sk: String, col: Color) -> Array:
+	var W = Game.world
+	var got := []
+	var side := Vector3(-dir.z, 0, dir.x)
+	for e in W.targets():
+		var dv: Vector3 = e.global_position - o
+		dv.y = 0.0
+		var along := dv.dot(dir)
+		if along < -0.6 or along > ln + e.hit_radius or absf(dv.dot(side)) > hw + e.hit_radius:
+			continue
+		W.hit(e, Game.attack() * dm, kb, dir, heavy, {"col": col, "hs": 0.06, "sk": sk})
+		got.append(e)
+	return got
+
 ## Hits everything in front within R; cos_min narrows the cone.
 func _cone_hit(R: float, cos_min: float, dm: float, kb: float, heavy: bool, sk: String, col: Color, radial := false, hs := 0.04) -> Array:
 	var W = Game.world
@@ -565,6 +582,8 @@ func _use_skill(i: int) -> void:
 			"bell": invulnerable = 0.6
 			"lie", "fanyin": invulnerable = 0.55
 			"chunyang": invulnerable = 0.5
+			"guajian": invulnerable = 0.5
+			"lianhua": cast["d"] = 1.15 if L >= 5 else 0.9
 			"juanchao": cast["tk"] = 0.12
 			"qianxing": cast["nn"] = 16 if L >= 10 else 12 if L >= 5 else 8
 			"qingying":
@@ -576,7 +595,7 @@ func _use_skill(i: int) -> void:
 				invulnerable = float(cast["d"]) + 0.1
 			"xiegou": cast["tg"] = []
 		var clip: String = CAST[k][1]
-		if k in ["claw", "fuhu", "qianxing", "star"]:
+		if k in ["claw", "fuhu", "qianxing", "star", "pofeng", "luoyan", "lianhua"]:
 			_replay(clip, 0.22)
 		else:
 			_replay(clip, float(cast["d"]) * 1.15)
@@ -807,6 +826,150 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				Sfx.play("bell")
 				Fx.ring(W, p, 3.4, Color(1.0, 0.85, 0.38), 0.6)
 				Game.say("金莲护法：攻击提升，受伤减少")
+		# ---- 华山
+		"guajian":
+			var ln := 10.5 if L >= 5 else 8.5
+			var col := Color(0.72, 0.86, 1.0)
+			if not C.has("o"):
+				C["o"] = p
+			if pr > 0.18 and pr < 0.6:
+				mv = f * (ln / (0.42 * float(C["d"])))
+			if not C["f"] and pr >= 0.3:
+				C["f"] = true
+				Sfx.play("thrust")
+				Fx.beam(W, C["o"], facing, ln + 1.0, 0.45, col, 0.3)
+				W.shake(0.35)
+				_lane_hit(C["o"], f, ln + 1.2, 1.5, 2.3 * m, 6.0, true, k, col)
+			if L >= 10 and not C.has("f2") and pr >= 0.82:
+				C["f2"] = true
+				Sfx.play("swing")
+				Fx.slash(W, p, facing + PI, 3.2, 3.6, col, 0.2)
+				_ring_hit(p, 3.2, 1.2 * m, 6.0, false, k, col)
+		"luoyan":
+			var hs3 := [0.22, 0.48, 0.8]
+			var col := Color(0.8, 0.9, 1.0)
+			var big := 1.25 if L >= 5 else 1.0
+			model.position.y = sin(clampf(pr / 0.8, 0.0, 1.0) * PI) * 0.9 if pr < 0.8 else 0.0
+			if C["n"] < 3 and pr >= hs3[C["n"]]:
+				var i: int = C["n"]
+				C["n"] += 1
+				var last := i == 2
+				_replay("Sword_Attack", 0.24)
+				Sfx.play("swing_heavy" if last else "swing")
+				var R := (3.0 + i * 0.7) * big
+				Fx.slash(W, p, facing, R, 2.2 + i * 0.5, col, 0.22, 1.2, 1.2 if i % 2 == 0 else -1.2)
+				_cone_hit(R, 0.35 - i * 0.15, (1.0 + i * 0.6) * m, 4.0 + i * 5.0, last, k, col, false, 0.05 + i * 0.03)
+				if last:
+					W.shake(0.7)
+					Sfx.play("boom")
+					Fx.ring(W, p + f * 1.8, R, col, 0.4)
+					if L >= 10:
+						_ring_hit(p, R + 1.2, 1.0 * m, 9.0, false, k, col)
+						Fx.ring(W, p, R + 1.2, Color.WHITE, 0.45)
+		# ---- 丐帮
+		"lianhua":
+			var turns := 4 if L >= 5 else 3
+			var col := Color(0.86, 0.72, 0.42)
+			spin = pr * TAU * turns
+			if C["n"] < turns and pr >= (float(C["n"]) + 0.5) / turns:
+				C["n"] += 1
+				var last: bool = C["n"] == turns
+				Sfx.play("swing_heavy" if last else "swing")
+				Fx.slash(W, p, facing + C["n"] * 1.3, 3.8, TAU * 0.95, col, 0.22)
+				for e in _ring_hit(p, 3.8, (1.3 if last else 0.75) * m, 9.0 if last else 2.0, last, k, col):
+					if e is Enemy and not e.dead:
+						if last:
+							e.daze(1.2)
+						elif L >= 10 and not e.d.has("boss"):
+							var pull: Vector3 = p - e.global_position
+							pull.y = 0.0
+							e.global_position += pull * 0.35
+				if last:
+					W.shake(0.5)
+					Fx.ring(W, p, 4.0, col, 0.4)
+		"pofeng":
+			var nn := 8 if L >= 5 else 6
+			var col := Color(0.92, 0.74, 0.4)
+			if C["n"] < nn and pr >= 0.08 + 0.6 * float(C["n"]) / nn:
+				C["n"] += 1
+				_replay("Punch_Jab" if C["n"] % 2 == 0 else "Sword_Attack", 0.14)
+				Sfx.play("swing")
+				Fx.beam(W, p + f * 0.4, facing + randf_range(-0.35, 0.35), 3.4, 0.26, col, 0.12)
+				_cone_hit(3.6, 0.45, 0.42 * m, 1.5, false, k, col, false, 0.02)
+			if not C["f"] and pr >= 0.82:
+				C["f"] = true
+				_replay("Punch_Cross", 0.25)
+				Sfx.play("boom")
+				Sfx.play("thump")
+				W.shake(0.8)
+				Fx.ring(W, p + f * 2.0, 3.4, col, 0.45)
+				Fx.dust(W, p + f * 2.0, 10)
+				_ring_hit(p + f * 2.0, 3.0, 2.0 * m, 11.0, true, k, col, f, 0.1)
+				if L >= 10:
+					_proj(facing, 18.0, 0.5, 1.6, 1.2 * m, col, k, {"w": 2.2, "len": 1.6})
+		# ---- 唐门
+		"xingyu":
+			if not C["f"] and pr >= 0.4:
+				C["f"] = true
+				var nd := 9 if L >= 5 else 7
+				var col := Color(0.72, 0.5, 1.0)
+				Sfx.play("thrust")
+				for i in nd:
+					var da := (float(i) / (nd - 1) - 0.5) * 1.1
+					_proj(facing + da, 24.0, 0.42, 0.7, 0.62 * m, col, k, {"w": 0.3, "len": 1.2, "once": L < 10})
+		"jili":
+			if not C["f"] and pr >= 0.45:
+				C["f"] = true
+				var R6 := 3.9 if L >= 5 else 3.2
+				var c := p + f * 3.4
+				var col := Color(0.62, 0.62, 0.7)
+				Sfx.play("thrust")
+				Fx.ring(W, c, R6, col, 0.4)
+				Fx.disc(W, c, R6, Color(0.5, 0.42, 0.62), 4.2, 0.2)
+				for i in 7:
+					W.delay(0.15 + i * 0.6, func():
+						if dead:
+							return
+						Fx.burst(W, c + Vector3(0, 0.2, 0), 8, col, 3.0, 0.35)
+						for e in _ring_hit(c, R6, 0.4 * m, 0.0, false, k, col, Vector3.ZERO, 0.0):
+							if e is Enemy and not e.dead:
+								e.afflict("chill", 2.0)
+						if i == 6 and L >= 10:
+							Fx.ring(W, c, R6 + 0.8, Color.WHITE, 0.4)
+							Sfx.play("boom")
+							_ring_hit(c, R6 + 0.8, 1.6 * m, 9.0, true, k, col))
+		# ---- 昆仑
+		"hanfeng":
+			if not C["f"] and pr >= 0.4:
+				C["f"] = true
+				var col := Color(0.7, 0.9, 1.0)
+				Sfx.play("swing_heavy")
+				for da in ([-0.5, 0.5] if L >= 10 else [0.0]):
+					Fx.slash(W, p, facing + da, 4.6, 2.6, col, 0.28)
+				Fx.burst(W, p + f * 2.2 + Vector3(0, 1.0, 0), 24, col, 7.0, 0.6)
+				for r in _cone_hit(4.8, 0.2 if L < 10 else -0.1, 1.5 * m, 6.0, false, k, col, true, 0.06):
+					if r[0] is Enemy and not r[0].dead and L >= 5:
+						r[0].afflict("chill", 4.0)
+		"binghe":
+			if not C["f"] and pr >= 0.5:
+				C["f"] = true
+				var n3 := 7 if L >= 5 else 5
+				var col := Color(0.66, 0.88, 1.0)
+				var o := p
+				Sfx.play("boom")
+				W.shake(0.6)
+				Fx.ring(W, o, 2.6, col, 0.4)
+				for i in range(1, n3 + 1):
+					W.delay(i * 0.09, func():
+						var x := o + f * (1.0 + i * 1.6)
+						Fx.ring(W, x, 1.9, col, 0.35)
+						Fx.beam(W, x - Vector3(0, 1.0, 0), 0.0, 0.2, 0.9, Color(0.85, 0.96, 1.0), 0.5, 1.2)
+						Fx.burst(W, x + Vector3(0, 0.4, 0), 12, col, 6.0, 0.5, 2.5)
+						Sfx.play("hit")
+						for e in _ring_hit(x, 1.9 if L < 10 else 2.6, 0.9 * m, 2.0, i == n3, k, col, f, 0.02):
+							if e is Enemy and not e.dead:
+								e.afflict("freeze", 1.6)
+						W.shake(0.2))
 		"dupalm":
 			if not C["f"] and pr >= 0.4:
 				C["f"] = true

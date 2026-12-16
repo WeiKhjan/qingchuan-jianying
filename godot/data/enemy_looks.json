@@ -191,5 +191,77 @@
   "bun": false,
   "wep": "sword",
   "blade": 10123866
+ },
+ "hsdis": {
+  "robe": 3824266,
+  "trim": 15263984,
+  "hair": 1710626,
+  "wep": "sword"
+ },
+ "gu": {
+  "robe": 2771578,
+  "trim": 15790326,
+  "hair": 2763312,
+  "beard": 2763312,
+  "wep": "sword",
+  "scale": 1.12
+ },
+ "gaidi": {
+  "robe": 6969924,
+  "trim": 3813414,
+  "hair": 2760728,
+  "band": 9058858,
+  "wep": "staff",
+  "bun": false
+ },
+ "ge": {
+  "robe": 5917238,
+  "trim": 9058858,
+  "hair": 9079430,
+  "beard": 10132118,
+  "wep": "staff",
+  "scale": 1.15,
+  "bun": false
+ },
+ "tangdi": {
+  "robe": 2763322,
+  "trim": 8014504,
+  "hair": 1315866,
+  "mask": 3816010,
+  "wep": "twin",
+  "bun": false
+ },
+ "puppet": {
+  "robe": 5917242,
+  "trim": 10123834,
+  "skin": 9071178,
+  "hair": null,
+  "bare": true,
+  "armSkin": true,
+  "wep": "club",
+  "scale": 1.15
+ },
+ "tangqi": {
+  "robe": 4860522,
+  "trim": 14201072,
+  "hair": 1314842,
+  "long": true,
+  "pin": 14729312,
+  "wep": "twin"
+ },
+ "kldi": {
+  "robe": 14214382,
+  "trim": 5933744,
+  "hair": 2763312,
+  "band": 5933744,
+  "wep": "blade"
+ },
+ "nie": {
+  "robe": 15266038,
+  "trim": 4881064,
+  "hair": 14737638,
+  "beard": 15263982,
+  "wep": "glaive",
+  "scale": 1.2
  }
 }

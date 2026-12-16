@@ -10,6 +10,8 @@ const AREAS := {
 	"dock": "res://scripts/wild_area.gd", "temple": "res://scripts/wild_area.gd",
 	"firefly": "res://scripts/wild_area.gd", "cave": "res://scripts/wild_area.gd",
 	"cliff": "res://scripts/wild_area.gd",
+	"huashan": "res://scripts/wild_area.gd", "beggar": "res://scripts/wild_area.gd",
+	"tang": "res://scripts/wild_area.gd", "kunlun": "res://scripts/wild_area.gd",
 }
 ## The look of the sky, sun and haze when an area does not say otherwise.
 const MOOD := {"top": Color(0.26, 0.4, 0.64), "horizon": Color(0.93, 0.74, 0.55), "sun": Color(1.0, 0.8, 0.6), "sun_e": 2.6,

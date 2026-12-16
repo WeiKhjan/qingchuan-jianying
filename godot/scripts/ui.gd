@@ -6,10 +6,10 @@ extends CanvasLayer
 const GOLD := Color(0.98, 0.9, 0.72)
 const TEXT := Color(1, 0.92, 0.78)
 const DIM := Color(0.8, 0.74, 0.62)
-const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷", "cave": "试剑洞", "cliff": "鬼哭崖"}
+const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷", "cave": "试剑洞", "cliff": "鬼哭崖", "huashan": "华山", "beggar": "破庙", "tang": "唐家堡", "kunlun": "昆仑雪岭"}
 # Where each place sits on the world map (columns, rows).
-const WPOS := {"town": [0, 0], "bamboo": [1, 0], "dock": [2, 0], "mountain": [0, -1], "temple": [1, -1], "marsh": [-1, 0], "firefly": [-2, 0], "valley": [0, 1], "cave": [1, 1], "cliff": [-1, 1]}
-const LINKS := [["town", "bamboo"], ["bamboo", "dock"], ["town", "mountain"], ["mountain", "temple"], ["town", "marsh"], ["marsh", "firefly"], ["town", "valley"], ["bamboo", "cave"], ["marsh", "cliff"]]
+const WPOS := {"town": [0, 0], "bamboo": [1, 0], "dock": [2, 0], "mountain": [0, -1], "temple": [1, -1], "marsh": [-1, 0], "firefly": [-2, 0], "valley": [0, 1], "cave": [1, 1], "cliff": [-1, 1], "huashan": [2, -1], "beggar": [2, 1], "tang": [-2, -1], "kunlun": [-1, -1]}
+const LINKS := [["town", "bamboo"], ["bamboo", "dock"], ["town", "mountain"], ["mountain", "temple"], ["town", "marsh"], ["marsh", "firefly"], ["town", "valley"], ["bamboo", "cave"], ["marsh", "cliff"], ["temple", "huashan"], ["dock", "beggar"], ["firefly", "tang"], ["mountain", "kunlun"]]
 const TABS := [["q", "江湖事"], ["s", "武学"], ["e", "装备"], ["c", "侠客"], ["o", "设置"]]
 
 var main: Node
@@ -22,7 +22,8 @@ var sel_item := ""              # the item shown in the detail panel of the 装�
 var sel_slot := "wep"
 var show_help := false
 const SECT_COL := {"武当": Color("8fd0c0"), "少林": Color("f0c060"), "峨眉": Color("f09ac0"), "血蝎教": Color("d06a6a"),
-	"怒涛刀堂": Color("6ab0ff"), "杨家枪": Color("ff9a5a"), "恒山": Color("b8a0f0"), "星宿": Color("9ad06a")}
+	"怒涛刀堂": Color("6ab0ff"), "杨家枪": Color("ff9a5a"), "恒山": Color("b8a0f0"), "星宿": Color("9ad06a"),
+	"华山": Color("8ab8ff"), "丐帮": Color("d8b060"), "唐门": Color("b080ff"), "昆仑": Color("a8e0ff")}
 const JH_COL := Color("9fd8ff")
 const SLOT_GLYPH := {"wep": "兵", "body": "衣", "head": "冠", "acc": "佩"}
 

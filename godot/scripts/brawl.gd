@@ -27,6 +27,10 @@ const AO := {
 	"杨家枪": ["银龙", "sdragon", Color(0.91, 0.94, 1.0), "银龙随枪直贯一线，又远又狠。"],
 	"恒山": ["金莲", "lotus", Color(1.0, 0.85, 0.44), "金莲在脚下盛开，回复气血并推开敌人。"],
 	"星宿": ["毒蟒", "serpent", Color(0.61, 1.0, 0.35), "毒蟒盘住一片地方，圈中敌人身中剧毒。"],
+	"华山": ["苍鹰", "eagle", Color(0.78, 0.88, 1.0), "苍鹰沿一线俯冲而过，抓中的敌人流血、眩晕。"],
+	"丐帮": ["金猴", "monkey", Color(1.0, 0.8, 0.36), "金猴翻着筋斗一棍砸落，一片敌人破甲、眩晕。"],
+	"唐门": ["蜂群", "wasps", Color(0.8, 0.6, 1.0), "机关蜂群扑向一处，圈中的敌人中毒、封穴。"],
+	"昆仑": ["雪狼", "wolf", Color(0.82, 0.93, 1.0), "雪狼向前扑出，扑中的敌人尽数冰冻。"],
 }
 ## sect masters call their sect's spirit against the hero from the second stage on
 const BOSS_SPIRIT := {
@@ -35,6 +39,10 @@ const BOSS_SPIRIT := {
 	"huo": {"kind": "wdragon", "sect": "怒涛刀堂", "sh": "line", "len": 12.0, "wd": 3.2, "w": 1.0},
 	"yang": {"kind": "sdragon", "sect": "杨家枪", "sh": "line", "len": 14.0, "wd": 1.9, "w": 0.85},
 	"liaochen": {"kind": "tiger", "sect": "少林", "sh": "spot", "r": 3.5, "w": 1.0},
+	"gu": {"kind": "eagle", "sect": "华山", "sh": "line", "len": 13.0, "wd": 2.0, "w": 0.9},
+	"ge": {"kind": "monkey", "sect": "丐帮", "sh": "spot", "r": 3.6, "w": 1.0},
+	"tangqi": {"kind": "wasps", "sect": "唐门", "sh": "spot", "r": 3.2, "w": 0.95},
+	"nie": {"kind": "wolf", "sect": "昆仑", "sh": "spot", "r": 3.6, "w": 1.0},
 }
 ## elite trait -> [mark, colour, what to expect]
 const TRAIT := {
@@ -476,6 +484,37 @@ static func _spirit(h, k: String, sect: String, target: Vector3, face: float) ->
 				W.add_cloud(target, 4.0, 4.0, atk * 0.3 * m)
 				Fx.ring(W, target, 4.6, col, 0.5)
 				_area(target, 4.6, 0.9 * m, 2.0, col, func(e): e.afflict("poison", 6.0, atk * 0.6 * m)))
+		"华山":
+			W.delay(wait, func():
+				Fx.beam(W, at, face, 11.0, 0.7, col, 0.3)
+				W.shake(0.5)
+				_line(at, face, 11.0, 1.5, 1.8 * m, 8.0, col, func(e):
+					e.afflict("bleed", 4.0, atk * 0.3 * m)
+					e.afflict("stun", 1.2)))
+		"丐帮":
+			W.delay(0.5, func():
+				Fx.ring(W, target, 4.2, col, 0.45)
+				Fx.dust(W, target, 12)
+				Fx.burst(W, target + Vector3(0, 0.6, 0), 34, col, 10.0, 0.5)
+				W.shake(0.9)
+				Sfx.play("thump")
+				_area(target, 3.8, 2.0 * m, 12.0, col, func(e):
+					e.afflict("break", 8.0)
+					e.afflict("stun", 1.2)))
+		"唐门":
+			W.delay(0.55, func():
+				Fx.ring(W, target, 3.6, col, 0.45)
+				Fx.burst(W, target + Vector3(0, 0.8, 0), 30, col, 7.0, 0.6)
+				_area(target, 3.4, 1.4 * m, 2.0, col, func(e):
+					e.afflict("poison", 6.0, atk * 0.5 * m)
+					e.afflict("seal", 2.0)))
+		"昆仑":
+			var c2 := at + f * 4.6
+			W.delay(wait, func():
+				Fx.ring(W, c2, 4.2, col, 0.45)
+				Fx.burst(W, c2 + Vector3(0, 0.6, 0), 40, col, 9.0, 0.7, 2.0)
+				W.shake(0.6)
+				_area(c2, 3.8, 1.5 * m, 6.0, col, func(e): e.afflict("freeze", 2.6)))
 
 # ---------------------------------------------------------------- bosses in three stages
 static func boss_stage(e: Enemy) -> void:
