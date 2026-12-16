@@ -31,6 +31,7 @@ var _spawns: Array = []
 var _trigs: Array = []
 var _gates: Array = []
 var _pending := {}
+var _boon_t := 0.0
 var _gate_cd := 0.0
 var _slow_t := 0.0
 var _slow_s := 1.0
@@ -179,7 +180,7 @@ func start_fight(o: Dictionary) -> void:
 	for i in ks.size():
 		var an := float(i) / ks.size() * TAU + 0.4
 		var dd := 0.0 if i == 0 and Game.enemies[ks[i]].has("boss") else randf_range(3.0, 5.0)
-		list.append(spawn_enemy(ks[i], c + Vector3(cos(an) * dd, 0, sin(an) * dd), {"spar": o.get("spar", false)}))
+		list.append(spawn_enemy(ks[i], c + Vector3(cos(an) * dd, 0, sin(an) * dd), {"spar": o.get("spar", false), "elite": i == 0 and o.get("elite", false)}))
 	fight = {"list": list, "on_clear": o.get("on_clear", ""), "on_fail": o.get("on_fail", ""), "spar": o.get("spar", false)}
 	for e in list:
 		if e.d.has("boss"):
@@ -227,7 +228,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	var sk := str(o.get("sk", ""))
 	var ao: bool = Brawl.ao_live(hero, sk)
 	if ao:
-		dmg *= Brawl.AO_MUL
+		dmg *= Brawl.AO_MUL + 0.2 * Saga.boon_n("tongming")
 	var crit := randf() < Game.crit() and not exact
 	if crit:
 		dmg *= 1.8
@@ -279,6 +280,11 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 			st["kc"] = {}
 		st["kc"][e.kind] = int(st["kc"].get(e.kind, 0)) + 1
 		Game.stat("kills")
+		if boss:
+			Saga.boss_down(e.kind)
+		var sz := Saga.boon_n("shizhan")
+		if sz > 0 and hero and not hero.dead:
+			st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + float(st["mhp"]) * 0.04 * sz)
 		st["xp"] = int(st["xp"]) + int(e.d["xp"])
 		var s := 40 if boss else randi_range(1, 4)
 		st["silver"] = int(st["silver"]) + s
@@ -472,6 +478,15 @@ func _process(rdt: float) -> void:
 	if not busy and not transit and hero and not hero.dead:
 		Game.stat("t", rdt)
 		Game.stat_max("combo", combo)
+		Saga.tick()
+		# 悟道: owed after a boss, offered once the dust has settled
+		if Saga.boon_due() and fight.is_empty() and _pending.is_empty() and near == 0:
+			_boon_t += rdt
+			if _boon_t > 1.2:
+				_boon_t = 0.0
+				dialogue.emit("boon")
+		else:
+			_boon_t = 0.0
 	if hero and hero.dead:
 		_dead_t += rdt
 		if _dead_t > 1.3 and _dead_t - rdt <= 1.3:

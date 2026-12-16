@@ -121,6 +121,7 @@ func save_game() -> void:
 
 func new_game() -> void:
 	state = fresh()
+	Saga.roll()
 	save_game()
 	state_changed.emit()
 	look_changed.emit()
@@ -226,10 +227,10 @@ func attack() -> int:
 	return int(round(a * (1.0 + hero_buff)))
 
 func defense() -> int:
-	return int(eq_sum("def"))
+	return int(eq_sum("def")) + int(state.get("bdef", 0)) + 3 * Saga.boon_n("jinshen")
 
 func crit() -> float:
-	return 0.15 + eq_sum("crit") + (0.1 if slv(wc_cur()) >= 10 else 0.0)
+	return 0.15 + eq_sum("crit") + (0.1 if slv(wc_cur()) >= 10 else 0.0) + 0.06 * Saga.boon_n("lingxi")
 
 func kbm() -> float:
 	var it: Dictionary = gear.get(str(state["eq"].get("wep")), {})
@@ -284,7 +285,7 @@ func sk_mul(k: String) -> float:
 	return 1.0 + (slv(k) - 1) * 0.1 + zc
 
 func sk_cd(k: String) -> float:
-	return float(skills[k]["cd"]) * (1.0 - (slv(k) - 1) * 0.035)
+	return float(skills[k]["cd"]) * (1.0 - (slv(k) - 1) * 0.035) * pow(0.9, Saga.boon_n("jifeng"))
 
 func sk_q(k: String) -> int:
 	return int(round(float(skills[k]["q"]) * (1.0 - (slv(k) - 1) * 0.03)))
