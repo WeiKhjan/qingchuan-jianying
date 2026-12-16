@@ -49,6 +49,10 @@ static func draw(ci: CanvasItem, it: Dictionary, k: float) -> void:
 		"serpent": _serpent(ci, _p(it.tx, it.tz, 0.6), u, col)
 		"tail": _tail(ci, _p(it.tx, it.tz, 0.0), f, u, col)
 		"lotus": _lotus(ci, _p(it.x, it.z, 0.1), u, col)
+		"eagle": _bird(ci, o + f * (_ease(u * 1.3) * 9.5 - 1.0) * U, f, s, u, col, 1.3, false)
+		"wolf": _tiger(ci, o + f * (_ease(u * 1.4) * 5.6) * U, f, s, u, col)
+		"monkey": _monkey(ci, _p(it.tx, it.tz, 0.0), u, col)
+		"wasps": _wasps(ci, _p(it.tx, it.tz, 0.6), u, col)
 
 # ---- 仙鹤 / 冰凤 --------------------------------------------------------------------------
 static func _wing(ci: CanvasItem, c: Vector2, f: Vector2, s: Vector2, side: float, flap: float, span: float, col: Color, a: float) -> void:
@@ -282,3 +286,65 @@ static func _lotus(ci: CanvasItem, c: Vector2, u: float, col: Color) -> void:
 			ci.draw_line(b + d * ln * 0.12, b + d * ln, Color(1, 1, 1, a * 0.6), 1.0)
 	ci.draw_circle(c + Vector2(0, -1.4 * U * open), 0.55 * U, Color(1.0, 0.95, 0.7, a))
 	ci.draw_arc(c, 4.6 * U * open, 0, TAU, 40, Color(col, a * 0.8), 2.0, true)
+
+# ---- 金猴 ---------------------------------------------------------------------------------
+## tumbles down onto the spot and brings its staff down with it
+static func _monkey(ci: CanvasItem, c: Vector2, u: float, col: Color) -> void:
+	var a := _fade(u)
+	var fall := 1.0 - _ease(u * 2.4)                 # 1 high above -> 0 landed
+	var turn := u * 26.0 * (0.25 + fall)
+	var body := c + Vector2(0, -fall * 5.0 * U)
+	var sz := U * (1.0 + 0.25 * sin(u * 20.0) * fall)
+	var dark := Color(col.r * 0.75, col.g * 0.55, col.b * 0.3, a * 0.85)
+	# the staff, whirling, then flat on the ground when it lands
+	var sd := Vector2(cos(turn), sin(turn)) if fall > 0.02 else Vector2(1, 0)
+	var sl := 3.6 * U
+	ci.draw_line(body - sd * sl, body + sd * sl, Color(1.0, 0.95, 0.7, a), 5.0)
+	ci.draw_line(body - sd * sl, body + sd * sl, Color(col, a * 0.5), 11.0)
+	for e in [-1.0, 1.0]:
+		ci.draw_circle(body + sd * sl * e, 0.22 * U, Color(1.0, 0.9, 0.5, a))
+	# curled tail
+	var pts := []
+	var ws := []
+	for i in 10:
+		var t := float(i) / 9.0
+		var ang := turn * 0.3 + 2.2 + t * 3.6
+		pts.append(body + Vector2(cos(ang), sin(ang)) * (0.7 + t * 0.9) * sz)
+		ws.append(lerpf(0.2, 0.07, t) * U)
+	_ribbon(ci, pts, ws, dark)
+	# body, limbs, head and ears
+	ci.draw_circle(body, 0.85 * sz, Color(col, a * 0.8))
+	for i in 4:
+		var la := turn * 0.6 + i * TAU / 4.0 + 0.7
+		ci.draw_line(body, body + Vector2(cos(la), sin(la)) * 1.5 * sz, dark, 6.0)
+	var head := body + Vector2(cos(turn * 0.6 - 1.57), sin(turn * 0.6 - 1.57)) * 1.0 * sz
+	for e in [-1.0, 1.0]:
+		ci.draw_circle(head + Vector2(e * 0.55, -0.1) * sz, 0.26 * sz, dark)
+	ci.draw_circle(head, 0.55 * sz, Color(col, a))
+	ci.draw_circle(head + Vector2(0, 0.08) * sz, 0.32 * sz, Color(1.0, 0.92, 0.78, a))
+	# the blow
+	if fall <= 0.02:
+		var w := clampf((u - 0.42) * 3.0, 0.0, 1.0)
+		ci.draw_arc(c, (1.0 + w * 3.4) * U, 0, TAU, 40, Color(1.0, 0.95, 0.7, a * (1.0 - w)), 4.0, true)
+		ci.draw_arc(c, (0.6 + w * 2.4) * U, 0, TAU, 40, Color(col, a * (1.0 - w) * 0.8), 2.0, true)
+
+# ---- 蜂群 ---------------------------------------------------------------------------------
+## a swarm of clockwork wasps that closes on the spot and stings
+static func _wasps(ci: CanvasItem, c: Vector2, u: float, col: Color) -> void:
+	var a := _fade(u)
+	var close := _ease(u * 1.6)
+	ci.draw_arc(c, 3.2 * U, 0, TAU, 40, Color(col, a * 0.35), 1.5, true)
+	for i in 22:
+		var ph := i * 2.399
+		var r := (5.5 - close * (4.6 - 1.4 * fmod(i * 0.37, 1.0))) * U
+		var ang := ph + u * (9.0 + fmod(i * 0.61, 1.0) * 6.0) * (1.0 if i % 2 == 0 else -1.0)
+		var q := c + Vector2(cos(ang), sin(ang) * 0.8) * r + Vector2(0, sin(u * 40.0 + ph) * 0.2 * U)
+		var d := Vector2(-sin(ang), cos(ang)) * (1.0 if i % 2 == 0 else -1.0)
+		var nrm := Vector2(-d.y, d.x)
+		# trail, wings, body, sting
+		ci.draw_line(q - d * 0.9 * U, q, Color(col, a * 0.35), 2.0)
+		var flap := 0.5 + 0.5 * sin(u * 90.0 + ph)
+		for e in [-1.0, 1.0]:
+			ci.draw_line(q, q + (nrm * e * (0.35 + 0.2 * flap) - d * 0.15) * U, Color(1, 1, 1, a * 0.7), 2.0)
+		_poly(ci, PackedVector2Array([q + d * 0.32 * U, q + nrm * 0.13 * U, q - d * 0.3 * U, q - nrm * 0.13 * U]), Color(col, a))
+		ci.draw_circle(q + d * 0.2 * U, 0.09 * U, Color(1.0, 0.9, 0.4, a))

@@ -45,7 +45,7 @@ const WPOS = GEN.WPOS
 const AR := 34.0          # arena radius, in world units
 const FXGOLD := 0xffd870
 const RARC := ["", "#c8c0b0", "#7ad08a", "#6ab0ff", "#ffb050"]
-const AREA_ORDER := ["town", "bamboo", "mountain", "marsh", "valley", "dock", "temple", "firefly", "cave", "cliff"]
+const AREA_ORDER := ["town", "bamboo", "mountain", "marsh", "valley", "dock", "temple", "firefly", "cave", "cliff", "huashan", "beggar", "tang", "kunlun"]
 
 ## colours in the tables are written as 0xRRGGBB integers, like the original
 static func col(v, a := 1.0) -> Color:
@@ -76,7 +76,7 @@ func _ready() -> void:
 		"bamboo.trig.zhao": func(): return not F.call("bandit"),
 		"bamboo.spawn": func(): return F.call("bandit") != "joined",
 		"mountain.npc.he.cond": func(): return F.call("elder") != "enemy",
-		"mountain.npc.he.mark": func(): return (not has.call("palm") and not (F.call("spar") == 1)) or G.sect_ready("武当"),
+		"mountain.npc.he.mark": func(): return ((not has.call("palm") or G.origin_owes("武当")) and not (F.call("spar") == 1)) or G.sect_ready("武当"),
 		"mountain.npc.d1.cond": func(): return F.call("elder") != "enemy" and G.S.al > -25 and F.call("spar") != 1,
 		"mountain.npc.d2.cond": func(): return F.call("elder") != "enemy" and G.S.al > -25 and F.call("spar") != 1,
 		"mountain.trig.he": func(): return G.S.al <= -25 and not F.call("elder") and not has.call("palm"),
@@ -123,6 +123,29 @@ func _ready() -> void:
 		"firefly.trig.grove": func(): return not F.call("grove") and F.call("face") != "joined",
 		"firefly.spawn.0": func(): return not F.call("grove") and F.call("face") != "joined",
 		"firefly.spawn.1": func(): return not F.call("grove") and F.call("face") != "joined",
+		# the four further sects: 0 not met, 1 trial under way, 2 friend, 9 enemy
+		"huashan.npc.gu.cond": func(): return F.call("hua") != 9,
+		"huashan.npc.gu.mark": func(): return not has.call("guajian") or G.sect_ready("华山"),
+		"huashan.npc.hs1.cond": func(): return F.call("hua") != 9 and F.call("hua") != 1,
+		"huashan.npc.hs2.cond": func(): return F.call("hua") != 9 and F.call("hua") != 1,
+		"huashan.trig.gu": func(): return G.S.al <= -25 and not F.call("hua"),
+		"huashan.spawn.0": func(): return F.call("hua") == 9,
+		"huashan.spawn.1": func(): return F.call("hua") == 9,
+		"beggar.npc.ge.cond": func(): return F.call("gb") != 9,
+		"beggar.npc.ge.mark": func(): return not has.call("lianhua") or G.sect_ready("丐帮"),
+		"beggar.npc.gb1.cond": func(): return F.call("gb") != 9,
+		"beggar.npc.gb2.cond": func(): return F.call("gb") != 9,
+		"beggar.trig.ge": func(): return G.S.al <= -25 and not F.call("gb"),
+		"beggar.spawn.0": func(): return F.call("gb") == 9,
+		"beggar.spawn.1": func(): return F.call("gb") == 9,
+		"beggar.spawn.2": func(): return F.call("gb") != 2 and F.call("gb") != 9,
+		"tang.npc.tangqi.cond": func(): return F.call("tm") != 9,
+		"tang.npc.tangqi.mark": func(): return not has.call("xingyu") or G.sect_ready("唐门"),
+		"tang.npc.tm1.cond": func(): return F.call("tm") != 9,
+		"tang.npc.tm2.cond": func(): return F.call("tm") != 9,
+		"tang.spawn.0": func(): return F.call("tm") == 9,
+		"tang.spawn.1": func(): return F.call("tm") == 9,
+		"kunlun.npc.nie.mark": func(): return not has.call("hanfeng") or G.sect_ready("昆仑"),
 	}
 
 ## look up a condition; missing ones are always true

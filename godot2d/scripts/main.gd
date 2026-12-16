@@ -42,7 +42,8 @@ var ui: Control
 
 const MODUL := {"town": Color(1.03, 1.0, 0.95), "bamboo": Color(0.97, 1.02, 0.95), "mountain": Color(1.0, 1.0, 1.02), "marsh": Color(0.76, 0.72, 0.9),
 	"valley": Color(0.98, 0.8, 0.82), "dock": Color(0.98, 1.0, 1.03), "temple": Color(1.04, 1.0, 0.93), "firefly": Color(0.5, 0.6, 0.86),
-	"cave": Color(0.56, 0.6, 0.8), "cliff": Color(0.84, 0.66, 0.7)}
+	"cave": Color(0.56, 0.6, 0.8), "cliff": Color(0.84, 0.66, 0.7),
+	"huashan": Color(0.98, 1.0, 1.04), "beggar": Color(1.04, 0.99, 0.9), "tang": Color(0.72, 0.68, 0.88), "kunlun": Color(0.97, 1.0, 1.06)}
 
 func _ready() -> void:
 	G.W = self
@@ -413,6 +414,7 @@ func build_mountain(r: Callable) -> void:
 		shape_rect(0, z, 2, 1.8, 0xc8c0b0 if i % 2 else 0xbab2a2, 1)
 	AV.seg.append([0, 32, 0, -14, 3.4])
 	path(3, -4, 32, -4, 3, 0xbab2a2)
+	path(-3, -4, -32, -4, 3, 0xbab2a2)
 	shape_rect(0, -19, 8, 6, 0xd0c8b8, 1)
 	AV.c.append([0, -19, 10])
 	prop("arch", 0, -9, {"ang": 0.0, "half": 3.2})
@@ -486,6 +488,7 @@ func build_dock(r: Callable) -> void:
 	shape_rect(0, -14.3, 65, 0.45, 0x7a6a56, 1)
 	col_b(-17, -24, 15.3, 9.6); col_b(17, -24, 15.3, 9.6); col_b(0, -31, 2.2, 2.5)
 	shape_rect(0, -21.5, 1.6, 7.5, 0x7a5a3a, 3)
+	path(0, 8.5, 0, 32, 3, 0xa89878)
 	for z in [-15.5, -19.5, -23.5, -27.5]:
 		for sd in [-1, 1]:
 			prop("post", sd * 1.45, z)
@@ -524,6 +527,7 @@ func build_temple(r: Callable) -> void:
 	shape_rect(0, -8, 14, 11, 0xa89e8c, 1)
 	AV.c.append([0, -8, 15])
 	path(-32, 0, -13, 0, 3.6, 0xbab2a2)
+	path(14.5, 0, 32, 0, 3.2, 0xbab2a2)
 	prop("arch", -12, 0, {"ang": PI / 2, "half": 2.8})
 	for sd in [-1, 1]:
 		col_c(-12, sd * 2.8, 0.45)
@@ -554,6 +558,7 @@ func build_temple(r: Callable) -> void:
 
 func build_firefly(r: Callable) -> void:
 	path(32, 0, 6, -2, 3, 0x3e4a40); path(6, -2, -12, -9, 3, 0x3e4a40); path(6, -2, 14, 14, 2.6, 0x3e4a40)
+	path(3, -4, 0, -32, 2.6, 0x3e4a40)
 	AV.c.append_array([[-12, -14, 7], [-2, 9, 5], [14, 14, 5]])
 	house(-12, -14, 9, 6, 0x4e4660, 0x1e2230, 1, "峨眉派")
 	shape_ell(-2, 9, 3.8, 3.1, 0x0e1e26, 2)
@@ -691,10 +696,149 @@ func build_cliff(r: Callable) -> void:
 			prop("spire", x, z, {"h": rand(7.0, 13.0), "w": rand(2.0, 3.0), "c": 0x2a2228}))
 	rocks(r, 30, 34, 48, 0x2a2428)
 
+## 华山论剑台: a stone platform on a ridge, cliffs behind it and nothing but cloud beyond.
+func build_huashan(r: Callable) -> void:
+	path(-32, 0, -12, 0, 3.4, 0xb4bcc0)
+	path(-12, 0, -6, -4, 3.0, 0xb4bcc0)
+	shape_rect(0, -8, 11, 8.5, 0xb8c0c4, 1)
+	shape_rect(0, -8, 9.6, 7.1, 0xa8b2b8, 1)
+	shape_ell(0, -8, 3.2, 2.6, 0xc8d0d4, 1)
+	AV.c.append_array([[0, -8, 14], [0, -24, 9]])
+	prop("arch", -13, 0, {"ang": PI / 2, "half": 2.8})
+	for sd in [-1, 1]:
+		col_c(-13, sd * 2.8, 0.45)
+	LABELS.append({"x": -13, "z": 0, "y": 5.2, "t": "华山", "c": Color("#eaf4ff"), "cal": true})
+	house(0, -25, 12, 6, 0xe8ecf0, 0x3a4a5a, 1, "华山派")
+	for q in [[-11, -16.5], [11, -16.5], [-11, 0.5], [11, 0.5]]:
+		prop("pillar", q[0], q[1], {"c": 0x8a949c, "h": 3.2})
+		col_c(q[0], q[1], 0.5)
+		prop("flag", q[0] + (1.2 if q[0] > 0 else -1.2), q[1], {"c": 0x3a5a8a})
+	stele(8.5, -15.5, 1.5, 0.2)
+	LABELS.append({"x": 8.5, "z": -15.5, "y": 3.6, "t": "论剑", "c": Color("#eaf4ff"), "cal": true, "small": true})
+	prop("rack", -8.5, -15.6, {"n": 4, "kind": "spear", "pole": 0xc8ccd0})
+	col_c(-8.5, -15.6, 0.8)
+	for q in [[-5, -1.5], [5, -1.5]]:
+		prop("slantern", q[0], q[1])
+		light(q[0], q[1], 1.45, 1.2, 0xffe0a0, {"core": 1.5, "f": 4.0})
+		col_c(q[0], q[1], 0.45)
+	# the ridge: bare rock teeth along the far side, the drop beyond them
+	for i in 26:
+		var a := -2.7 + i * 0.165
+		var d := 27.0 + rand(-1.5, 2.5)
+		var x := cos(a) * d * 1.1
+		var z := sin(a) * d - 4.0
+		if absf(z) < 4.0 and x < 0:
+			continue
+		prop("spire", x, z, {"h": rand(5.0, 10.0), "w": rand(1.8, 2.8), "c": [0x7a868e, 0x6c7880, 0x8a949a][ri(0, 2)]})
+		col_c(x, z, 2.0)
+		AV.c.append([x, z, 3.0])
+	pines(r, 46, 14, 46)
+	rocks(r, 26, 9, 44, 0x8a949a)
+	grass(r, 260, 3, 44, [0x7a8a6a, 0x8a9a78, 0x6a7a62], 0.9)
+
+## 丐帮破庙: a tumbledown earth-god shrine, the beggars' fire and tents in front of it.
+func build_beggar(r: Callable) -> void:
+	path(0, -32, -11, -22, 3.0, 0xa08a60)
+	path(-11, -22, -11, -5, 3.0, 0xa08a60)
+	path(-11, -5, -2, 1, 3.0, 0xa08a60)
+	path(2, 2, 13, 13, 2.6, 0x98825a)
+	shape_ell(0, 1.5, 8.0, 5.0, 0x9a8660, 1)
+	AV.c.append_array([[0, 1, 9], [13, 13, 6]])
+	house(0, -9.5, 14, 7, 0x9a8468, 0x4a3a2a, 1, "土地庙")
+	fire(4.5, 2.5)
+	tent(-17, 4, 0x7a6a4a); tent(14, -2, 0x6a5a40)
+	prop("well", -5, 9)
+	col_c(-5, 9, 1.1)
+	crates([[-5.2, -4.6], [-6.1, -4.9], [7.2, -4.8]])
+	for q in [[6.2, -4.6], [-3.9, -4.8], [10.5, 4.5]]:
+		prop("barrel", q[0], q[1])
+		col_c(q[0], q[1], 0.5)
+	for q in [[6.6, 4.4], [2.4, 5.0]]:
+		prop("log", q[0], q[1], {"h": 0.9})
+		col_c(q[0], q[1], 0.35)
+	for q in [[-13.5, -20], [-8.5, -20]]:
+		prop("flag", q[0], q[1], {"c": 0x8a6a3a})
+		col_c(q[0], q[1], 0.3)
+	LABELS.append({"x": -11, "z": -20, "y": 5.0, "t": "丐帮", "c": Color("#ffe8b8"), "cal": true})
+	dead_trees(r, 12, 12, 30)
+	round_trees(r, 50, 14, 48, [0xc89a3a, 0xb8802a, 0xd8b048, 0x9a8a3a], 0x5a4030)
+	rocks(r, 14, 9, 42, 0x8a8068)
+	grass(r, 420, 3, 46, [0xa89a52, 0xb8a85a, 0x8a8446])
+
+## 唐家堡: a walled yard of dark halls. Torches line the way in; practice figures and
+## weapon racks stand about the court where the puppet trial is fought.
+func build_tang(r: Callable) -> void:
+	path(0, 32, 0, 4, 3.2, 0x4a4658)
+	shape_rect(0, -6, 11, 9, 0x4a465a, 1)
+	shape_rect(0, -6, 9.6, 7.6, 0x403c50, 1)
+	AV.c.append_array([[0, -6, 14], [0, -22, 10]])
+	prop("arch", 0, 14, {"ang": 0.0, "half": 3.0})
+	for sd in [-1, 1]:
+		col_c(sd * 3.0, 14, 0.45)
+	LABELS.append({"x": 0, "z": 14, "y": 5.2, "t": "唐门", "c": Color("#e8d0ff"), "cal": true})
+	house(0, -22, 16, 7, 0x443a56, 0x1e1a2a, 1, "千机堂")
+	house(-17, -8, 8, 6, 0x3a3448, 0x1c1a26, 1); house(17, -8, 8, 6, 0x3a3448, 0x1c1a26, 1)
+	for q in [[-3.6, 24], [3.6, 24], [-3.6, 8], [3.6, 8], [-10.5, -14.5], [10.5, -14.5]]:
+		prop("torch", q[0], q[1])
+		col_c(q[0], q[1], 0.45)
+		light(q[0], q[1], 4.1, 2.4, 0xb070ff, {"core": 2.5, "f": 12.0, "fa": 0.12})
+		FIRES.append({"x": q[0], "z": q[1], "y": 4.0, "c": 0xb070ff})
+	for q in [[-9, 1.5], [9, 1.5], [-9.5, -6], [9.5, -6]]:
+		prop("dummy", q[0], q[1])
+		col_c(q[0], q[1], 0.35)
+	prop("rack", -6, -14.6, {"n": 4, "kind": "blade", "pole": 0x2a2a34})
+	col_c(-6, -14.6, 0.9)
+	prop("rack", 6, -14.6, {"n": 4, "kind": "spear", "pole": 0x2a2a34})
+	col_c(6, -14.6, 0.9)
+	crates([[13, 3], [13.9, 3.4], [-13, 4]])
+	for q in [[0, -6, 4.5], [0, 18, 3.5]]:
+		light(q[0], q[1], 4.0, q[2], 0x9a6aff, {"a": 0.3, "core": 0.0, "f": 2.0, "fa": 0.1})
+	bamboo(r, 22, 18, 46)
+	round_trees(r, 40, 16, 46, [0x2a3a4a, 0x34405a, 0x283848, 0x3a3458], 0x2a2630)
+	rocks(r, 14, 12, 42, 0x4a4856)
+	grass(r, 300, 3, 46, [0x3a4450, 0x444a5c, 0x343c4a], 1.0)
+
+## 昆仑雪岭: snow, ice and a stone hut. The old master stands on a sheet of bare ice.
+func build_kunlun(r: Callable) -> void:
+	path(32, 0, 6, -3, 3.2, 0xc4d0dc)
+	path(6, -3, -2, -8, 3.0, 0xc4d0dc)
+	shape_ell(-4, -11, 8.5, 6.0, 0xc2dcee, 1)
+	shape_ell(-4, -11, 6.8, 4.6, 0xd4eaf6, 1)
+	shape_ell(10, 13, 5.5, 3.6, 0xa8d0e8, 1)
+	shape_ell(10, 13, 4.2, 2.6, 0xc4e4f4, 1)
+	AV.c.append_array([[-4, -11, 10], [10, 13, 6.5], [-16, -22, 7]])
+	house(-16, -22, 9, 5.5, 0xdfe6ee, 0x6a7a8a, 1, "昆仑派")
+	for q in [[-13, -9, 1.3], [5.5, -15.5, 1.0], [-10, -3, 0.8], [15.5, 9, 1.1], [5, 15.5, 0.9], [-20, 6, 1.2], [18, -12, 1.0]]:
+		prop("crystal", q[0], q[1], {"c": 0xbfe8ff, "s": q[2]})
+		col_c(q[0], q[1], 0.9 * q[2])
+		AV.c.append([q[0], q[1], 1.6])
+		light(q[0], q[1], 1.0, 1.8, 0xbfe8ff, {"a": 0.35, "core": 0.6, "f": 1.5, "fa": 0.1})
+	for q in [[8, -1], [0, -4.5]]:
+		prop("slantern", q[0], q[1])
+		light(q[0], q[1], 1.45, 1.2, 0xffe0a0, {"core": 1.5, "f": 4.0})
+		col_c(q[0], q[1], 0.45)
+	# the high wall of the range to the north and west
+	for i in 24:
+		var a := 2.3 + i * 0.16
+		var d := 28.0 + rand(-1.5, 2.5)
+		var x := cos(a) * d * 1.1
+		var z := sin(a) * d
+		prop("spire", x, z, {"h": rand(7.0, 13.0), "w": rand(2.2, 3.2), "c": [0xd0dae4, 0xbcc8d6, 0xe0e8f0][ri(0, 2)]})
+		col_c(x, z, 2.2)
+		AV.c.append([x, z, 3.2])
+	scatter(r, 50, 12, 46, 1, func(x, z, _k):
+		var s := rand(0.9, 1.6)
+		prop("pine", x, z, {"s": s, "c": [0xcfe0e0, 0xb8d0d0, 0x9cbcb8, 0xe0ecec][ri(0, 3)]})
+		if hyp(x, z) < AR + 1:
+			col_c(x, z, 0.5 * s))
+	rocks(r, 26, 8, 44, 0xc0ccd8)
+	grass(r, 120, 3, 44, [0xc8d8e0, 0xb0c4d0, 0xdce8f0], 0.8)
+
 # ---- loading an area ----------------------------------------------------------------
 func unload() -> void:
-	if G.S.f.get("spar") == 1:
-		G.S.f.spar = 0
+	for tk in ["spar", "hua", "gb", "tm", "kl"]:      # a trial left half way starts over
+		if G.S.f.get(tk) == 1:
+			G.S.f[tk] = 0
 	for c in ents.get_children():
 		c.queue_free()
 	for c in area_root.get_children():
@@ -723,7 +867,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 	if not peek:
 		G.S.area = id
 	modul.color = MODUL.get(id, Color.WHITE)
-	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99, 110][D.AREA_ORDER.find(id)])
+	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99, 110, 121, 132, 143, 154][D.AREA_ORDER.find(id)])
 	call("build_" + id, r)
 	for ex in A.exits:
 		gate(ex)
