@@ -10,6 +10,35 @@ class_name WuxiaBody
 
 const BODY := "res://assets/chars/ubc/Superhero_Male_FullBody.gltf"
 const ANIMS := "res://assets/chars/mann.glb"
+## Universal Animation Library 2 (Quaternius, CC0, same rig): sword, melee, reactions.
+## spear_mocap: spear strikes captured from video with our own pose-tracking tool.
+const ANIMS_MORE := ["res://assets/chars/ual2_set.glb", "res://assets/chars/spear_mocap.glb"]
+const LOOPS := ["Idle", "Sword_Idle", "Walk", "Jog_Fwd", "Sprint", "Walk_Formal", "Idle_Talking", "Idle_FoldArms", "Idle_Lantern"]
+
+## When the blow lands inside each clip (seconds at normal speed), so a clip
+## can be timed to put its impact on the frame the hit is dealt.
+const IMPACT := {
+	"Sword_Regular_A": 0.267, "Sword_Regular_B": 0.267, "Sword_Regular_C": 0.667, "Sword_Heavy_A": 0.5,
+	"Sword_Heavy_B": 0.4, "Sword_Heavy_C": 0.5, "Sword_Heavy_D": 1.0, "Sword_Light_A": 0.167, "Sword_Light_B": 0.1,
+	"Sword_Light_C": 0.5, "Sword_Dash": 0.9, "Sword_GroundPound": 0.45, "Sword_UpperCut": 0.267,
+	"Sword_Aerial_A": 0.267, "Sword_Aerial_B": 0.333, "Melee_Hook": 0.267, "Melee_Knee": 0.267,
+	"Melee_Uppercut": 0.267, "Melee_Combo": 1.133, "OverhandThrow": 0.4, "Shield_OneShot": 0.1,
+	"Spear_Thrust_A": 0.27, "Spear_Thrust_B": 0.24, "Spear_Lunge": 0.72,
+}
+
+## Attack clips for foes, by the weapon they carry.
+const FOE_ATTACKS := {
+	"sword": ["Sword_Regular_A", "Sword_Regular_B", "Sword_Light_C"],
+	"blade": ["Sword_Heavy_A", "Sword_Heavy_B", "Sword_Heavy_C"],
+	"club": ["Sword_Heavy_A", "Sword_Heavy_C", "Sword_GroundPound"],
+	"big": ["Sword_Heavy_A", "Sword_Heavy_B", "Sword_Heavy_C"],
+	"glaive": ["Sword_UpperCut", "Sword_Heavy_B"],
+	"spear": ["Sword_UpperCut", "Sword_Heavy_B"],
+	"staff": ["Sword_UpperCut", "Sword_Heavy_B"],
+	"claw": ["Melee_Hook", "Melee_Uppercut", "Melee_Knee"],
+	"twin": ["Sword_Light_A", "Sword_Light_B", "Sword_Light_C"],
+	"": ["Melee_Hook", "Melee_Uppercut", "Melee_Knee"],
+}
 
 static var _lib: AnimationLibrary
 static var _noise_nrm: Texture2D
@@ -30,20 +59,25 @@ static func _library() -> AnimationLibrary:
 	if _lib:
 		return _lib
 	_lib = AnimationLibrary.new()
-	var src: Node = load(ANIMS).instantiate()
-	var sap: AnimationPlayer = src.find_child("AnimationPlayer", true, false)
-	# The base body's hips sit a little higher than the mannequin's.
-	var k := 0.9491 / 0.9167
-	for n in sap.get_animation_list():
-		var a: Animation = sap.get_animation(n).duplicate(true)
-		for t in a.get_track_count():
-			if a.track_get_type(t) == Animation.TYPE_POSITION_3D:
-				for i in a.track_get_key_count(t):
-					a.track_set_key_value(t, i, a.track_get_key_value(t, i) * k)
-		if n in ["Idle", "Sword_Idle", "Walk", "Jog_Fwd", "Sprint", "Walk_Formal", "Idle_Talking"]:
-			a.loop_mode = Animation.LOOP_LINEAR
-		_lib.add_animation(n, a)
-	src.free()
+	for path in [ANIMS] + ANIMS_MORE:
+		if not ResourceLoader.exists(path):
+			continue
+		var src: Node = load(path).instantiate()
+		var sap: AnimationPlayer = src.find_child("AnimationPlayer", true, false)
+		# The base body's hips sit a little higher than the mannequin's.
+		var k := 0.9491 / 0.9167
+		for n in sap.get_animation_list():
+			if _lib.has_animation(n):
+				continue
+			var a: Animation = sap.get_animation(n).duplicate(true)
+			for t in a.get_track_count():
+				if a.track_get_type(t) == Animation.TYPE_POSITION_3D:
+					for i in a.track_get_key_count(t):
+						a.track_set_key_value(t, i, a.track_get_key_value(t, i) * k)
+			if n in LOOPS:
+				a.loop_mode = Animation.LOOP_LINEAR
+			_lib.add_animation(n, a)
+		src.free()
 	return _lib
 
 static func _fabric_normal() -> Texture2D:
