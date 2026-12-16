@@ -429,10 +429,22 @@ func quests() -> Array:
 		q.append({"t": {"spared": "你饶了大师兄沈断云", "killed": "你亲手了结了沈断云", "ally": "你与沈断云结盟"}[f.shen], "d": 1})
 	elif ev_n() >= 2:
 		q.append({"t": "证据都指向一个人……回青川镇"})
-	elif ev_n() > 0:
-		q.append({"t": "追查无面堂（证据 " + str(ev_n()) + "/3，集齐两样即可）"})
+	elif ev_n() > 0 or t.call("stele"):
+		q.append({"t": "追查无面堂：临江渡、少林寺、峨眉后山（证据 " + str(ev_n()) + "/3，集齐两样即可）"})
+	if f.get("hall") == "done":
+		q.append({"t": "直捣鬼哭崖，无面堂主阎无相伏诛", "d": 1})
+	elif t.call("zuoshi"):
+		q.append({"t": "登上鬼哭崖顶的石殿，找阎无相了结师仇"})
+	elif t.call("shen"):
+		q.append({"t": "穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵"})
 	if t.call("vboss"):
 		q.append({"t": "断碑谷之事已有了结局", "d": 1})
+	elif f.get("hall") == "done":
+		q.append({"t": "双玉已合璧：回南边断碑谷，了结断霜"})
+	elif t.call("stele"):
+		q.append({"t": "碑心需双玉合璧——找出另外半块玉佩的下落"})
+	elif clue_n() >= 2:
+		q.append({"t": "线索已够：前往南边断碑谷"})
 	else:
 		q.append({"t": "集齐线索，进入南边断碑谷（" + str(clue_n()) + "/3，至少需要2）"})
 	if not t.call("q_bandit") and not t.call("bandit"):
@@ -478,7 +490,13 @@ func epilogue() -> String:
 	elif f.get("face") == "joined":
 		L.append("峨眉后山：峨眉派封了山门，萤火照不到的地方，多了几座新坟。")
 	if f.get("shen") == "killed":
-		L.append("沈断云：老槐树下立了一块无字碑。")
+		L.append("沈断云：老槐树下立了一块无字碑。" + ("每年清明，都有一个姑娘抱着一柄细剑来上香。" if f.get("aheng") == "truth" else ""))
+	if f.get("aheng") == "lie":
+		L.append("阿蘅：她在青川镇的茶馆里做了伙计，逢人就问有没有远方来的信。")
+	elif f.get("aheng") == "ally":
+		L.append("阿蘅：有人说她独自下了鬼哭崖，再没有回头。")
+	if truthy(f.get("jianchi")):
+		L.append("试剑洞：洞里的剑影少了许多。樵夫说，夜里常听见洞底有人大笑。")
 	if f.get("dou") == "kind":
 		L.append("豆子：后来真的进了武当派，逢人就说是一位大侠救了他。")
 	return ("\n\n" + "\n".join(L)) if L.size() else ""

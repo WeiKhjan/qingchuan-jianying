@@ -297,6 +297,14 @@ func open_dlg(k: String) -> void:
 		W.CAMF.on = 1
 		W.CAMF.x = W.P.x
 		W.CAMF.z = W.P.z
+	# a scene that starts by walking up to someone (or straight after a fight) frames them too
+	# (someone far away gets most of the frame, raised a little so their head clears the top bar)
+	for n in W.NPCS:
+		var dn: float = W.hyp(n.x - W.P.x, n.z - W.P.z)
+		if (n.id == k or n.get("dlg", "") == k) and dn < 16:
+			var w := clampf(2.5 / maxf(dn, 0.01), 0.25, 0.5)
+			W.CAMF.x = n.x + (W.P.x - n.x) * w
+			W.CAMF.z = n.z + (W.P.z - n.z) * w - (0.8 if dn > 4 else 0.0)
 	dl = {"nd": nd, "i": 0.0, "shown": false, "os": []}
 	dlg_name.text = str(nd.get("n", ""))
 	dlg_text.text = str(nd.get("t", ""))
