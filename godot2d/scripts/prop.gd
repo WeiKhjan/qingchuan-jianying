@@ -25,6 +25,7 @@ func setup(kind: String, params: Dictionary) -> void:
 		"pine": tall = 5.6 * p.get("s", 1.0) * U * H
 		"bamboo": tall = 70.0
 		"dead": tall = 3.6 * p.get("s", 1.0) * U * H
+		"spire": tall = p.get("h", 6.0) * U * H
 		"house": tall = 5.0 * U * H + p.d * U * 0.5
 		"pagoda": tall = 9.0 * U * H
 		"bellp": tall = 6.0 * U * H
@@ -162,6 +163,8 @@ func _draw() -> void:
 		"mush": _mush()
 		"reeds": _reeds()
 		"dummy": _dummy()
+		"crystal": _crystal()
+		"spire": _spire()
 
 # ---- trees and plants -----------------------------------------------------------------
 func _tree() -> void:
@@ -263,6 +266,37 @@ func _rock() -> void:
 	draw_line(pts[0], pts[8], c.darkened(0.3), 1)
 	draw_line(Vector2(2 * s, -6 * s), Vector2(5 * s, -2 * s), c.darkened(0.35), 0.8)
 	draw_line(Vector2(5 * s, -2 * s), Vector2(4 * s, 1 * s), c.darkened(0.35), 0.8)
+
+## a cluster of glowing cave crystals (the light itself is a separate soft glow)
+func _crystal() -> void:
+	var c := C(p.get("c", 0x7ac8ff))
+	var s: float = p.get("s", 1.0)
+	shadow(8 * s, 3 * s)
+	for j: int in [0, 2, 1]:
+		var ox: float = (j - 1) * 4.2 * s
+		var hh := (9.0 + h01(j) * 8.0) * s * (1.35 if j == 1 else 1.0)
+		var w := (2.4 + h01(j + 7) * 1.3) * s
+		var lean: float = (j - 1) * 2.6 * s
+		var pts := PackedVector2Array([Vector2(ox - w, 0), Vector2(ox - w * 0.85 + lean * 0.7, -hh * 0.72), Vector2(ox + lean, -hh),
+			Vector2(ox + w * 0.85 + lean * 0.7, -hh * 0.72), Vector2(ox + w, 0)])
+		opoly(pts, c)
+		cpoly(PackedVector2Array([Vector2(ox + w * 0.1, 0), Vector2(ox + lean * 0.95, -hh * 0.93), Vector2(ox + w * 0.8 + lean * 0.7, -hh * 0.72), Vector2(ox + w * 0.95, 0)]), c.darkened(0.25))
+		draw_line(Vector2(ox - w * 0.45, -hh * 0.15), Vector2(ox - w * 0.4 + lean * 0.6, -hh * 0.68), Color(1, 1, 1, 0.6), 1.0)
+
+## a stalagmite: a tall, worn stone tooth rising from the cave floor
+func _spire() -> void:
+	var c := C(p.get("c", 0x3e3c4a))
+	var hh: float = p.get("h", 6.0) * U * H
+	var w: float = p.get("w", 1.4) * U
+	var k := (h01(3) - 0.5) * w * 0.5
+	shadow(w * 1.1, w * 0.4)
+	var pts := PackedVector2Array([Vector2(-w, 0), Vector2(-w * 0.82, -hh * 0.3), Vector2(-w * 0.45 + k * 0.5, -hh * 0.72), Vector2(k, -hh),
+		Vector2(w * 0.32 + k * 0.6, -hh * 0.78), Vector2(w * 0.7, -hh * 0.35), Vector2(w, 0)])
+	opoly(pts, c)
+	cpoly(PackedVector2Array([Vector2(w * 0.15, 0), Vector2(w * 0.1 + k * 0.4, -hh * 0.6), Vector2(k, -hh * 0.97), Vector2(w * 0.32 + k * 0.6, -hh * 0.78), Vector2(w * 0.7, -hh * 0.35), Vector2(w * 0.95, 0)]), c.darkened(0.28))
+	for i in 3:
+		var y := -hh * (0.2 + 0.22 * i)
+		draw_line(Vector2(-w * (0.7 - 0.15 * i), y), Vector2(-w * (0.35 - 0.1 * i), y - 2), c.lightened(0.18), 0.9)
 
 func _reeds() -> void:
 	for i in int(p.get("n", 30)):

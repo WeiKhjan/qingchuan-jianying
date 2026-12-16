@@ -18,12 +18,15 @@ func setup(world: Node) -> void:
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	material = m
 
+const NPTS := 420
+const TILE := 640.0     # particles repeat on a world tile this wide, so they stay put as the camera moves
+
 func set_area(id: String, a: Dictionary) -> void:
 	amb = a.get("amb", D.AMBC.get(id, {}))
 	mist = float(a.get("mist", D.MIST.get(id, 0.0)))
 	mist_col = D.col(a.get("fog", 0xffffff)).lerp(Color.WHITE, 0.35)
 	pts.clear()
-	for i in 140:
+	for i in NPTS:
 		pts.append({"x": randf(), "y": randf(), "r": randf(), "ph": randf() * TAU})
 
 func _process(dt: float) -> void:
@@ -65,40 +68,52 @@ func _draw() -> void:
 		var fl = 1.0 + sin(t * l.get("f", 3.0) + l.x) * l.get("fa", 0.06)
 		_soft(p, l.r * U * fl, l.c)
 		draw_circle(p, maxf(1.0, l.get("core", 1.5)), Color(l.c, 0.9))
-	# ambient particles, kept around the camera
-	if amb.is_empty():
+	# Ambient particles (snow, leaves, fireflies) and mist: each has a place in the world and only
+	# drifts on its own, so the hero walks past them. They repeat on a world tile big enough to fill the view.
+	if amb.is_empty() and mist <= 0:
 		return
-	var c1 := D.col(amb.c1)
-	var c2 := D.col(amb.c2)
-	var add: bool = amb.get("add", 0) == 1
-	var shape: int = amb.get("shape", 0)
-	var n := 140 if add else 90
-	var span = half * 2 + Vector2(60, 60)
-	for i in n:
-		var q: Dictionary = pts[i]
+	var span: Vector2 = half * 2 + Vector2(60, 60)
+	var tile := Vector2(maxf(TILE, span.x), maxf(TILE, span.y))
+	var org: Vector2 = cam - span * 0.5
+	var frac := clampf(span.x * span.y / (tile.x * tile.y), 0.05, 1.0)
+	if not amb.is_empty():
+		var c1 := D.col(amb.c1)
+		var c2 := D.col(amb.c2)
+		var add: bool = amb.get("add", 0) == 1
+		var shape: int = amb.get("shape", 0)
+		var n := mini(NPTS - 20, int((140 if add else 90) / frac))
 		var fall: float = amb.get("fall", 0.3)
 		var sway: float = amb.get("sway", 1.0)
-		var x: float = fposmod(q.x * span.x + sin(t * 0.7 * sway + q.ph) * 14 + t * 6 * (q.r - 0.3), span.x)
-		var y: float = fposmod(q.y * span.y + t * fall * 22 * (0.6 + q.r), span.y)
-		var p = cam - span * 0.5 + Vector2(x, y)
-		var c := c1.lerp(c2, q.r)
-		var a: float = amb.get("a", 0.8)
-		if amb.get("tw", 0):
-			a *= 0.35 + 0.65 * maxf(0, sin(t * 2.4 + q.ph * 3))
-		if add:
-			draw_circle(p, 3.0, Color(c, a * 0.2))
-			draw_circle(p, 0.9, Color(c, a))
-		elif shape == 1:
-			var s := sin(t * 3 + q.ph)
-			draw_set_transform(p, s * 0.6, Vector2(1.6 + s * 0.4, 0.8))
-			draw_circle(Vector2.ZERO, 1.0, Color(c, a * 0.55))
-			draw_set_transform(Vector2.ZERO)
-		else:
-			draw_circle(p, 0.85, Color(c, a * 0.5))
+		for i in n:
+			var q: Dictionary = pts[i]
+			var wx: float = q.x * tile.x + sin(t * 0.7 * sway + q.ph) * 14 + t * 6 * (q.r - 0.3)
+			var wy: float = q.y * tile.y + t * fall * 22 * (0.6 + q.r)
+			var x := fposmod(wx - org.x, tile.x)
+			var y := fposmod(wy - org.y, tile.y)
+			if x > span.x or y > span.y:
+				continue
+			var p := org + Vector2(x, y)
+			var c := c1.lerp(c2, q.r)
+			var a: float = amb.get("a", 0.8)
+			if amb.get("tw", 0):
+				a *= 0.35 + 0.65 * maxf(0, sin(t * 2.4 + q.ph * 3))
+			if add:
+				draw_circle(p, 3.0, Color(c, a * 0.2))
+				draw_circle(p, 0.9, Color(c, a))
+			elif shape == 1:
+				var s := sin(t * 3 + q.ph)
+				draw_set_transform(p, s * 0.6, Vector2(1.6 + s * 0.4, 0.8))
+				draw_circle(Vector2.ZERO, 1.0, Color(c, a * 0.55))
+				draw_set_transform(Vector2.ZERO)
+			else:
+				draw_circle(p, 0.85, Color(c, a * 0.5))
 	if mist > 0:
-		for i in 7:
-			var q: Dictionary = pts[i + 100]
-			var x: float = fposmod(q.x * span.x + t * 5 * (q.r + 0.3), span.x)
-			var y: float = fposmod(q.y * span.y + t * 1.5, span.y)
-			var p = cam - span * 0.5 + Vector2(x, y)
+		var nm := mini(20, int(7 / frac))
+		for i in nm:
+			var q: Dictionary = pts[NPTS - 1 - i]
+			var x := fposmod(q.x * tile.x + t * 5 * (q.r + 0.3) - org.x, tile.x)
+			var y := fposmod(q.y * tile.y + t * 1.5 - org.y, tile.y)
+			if x > span.x + 116 or y > span.y + 48:
+				continue
+			var p := org + Vector2(x, y)
 			draw_texture_rect(soft_tex(), Rect2(p + Vector2(-58, -24 + sin(q.ph) * 4), Vector2(116, 48)), false, Color(mist_col, mist * 0.16))

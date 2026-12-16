@@ -415,6 +415,10 @@ func quests() -> Array:
 		q.append({"t": "闯过少林寺铜人阵，拿到师父的信"})
 	elif t.call("v_temple"):
 		q.append({"t": "少林方丈了尘似乎认得你的玉佩"})
+	if int(f.get("ore", 0)) == 1:
+		q.append({"t": "把寒潭玄铁带给青川镇的铁匠阿虎"})
+	elif int(f.get("ore", 0)) == 2:
+		q.append({"t": "寒潭玄铁已融入兵刃", "d": 1})
 	if t.call("grove"):
 		q.append({"t": "救出小蝶，苏晚萤传你梅花飞针" if t.call("suZ") else "回峨眉派告诉苏晚萤，小蝶已经得救", "d": 1 if t.call("suZ") else 0})
 	elif f.get("face") == "joined":

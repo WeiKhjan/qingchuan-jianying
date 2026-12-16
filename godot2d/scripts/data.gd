@@ -45,7 +45,7 @@ const WPOS = GEN.WPOS
 const AR := 34.0          # arena radius, in world units
 const FXGOLD := 0xffd870
 const RARC := ["", "#c8c0b0", "#7ad08a", "#6ab0ff", "#ffb050"]
-const AREA_ORDER := ["town", "bamboo", "mountain", "marsh", "valley", "dock", "temple", "firefly"]
+const AREA_ORDER := ["town", "bamboo", "mountain", "marsh", "valley", "dock", "temple", "firefly", "cave"]
 
 ## colours in the tables are written as 0xRRGGBB integers, like the original
 static func col(v, a := 1.0) -> Color:
@@ -64,7 +64,8 @@ func _ready() -> void:
 	COND = {
 		"town.exit.valley": func(): return G.clue_n() >= 2,
 		"town.npc.qian.mark": func(): return F.call("q_wine") and not F.call("wine") and not has.call("arc"),
-		"town.npc.hu.mark": func(): return G.S.sw < 3 and G.S.silver >= [30, 70, 120][G.S.sw],
+		"town.npc.hu.mark": func(): return int(G.S.f.get("ore", 0)) == 1 or (G.S.sw < 3 and G.S.silver >= [30, 70, 120][G.S.sw]),
+		"cave.npc.jianchi.mark": func(): return not F.call("jianchi"),
 		"town.npc.lei.mark": func(): return (not F.call("q_bandit") and not F.call("bandit")) or (F.call("bandit") == "fought" and not F.call("reward")),
 		"town.npc.xiu.mark": func(): return not F.call("xiu"),
 		"town.npc.dou.mark": func(): return not F.call("dou"),

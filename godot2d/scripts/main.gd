@@ -40,7 +40,8 @@ var modul: CanvasModulate
 var ui: Control
 
 const MODUL := {"town": Color(1.03, 1.0, 0.95), "bamboo": Color(0.97, 1.02, 0.95), "mountain": Color(1.0, 1.0, 1.02), "marsh": Color(0.76, 0.72, 0.9),
-	"valley": Color(0.98, 0.8, 0.82), "dock": Color(0.98, 1.0, 1.03), "temple": Color(1.04, 1.0, 0.93), "firefly": Color(0.5, 0.6, 0.86)}
+	"valley": Color(0.98, 0.8, 0.82), "dock": Color(0.98, 1.0, 1.03), "temple": Color(1.04, 1.0, 0.93), "firefly": Color(0.5, 0.6, 0.86),
+	"cave": Color(0.56, 0.6, 0.8)}
 
 func _ready() -> void:
 	G.W = self
@@ -381,6 +382,7 @@ func build_town(r: Callable) -> void:
 func build_bamboo(r: Callable) -> void:
 	path(-32, 0, -8, 2, 3.4, 0xc8b888); path(-8, 2, 8, -4, 3.4, 0xc8b888); path(8, -4, 18, -10, 3.4, 0xc8b888)
 	path(-8, 2, -10, -15, 3, 0xc8b888); path(8, -4, 22, 8, 3, 0xc8b888); path(22, 8, 32, 0, 3, 0xc8b888)
+	path(-8, 2, 0, 32, 3, 0xc8b888)   # down to 试剑洞
 	shape_ell(18, -10, 7.6, 7.6, 0xb8a878, 4)
 	AV.c.append_array([[18, -10, 9], [-10, -19, 4.5], [-12, 7, 3], [4, 12, 3], [6, -3, 3], [24, 6, 3], [-22, -6, 3]])
 	tent(13, -15, 0x8a6a4a); tent(23, -14, 0x7a5a3a); tent(21, -5, 0x8a6a4a)
@@ -571,6 +573,60 @@ func build_firefly(r: Callable) -> void:
 	rocks(r, 12, 8, 40, 0x4a5656)
 	grass(r, 400, 3, 46, [0x2e5a40, 0x3a6a48, 0x24503a], 1.1)
 
+## 试剑洞: a training cave under the bamboo sea. Three chambers along the paths, each with its own
+## crystals (blue outside, green in the middle, purple at the heart), a ring of stone teeth for a wall,
+## and the old swordsman's dais at the very bottom.
+func build_cave(r: Callable) -> void:
+	for q in [[0, 30, 0, 14, 3.2], [0, 14, -11, -3, 3.0], [0, 14, 11, -3, 3.0], [-11, -3, 0, -19, 3.0], [11, -3, 0, -19, 3.0], [0, -19, 0, -25, 2.6]]:
+		path(q[0], q[1], q[2], q[3], q[4], 0x4c4654)
+	for q in [[0, 14, 7.0, 0x434151], [-11, -3, 6.2, 0x3f4a4c], [11, -3, 6.2, 0x3f4a4c], [0, -19, 7.5, 0x483a52]]:
+		shape_ell(q[0], q[1], q[2], q[2] * 0.8, q[3], 0)
+	shape_ell(-19, 15, 4.2, 3.0, 0x0c1420, 2)    # a still underground pool
+	col_c(-19, 15, 3.4)
+	shape_ell(0, -27, 2.7, 2.2, 0x5c5866, 1)     # the dais
+	AV.c.append_array([[0, -27, 4], [-19, 15, 5], [0, 24, 4]])
+	for sp in AREA.spawns:
+		AV.c.append([sp.x, sp.z, 3.0])
+	# The cave wall: a ring of great stone teeth, open where the way out is.
+	for i in 44:
+		var a := float(i) / 44 * TAU
+		if absf(ang_d(a, PI * 0.5)) < 0.2:
+			continue
+		var rr := 30.0 + rand(-1.0, 1.5)
+		var x := cos(a) * rr
+		var z := sin(a) * rr
+		prop("spire", x, z, {"h": rand(5.5, 9.5), "w": rand(1.5, 2.3), "c": [0x3e3c4a, 0x36343f, 0x444252][ri(0, 2)]})
+		col_c(x, z, 1.7)
+	# Pillars between the chambers.
+	for q in [[0, 4, 2.0], [-19, 8, 1.7], [19, 8, 1.7], [-20, -14, 1.9], [20, -14, 1.9], [0, -8, 1.6], [-6, 22, 1.3], [6, 22, 1.3]]:
+		prop("spire", q[0], q[1], {"h": rand(6.0, 8.0), "w": q[2]})
+		col_c(q[0], q[1], q[2] * 0.9)
+		AV.c.append([q[0], q[1], q[2] + 1.0])
+	for c in [[0, 14, 0x7ac8ff], [-11, -3, 0x7affb0], [11, -3, 0x7affb0], [0, -19, 0xc88aff]]:
+		for i in 5:
+			var a2 := float(i) / 5 * TAU + randf()
+			var cx: float = c[0] + cos(a2) * 8.5
+			var cz: float = c[1] + sin(a2) * 8.5 * 0.85
+			prop("crystal", cx, cz, {"c": c[2], "s": rand(0.75, 1.2)})
+			col_c(cx, cz, 0.7)
+			light(cx, cz, 1.0, 1.8, c[2], {"a": 0.75, "core": 1.5, "f": 3.0, "fa": 0.12})
+		light(c[0], c[1], 3.2, 6.5, c[2], {"a": 0.3, "core": 0.0, "f": 1.5, "fa": 0.08})
+	fire(3.5, 24.5)
+	light(0, -26, 3.0, 3.2, 0xffd89a, {"a": 0.6, "core": 0.0, "f": 2.0})
+	for q in [[0, 20, "外洞"], [-6, 5, "中洞"], [6, 5, "中洞"], [0, -12, "深洞"]]:
+		prop("post", q[0], q[1])
+		col_c(q[0], q[1], 0.3)
+		LABELS.append({"x": q[0], "z": q[1], "y": 2.4, "t": q[2], "c": Color("#d8e4ff"), "sign": true})
+	scatter(r, 22, 4, 28, 0.5, func(x, z, _k):
+		var mc = [0x7ac8ff, 0xb48cff][ri(0, 1)]
+		prop("mush", x, z, {"c": mc, "s": rand(0.12, 0.22)})
+		light(x, z, 0.2, 0.55, mc, {"a": 0.6, "core": 1.0, "f": 2.0}))
+	rocks(r, 24, 5, 28, 0x4a4856)
+	# Beyond the wall: more rock, fading into the dark.
+	scatter(r, 40, 33, 48, 1.0, func(x, z, _k):
+		prop("spire", x, z, {"h": rand(6.0, 11.0), "w": rand(1.8, 2.8), "c": 0x2c2a34}))
+	rocks(r, 30, 32, 48, 0x2e2c38)
+
 # ---- loading an area ----------------------------------------------------------------
 func unload() -> void:
 	if G.S.f.get("spar") == 1:
@@ -602,7 +658,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 	if not peek:
 		G.S.area = id
 	modul.color = MODUL.get(id, Color.WHITE)
-	var r := rng([11, 22, 33, 44, 55, 66, 77, 88][D.AREA_ORDER.find(id)])
+	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99][D.AREA_ORDER.find(id)])
 	call("build_" + id, r)
 	for ex in A.exits:
 		gate(ex)
@@ -775,16 +831,37 @@ func upd_world(dt: float) -> void:
 		if not e.dead and hyp(e.x - P.x, e.z - P.z) < 15:
 			near += 1
 	for s in SPAWNS:
+		if s.done and s.has("again"):
+			# Training cave: once a group is beaten, a new one comes after a short rest.
+			var left := 0
+			for e in s.get("mobs", []):
+				if not e.dead:
+					left += 1
+			if left == 0:
+				s.wait = float(s.get("wait", s.again)) - dt
+				if s.wait <= 0.0:
+					s.done = false
+					s.erase("wait")
 		if s.done or (s.ck != "" and not D.cond(s.ck)):
 			continue
 		if hyp(s.x - P.x, s.z - P.z) < 14:
 			s.done = true
-			var eli := randf() < D.ELITE_RATE
+			var eli := randf() < float(s.get("elite", D.ELITE_RATE))
 			var ks: Array = s.ks
+			var opts := {}
+			if s.has("mul"):
+				# Cave enemies keep pace with the hero, so the cave stays worth fighting in.
+				var lv := float(G.S.lv) - 1.0
+				var mul: float = s.mul
+				opts = {"hp_mul": mul * (1.0 + lv * 0.12), "dmg_mul": (0.85 + mul * 0.15) * (1.0 + lv * 0.06),
+					"xp_mul": mul * (1.0 + lv * 0.1), "pages": float(s.get("pages", D.PAGE_RATE))}
+			s.mobs = []
 			for i in ks.size():
 				var k: String = ks[i]
 				var a := float(i) / ks.size() * TAU
-				spawn_enemy(k, s.x + cos(a) * 2.5, s.z + sin(a) * 2.5, {"elite": eli and i == 0 and not D.ED[k].get("boss") and not D.ED[k].get("scorp")})
+				var o: Dictionary = opts.duplicate()
+				o.elite = eli and i == 0 and not D.ED[k].get("boss") and not D.ED[k].get("scorp")
+				s.mobs.append(spawn_enemy(k, s.x + cos(a) * 2.5, s.z + sin(a) * 2.5, o))
 			shake(0.15)
 	for t in TRIG:
 		var d := hyp(t.x - P.x, t.z - P.z)

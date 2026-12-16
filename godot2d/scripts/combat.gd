@@ -880,7 +880,8 @@ func hook_line(tx: float, tz: float) -> void:
 func loot_books(e: Dictionary) -> void:
 	var boss: bool = G.truthy(e.d.get("boss", 0))
 	var el: bool = e.get("elite", false)
-	var n := 3 if boss else (2 if el else (1 if randf() < D.PAGE_RATE else 0))
+	var pr: float = e.get("pages", -1.0)
+	var n := 3 if boss else (2 if el else (1 if randf() < (pr if pr >= 0.0 else D.PAGE_RATE) else 0))
 	var x: float = e.x
 	var z: float = e.z
 	for i in n:
@@ -1942,6 +1943,13 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		for a in d.atks:
 			if a.has("d"):
 				a.d = int(round(a.d * 1.3))
+	# Training-cave enemies: stronger than their kind outside, and growing with the hero.
+	if o.has("hp_mul"):
+		d.hp = int(round(d.hp * float(o.hp_mul)))
+		d.xp = int(round(d.xp * float(o.get("xp_mul", 1.0))))
+		for a in d.atks:
+			if a.has("d"):
+				a.d = int(round(a.d * float(o.get("dmg_mul", 1.0))))
 	var ch := Node2D.new()
 	ch.set_script(Chara)
 	ents.add_child(ch)
@@ -1958,7 +1966,7 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	var e := {"id": eid, "k": k, "d": d, "ch": ch, "x": x, "z": z, "kx": 0.0, "kz": 0.0, "face": atan2(P.x - x, P.z - z), "hp": d.hp, "mhp": d.hp,
 		"st": "chase", "t": 0.0, "tw": 1.0, "cd": rand(0.6, 1.4), "flash": 0.0, "stun": 0.0, "poise": 0.0, "rad": 0.55 * float(d.get("scale", 1.0)),
 		"spar": o.get("spar", false) == true or G.truthy(o.get("spar")), "born": 0.35, "a": null, "dash": null, "dead": false, "dt": 0.0,
-		"elite": o.get("elite", false), "fx": {}, "immune": 0.0, "hk": null, "sumCd": 0.0, "tx": 0.0, "tz": 0.0, "extra": null, "flz": 1, "hpshow": false}
+		"elite": o.get("elite", false), "pages": float(o.get("pages", -1.0)), "fx": {}, "immune": 0.0, "hk": null, "sumCd": 0.0, "tx": 0.0, "tz": 0.0, "extra": null, "flz": 1, "hpshow": false}
 	if not d.get("boss"):
 		ch.hpc = D.col(0x7fd0ff if e.spar else (0xffc040 if e.elite else 0xe04a3a))
 	if e.elite:
