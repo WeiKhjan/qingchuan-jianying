@@ -15,7 +15,7 @@ const ANIMS := "res://assets/chars/mann.glb"
 const ANIMS_MORE := ["res://assets/chars/ual2_set.glb", "res://assets/chars/spear_mocap.glb"]
 ## The captured spear clips were filmed side-on: turn each about the vertical so its
 ## thrust goes where the figure faces (degrees).
-const TURN := {"Spear_Thrust_A": -98.0, "Spear_Thrust_B": -108.0, "Spear_Lunge": -92.0}
+const TURN := {"Spear_Thrust_A": -98.0, "Spear_Thrust_B": -108.0, "Spear_Lunge": -109.0}
 const LOOPS := ["Idle", "Sword_Idle", "Walk", "Jog_Fwd", "Sprint", "Walk_Formal", "Idle_Talking", "Idle_FoldArms", "Idle_Lantern"]
 
 ## When the blow lands inside each clip (seconds at normal speed), so a clip

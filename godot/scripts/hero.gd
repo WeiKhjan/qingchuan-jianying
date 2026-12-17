@@ -204,28 +204,10 @@ func _grip_tick(dt: float) -> void:
 	wep.transform = Transform3D(lb, -(lb * hand))
 	gl.position = Vector3(0, lerpf(Looks.POLE_HOLD - Looks.GRIP_GAP, Looks.POLE_HOLD + READY_GAP, w), 0)
 
-## The captured spear clips thrust toward the body's left; turn the body so they go where the hero faces.
-func _aim_tick(dt: float) -> void:
-	if skel == null:
-		return
-	if _yaw_node != skel.get_parent():
-		_yaw_node = skel.get_parent() as Node3D
-		_yaw_base = _yaw_node.transform.basis if _yaw_node else Basis()
-		_yaw_off = 0.0
-	if _yaw_node == null or _yaw_node == model:
-		return
-	var want := deg_to_rad(float(SPEAR_YAW.get(cur_anim, 0.0)))
-	_yaw_off = lerp_angle(_yaw_off, want, 1.0 - exp(-dt * (26.0 if want != 0.0 else 12.0)))
-	_yaw_node.transform.basis = Basis(Vector3.UP, _yaw_off) * _yaw_base
-
 const READY_ANIMS := ["Sword_Idle", "Walk", "Jog_Fwd", "Sprint"]
 const READY_AIM := Vector3(0.42, 0.2, 0.88)
 const READY_GAP := 0.6
-const SPEAR_YAW := {"Spear_Thrust_A": -99.0, "Spear_Thrust_B": -109.0, "Spear_Lunge": -109.0}
 var _ready_w := 0.0
-var _yaw_node: Node3D
-var _yaw_base := Basis()
-var _yaw_off := 0.0
 
 ## Plays a clip so that its impact lands `hit_t` seconds from now.
 func _replay_hit(a: String, hit_t: float, blend := 0.05) -> void:
@@ -1413,7 +1395,6 @@ func _physics_process(rdt: float) -> void:
 	var dt: float = rdt * W.time_scale()
 	var st := Game.state
 	_grip_tick(dt)
-	_aim_tick(dt)
 	tick_actor(dt)
 	rcd -= dt
 	salve_cd -= dt
