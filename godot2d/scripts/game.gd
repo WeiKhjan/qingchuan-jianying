@@ -314,6 +314,27 @@ func align(n: int) -> void:
 	S.al = clampi(S.al + n, -100, 100)
 	toast(("侠义 +" + str(n)) if n > 0 else ("邪气 +" + str(-n)), 1.8)
 
+## Puts an art on the bar at slot i (the slot decides its key). An art already on the
+## bar trades places with whatever is there; a new one takes the slot over.
+func slot_art(k: String, i: int) -> void:
+	if not D.SK.has(k) or not S.known.has(k):
+		return
+	var sk: Array = S.sk
+	var j := sk.find(k)
+	if i >= sk.size():
+		if j >= 0:
+			sk.remove_at(j)
+		if sk.size() < 4:
+			sk.append(k)
+	elif j >= 0:
+		sk[j] = sk[i]
+		sk[i] = k
+	else:
+		sk[i] = k
+	if U:
+		U.build_skills()
+	save()
+
 func learn(k: String) -> void:
 	if has(k):
 		return

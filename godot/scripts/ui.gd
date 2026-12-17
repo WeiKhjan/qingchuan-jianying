@@ -1133,11 +1133,49 @@ func _art_prog(k: String) -> float:
 	var o: Dictionary = Game.state["sl"].get(k, {"lv": 1, "xp": 0})
 	return clampf(float(o["xp"]) / Game.sneed(l), 0.0, 1.0)
 
-func _art_tile(k: String, badge := "") -> Button:
+func _art_tile(k: String, badge := "", slot := -1) -> Button:
 	var kk := k
-	return tile(_art_glyph(k), _art_col(k), Game.sk_name(k), "第%s重" % Game.CN[Game.slv(k)], sel_art == k, func():
+	var b := tile(_art_glyph(k), _art_col(k), Game.sk_name(k), "第%s重" % Game.CN[Game.slv(k)], sel_art == k, func():
 		sel_art = kk
 		_render_menu(), _art_prog(k), badge)
+	if Game.skills.has(k) and Game.has(k):
+		_drag_art(b, k, slot)
+	return b
+
+## Arts can be dragged: onto a slot of the bar to take that key, or onto another art to
+## trade places with it. `slot` is this tile's own place on the bar (-1 when it is off it).
+func _drag_art(b: Control, k: String, slot: int) -> void:
+	var kk := k
+	b.set_drag_forwarding(
+		func(_at: Vector2):
+			if kk == "":
+				return null
+			var pv := Glyph.new(_art_glyph(kk), _art_col(kk), 84.0)
+			var holder := Control.new()
+			holder.add_child(pv)
+			pv.position = Vector2(-42, -42)
+			b.set_drag_preview(holder)
+			return {"art": kk},
+		func(_at: Vector2, data) -> bool:
+			return data is Dictionary and data.has("art") and str(data["art"]) != kk and (slot >= 0 or kk != ""),
+		func(_at: Vector2, data) -> void:
+			var st := Game.state
+			var a := str(data["art"])
+			if slot >= 0:
+				Game.slot_art(a, slot)
+			elif a in st["sk"]:
+				Game.slot_art(kk, st["sk"].find(a))    # dropped on an art off the bar: that one takes its place
+			else:
+				return
+			Sfx.play("ui")
+			sel_art = a
+			_render_menu())
+
+## The key (or the place, on a phone) each slot of the bar answers to.
+func _slot_keys() -> Array:
+	if touch.visible:
+		return ["一", "二", "三", "四"]
+	return ["1", "2", "3", "4"] if Controls.mouse_mode() else ["U", "I", "O", "L"]
 
 ## Fills the detail panel for the art picked in the 武学 tab.
 func _art_detail() -> void:
@@ -1218,6 +1256,22 @@ func _art_detail() -> void:
 			sb.add_child(rich("[color=#b8ad98]换上%s时生效。[/color]" % str(Game.weapon_classes[k]["n"]), 20))
 		return
 	var kk := k
+	# which slot (and so which key) this art sits on
+	var keys := _slot_keys()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	sb.add_child(label("放到招式栏：", 20, DIM))
+	sb.add_child(row)
+	for i in 4:
+		var ii := i
+		var cur: bool = i < st["sk"].size() and st["sk"][i] == k
+		var sbn := button(keys[i], func():
+			Game.slot_art(kk, ii)
+			_render_menu(), 24, Vector2(64, 56))
+		sbn.disabled = cur or i > st["sk"].size()
+		if cur:
+			sbn.add_theme_color_override("font_disabled_color", GOLD)
+		row.add_child(sbn)
 	if k in st["sk"]:
 		sb.add_child(button("从招式栏卸下", func():
 			st["sk"].erase(kk)
@@ -1343,12 +1397,15 @@ func _render_menu() -> void:
 				sel_art = str(st["sk"][0]) if st["sk"].size() else cw
 			_head("招式栏（%d/4）" % st["sk"].size())
 			var bar_f := _flow()
-			var keys := ["一", "二", "三", "四"] if Q.is_mobile else ["U", "I", "O", "L"]
+			var keys := _slot_keys()
 			for i in 4:
 				if i < st["sk"].size():
-					bar_f.add_child(_art_tile(str(st["sk"][i]), keys[i]))
+					bar_f.add_child(_art_tile(str(st["sk"][i]), keys[i], i))
 				else:
-					bar_f.add_child(tile("空", Color(0.6, 0.55, 0.5), "空位", "从下面装上", false, func(): pass, -1.0, keys[i], true))
+					var eb := tile("空", Color(0.6, 0.55, 0.5), "空位", "拖一门武学过来", false, func(): pass, -1.0, keys[i], true)
+					_drag_art(eb, "", i)
+					bar_f.add_child(eb)
+			_hint("按住一门武学拖到招式栏的格子上，它就归那个键；拖到另一门武学上则两者对调。" if not touch.visible else "按住一门武学拖到招式栏的格子上，或点开它再选「放到第几格」。")
 			var off: Array = st["known"].filter(func(k): return not (k in st["sk"]))
 			if off.size():
 				_head("未装上的武学")

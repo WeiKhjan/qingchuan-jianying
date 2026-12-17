@@ -311,6 +311,26 @@ func sk_xp(k: String, n: int) -> void:
 		leveled.emit("%s 第%s重" % [sk_name(k), CN[lv]])
 		skills_changed.emit()
 
+## Puts an art on the bar at slot i (the slot decides its key). An art already on the
+## bar trades places with whatever is there; a new one takes the slot over.
+func slot_art(k: String, i: int) -> void:
+	if not skills.has(k) or not has(k):
+		return
+	var sk: Array = state["sk"]
+	var j := sk.find(k)
+	if i >= sk.size():
+		if j >= 0:
+			sk.remove_at(j)
+		if sk.size() < 4:
+			sk.append(k)
+	elif j >= 0:
+		sk[j] = sk[i]
+		sk[i] = k
+	else:
+		sk[i] = k
+	skills_changed.emit()
+	save_game()
+
 func learn(k: String) -> void:
 	if has(k):
 		return

@@ -57,6 +57,8 @@ var NUMS: Array = []
 var num_i := 0
 var t_now := 0.0
 var coarse := false
+var slot_sel := -1       # the slot of the bar picked in the 武学 tab: the next art put on goes there
+const SLOT_KEYS := ["U", "I", "O", "L"]
 var fs_ok := true
 
 # ---- controls -------------------------------------------------------------------------
@@ -608,6 +610,85 @@ func _li(parts: Array, btn: Control = null) -> VBoxContainer:
 	wrap.add_child(line)
 	return wrap
 
+## One slot of the bar in the 武学 tab: its key, the art on it. Tap to pick it, drag to move it.
+func _slot_tile(i: int) -> Button:
+	var S: Dictionary = G.S
+	var k: String = S.sk[i] if i < S.sk.size() else ""
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(84, 76)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.clip_text = true
+	var on := slot_sel == i
+	var kc: Color = (D.col(D.SKCOL[k]) if D.SKCOL.has(k) else GOLD) if k != "" else Color(1, 1, 1, 0.3)
+	b.add_theme_stylebox_override("normal", _sb(Color(0.25, 0.1, 0.06, 0.9) if on else Color(0, 0, 0, 0.45), GOLD if on else Color(kc, 0.7), 3 if on else 1, 8, Vector4(4, 4, 4, 4)))
+	b.add_theme_stylebox_override("hover", _sb(Color(0.25, 0.1, 0.06, 0.9), GOLD, 2, 8, Vector4(4, 4, 4, 4)))
+	b.add_theme_stylebox_override("pressed", _sb(Color(0.3, 0.12, 0.06, 0.95), GOLD, 3, 8, Vector4(4, 4, 4, 4)))
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", -2)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	var g := Label.new()
+	g.text = str(D.SK[k].g) if k != "" else "空"
+	g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	g.add_theme_font_override("font", FC)
+	g.add_theme_font_size_override("font_size", 28)
+	g.add_theme_color_override("font_color", kc.lightened(0.3) if k != "" else Color(1, 1, 1, 0.35))
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(g)
+	var n := Label.new()
+	n.text = (str(D.SK[k].n) if k != "" else "空位") if coarse else ("〔" + SLOT_KEYS[i] + "〕 " + (str(D.SK[k].n) if k != "" else "空位"))
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n.add_theme_font_size_override("font_size", 11)
+	n.add_theme_color_override("font_color", PALE)
+	n.clip_text = true
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(n)
+	b.pressed.connect(func():
+		if _swiped:
+			return
+		A.sfx("ui")
+		slot_sel = -1 if slot_sel == i else i
+		render_menu())
+	_drag_art(b, k, i)
+	return b
+
+## A row of the arts list that can be picked up and dropped on a slot.
+func _drag_row(row: Control, k: String) -> Control:
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	_drag_art(row, k, -1)
+	return row
+
+func _drag_art(c: Control, k: String, slot: int) -> void:
+	c.set_drag_forwarding(
+		func(_at: Vector2):
+			if k == "":
+				return null
+			var l := Label.new()
+			l.text = str(D.SK[k].g)
+			l.add_theme_font_override("font", FC)
+			l.add_theme_font_size_override("font_size", 34)
+			l.add_theme_color_override("font_color", D.col(D.SKCOL[k]).lightened(0.3) if D.SKCOL.has(k) else GOLD)
+			l.add_theme_constant_override("outline_size", 8)
+			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+			c.set_drag_preview(l)
+			return {"art": k},
+		func(_at: Vector2, data) -> bool:
+			return data is Dictionary and data.has("art") and str(data["art"]) != k and (slot >= 0 or k != ""),
+		func(_at: Vector2, data) -> void:
+			var a := str(data["art"])
+			if slot >= 0:
+				G.slot_art(a, slot)
+			elif G.S.sk.has(a):
+				G.slot_art(k, G.S.sk.find(a))
+			else:
+				return
+			A.sfx("ui")
+			slot_sel = -1
+			render_menu())
+
 func _xpb(pr: float) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(0, 12)
@@ -707,6 +788,12 @@ func render_menu() -> void:
 				if k != cw and S.sl.has(k):
 					add.call(_li([hint(gold(esc(G.sk_name(k))) + "　第" + D.CN[int(S.sl[k].lv)] + "重（换上" + esc(D.WC[k].get("n", "")) + "时生效）")]))
 			add.call(_eqh("招式栏（" + str(S.sk.size()) + "/4）"))
+			var strip := HBoxContainer.new()
+			strip.add_theme_constant_override("separation", 8)
+			for i in 4:
+				strip.add_child(_slot_tile(i))
+			add.call(strip)
+			add.call(_rt(hint("四个格子对应 U I O L 四个键。把武学拖到格子上，或先点格子、再点武学的「装上」；格子之间也可以互相拖动对调。" if not coarse else "把武学拖到格子上，或先点格子、再点武学的「装上」；格子之间也可以互相拖动对调。")))
 			if S.sk.size():
 				for k in S.sk:
 					var kk: String = k
@@ -716,7 +803,7 @@ func render_menu() -> void:
 						build_skills()
 						G.save()
 						render_menu(), "skb")
-					add.call(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk)))
+					add.call(_drag_row(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk) + ("" if coarse else " · 键 " + SLOT_KEYS[S.sk.find(kk)])), kk))
 			else:
 				add.call(_li([hint("招式栏是空的，从下面装上武学。")]))
 			var offMP := []
@@ -733,13 +820,16 @@ func render_menu() -> void:
 						var kk: String = k
 						var b := _btn("装上", func():
 							A.sfx("ui")
-							if S.sk.size() < 4 and not S.sk.has(kk):
+							if slot_sel >= 0:
+								G.slot_art(kk, slot_sel)     # into the slot that was picked, in place of what is there
+								slot_sel = -1
+							elif S.sk.size() < 4 and not S.sk.has(kk):
 								S.sk.append(kk)
 								build_skills()
 								G.save()
 							render_menu(), "skb")
-						b.disabled = full
-						add.call(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk)))
+						b.disabled = full and slot_sel < 0
+						add.call(_drag_row(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk)), kk))
 			if full and off.size():
 				add.call(_rt(hint("招式栏已满，先卸下一招再装上。")))
 			var got := 0
@@ -2069,6 +2159,14 @@ func _fan(c: Vector2, r: float, p: float, col: Color) -> void:
 		pts.append(c + Vector2(cos(ang), sin(ang)) * r)
 	draw_colored_polygon(pts, col)
 
+## the keyboard key a button answers to
+func _keycap(p: Vector2, t: String, a: float) -> void:
+	var rr := Rect2(p - Vector2(10, 10), Vector2(20, 20))
+	draw_rect(rr.grow(1.5), Color(0, 0, 0, 0.6 * a))
+	draw_rect(rr, Color(Color("#f3e6c6"), a))
+	draw_rect(Rect2(rr.position + Vector2(0, 15), Vector2(20, 5)), Color(Color("#b9a67c"), a))
+	_tm(FB, t, p + Vector2(0, -2), 13, Color(Color("#2a1a08"), a))
+
 func _badge(p: Vector2, t: String, a: float) -> void:
 	var w := maxf(22.0, _tw(FB, t, 13) + 8)
 	var r := Rect2(p - Vector2(w / 2, 11), Vector2(w, 22))
@@ -2152,3 +2250,10 @@ func _draw_controls(a: float) -> void:
 		var lv := G.slv(k)
 		if lv > 1:
 			_badge(sb.c + Vector2(sb.r * 0.78, -sb.r * 0.78), D.CN[lv], a)
+	if not coarse:
+		# drawn last so no button hides another's key
+		for i in mini(SKB.size(), SLOT_KEYS.size()):
+			_keycap(SKB[i].c + Vector2(-SKB[i].r * 0.78, SKB[i].r * 0.72), SLOT_KEYS[i], a)
+		_keycap(BTN.atk.c + Vector2(-BTN.atk.r * 0.78, BTN.atk.r * 0.72), "J", a)
+		_keycap(BTN.dodge.c + Vector2(-BTN.dodge.r * 0.78, BTN.dodge.r * 0.72), "K", a)
+		_keycap(BTN.salve.c + Vector2(-BTN.salve.r * 0.78, BTN.salve.r * 0.72), "H", a)
