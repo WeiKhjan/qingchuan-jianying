@@ -1854,7 +1854,7 @@ func art_pose(k: String, p: float, c: Dictionary) -> Dictionary:
 		# a flurry: one full thrust for every stab
 		var nn: int = maxi(1, int(c.get("nn", 8)))
 		var u := clampf((p - 0.08) / 0.84, 0.0, 0.999) * nn
-		return {"ty": "thrust", "p": 0.15 + fmod(u, 1.0) * 0.6, "dir": 1.0}
+		return {"ty": "clip", "c": THRUSTS[int(u) % 2], "p": 0.1 + fmod(u, 1.0) * 0.75, "hp": 0.42, "dir": 1.0}
 	if k == "pofeng":
 		# a storm of staff blows, then the last one into the ground
 		if p >= 0.7:
@@ -1871,9 +1871,17 @@ func art_pose(k: String, p: float, c: Dictionary) -> Dictionary:
 	if seq == null:
 		return {"ty": CAST_POSE.get(k, "cast"), "p": p, "dir": dir}
 	var p0 := 0.0
+	var n_th := 0
 	for sg in seq:
 		if p <= sg[0]:
-			return {"ty": sg[1], "p": clampf((p - p0) / (sg[0] - p0), 0.0, 1.0), "dir": float(sg[2])}
+			var sp := clampf((p - p0) / (sg[0] - p0), 0.0, 1.0)
+			if k == "star" and sg[1] == "thrust":
+				# 回马枪: three quick thrusts, then the lunge that turns back on the chaser
+				var last: bool = sg == seq[-1]
+				return {"ty": "clip", "c": "Spear_Lunge" if last else THRUSTS[n_th % 2], "p": sp, "hp": 0.45, "dir": 1.0}
+			return {"ty": sg[1], "p": sp, "dir": float(sg[2])}
+		if sg[1] == "thrust":
+			n_th += 1
 		p0 = sg[0]
 	return {"ty": seq[-1][1], "p": 1.0, "dir": 1.0}
 
@@ -2540,7 +2548,17 @@ func upd_cast(dt: float, m: Array) -> void:
 			start_atk(0)
 
 ## the figure's pose for the current combo move
+## Combo steps that play a move baked from the 3D game's clips (the spear strikes
+## were captured from video); the rest keep their drawn poses, which read better
+## flat on screen.
+const CLIP_COMBO := {"spear": {0: "Spear_Thrust_A", 1: "Spear_Thrust_B", 3: "Spear_Lunge"}, "staff": {0: "Spear_Thrust_A"}}
+const THRUSTS := ["Spear_Thrust_A", "Spear_Thrust_B"]
+
 func combo_pose(C: Dictionary, i: int) -> Dictionary:
+	var cc: Dictionary = CLIP_COMBO.get(G.wc_cur(), {})
+	if cc.has(i):
+		var hits: Array = D.MOVES.get(C.mv, {}).get("hits", [0.4])
+		return {"ty": "clip", "c": cc[i], "hp": float(hits[0]), "dir": 1.0}
 	var fxk: String = C.get("fx", "")
 	var mv: String = C.mv
 	var ty := "slash"
@@ -2998,6 +3016,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.st = "wind"
 				e.t = a.w
 				e.tw = a.w
+				e.clp = THRUSTS[randi() % 2] if str(ch.o.get("wep", "")) in ["spear", "staff"] else ""
 				if a.ty == "spirit":
 					# the beast rises as the warning shows, and lands as it ends
 					fx_sp.add({"k": "spirit", "kind": a.kind, "x": e.x, "z": e.z, "face": want, "tx": P.x, "tz": P.z, "col": D.col(AO[a.sect][2]), "l": a.w / 0.55})
@@ -3035,7 +3054,10 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 			var pr: float = 1.0 - e.t / e.tw
 			if pr < 0.55 and (a.ty == "arc" or a.ty == "charge" or a.ty == "wave"):
 				e.face = turn(e.face, want, dt * (2.4 if boss else 2.0))
-			ch.act = {"ty": "wind" if a.ty in ["arc", "wave", "charge"] else "cast", "p": pr, "dir": 1}
+			if a.ty == "arc" and str(e.get("clp", "")) != "":
+				ch.act = {"ty": "clip", "c": e.clp, "p": pr * 0.4, "hp": 0.4, "dir": 1}
+			else:
+				ch.act = {"ty": "wind" if a.ty in ["arc", "wave", "charge"] else "cast", "p": pr, "dir": 1}
 			if e.t <= 0:
 				exec_atk(e, a)
 		"rec":
@@ -3043,7 +3065,9 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 			var a = e.a
 			if a:
 				var k := maxf(0, 1.0 - (a.rec - e.t) / 0.16)
-				if a.ty in ["arc", "wave"]:
+				if a.ty == "arc" and str(e.get("clp", "")) != "":
+					ch.act = {"ty": "clip", "c": e.clp, "p": minf(1.0, 0.4 + (a.rec - e.t) / 0.35 * 0.6), "hp": 0.4, "dir": 1}
+				elif a.ty in ["arc", "wave"]:
 					ch.act = {"ty": "slash", "p": 0.18 + (1.0 - k) * 0.6, "dir": 1}
 				elif a.ty in ["slam", "blast"]:
 					ch.act = {"ty": "heavy", "p": 0.9, "dir": 1}

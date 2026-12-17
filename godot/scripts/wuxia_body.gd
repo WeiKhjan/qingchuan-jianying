@@ -13,6 +13,9 @@ const ANIMS := "res://assets/chars/mann.glb"
 ## Universal Animation Library 2 (Quaternius, CC0, same rig): sword, melee, reactions.
 ## spear_mocap: spear strikes captured from video with our own pose-tracking tool.
 const ANIMS_MORE := ["res://assets/chars/ual2_set.glb", "res://assets/chars/spear_mocap.glb"]
+## The captured spear clips were filmed side-on: turn each about the vertical so its
+## thrust goes where the figure faces (degrees).
+const TURN := {"Spear_Thrust_A": -98.0, "Spear_Thrust_B": -108.0, "Spear_Lunge": -92.0}
 const LOOPS := ["Idle", "Sword_Idle", "Walk", "Jog_Fwd", "Sprint", "Walk_Formal", "Idle_Talking", "Idle_FoldArms", "Idle_Lantern"]
 
 ## When the blow lands inside each clip (seconds at normal speed), so a clip
@@ -70,10 +73,18 @@ static func _library() -> AnimationLibrary:
 			if _lib.has_animation(n):
 				continue
 			var a: Animation = sap.get_animation(n).duplicate(true)
+			# The root bone turns Z-up into Y-up, so a turn about the figure's vertical is
+			# a turn about Z in the pelvis track's space.
+			var turn := Quaternion(Vector3(0, 0, 1), deg_to_rad(TURN.get(n, 0.0)))
 			for t in a.get_track_count():
+				var pelvis := str(a.track_get_path(t)).ends_with(":pelvis") and TURN.has(n)
 				if a.track_get_type(t) == Animation.TYPE_POSITION_3D:
 					for i in a.track_get_key_count(t):
-						a.track_set_key_value(t, i, a.track_get_key_value(t, i) * k)
+						var v: Vector3 = a.track_get_key_value(t, i) * k
+						a.track_set_key_value(t, i, turn * v if pelvis else v)
+				elif pelvis and a.track_get_type(t) == Animation.TYPE_ROTATION_3D:
+					for i in a.track_get_key_count(t):
+						a.track_set_key_value(t, i, turn * a.track_get_key_value(t, i))
 			if n in LOOPS:
 				a.loop_mode = Animation.LOOP_LINEAR
 			_lib.add_animation(n, a)
