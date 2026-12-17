@@ -4,7 +4,6 @@ extends Actor
 ## Numbers (health, speed, attacks) come from data/enemies.json.
 
 const WARN := Color(1.0, 0.32, 0.18)
-static var _white: ImageTexture
 
 var kind := ""
 var d := {}                 # this enemy's row from enemies.json (elite rows are copies)
@@ -35,6 +34,8 @@ var dt_dead := 0.0
 var hook := {}              # being dragged by 蝎尾钩
 var bar_bg: Sprite3D
 var bar_fg: Sprite3D
+var bar_lag: Sprite3D
+var _lag := 1.0
 var cur_anim := ""
 var _meshes: Array = []
 var page_rate := -1.0    # chance to drop a manual page; below 0 = the usual chance
@@ -131,28 +132,68 @@ func _ready() -> void:
 		_bar()
 	_play("Sword_Idle")
 
+## The bar over a foe's head: a framed bed, a pale trail where health was just lost,
+## and a shaded fill (gold for an elite). Textures are painted once and shared.
+const BAR_W := 64
+const BAR_H := 9
+const BAR_PX := 1.3 / BAR_W
+static var _bar_tex := {}
+
+static func bar_tex(key: String, col: Color) -> ImageTexture:
+	if _bar_tex.has(key):
+		return _bar_tex[key]
+	var img: Image
+	if key.begins_with("bed"):
+		# dark bed, a metal edge lit from above, the corners cut
+		img = Image.create(BAR_W + 6, BAR_H + 6, false, Image.FORMAT_RGBA8)
+		var w := img.get_width()
+		var h := img.get_height()
+		for y in h:
+			for x in w:
+				var edge := mini(mini(x, w - 1 - x), mini(y, h - 1 - y))
+				var corner := (x < 2 or x > w - 3) and (y < 2 or y > h - 3) and (mini(x, w - 1 - x) + mini(y, h - 1 - y)) < 2
+				var c := Color(0.05, 0.03, 0.04, 0.9)
+				if corner:
+					c = Color(0, 0, 0, 0)
+				elif edge == 0:
+					c = Color(0, 0, 0, 0.75)
+				elif edge <= 2:
+					c = col.lightened(0.3) if y < h / 2 else col.darkened(0.3)
+				img.set_pixel(x, y, c)
+	else:
+		img = Image.create(BAR_W, BAR_H, false, Image.FORMAT_RGBA8)
+		for y in BAR_H:
+			var t := y / float(BAR_H - 1)
+			var c := col.lerp(Color.WHITE, 0.6 - t * 1.6) if t < 0.36 else col.darkened((t - 0.36) * 0.75)
+			for x in BAR_W:
+				# a notch at each quarter
+				img.set_pixel(x, y, c.darkened(0.45) if x > 0 and x % (BAR_W / 4) == 0 and not key.begins_with("sg") else c)
+	var tex := ImageTexture.create_from_image(img)
+	_bar_tex[key] = tex
+	return tex
+
 func _bar() -> void:
-	if _white == null:
-		var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
-		img.fill(Color.WHITE)
-		_white = ImageTexture.create_from_image(img)
 	var y := (0.9 if scorp else 2.05 * sc) + 0.25
-	bar_bg = _bar_sprite(Color(0.1, 0.06, 0.09, 0.85), y, 0)
-	bar_fg = _bar_sprite(Color(0.5, 0.82, 1.0) if spar else Color(1.0, 0.75, 0.25) if elite else Color(0.88, 0.29, 0.23), y, 1)
+	bar_bg = _bar_sprite(bar_tex("bed_e", Color(1.0, 0.8, 0.4)) if elite else bar_tex("bed", Color(0.62, 0.52, 0.4)), y, 0)
+	bar_bg.offset = Vector2(-(BAR_W + 6) * 0.5, -(BAR_H + 6) * 0.5)
+	bar_bg.region_enabled = false
+	bar_lag = _bar_sprite(bar_tex("lag", Color(1.0, 0.9, 0.72)), y, 1)
+	bar_fg = _bar_sprite(bar_tex("spar", Color(0.36, 0.7, 1.0)) if spar else bar_tex("elite", Color(1.0, 0.66, 0.16)) if elite else bar_tex("foe", Color(0.86, 0.2, 0.16)), y, 2)
 	bar_bg.visible = elite
 	bar_fg.visible = elite
+	bar_lag.visible = elite
 
-func _bar_sprite(col: Color, y: float, prio: int) -> Sprite3D:
+func _bar_sprite(tex: Texture2D, y: float, prio: int) -> Sprite3D:
 	var s := Sprite3D.new()
-	s.texture = _white
+	s.texture = tex
 	s.centered = false
-	s.offset = Vector2(-4, -0.5)
+	s.offset = Vector2(-BAR_W * 0.5, -BAR_H * 0.5)
 	s.region_enabled = true
-	s.region_rect = Rect2(0, 0, 8, 1)
-	s.pixel_size = 0.15
+	s.region_rect = Rect2(0, 0, BAR_W, BAR_H)
+	s.pixel_size = BAR_PX
 	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	s.shaded = false
-	s.modulate = col
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	s.render_priority = prio
 	s.position.y = y
 	add_child(s)
@@ -238,6 +279,7 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0, o := {}) -
 	if bar_fg:
 		bar_bg.visible = true
 		bar_fg.visible = true
+		bar_lag.visible = true
 	if hp > 0 and not o.get("exe", false):
 		Brawl.stagger(self, n, heavy, str(o.get("sk", "")))
 	if hp <= 0:
@@ -447,6 +489,7 @@ func _fx_damage(amt: float, c: Color, size := 56) -> bool:
 	if bar_fg:
 		bar_bg.visible = true
 		bar_fg.visible = true
+		bar_lag.visible = true
 	if hp <= 0:
 		var p: Dictionary = fx.get("poison", {})
 		var at := global_position
@@ -574,6 +617,7 @@ func die() -> void:
 	if bar_fg:
 		bar_bg.visible = false
 		bar_fg.visible = false
+		bar_lag.visible = false
 	collision_layer = 0
 	if down > 0.0 and not _rising:
 		return   # already falling: let the same fall finish
@@ -638,7 +682,10 @@ func _physics_process(dt: float) -> void:
 		born -= dt
 		body.scale = Vector3.ONE * sc * (1.0 - maxf(0.0, born) / 0.35 * 0.7)
 	if bar_fg and bar_fg.visible:
-		bar_fg.region_rect = Rect2(0, 0, 8.0 * clampf(float(hp) / max_hp, 0.0, 1.0), 1)
+		var hf := clampf(float(hp) / max_hp, 0.0, 1.0)
+		_lag = hf if _lag < hf else maxf(hf, _lag - real_dt * 0.45)
+		bar_fg.region_rect = Rect2(0, 0, BAR_W * hf, BAR_H)
+		bar_lag.region_rect = Rect2(0, 0, BAR_W * _lag, BAR_H)
 	sum_cd -= dt
 	if life and W.hero:
 		# eyes on the hero; heavy breathing once the fight is on

@@ -167,12 +167,12 @@ static func tick(e: Enemy, dt: float) -> bool:
 ## the 气绝 bar under the health bar, and the mark over a winded foe
 static func _show(e: Enemy) -> void:
 	if e.bar_sg == null and e.bar_bg != null:
-		e.bar_sg = e._bar_sprite(Color(1.0, 0.86, 0.3), e.bar_bg.position.y - 0.09, 2)
-		e.bar_sg.scale = Vector3(1, 0.55, 1)
+		e.bar_sg = e._bar_sprite(Enemy.bar_tex("sg", Color(1.0, 0.82, 0.25)), e.bar_bg.position.y - 0.19, 2)
+		e.bar_sg.scale = Vector3(1, 0.5, 1)
 	if e.bar_sg:
 		e.bar_sg.visible = e.bar_bg.visible and e.sg > 0.0
-		e.bar_sg.region_rect = Rect2(0, 0, 8.0 * clampf(e.sg / maxf(1.0, e.sgm), 0.0, 1.0), 1)
-		e.bar_sg.modulate = Color(1, 1, 1) if e.dazed > 0.0 else Color(1.0, 0.86, 0.3)
+		e.bar_sg.region_rect = Rect2(0, 0, Enemy.BAR_W * clampf(e.sg / maxf(1.0, e.sgm), 0.0, 1.0), Enemy.BAR_H)
+		e.bar_sg.modulate = Color(1.7, 1.7, 1.7) if e.dazed > 0.0 else Color(1, 1, 1)
 	if e.dazed > 0.0 and can_exe(e):
 		if e.exe_lbl == null:
 			var l := Label3D.new()
