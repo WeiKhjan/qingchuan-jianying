@@ -319,7 +319,7 @@ static func exec_tick(h, dt: float) -> void:
 					W.hitstop(0.05)
 				W.shake(0.18)
 				if blood_on() and e.bleeds():
-					Fx.burst(W, e.global_position + Vector3(0, 1.1 * e.sc, 0), 7, Color(0.6, 0.04, 0.05), 5.0, 0.4, 1.0, dir, false)
+					Fx.blood(W, e.global_position + Vector3(0, 1.1 * e.sc, 0), dir, false)
 				Sfx.play("cut")
 			else:
 				var boss: bool = e.d.has("boss")
@@ -331,7 +331,8 @@ static func exec_tick(h, dt: float) -> void:
 				if Game.state.get("vib", true):
 					Input.vibrate_handheld(45)
 				if blood_on() and e.bleeds():
-					Fx.burst(W, e.global_position + Vector3(0, 1.2 * e.sc, 0), 30, Color(0.6, 0.04, 0.05), 9.0, 0.6, 1.0, dir, false)
+					Fx.blood(W, e.global_position + Vector3(0, 1.2 * e.sc, 0), dir, true)
+					Fx.blood(W, e.global_position + Vector3(0, 0.9 * e.sc, 0), dir.rotated(Vector3.UP, 0.6), true)
 				e.dazed = 0.0
 				e.sg = 0.0
 				e.sgm *= 1.25

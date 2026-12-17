@@ -222,6 +222,60 @@ static func burst(parent: Node, at: Vector3, n: int, col: Color, speed := 5.0, l
 	p.emitting = true
 	p.get_tree().create_timer(life + 0.3, false).timeout.connect(p.queue_free)
 
+## 溅血: drops thrown along the blow, and stains left on the ground where they land.
+static func blood(parent: Node, at: Vector3, dir: Vector3, heavy := false) -> void:
+	var red := Color(0.8, 0.03, 0.04)
+	var d := dir
+	d.y = 0.0
+	d = d.normalized() if d.length() > 0.01 else Vector3(0, 0, 1)
+	var from := at + d * 0.25
+	var p := CPUParticles3D.new()
+	p.amount = (18 if heavy else 10) if Q.is_mobile else (32 if heavy else 18)
+	p.one_shot = true
+	p.explosiveness = 0.92
+	p.lifetime = 0.75
+	p.lifetime_randomness = 0.35
+	p.direction = (d + Vector3(0, 0.6, 0)).normalized()
+	p.spread = 40.0
+	p.initial_velocity_min = 2.6 if heavy else 1.8
+	p.initial_velocity_max = 8.5 if heavy else 5.5
+	p.gravity = Vector3(0, -13.0, 0)
+	p.damping_min = 0.5
+	p.damping_max = 2.0
+	p.scale_amount_min = 0.45
+	p.scale_amount_max = 1.5
+	var cv := Curve.new()
+	cv.add_point(Vector2(0, 1.0))
+	cv.add_point(Vector2(1, 0.5))
+	p.scale_amount_curve = cv
+	# solid round beads: a flat streak seen edge-on cannot be seen at all
+	var q := SphereMesh.new()
+	q.radius = 0.07
+	q.height = 0.2
+	q.radial_segments = 6
+	q.rings = 3
+	q.material = glow(red, 1.0, false)
+	p.set_particle_flag(CPUParticles3D.PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY, true)
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	p.global_position = from
+	p.emitting = true
+	p.get_tree().create_timer(1.2, false).timeout.connect(p.queue_free)
+	# stains where the drops come down
+	for i in (3 if heavy else 1):
+		var m := glow(Color(0.36, 0.01, 0.02), 0.0, false)
+		var g := at + d * randf_range(0.9, 2.4 if heavy else 1.6) + d.cross(Vector3.UP) * randf_range(-0.7, 0.7)
+		var mi := _mi(parent, _disc(), m, Vector3(g.x, 0.05 + 0.004 * i, g.z))
+		mi.scale = Vector3(randf_range(0.07, 0.16), 1.0, randf_range(0.07, 0.16)) * (1.4 if heavy else 1.0)
+		mi.rotation.y = randf() * TAU
+		var tw2 := mi.create_tween()
+		tw2.tween_interval(0.3)
+		tw2.tween_property(m, "albedo_color:a", 0.7, 0.08)
+		tw2.tween_interval(5.0)
+		tw2.tween_property(m, "albedo_color:a", 0.0, 1.5)
+		tw2.tween_callback(mi.queue_free)
+
 ## The flash where a blow lands: a star of light, sparks thrown along the
 ## blow, and (on heavy blows, not on phones) a brief light on the surroundings.
 static func impact(parent: Node, at: Vector3, dir: Vector3, col: Color, heavy := false) -> void:

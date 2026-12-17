@@ -243,7 +243,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	var mid := en.global_position + Vector3(0, 1.15 * en.sc if not en.scorp else 0.4, 0) - dir * en.hit_radius * 0.6
 	Fx.impact(self, mid, dir, Color(1.0, 0.85, 0.5) if crit else col, heavy or crit)
 	if en.bleeds() and Brawl.blood_on():
-		Fx.burst(self, mid, 12 if heavy or crit else 5, Color(0.55, 0.04, 0.03), 5.5 if heavy else 3.5, 0.5, 1.0, dir, false)
+		Fx.blood(self, mid, dir, heavy or crit)
 	elif not en.bleeds():
 		Fx.burst(self, mid, 8 if heavy else 4, Color(1.0, 0.85, 0.5), 6.0, 0.3, 1.0, dir)      # sparks off armour, bronze and spirits
 	if heavy:
