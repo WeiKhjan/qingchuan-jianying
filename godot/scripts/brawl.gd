@@ -104,12 +104,16 @@ static func stagger(e: Enemy, n: int, heavy: bool, sk: String) -> void:
 	if e.sg >= e.sgm:
 		wind_out(e)
 
+## only a foe worth the flourish gets a 处决: elites and bosses. Others just reel.
+static func can_exe(e: Enemy) -> bool:
+	return e.elite or e.d.has("boss")
+
 ## 气绝: the foe reels, helpless, open to a 处决
 static func wind_out(e: Enemy) -> void:
 	var W = Game.world
 	var boss: bool = e.d.has("boss")
 	e.sg = e.sgm
-	e.dazed = 3.0 if boss else 4.5
+	e.dazed = 3.0 if boss else 4.5 if e.elite else 2.6
 	e.stun = maxf(e.stun, e.dazed)
 	e._interrupt()
 	Fx.number(W, e.global_position + Vector3(0, 2.7 * e.sc, 0), "气绝", Color(1.0, 0.9, 0.4), 96)
@@ -120,7 +124,7 @@ static func wind_out(e: Enemy) -> void:
 		Fx.number(W, e.global_position + Vector3(0, 3.3 * e.sc, 0), "甲碎", Color(0.95, 0.78, 0.62), 88)
 		Fx.burst(W, e.global_position + Vector3(0, 1.2, 0), 22, Color(0.8, 0.8, 0.85), 8.0, 0.6)
 		Sfx.play("boom")
-	if not flag("t_exe"):
+	if can_exe(e) and not flag("t_exe"):
 		Game.say("敌人气绝了！趁他头晕眼花，靠近按攻击键处决。拳、棍打得人气绝最快。")
 
 ## every frame for a living foe. Returns true when the frame is spent (a boss changing stage).
@@ -169,7 +173,7 @@ static func _show(e: Enemy) -> void:
 		e.bar_sg.visible = e.bar_bg.visible and e.sg > 0.0
 		e.bar_sg.region_rect = Rect2(0, 0, 8.0 * clampf(e.sg / maxf(1.0, e.sgm), 0.0, 1.0), 1)
 		e.bar_sg.modulate = Color(1, 1, 1) if e.dazed > 0.0 else Color(1.0, 0.86, 0.3)
-	if e.dazed > 0.0:
+	if e.dazed > 0.0 and can_exe(e):
 		if e.exe_lbl == null:
 			var l := Label3D.new()
 			l.text = Lang.t("处决")
@@ -251,7 +255,7 @@ static func try_exec(h) -> bool:
 	var best: Enemy = null
 	var bd := 3.4
 	for e in W.enemies:
-		if not is_instance_valid(e) or e.dead or e.dazed <= 0.0:
+		if not is_instance_valid(e) or e.dead or e.dazed <= 0.0 or not can_exe(e):
 			continue
 		var d: float = World._d2(e.global_position, h.global_position) - e.hit_radius
 		if d < bd:

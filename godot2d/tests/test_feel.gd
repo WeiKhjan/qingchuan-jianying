@@ -64,6 +64,16 @@ func _ready() -> void:
 	# 处决
 	M.P.x = 0.0; M.P.z = 0.0; e.x = 2.2; e.z = 0.0
 	M.press_atk()
+	ok(M.P.exe == null, "no 处决 on the rank and file")
+	await frames(40)
+	# only elites and bosses can be finished
+	M.P.atk = -1
+	e.elite = true
+	e.hp = e.mhp
+	e.daze = 0.0
+	M.daze(e)
+	M.P.x = 0.0; M.P.z = 0.0; e.x = 2.2; e.z = 0.0
+	M.press_atk()
 	ok(M.P.exe != null and M.CAMX != null and G.U.cut != null, "pressing attack starts a 处决 with its close-up")
 	var t := 0
 	while M.P.exe != null and t < 600:
@@ -73,7 +83,8 @@ func _ready() -> void:
 			await shot("2_exec_a")
 		if M.P.exe != null and M.P.exe.n == 3 and out != "" and not FileAccess.file_exists(out + "/3_exec_b.png"):
 			await shot("3_exec_b")
-	ok(M.P.exe == null and e.dead, "the 处决 ends and the foe is dead (" + str(t) + " frames)")
+	ok(M.P.exe == null and e.hp < e.mhp * 0.7, "the 处决 ends and the elite has lost a third (" + str(t) + " frames)")
+	e.ch.queue_free(); M.EN.erase(e)
 	await frames(40)
 	ok(M.CAMX == null and G.U.cut == null and absf(M.cam.rotation) < 0.01, "the camera comes back")
 

@@ -165,7 +165,7 @@ func slv(k: String) -> int:
 	return 1
 
 func sneed(lv: int) -> int:
-	return 10 + lv * 8
+	return 10 + lv * 4
 
 func sk_mul(k: String) -> float:
 	return 1.0 + (slv(k) - 1) * 0.1 + (0.25 if D.WC.has(k) and truthy(S.f.get("zc_" + k)) else 0.0)

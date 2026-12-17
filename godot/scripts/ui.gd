@@ -29,18 +29,12 @@ const SLOT_GLYPH := {"wep": "兵", "body": "衣", "head": "冠", "acc": "佩"}
 
 var root: Control
 var stats: Control
-var hp_bar: ProgressBar
-var qi_bar: ProgressBar
-var xp_bar: ProgressBar
-var hp_txt: Label
-var qi_txt: Label
-var info: Label
+var vit: HudBar
 var top_bar: HBoxContainer
 var fps_label: Label
 var boss_box: Control
 var boss_name: Label
-var boss_bar: ProgressBar
-var boss_sg: ProgressBar
+var boss_bar: HudBar
 var cut := {}               # a cinematic title on screen: {t, d, title, sub, col}
 var banner_l: Label
 var banner_sub: Label
@@ -166,7 +160,12 @@ func button(t: String, cb: Callable, fs := 26, min_size := Vector2(96, 60)) -> B
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", fs)
 	b.custom_minimum_size = min_size
-	var sb := box_style(Color(0.22, 0.05, 0.03, 0.62), Color(0.9, 0.7, 0.35, 0.8), 2, 6)
+	var sb := box_style(Color(0.2, 0.05, 0.04, 0.78), Color(0.95, 0.76, 0.4, 0.9), 2, 6, 10)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 5
+	sb.shadow_offset = Vector2(0, 3)
+	sb.border_blend = true
+	sb.border_width_bottom = 4
 	sb.content_margin_left = 16
 	sb.content_margin_right = 16
 	var sp: StyleBoxFlat = sb.duplicate()
@@ -257,24 +256,8 @@ func _build_hud() -> void:
 	stats.add_theme_constant_override("separation", 4)
 	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(stats)
-	info = label("", 24, GOLD)
-	stats.add_child(info)
-	hp_bar = bar(Color(0.78, 0.16, 0.12), 24)
-	stats.add_child(hp_bar)
-	hp_txt = label("", 18)
-	hp_txt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hp_txt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hp_txt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hp_bar.add_child(hp_txt)
-	qi_bar = bar(Color(0.2, 0.5, 0.85), 18)
-	stats.add_child(qi_bar)
-	qi_txt = label("", 15)
-	qi_txt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	qi_txt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	qi_txt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	qi_bar.add_child(qi_txt)
-	xp_bar = bar(Color(0.9, 0.72, 0.3), 7)
-	stats.add_child(xp_bar)
+	vit = HudBar.new()
+	stats.add_child(vit)
 	goal_l = label("", 20, Color(1.0, 0.9, 0.62))
 	goal_l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	goal_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -300,10 +283,9 @@ func _build_hud() -> void:
 	boss_name = label("", 28, GOLD)
 	boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_box.add_child(boss_name)
-	boss_bar = bar(Color(0.72, 0.12, 0.3), 16)
+	boss_bar = HudBar.new()
+	boss_bar.boss = true
 	boss_box.add_child(boss_bar)
-	boss_sg = bar(Color(1.0, 0.78, 0.2), 6)
-	boss_box.add_child(boss_sg)
 	banner_l = label("", 64, GOLD)
 	banner_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_l.modulate.a = 0.0
@@ -575,15 +557,13 @@ func _process(dt: float) -> void:
 	var st := Game.state
 	if st.is_empty():
 		return
-	hp_bar.max_value = float(st["mhp"])
-	hp_bar.value = float(st["hp"])
-	hp_txt.text = "%d / %d" % [ceili(float(st["hp"])), int(st["mhp"])]
-	qi_bar.max_value = float(st["mqi"])
-	qi_bar.value = float(st["qi"])
-	qi_txt.text = "内力 %d" % ceili(float(st["qi"]))
-	xp_bar.max_value = Game.need_xp()
-	xp_bar.value = int(st["xp"])
-	info.text = "修为 %d　银 %d　药 %d" % [int(st["lv"]), int(st["silver"]), int(st["pot"])]
+	vit.mhp = float(st["mhp"])
+	vit.hp = float(st["hp"])
+	vit.mqi = float(st["mqi"])
+	vit.qi = float(st["qi"])
+	vit.xp = float(st["xp"]) / maxf(1.0, Game.need_xp())
+	vit.lv = int(st["lv"])
+	vit.line = Lang.t("银 %d　药 %d") % [int(st["silver"]), int(st["pot"])]
 	if show_fps:
 		fps_label.text = "%d 帧" % int(round(Q.fps))
 	var ct := Game.stat_get("t")
@@ -647,10 +627,10 @@ func _process(dt: float) -> void:
 				stg = " · " + Lang.t("第二重" if boss.stage == 2 else "第三重")
 			boss_name.text = Lang.t(str(boss.d["n"])) + stg + bfx
 			boss_name.modulate = Color(1.0, 0.5, 0.4) if boss.stage >= 3 else Color(1, 1, 1)
-			boss_sg.max_value = boss.sgm
-			boss_sg.value = boss.sgm if boss.dazed > 0.0 else boss.sg
-			boss_bar.max_value = boss.max_hp
-			boss_bar.value = boss.hp
+			boss_bar.sg = clampf(boss.sg / maxf(1.0, boss.sgm), 0.0, 1.0)
+			boss_bar.dazed = boss.dazed > 0.0
+			boss_bar.mhp = boss.max_hp
+			boss_bar.hp = boss.hp
 		var n: Npc = W.talk_target if W.fight.is_empty() and not blocking() else null
 		touch.talk_mode = n != null
 		prompt_l.visible = n != null and not touch.visible
@@ -682,12 +662,6 @@ class Overlay extends Control:
 		var W: World = main.world
 		var s: Vector4 = ui.safe()
 		_cine(font)
-		if ui.boss_box.visible:
-			# where the boss changes: six tenths and three tenths
-			var br := Rect2(ui.boss_bar.global_position - global_position, ui.boss_bar.size)
-			for f in [0.3, 0.6]:
-				var bx: float = br.position.x + br.size.x * float(f)
-				draw_line(Vector2(bx, br.position.y - 3), Vector2(bx, br.end.y + 3), Color(1, 0.95, 0.8, 0.9), 2.0)
 		if W.combo >= 2:
 			var t := Lang.t("%d 连" % W.combo)
 			var fs := 44 + mini(W.combo, 30)

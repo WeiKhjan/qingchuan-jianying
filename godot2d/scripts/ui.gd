@@ -1603,12 +1603,28 @@ func _pbar(x: float, y: float, w: float, h: float, f: float, top: Color, mid: Co
 		draw_polygon(PackedVector2Array([Vector2(l0, y + h * t0), Vector2(l0 + fw, y + h * t0), Vector2(l1 + fw, y + h * t1), Vector2(l1, y + h * t1)]),
 			PackedColorArray([c0, c0, c1, c1]))
 
-func _bar_frame(x: float, y: float, w: float, h: float) -> void:
+func _bar_frame(x: float, y: float, w: float, h: float, rim := Color(0.95, 0.78, 0.45, 0.75)) -> void:
 	var sl := minf(7.0, h * 0.6)
 	var pts := PackedVector2Array([Vector2(x + sl, y), Vector2(x + w, y), Vector2(x + w - sl, y + h), Vector2(x, y + h)])
-	draw_colored_polygon(pts, Color(0.03, 0.02, 0.03, 0.85))
+	var sh := PackedVector2Array()
+	for p in pts:
+		sh.append(p + Vector2(0, 2.5))
+	draw_colored_polygon(sh, Color(0, 0, 0, 0.35))
+	draw_colored_polygon(pts, Color(0.03, 0.02, 0.03, 0.9))
 	pts.append(pts[0])
-	draw_polyline(pts, Color(0.9, 0.75, 0.48, 0.44), 1.0, true)
+	draw_polyline(pts, rim, 1.4, true)
+
+## the shine along the top of a filled bar, and the notches that cut it in four
+func _bar_gloss(x: float, y: float, w: float, h: float, f: float, ticks := true) -> void:
+	_pbar(x + 2, y + 1, w - 4, h * 0.42, f, Color(1, 1, 1, 0.36), Color(1, 1, 1, 0.16), Color(1, 1, 1, 0.0))
+	if ticks:
+		var sl := minf(7.0, h * 0.6)
+		for i in [1, 2, 3]:
+			var tx: float = x + (w - sl) * i / 4.0
+			draw_line(Vector2(tx + sl, y), Vector2(tx, y + h), Color(0, 0, 0, 0.28), 1.2, true)
+
+func _diamond(c: Vector2, r: float, col: Color) -> void:
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)]), col)
 
 func _draw_stat() -> void:
 	var S: Dictionary = G.S
@@ -1624,20 +1640,36 @@ func _draw_stat() -> void:
 	for i in 6:
 		var t := i / 5.0
 		draw_circle(fc + Vector2(0, -4) * (1 - t), 26.5 * (1 - t * 0.75), Color("#0c1218").lerp(Color("#3d6a74"), t), true, -1, true)
-	_tm(FC, "侠", fc + Vector2(0, 1), 28, Color("#fbecc8"), 4, Color(0.9, 0.75, 0.48, 0.25))
-	var bx := o.x + 78
-	var bw := pw - 92
+	# the seal carries the level; experience runs round its rim
+	draw_arc(fc, 29.5, 0, TAU, 64, Color(0.36, 0.27, 0.14), 4.0, true)
+	var xf := clampf(float(S.xp) / float(30 + int(S.lv) * 25), 0, 1)
+	if xf > 0.005:
+		draw_arc(fc, 29.5, -PI * 0.5, -PI * 0.5 + TAU * xf, 64, Color("#ffe27a"), 4.0, true)
+	draw_arc(fc, 20, PI * 1.2, PI * 1.8, 24, Color(1, 1, 1, 0.13), 3.0, true)
+	_tm(FB, str(S.lv), fc + Vector2(0, 1), 30 if int(S.lv) < 10 else 24, Color("#fbecc8"), 5, Color(0, 0, 0, 0.6))
+	var bx := o.x + 74
+	var bw := pw - 88
 	var hf := clampf(float(S.hp) / float(S.mhp), 0, 1)
-	_bar_frame(bx, o.y + 12, bw, 14)
-	_pbar(bx + 1, o.y + 13, bw - 2, 12, hp_lag, Color("#fff3d6"), Color("#f0d0a0"), Color("#e8b878"))
-	_pbar(bx + 1, o.y + 13, bw - 2, 12, hf, Color("#ff9a78"), Color("#e0402e"), Color("#8e1a18"))
-	_ctext(self, FR, str(int(ceil(S.hp))) + " / " + str(S.mhp), bx + bw / 2, o.y + 23.5, 10, Color("#fff6e4"), 3)
-	_bar_frame(bx, o.y + 31, bw, 8)
+	var low := hf < 0.25 and hf > 0
+	var pu := 0.5 + 0.5 * sin(t_now * 7.0)
+	_bar_frame(bx, o.y + 9, bw, 19, Color(1.0, 0.35, 0.25, 0.6 + 0.4 * pu) if low else Color(0.95, 0.78, 0.45, 0.8))
+	_pbar(bx + 1, o.y + 10, bw - 2, 17, hp_lag, Color("#fff3d6"), Color("#f0d0a0"), Color("#e8b878"))
+	var hot := 0.22 * pu if low else 0.0
+	_pbar(bx + 1, o.y + 10, bw - 2, 17, hf, Color(1.0, 0.6 + hot, 0.47 + hot), Color(0.88, 0.25 + hot, 0.18), Color("#7a1214"))
+	_bar_gloss(bx + 1, o.y + 10, bw - 2, 17, hf)
+	_diamond(Vector2(bx + bw - 1, o.y + 18.5), 5, GOLD)
+	_ctext(self, FR, str(int(ceil(S.hp))) + " / " + str(S.mhp), bx + bw / 2, o.y + 23, 11, Color("#fff6e4"), 3)
+	var qw := bw * 0.86
+	_bar_frame(bx - 3, o.y + 33, qw, 10, Color(0.55, 0.8, 1.0, 0.7))
 	var qf := clampf(float(S.qi) / float(S.mqi), 0, 1)
 	var sh := fmod(t_now / 2.4, 1.0)
 	var ca := Color("#1e6ab0").lerp(Color("#5cc8ff"), 0.5 + 0.5 * sin(sh * TAU))
-	_pbar(bx + 1, o.y + 32, bw - 2, 6, qf, Color("#8fd8ff"), ca, Color("#1e6ab0"))
-	_text(FR, "修为 " + str(S.lv) + " · 攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两", Vector2(bx, o.y + 56), 12, PALE, 3)
+	_pbar(bx - 2, o.y + 34, qw - 2, 8, qf, Color("#a8e4ff"), ca, Color("#0f3c78"))
+	_bar_gloss(bx - 2, o.y + 34, qw - 2, 8, qf, false)
+	if qf > 0.03:
+		var gx := bx + fmod(t_now * 0.45, 1.0) * (qw - 10) * qf
+		draw_line(Vector2(gx + 4, o.y + 35), Vector2(gx, o.y + 41), Color(1, 1, 1, 0.55), 2.0, true)
+	_text(FR, "攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两", Vector2(bx, o.y + 56), 12, PALE, 3)
 	# goal
 	if goal_txt != "":
 		var ga := 0.5 if goal_dim <= 0 else 1.0
@@ -1781,9 +1813,13 @@ func _draw_boss(a: float) -> void:
 	_tm(FR, "❖", Vector2(size.x / 2 - nw / 2 - 16, y + 13), 13, Color(GOLD, a))
 	_tm(FR, "❖", Vector2(size.x / 2 + nw / 2 + 16, y + 13), 13, Color(GOLD, a))
 	var by = y + 32
-	_bar_frame(x, by, w, 14)
+	_bar_frame(x, by, w, 14, Color(0.95, 0.78, 0.45, 0.9 * a))
 	_pbar(x + 1, by + 1, w - 2, 12, boss_lag, Color("#fff3d6"), Color("#f0d0a0"), Color("#e8b878"))
 	_pbar(x + 1, by + 1, w - 2, 12, maxf(0.0, float(boss_e.hp) / float(boss_e.mhp)), Color("#ffb070"), Color("#d0402a"), Color("#7a1410"))
+	_bar_gloss(x + 1, by + 1, w - 2, 12, maxf(0.0, float(boss_e.hp) / float(boss_e.mhp)), false)
+	for ex in [x + 3, x + w - 3]:
+		_diamond(Vector2(ex, by + 7), 8, Color(GOLD, a))
+		_diamond(Vector2(ex, by + 7), 4, Color(0.5, 0.08, 0.1, a))
 	# the marks where the next stage begins, and the 气绝 bar under the health
 	for q in [0.6, 0.3]:
 		var mx: float = x + 1 + (w - 2) * q
@@ -1988,7 +2024,7 @@ func _draw_world_text() -> void:
 			_ctext(self, FB, l.t, p.x, p.y + sz2 * 0.35, sz2, c, 5, Color(0.08, 0.055, 0.1, 0.9))
 	if state == "play" and cut == null:
 		for e in W.EN:
-			if e.dead or e.daze <= 0:
+			if e.dead or e.daze <= 0 or not W.can_exe(e):
 				continue
 			var pe: Vector2 = W.to_screen(e.x, 3.3 * W.sc_of(e) + sin(t_now * 6) * 0.1, e.z)
 			if view.has_point(pe):
@@ -2018,6 +2054,10 @@ func _cb(c: Vector2, r: float, rim: Color, c_in: Color, c_out: Color, on: bool, 
 		if on:
 			col = col.lightened(0.2)
 		draw_circle(c + Vector2(0, -inner * 0.18) * t, inner * (1 - t * 0.7), Color(col, a), true, -1, true)
+	draw_arc(c, r - 1.2, PI * 1.05, PI * 1.95, 40, Color(rim.lightened(0.45), a), 2.4, true)
+	draw_arc(c, r - 1.2, PI * 0.1, PI * 0.9, 40, Color(rim.darkened(0.3), a), 2.4, true)
+	draw_arc(c, inner * 0.84, PI * 1.18, PI * 1.82, 32, Color(1, 1, 1, 0.17 * a), maxf(2.0, r * 0.07), true)
+	draw_arc(c, inner - 0.5, 0, TAU, 48, Color(0, 0, 0, 0.4 * a), 1.2, true)
 
 func _fan(c: Vector2, r: float, p: float, col: Color) -> void:
 	if p <= 0.001:
@@ -2063,19 +2103,21 @@ func _draw_controls(a: float) -> void:
 		_cb(b.c, b.r, GOLD, Color("#f6d27a"), Color("#b07a20"), pressed.has("atk"), a)
 		_tm(FC, "谈", b.c, int(42 * sm), Color(Color("#2a1a08"), a))
 	else:
-		_cb(b.c, b.r, GOLD, Color("#4a2a2a"), Color("#0e080c"), pressed.has("atk"), a)
+		_cb(b.c, b.r, GOLD, Color("#8a2a20"), Color("#1a0608"), pressed.has("atk"), a)
+		for i in 4:
+			_diamond(b.c + Vector2.RIGHT.rotated(PI * 0.25 + i * PI * 0.5) * (b.r + 10), 3.5, Color(GOLD, 0.9 * a))
 		_tm(FC, "攻", b.c, int(42 * sm), Color(Color("#fbe9c2"), a), 6, Color(0.9, 0.75, 0.48, 0.2 * a))
 		var wl := G.slv(G.wc_cur())
 		if wl > 1:
 			_badge(b.c + Vector2(b.r * 0.78, -b.r * 0.78), D.CN[wl], a)
 	# dodge
 	b = BTN.dodge
-	_cb(b.c, b.r, Color("#8fd0ff"), Color("#263a4e"), Color("#080b10"), pressed.has("dodge"), a)
+	_cb(b.c, b.r, Color("#8fd0ff"), Color("#2f587c"), Color("#060a12"), pressed.has("dodge"), a)
 	_tm(FC, "闪", b.c, int(26 * sm), Color(Color("#fbe9c2"), a), 5, Color(0.56, 0.82, 1, 0.2 * a))
 	# salve
 	b = BTN.salve
 	var pa := a * (0.35 if S.pot <= 0 else 1.0)
-	_cb(b.c, b.r, Color("#c9a35a"), Color("#34303e"), Color("#0b090e"), pressed.has("salve"), pa)
+	_cb(b.c, b.r, Color("#7fd89a"), Color("#1f6a3a"), Color("#04120a"), pressed.has("salve"), pa)
 	_tm(FC, "药", b.c, int(20 * sm), Color(Color("#fbe9c2"), pa))
 	_badge(b.c + Vector2(b.r * 0.8, -b.r * 0.8), str(S.pot), pa)
 	# skills
@@ -2087,7 +2129,9 @@ func _draw_controls(a: float) -> void:
 		var low: bool = float(S.qi) < G.sk_q(k)
 		var cd := maxf(0.0, float(W.P.cd.get(k, 0.0)))
 		var on := pressed.has("sk" + str(i))
-		_cb(sb.c, sb.r, Color("#c9a35a"), Color("#34303e"), Color("#0b090e"), on, a)
+		# each art wears its own colour
+		var kc: Color = D.col(D.SKCOL[k]) if D.SKCOL.has(k) else Color("#c9a35a")
+		_cb(sb.c, sb.r, kc.lerp(Color("#c9a35a"), 0.25), kc.darkened(0.6), Color("#07060a"), on, a)
 		if sb.rdy > 0:
 			var t: float = sb.rdy / 0.5
 			draw_arc(sb.c, sb.r + 2 + (1 - t) * 8, 0, TAU, 48, Color(1, 0.94, 0.75, t * a), 3, true)

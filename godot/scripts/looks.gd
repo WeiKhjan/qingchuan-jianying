@@ -55,6 +55,9 @@ static func body(look: Dictionary) -> Node3D:
 	var hr := HitReact.new()
 	hr.name = "HitReact"
 	skel.add_child(hr)
+	var bl := BodyLife.new()
+	bl.name = "BodyLife"
+	skel.add_child(bl)
 	arm(skel, str(look.get("wep", "")))
 	if look.get("mask") != null:
 		_mask(skel, _c(look.get("mask"), Color.WHITE))

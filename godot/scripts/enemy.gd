@@ -41,6 +41,7 @@ var page_rate := -1.0    # chance to drop a manual page; below 0 = the usual cha
 var _flash_t := 0.0
 var _lean: Tween
 var react: HitReact
+var life: BodyLife
 var down := 0.0             # seconds left of a knockdown (falling, lying, getting up)
 var _rising := false
 var _air := 0.0             # seconds since being launched off the feet
@@ -123,6 +124,7 @@ func _ready() -> void:
 		body = Looks.body(Game.enemy_looks.get(kind, {}))
 		anim = body.find_child("AnimationPlayer", true, false)
 		react = body.find_child("HitReact", true, false)
+		life = body.find_child("BodyLife", true, false)
 	body.scale = Vector3.ONE * sc
 	add_child(body)
 	if not d.has("boss"):
@@ -638,6 +640,12 @@ func _physics_process(dt: float) -> void:
 	if bar_fg and bar_fg.visible:
 		bar_fg.region_rect = Rect2(0, 0, 8.0 * clampf(float(hp) / max_hp, 0.0, 1.0), 1)
 	sum_cd -= dt
+	if life and W.hero:
+		# eyes on the hero; heavy breathing once the fight is on
+		var hp3: Vector3 = W.hero.global_position
+		life.watch(hp3 + Vector3(0, 1.45, 0), dazed <= 0.0 and stun <= 0.0 and hp3.distance_squared_to(global_position) < 260.0)
+		life.breath = 1.8
+		life.amount = 0.0 if dazed > 0.0 else 1.0
 	if Brawl.tick(self, dt):
 		return
 	if d.has("float"):

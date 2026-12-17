@@ -26,7 +26,7 @@ const RAR := ["", "凡品", "良品", "珍品", "绝品"]
 const RARC := [Color.WHITE, Color("c8c0b0"), Color("7ad08a"), Color("6ab0ff"), Color("ffb050")]
 const SLOTS := [["wep", "兵器"], ["body", "衣甲"], ["head", "头饰"], ["acc", "佩饰"]]
 const JH_BOOK := ["lie", "xuan", "zhi", "gui"]
-const PAGE_RATE := 0.25
+const PAGE_RATE := 0.4
 const PAGE_XP := 10
 const BOOK_BOSS := 0.5
 const BOOK_ELITE := 0.2
@@ -272,7 +272,7 @@ func slv(k: String) -> int:
 	return int(o["lv"]) if o else 1
 
 func sneed(lv: int) -> int:
-	return 10 + lv * 8
+	return 10 + lv * 4
 
 func sk_name(k: String) -> String:
 	return str(weapon_classes[k]["art"]) if weapon_classes.has(k) else str(skills[k]["n"])

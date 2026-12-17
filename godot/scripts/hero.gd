@@ -116,6 +116,10 @@ var want_skill := -1
 
 var _swing_n := 0
 var react: HitReact
+var life: BodyLife
+var _pf := 0.0              # facing and speed a frame ago, for the lean into a turn or a start
+var _ps := 0.0
+var _tilt := Vector3.ZERO
 var stagger := 0.0          # seconds of reeling from a blow: no attacking, no walking
 var down := 0.0             # seconds left of a knockdown
 var _rising := false
@@ -151,6 +155,7 @@ func rebuild() -> void:
 	anim = model.find_child("AnimationPlayer", true, false)
 	skel = model.find_child("Skeleton3D", true, false)
 	react = model.find_child("HitReact", true, false)
+	life = model.find_child("BodyLife", true, false)
 	_meshes.clear()
 	stagger = 0.0
 	down = 0.0
@@ -210,6 +215,44 @@ const READY_GAP := 0.6
 var _ready_w := 0.0
 
 ## Plays a clip so that its impact lands `hit_t` seconds from now.
+## Breathing, the head following a foe, and the body leaning into what it does.
+func _life_tick(dt: float, mv: Vector3) -> void:
+	if life == null or dt <= 0.0:
+		return
+	var W = Game.world
+	var sp := Vector2(mv.x, mv.z).length()
+	var free := atk < 0 and cast.is_empty() and roll <= 0.0 and dashing.is_empty()
+	var want := Vector3.ZERO
+	if free:
+		var turn := angle_difference(_pf, facing) / dt
+		# lean forward with speed and with a sudden start, back on a sudden stop; bank into a turn
+		want.x = clampf(sp * 0.02 + (sp - _ps) / dt * 0.0035, -0.3, 0.34)
+		want.z = clampf(-turn * 0.035 * clampf(sp / SPEED, 0.0, 1.0), -0.3, 0.3)
+		if _ps > 5.6 and sp < 0.5:
+			Fx.dust(W, global_position + fwd() * 0.4, 4, Color(0.62, 0.56, 0.48), 0.55)   # heels dug in
+	_pf = facing
+	_ps = sp
+	life.bend_to = want
+	life.amount = 0.0 if roll > 0.0 or not dashing.is_empty() else 1.0
+	life.breath = 2.0 if not W.fight.is_empty() else 1.0
+	# half the lean is the whole body tipping about the feet, half the spine curving (BodyLife)
+	_tilt = Vector3(life.bend.x, 0.0, life.bend.z) * 0.4 if spin == 0.0 else Vector3.ZERO
+	var see: Node3D = null
+	if free:
+		var bd := 13.0
+		for e in W.enemies:
+			if is_instance_valid(e) and not e.dead:
+				var d: float = World._d2(e.global_position, global_position)
+				if d < bd:
+					bd = d
+					see = e
+		if see == null and W.talk_target and is_instance_valid(W.talk_target):
+			see = W.talk_target
+	if see:
+		life.watch(see.global_position + Vector3(0, 1.5, 0))
+	else:
+		life.watch(Vector3.ZERO, false)
+
 func _replay_hit(a: String, hit_t: float, blend := 0.05) -> void:
 	if not anim.has_animation(a) or not IMPACT.has(a):
 		_replay(a, hit_t * 2.6, blend)
@@ -317,6 +360,8 @@ func _press_atk() -> void:
 
 ## One blow of the weapon: everything in the arc takes it.
 func _melee(c: Dictionary) -> void:
+	if life:
+		life.nudge(Vector3(0.2 if c.get("hv", false) else 0.12, 0, 0))   # the trunk goes in behind the blow
 	var W = Game.world
 	var wc := Game.wc_cur()
 	var f := fwd()
@@ -1394,6 +1439,7 @@ func _physics_process(rdt: float) -> void:
 		return
 	var dt: float = rdt * W.time_scale()
 	var st := Game.state
+	anim.speed_scale = 1.0
 	_grip_tick(dt)
 	tick_actor(dt)
 	rcd -= dt
@@ -1566,17 +1612,24 @@ func _physics_process(rdt: float) -> void:
 		facing = lerp_angle(facing, _cam_face() if Controls.mouse_mode() else atan2(w.x, w.z), 1.0 - exp(-dt * 18.0))
 		var sp := w.length() * SPEED * (0.5 if slow_t > 0.0 else 1.0)
 		mv = w.normalized() * sp
-		_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 2.6 else "Walk", 0.18)
+		_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 1.7 else "Walk", 0.18)
+		# the legs keep pace with the ground instead of sliding over it
+		anim.speed_scale = clampf(sp / (5.9 if sp > 5.6 else 3.6 if sp > 1.7 else 1.1), 0.65, 1.5)
+		if sp > 5.6 and _ps < 1.0:
+			Fx.dust(W, global_position, 4, Color(0.62, 0.56, 0.48), 0.6)   # kicking off into a run
 		_step_d += sp * dt
 		if _step_d >= (2.3 if sp > 5.6 else 1.7 if sp > 2.6 else 1.2):
 			_step_d = 0.0
 			Sfx.step(sp > 5.6)
+			if sp > 5.6 and Q.level > 0:
+				Fx.dust(W, global_position - fwd() * 0.3, 2, Color(0.62, 0.56, 0.48), 0.35)
 	else:
 		if Controls.mouse_mode() and controls_on:
 			facing = lerp_angle(facing, _cam_face(), 1.0 - exp(-dt * 18.0))
 		_play("Sword_Idle", 0.2)
 	_orbs_tick(dt)
-	model.rotation.y = facing + spin
+	_life_tick(dt, mv)
+	model.rotation = Vector3(_tilt.x, facing + spin, _tilt.z)
 	# 残影: martial arts and the dodge leave fading copies of the body behind.
 	if not cast.is_empty() or not dashing.is_empty() or roll > 0.0:
 		_ghost_t -= dt

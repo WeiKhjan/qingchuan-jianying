@@ -625,10 +625,14 @@ func _stagger(e: Dictionary, di: int, sk: String, heavy: bool) -> void:
 	if e.sg >= e.sgm:
 		daze(e)
 
+## only elites and bosses get a 处决; the rank and file just reel
+func can_exe(e: Dictionary) -> bool:
+	return G.truthy(e.get("elite", false)) or G.truthy(e.d.get("boss", 0))
+
 func daze(e: Dictionary) -> void:
 	var boss: bool = G.truthy(e.d.get("boss", 0))
 	e.sg = e.sgm
-	e.daze = 3.0 if boss else 4.5
+	e.daze = 3.0 if boss else (4.5 if e.elite else 2.6)
 	e.stun = maxf(e.stun, e.daze)
 	e.st = "chase"; e.a = null; e.dash = null
 	clear_tele(e)
@@ -640,7 +644,7 @@ func daze(e: Dictionary) -> void:
 		sfx("boom")
 	shock(e.x, e.z, 2.2, 0xffe05a, 0.4)
 	sfx("parry")
-	if not G.truthy(G.S.f.get("t_exe")):
+	if can_exe(e) and not G.truthy(G.S.f.get("t_exe")):
 		G.S.f.t_exe = 1
 		toast("敌人气绝了！趁他头晕眼花，靠近按「攻」处决。拳、棍打得人气绝最快。", 5)
 
@@ -718,7 +722,7 @@ func try_exec() -> bool:
 	var best = null
 	var bd := 3.4
 	for e in EN:
-		if e.dead or e.daze <= 0:
+		if e.dead or e.daze <= 0 or not can_exe(e):
 			continue
 		var d: float = hyp(e.x - P.x, e.z - P.z) - e.rad
 		if d < bd:

@@ -124,50 +124,100 @@ func _process(_dt: float) -> void:
 func _draw() -> void:
 	_layout()
 	var u := minf(size.x, size.y)
+	var now := Time.get_ticks_msec() * 0.001
 	var base := stick_origin if stick_id >= 0 else Vector2(safe.x + u * 0.24, size.y - safe.w - u * 0.24)
 	var knob := stick_pos if stick_id >= 0 else base
-	draw_circle(base, u * 0.12, Color(0, 0, 0, 0.22))
-	draw_arc(base, u * 0.12, 0, TAU, 48, Color(1, 0.9, 0.7, 0.35), 2.0, true)
-	draw_circle(knob, u * 0.05, Color(1, 0.92, 0.75, 0.45))
+	var gold := Color(0.95, 0.78, 0.42)
+	# the stick: a ringed dish with four marks, and a domed knob
+	var ja := 0.9 if stick_id >= 0 else 0.6
+	draw_circle(base, u * 0.125, Color(0, 0, 0, 0.26 * ja))
+	draw_arc(base, u * 0.125, 0, TAU, 64, Color(gold, 0.55 * ja), 2.5, true)
+	draw_arc(base, u * 0.105, 0, TAU, 64, Color(1, 1, 1, 0.07 * ja), u * 0.012, true)
+	for i in 4:
+		var d := Vector2.RIGHT.rotated(i * PI * 0.5)
+		HudBar.diamond(self, base + d * u * 0.125, u * 0.011, Color(gold, 0.9 * ja))
+	HudBar.orb(self, knob, u * 0.052, gold, Color(1.0, 0.95, 0.82), Color(0.5, 0.38, 0.2), stick_id >= 0, ja)
 	var font := get_theme_default_font()
 	var st := Game.state
 	for nm in buttons:
 		var bt: Array = buttons[nm]
+		var c: Vector2 = bt[0]
+		var r: float = bt[1]
 		var on := pressed_btn.values().has(nm)
-		var fill := Color(0.5, 0.36, 0.08, 0.7) if (talk_mode and nm == "attack") else Color(0.35, 0.05, 0.03, 0.42)
-		var rim := Color(0.95, 0.75, 0.38, 0.8)
+		var rim := gold
+		var c_in := Color(0.5, 0.14, 0.1)
+		var c_out := Color(0.12, 0.03, 0.04)
 		var dim := false
 		var cd := 0.0
 		var cdm := 1.0
 		var text: String = bt[2]
-		if nm.begins_with("skill"):
+		var glyph := Color(1.0, 0.93, 0.78)
+		if nm == "attack":
+			if talk_mode:
+				c_in = Color(1.0, 0.86, 0.5)
+				c_out = Color(0.62, 0.42, 0.1)
+				glyph = Color(0.2, 0.1, 0.02)
+			# a thin outer ring with four studs sets the main button apart
+			draw_arc(c, r + u * 0.02, 0, TAU, 72, Color(gold, 0.5), 1.5, true)
+			for i in 4:
+				HudBar.diamond(self, c + Vector2.RIGHT.rotated(PI * 0.25 + i * PI * 0.5) * (r + u * 0.02), u * 0.008, Color(gold, 0.9))
+		elif nm == "dodge":
+			rim = Color(0.56, 0.82, 1.0)
+			c_in = Color(0.2, 0.36, 0.52)
+			c_out = Color(0.03, 0.05, 0.09)
+		elif nm.begins_with("skill"):
 			var k: String = st["sk"][int(nm.substr(5))]
-			rim = Color(Game.col(int(Game.SKCOL.get(k, 0xffe0a0))), 0.9)
-			fill = Color(0.08, 0.1, 0.16, 0.55)
+			rim = Game.col(int(Game.SKCOL.get(k, 0xffe0a0)))
+			c_in = rim.darkened(0.55)
+			c_out = Color(0.03, 0.04, 0.07)
 			dim = float(st["qi"]) < Game.sk_q(k)
 			if hero:
 				cd = float(hero.cds.get(k, 0.0))
 				cdm = Game.sk_cd(k)
 		elif nm == "salve":
-			fill = Color(0.05, 0.25, 0.1, 0.5)
+			rim = Color(0.5, 0.9, 0.6)
+			c_in = Color(0.12, 0.42, 0.22)
+			c_out = Color(0.02, 0.08, 0.04)
 			dim = int(st.get("pot", 0)) <= 0
-			text = "药%d" % int(st.get("pot", 0))
 		elif nm == "swap":
+			c_in = Color(0.36, 0.3, 0.42)
+			c_out = Color(0.05, 0.04, 0.07)
 			dim = Game.owned_weapons().size() < 2
-		if on:
-			fill.a = minf(1.0, fill.a + 0.2)
-		draw_circle(bt[0], bt[1], fill)
-		draw_arc(bt[0], bt[1], 0, TAU, 48, Color(rim, rim.a * (0.4 if dim else 1.0)), 2.5, true)
+		var a := 0.45 if dim else 0.92
+		HudBar.orb(self, c, r, rim, c_in, c_out, on, a)
 		if nm.begins_with("skill") and hero and cd <= 0.0 and not dim:
 			var left := Brawl.ao_ready(hero, str(st["sk"][int(nm.substr(5))]))
 			if left > 0.0:
 				# an 奥义 waits on this art: a gold ring that closes in as the time runs out
-				var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
-				draw_arc(bt[0], bt[1] * (1.08 + 0.3 * left / Brawl.AO_GAP), 0, TAU, 48, Color(1.0, 0.86, 0.4, pulse), 4.0, true)
+				var pulse := 0.6 + 0.4 * sin(now * 12.0)
+				draw_circle(c, r * 1.22, Color(1.0, 0.86, 0.4, 0.12 + 0.1 * pulse))
+				draw_arc(c, r * (1.08 + 0.3 * left / Brawl.AO_GAP), 0, TAU, 48, Color(1.0, 0.86, 0.4, pulse), 4.0, true)
 		if cd > 0.0:
-			draw_circle(bt[0], bt[1], Color(0, 0, 0, 0.45))
-			draw_arc(bt[0], bt[1] * 0.86, -PI * 0.5, -PI * 0.5 + TAU * clampf(cd / cdm, 0.0, 1.0), 32, Color(1, 1, 1, 0.75), 4.0, true)
+			# the face stays dark and uncovers clockwise as the art comes back
+			var pts := PackedVector2Array([c])
+			var p := clampf(cd / cdm, 0.0, 1.0)
+			var n := maxi(3, int(40 * p))
+			for i in n + 1:
+				pts.append(c + Vector2.UP.rotated(-TAU * p * i / n) * (r - 3.5))
+			if pts.size() >= 3:
+				draw_colored_polygon(pts, Color(0, 0, 0, 0.66))
+			draw_arc(c, r - 2.0, -PI * 0.5 - TAU * p, -PI * 0.5, 40, Color(1, 1, 1, 0.8), 2.5, true)
 		text = Lang.t(text)
-		var fs := int(bt[1] * (0.9 if text.length() < 2 else 0.62 if text.length() < 3 else 0.46))
+		var fs := int(r * (0.95 if text.length() < 2 else 0.62 if text.length() < 3 else 0.46))
+		var ta := 0.5 if dim or cd > 0.0 else 1.0
 		var tsz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-		draw_string(font, bt[0] + Vector2(-tsz.x * 0.5, tsz.y * 0.32), text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs, Color(1, 0.92, 0.78, 0.45 if dim or cd > 0.0 else 1.0))
+		var tp := c + Vector2(-tsz.x * 0.5, tsz.y * 0.3)
+		draw_string_outline(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(3, fs / 7), Color(0, 0, 0, 0.6 * ta))
+		draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(glyph, ta))
+		if cd > 0.6:
+			var ct := "%d" % ceili(cd)
+			var cs := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.5))
+			draw_string(font, c + Vector2(-cs.x * 0.5, r * 0.82), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.5), Color(1, 1, 1, 0.95))
+		if nm == "salve":
+			# how many are left, on a small plate at the corner
+			var bc := c + Vector2(r * 0.74, -r * 0.74)
+			draw_circle(bc, r * 0.36, Color(0.05, 0.03, 0.04, 0.95))
+			draw_arc(bc, r * 0.36, 0, TAU, 24, Color(gold, 0.9), 1.5, true)
+			var nt := str(int(st.get("pot", 0)))
+			var ns := font.get_string_size(nt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.5))
+			draw_string(font, bc + Vector2(-ns.x * 0.5, ns.y * 0.3), nt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.5), Color(1.0, 0.93, 0.78))

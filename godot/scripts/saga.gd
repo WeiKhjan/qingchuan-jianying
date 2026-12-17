@@ -349,7 +349,7 @@ const TITLES := {
 	"sects": ["兼收并蓄", "一路学过五个门派的武学"],
 	"roam": ["四海为家", "一路走遍十四处地方"],
 	"ao": ["奥义通神", "一路使出二十次奥义"],
-	"exe": ["一击必杀", "一路处决三十名敌人"],
+	"exe": ["一击必杀", "一路处决八名强敌"],
 	"qy": ["有缘人", "四桩奇遇一桩不落"],
 	"origins": ["五湖四海", "五种出身都走到过结局"],
 	"ends": ["阅尽江湖", "见过全部九个结局"],
@@ -366,7 +366,7 @@ static func _earned(k: String) -> bool:
 		"sects": return sects_known() >= 5
 		"roam": return PLACES.all(func(a): return Game.flag("v_" + a))
 		"ao": return Game.stat_get("ao") >= 20
-		"exe": return Game.stat_get("exe") >= 30
+		"exe": return Game.stat_get("exe") >= 8
 		"qy": return st.has("qy") and qy_left() == 0
 		"origins": return rec()["origins"].size() >= Story.ORIGIN.size()
 		"ends": return rec()["ends"].size() >= Story.ENDS.size()

@@ -12,6 +12,7 @@ var anim: AnimationPlayer
 var _label: Label3D
 var _mark: Label3D
 var _h := 2.15
+var life: BodyLife
 
 static func create(id: String, nm: String, dlg_key: String, outfit: Dictionary, clip := "Idle", scale := 1.0) -> Npc:
 	var n := Npc.new()
@@ -23,6 +24,10 @@ static func create(id: String, nm: String, dlg_key: String, outfit: Dictionary, 
 	n.body.scale = Vector3.ONE * scale
 	n.add_child(n.body)
 	n._h = 2.15 * scale
+	var sk := n.body.find_child("Skeleton3D", true, false)
+	if sk:
+		n.life = BodyLife.new()
+		sk.add_child(n.life)
 	n.anim = n.body.find_child("AnimationPlayer", true, false)
 	if n.anim and n.anim.has_animation(clip):
 		n.anim.play(clip)
@@ -66,6 +71,11 @@ func set_highlight(on: bool) -> void:
 ## Shows a bobbing "！" while there is something new to hear.
 func tick_mark(now: float) -> void:
 	var on: bool = mark.is_valid() and mark.call()
+	# people's eyes follow the hero as he walks by
+	var W = Game.world
+	if life and W and W.hero:
+		var hp: Vector3 = W.hero.global_position
+		life.watch(hp + Vector3(0, 1.5, 0), hp.distance_squared_to(global_position) < 64.0)
 	_mark.visible = on and not _label.visible
 	if on:
 		_mark.position.y = _h + 0.35 + sin(now * 4.0) * 0.06
