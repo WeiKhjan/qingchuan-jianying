@@ -49,6 +49,8 @@ var prompt_l: Label
 var help_l: Label
 var overlay: Control
 var red: ColorRect
+var cold: ColorRect
+var cold_a := 0.0
 var fade_r: ColorRect
 var touch: Control
 var dlg: PanelContainer
@@ -243,6 +245,9 @@ func _build_hud() -> void:
 	vm.shader = vsh
 	red.material = vm
 	root.add_child(red)
+	cold = red.duplicate()
+	cold.color = Color(0.5, 0.85, 1.0, 0.0)
+	root.add_child(cold)
 	overlay = Overlay.new()
 	overlay.ui = self
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -558,6 +563,10 @@ func hurt_tip() -> void:
 func blocking() -> bool:
 	return dlg.visible or menu.visible or map_ov.visible or title_ov.visible or dead_ov.visible or end_ov.visible
 
+## a clean dodge: the edges of the screen flash cold for a moment
+func dodge_flash() -> void:
+	cold_a = 1.0
+
 func hurt_flash() -> void:
 	flash = 1.0
 	hurt_tip()
@@ -591,6 +600,8 @@ func _process(dt: float) -> void:
 	if toast_t <= 0.0 and _toasts.size():
 		toast(_toasts.pop_front())
 	flash = maxf(0.0, flash - dt * 3.0)
+	cold_a = maxf(0.0, cold_a - dt * 1.6)
+	cold.color.a = cold_a * 0.4
 	if not cut.is_empty():
 		cut["t"] += dt / maxf(0.05, Engine.time_scale)
 		if cut["t"] >= cut["d"] + 0.25:

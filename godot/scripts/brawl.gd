@@ -12,8 +12,9 @@ const HP_MOB := 2.5
 const HP_BOSS := 1.6
 ## how much harder some weapons and arts wind a foe
 const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6, "bell": 1.4, "fanyin": 1.4, "xuan": 1.4, "zhi": 1.3}
-const EXE_T := 0.86
-const EXE_BEATS := [0.16, 0.34, 0.6]
+## a 处决 is a string of blows: four quick ones, then the finisher
+const EXE_T := 1.22
+const EXE_BEATS := [0.15, 0.3, 0.45, 0.6, 0.94]
 const CLASH_T := 0.26
 const AO_GAP := 4.0
 const AO_MUL := 1.5
@@ -269,9 +270,8 @@ static func try_exec(h) -> bool:
 	best.dazed = maxf(best.dazed, EXE_T + 0.2)
 	best.stun = maxf(best.stun, EXE_T + 0.2)
 	h.facing = atan2(dir.x, dir.z)
-	W.slowmo(0.5, 0.45)
-	W.cine(h.global_position.lerp(best.global_position, 0.5), 1.0, "处决", str(Game.weapon_classes.get(Game.wc_cur(), {}).get("art", "")), Color(1.0, 0.92, 0.7))
-	h._replay("Sword_Attack", 0.3)
+	W.slowmo(0.6, 0.5)
+	W.cine(h.global_position.lerp(best.global_position, 0.5), 1.35, "处决", str(Game.weapon_classes.get(Game.wc_cur(), {}).get("art", "")), Color(1.0, 0.92, 0.7))
 	Sfx.play("swing_heavy")
 	return true
 
@@ -296,15 +296,31 @@ static func exec_tick(h, dt: float) -> void:
 			h.facing = atan2(dir.x, dir.z)
 	h.model.rotation.y = h.facing
 	var n: int = X["n"]
-	if n < 3 and t >= float(EXE_BEATS[n]):
+	var last: int = EXE_BEATS.size() - 1
+	var clips: Array = h.COMBO_CLIPS.get(Game.wc_cur(), h.COMBO_CLIPS["sword"])
+	# each blow's clip is started a little early so the strike lands on the beat
+	var lead := 0.09
+	var cn: int = X.get("c", 0)
+	if cn <= last and t >= float(EXE_BEATS[cn]) - lead:
+		X["c"] = cn + 1
+		h._strike(str(clips[clips.size() - 1 if cn == last else cn % maxi(1, clips.size() - 1)]), lead, 1.0 if cn == last else 1.5)
+	if n <= last and t >= float(EXE_BEATS[n]):
 		X["n"] = n + 1
 		if alive:
 			var col: Color = h._wcol()
-			if n < 2:
-				Fx.slash(W, h.global_position, h.facing, 2.6, 2.2, col, 0.16, 1.1, 0.5 if n == 0 else -0.5, n == 1)
-				W.hit(e, Game.attack() * 0.7, 0.5, dir, false, {"exe": true, "hs": 0.07, "sk": Game.wc_cur(), "nofx": true})
+			if n < last:
+				Fx.slash(W, h.global_position, h.facing, 2.6, 2.2, col, 0.14, 0.85 + 0.18 * n, [0.5, -0.5, 0.25, -0.8][n], n % 2 == 1)
+				Fx.impact(W, e.global_position + Vector3(0, (0.9 + 0.15 * n) * e.sc, 0), dir, col, false)
+				# the quick blows never finish the foe: that is the last one's job
+				var chip := minf(Game.attack() * 0.45, float(e.hp) - 1.0)
+				if chip >= 1.0:
+					W.hit(e, chip, 0.3, dir, false, {"exe": true, "exact": true, "hs": 0.05, "sk": Game.wc_cur(), "nofx": true})
+				else:
+					W.hitstop(0.05)
+				W.shake(0.18)
+				if blood_on() and e.bleeds():
+					Fx.burst(W, e.global_position + Vector3(0, 1.1 * e.sc, 0), 7, Color(0.6, 0.04, 0.05), 5.0, 0.4, 1.0, dir, false)
 				Sfx.play("cut")
-				h._replay("Sword_Attack", 0.26)
 			else:
 				var boss: bool = e.d.has("boss")
 				var dmg: float = e.max_hp * 0.12 if boss else (e.max_hp * 0.35 if e.elite else float(e.hp))
@@ -329,8 +345,8 @@ static func exec_tick(h, dt: float) -> void:
 				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + float(st["mhp"]) * 0.04)
 				Game.state_changed.emit()
 	# a small leap into the last blow
-	var q := clampf((t - 0.42) / 0.18, 0.0, 1.0)
-	h.model.position.y = sin(q * PI) * 0.55 if t < 0.62 else 0.0
+	var q := clampf((t - 0.7) / 0.24, 0.0, 1.0)
+	h.model.position.y = sin(q * PI) * 0.55 if t < 0.96 else 0.0
 	if t >= EXE_T:
 		h.exe = {}
 		h.model.position.y = 0.0

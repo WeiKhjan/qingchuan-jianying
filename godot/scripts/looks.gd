@@ -117,15 +117,18 @@ static func _hold(skel: Skeleton3D, bone_name: String, mesh: Mesh, nm: String, w
 	mi.mesh = mesh
 	mi.name = "Weapon"
 	# Lay the weapon across the palm (tuned for the UAL hand bone).
-	var grip := 0.08
-	if wep in ["glaive", "spear", "staff"]:
-		grip = -0.25
-	mi.transform = Transform3D(Basis.from_euler(Vector3(0, 0, -PI * 0.5)), Vector3(0.0, grip, 0.02))
+	# The hand bone's Y runs along the fingers: the weapon crosses the palm 8 cm out from the wrist.
+	# A long weapon is slid along its own length so the hand closes on the shaft at POLE_HOLD.
+	mi.transform = Transform3D(HOLD_BASIS, POLE_AT if wep in POLE else Vector3(0.0, 0.08, 0.02))
 	att.add_child(mi)
 	if wep in POLE:
 		_two_hands(skel, att, mi)
 
 const POLE := ["glaive", "spear", "staff"]
+## where on the shaft (the weapon's own Y) the right hand holds a long weapon
+const POLE_HOLD := -0.05
+const POLE_AT := Vector3(-POLE_HOLD, 0.08, 0.02)
+const HOLD_BASIS := Basis(Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1))   # a quarter turn about Z
 ## How far down the shaft from the right hand the left hand grips (metres).
 const GRIP_GAP := 0.42
 
@@ -143,7 +146,7 @@ static func _two_hands(skel: Skeleton3D, att: BoneAttachment3D, wep_mesh: MeshIn
 	var grip := Node3D.new()
 	grip.name = "GripL"
 	wep_mesh.add_child(grip)
-	grip.position = Vector3(0, -wep_mesh.position.y - GRIP_GAP, 0)
+	grip.position = Vector3(0, POLE_HOLD - GRIP_GAP, 0)
 	var ik := SkeletonIK3D.new()
 	ik.name = "GripIK"
 	ik.root_bone = "upperarm_l"

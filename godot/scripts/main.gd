@@ -158,6 +158,9 @@ func _enter(id: String, from: String, announce: bool) -> void:
 		rig.cut(mid, sec)
 		ui.cutin(title, sub, col, sec))
 	world.hero_hurt.connect(ui.hurt_flash)
+	world.dodged.connect(func():
+		ui.dodge_flash()
+		rig.cam.fov -= 7.0)
 	world.hero_died.connect(func(): ui.show_dead())
 	Game.state["area"] = id
 	Game.state["from"] = from

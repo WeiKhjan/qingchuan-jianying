@@ -183,6 +183,49 @@ func _grip_tick(dt: float) -> void:
 		return
 	var want := 0.0 if cur_anim.begins_with("Spear_") else 1.0
 	ik.interpolation = move_toward(ik.interpolation, want, dt * 6.0)
+	# At rest a long weapon is carried at the ready: point forward across the body,
+	# left hand ahead of the right on the shaft (the idle clip alone leaves it behind the back).
+	var gl := skel.get_node_or_null("WepR/Weapon/GripL") as Node3D
+	if gl == null:
+		return
+	var wep := gl.get_parent() as Node3D
+	var att := wep.get_parent() as Node3D
+	var rest: bool = cur_anim in READY_ANIMS and atk < 0 and cast.is_empty() and exe.is_empty()
+	_ready_w = move_toward(_ready_w, 1.0 if rest else 0.0, dt * (5.0 if rest else 14.0))
+	var w := smoothstep(0.0, 1.0, _ready_w)
+	var b0: Basis = Looks.HOLD_BASIS
+	var hand: Vector3 = b0.inverse() * -Looks.POLE_AT     # the wrist, in the weapon's own space
+	var lb := b0
+	if w > 0.0:
+		var aim: Vector3 = (model.global_transform.basis.orthonormalized() * READY_AIM).normalized()
+		var side := aim.cross(Vector3.UP).normalized()
+		var tgt := Basis(side, aim, side.cross(aim).normalized())
+		lb = b0.slerp((att.global_transform.basis.orthonormalized().inverse() * tgt).orthonormalized(), w)
+	wep.transform = Transform3D(lb, -(lb * hand))
+	gl.position = Vector3(0, lerpf(Looks.POLE_HOLD - Looks.GRIP_GAP, Looks.POLE_HOLD + READY_GAP, w), 0)
+
+## The captured spear clips thrust toward the body's left; turn the body so they go where the hero faces.
+func _aim_tick(dt: float) -> void:
+	if skel == null:
+		return
+	if _yaw_node != skel.get_parent():
+		_yaw_node = skel.get_parent() as Node3D
+		_yaw_base = _yaw_node.transform.basis if _yaw_node else Basis()
+		_yaw_off = 0.0
+	if _yaw_node == null or _yaw_node == model:
+		return
+	var want := deg_to_rad(float(SPEAR_YAW.get(cur_anim, 0.0)))
+	_yaw_off = lerp_angle(_yaw_off, want, 1.0 - exp(-dt * (26.0 if want != 0.0 else 12.0)))
+	_yaw_node.transform.basis = Basis(Vector3.UP, _yaw_off) * _yaw_base
+
+const READY_ANIMS := ["Sword_Idle", "Walk", "Jog_Fwd", "Sprint"]
+const READY_AIM := Vector3(0.42, 0.2, 0.88)
+const READY_GAP := 0.6
+const SPEAR_YAW := {"Spear_Thrust_A": -99.0, "Spear_Thrust_B": -109.0, "Spear_Lunge": -109.0}
+var _ready_w := 0.0
+var _yaw_node: Node3D
+var _yaw_base := Basis()
+var _yaw_off := 0.0
 
 ## Plays a clip so that its impact lands `hit_t` seconds from now.
 func _replay_hit(a: String, hit_t: float, blend := 0.05) -> void:
@@ -444,11 +487,24 @@ func hurt(dmg: float, src: Vector3) -> void:
 		if roll > 0.0 and not perf:
 			perf = true
 			Game.stat("perf")
-			W.slowmo(0.6, 0.25)
+			# time slows, a bright shadow stays where the blow passed, the screen edges turn cold
+			var cc := Color(0.62, 0.9, 1.0)
+			W.slowmo(1.0, 0.18)
 			Sfx.play("parry")
-			Fx.number(W, global_position + Vector3(0, 2.4, 0), "身法！", Color(0.62, 0.9, 1.0), 96)
+			Fx.number(W, global_position + Vector3(0, 2.4, 0), "身法！", cc, 110)
 			st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 18.0)
-			Fx.burst(W, global_position + Vector3(0, 1, 0), 16, Color(0.62, 0.9, 1.0), 6.0, 0.5)
+			Fx.burst(W, global_position + Vector3(0, 1, 0), 26, cc, 7.0, 0.6)
+			Fx.afterimage(W, _meshes, Color(0.8, 0.95, 1.0), 0.8, 0.7)
+			Fx.ring(W, global_position + Vector3(0, 0.1, 0), 2.2, cc, 0.5)
+			Fx.ring(W, global_position + Vector3(0, 0.1, 0), 4.2, Color(1, 1, 1), 0.7)
+			var away := global_position - src
+			away.y = 0.0
+			if away.length() > 0.1:
+				Fx.slash(W, src + Vector3(0, 0.1, 0), atan2(away.x, away.z), maxf(2.0, away.length()), 0.9, Color(1, 1, 1), 0.3, 1.1)
+			invulnerable = maxf(invulnerable, 0.45)
+			W.dodged.emit()
+			if st.get("vib", true):
+				Input.vibrate_handheld(25)
 		return
 	if W.fight.get("spar", false):
 		dmg = round(dmg * 0.5)
@@ -1357,6 +1413,7 @@ func _physics_process(rdt: float) -> void:
 	var dt: float = rdt * W.time_scale()
 	var st := Game.state
 	_grip_tick(dt)
+	_aim_tick(dt)
 	tick_actor(dt)
 	rcd -= dt
 	salve_cd -= dt

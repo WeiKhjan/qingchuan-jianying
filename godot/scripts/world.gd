@@ -8,6 +8,7 @@ signal travel(to: String)         # the hero walked through an exit
 signal shook(amount: float)
 signal hero_died
 signal hero_hurt
+signal dodged
 signal cinematic(mid: Vector3, sec: float, title: String, sub: String, col: Color)
 
 var hero: Actor
