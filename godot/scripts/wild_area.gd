@@ -1,13 +1,12 @@
 extends "res://scripts/town.gd"
-## The seven places beyond 青川镇: 竹海, 武当山, 黑水泽, 断碑谷, 临江渡, 少林寺
-## and 峨眉后山. Each has its scenery, its people, its enemy camps, its story
-## triggers and its roads out. main.gd sets area_id before calling build().
+## Country beyond the town. main.gd sets area_id before calling build().
+
+const BambooCamp := preload("res://scripts/bamboo_camp.gd")
 
 var _avoid: Array = []          # [x, z, radius]: keep scattered things out of here
 var _roads: Array = []          # [a, b, width]
 var _boats: Array = []
 var _bell: Node3D
-var _flames: Array = []
 
 static func F() -> Dictionary:
 	return Game.state["f"]
@@ -34,9 +33,6 @@ func tick(_dt: float, now: float) -> void:
 		n.rotation.z = sin(now * 0.9 + b[1]) * 0.04
 	if _bell:
 		_bell.rotation.z = sin(now * 0.8) * 0.03
-	for f in _flames:
-		var m: Node3D = f
-		m.scale = Vector3.ONE * (1.0 + sin(now * 9.0 + m.position.x) * 0.12)
 
 # ---------------------------------------------------------------- helpers
 func _floor(key: String) -> Kit.Batch:
@@ -94,6 +90,8 @@ func _path(b: Kit.Batch, x0: float, z0: float, x1: float, z1: float, w: float, k
 	_roads.append([a, c, w])
 
 func _free(x: float, z: float, margin := 0.6) -> bool:
+	if area_id == "dock" and z < -14.5 + margin:
+		return false
 	for a in _avoid:
 		if Vector2(x - a[0], z - a[1]).length() < a[2] + margin:
 			return false
@@ -166,19 +164,27 @@ func _bamboo(n: int, rmin: float, rmax: float) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	n = int(n * (0.6 if Q.is_mobile else 1.0))
 	_scatter(n, rmin, rmax, func(x, z):
-		var stalks := rng.randi_range(3, 5)
+		var grove := area_id == "bamboo"
+		var distant := rmin > radius
+		var stalks := rng.randi_range(3, 5) if not distant else 3
 		var c := Vector3.ZERO
-		var top := 0.0
 		for k in stalks:
 			var p := Vector3(x + rng.randf_range(-0.6, 0.6), 0, z + rng.randf_range(-0.6, 0.6))
-			var h := rng.randf_range(6.0, 10.0)
+			var h := rng.randf_range(8.0, 14.0) if grove else rng.randf_range(6.0, 10.0)
 			var tip := p + Vector3(rng.randf_range(-0.7, 0.7), h, rng.randf_range(-0.7, 0.7))
-			_stick(b, "bamboo_g", p, tip, 0.07, 0.03, 5)
+			_stick(b, "grove" if grove else "bamboo_g", p, tip, 0.104 if grove else 0.07, 0.035 if grove else 0.03, 5)
 			c += tip
-			top = maxf(top, h)
+			if grove and not distant and k == 0:
+				for j in 3:
+					var sprig := p.lerp(tip, rng.randf_range(0.32, 0.72))
+					var end := sprig + Vector3(rng.randf_range(-1.3, 1.3), 0.5, rng.randf_range(-1.3, 1.3))
+					_stick(b, "grove", sprig, end, 0.038, 0.01, 4)
+					_card(st, end, 1.85, sprig, 1.8)
 		c /= stalks
-		for k in 5:
-			_card(st, c + Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-2.6, 0.4), rng.randf_range(-1.2, 1.2)), rng.randf_range(1.3, 2.0), c + Vector3(0, -1.5, 0), 2.2)
+		var span := 2.8 if grove else 1.2
+		for k in (4 if distant else 8 if grove else 5):
+			var pos := c + Vector3(rng.randf_range(-span, span), rng.randf_range(-3.2 if grove else -2.6, 0.4), rng.randf_range(-span, span))
+			_card(st, pos, rng.randf_range(3.1, 4.6) if grove else rng.randf_range(1.3, 2.0), c + Vector3(0, -1.5, 0), span + 1.0)
 		if Vector2(x, z).length() < radius + 2.0:
 			Kit.solid_cyl(self, Vector3(x, 0, z), 0.45, 2.5)
 		_avoid.append([x, z, 1.4]), 1.0)
@@ -186,7 +192,14 @@ func _bamboo(n: int, rmin: float, rmax: float) -> void:
 	st.generate_tangents()
 	var fm := MeshInstance3D.new()
 	fm.mesh = st.commit()
-	fm.material_override = leaf_mat
+	if area_id == "bamboo":
+		var green := leaf_mat.duplicate() as ShaderMaterial
+		green.set_shader_parameter("tint", Color("588952"))
+		green.set_shader_parameter("backlight", Color("486c34"))
+		green.set_shader_parameter("sway", 0.16)
+		fm.material_override = green
+	else:
+		fm.material_override = leaf_mat
 	fm.name = "BambooLeaves"
 	add_child(fm)
 
@@ -233,18 +246,21 @@ func _fire(b: Kit.Batch, x: float, z: float) -> void:
 	for i in 8:
 		var a := i / 8.0 * TAU
 		_rock(b, "rock", Vector3(x + cos(a) * 0.75, 0, z + sin(a) * 0.75), 0.16)
-	var f := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.0
-	cm.bottom_radius = 0.42
-	cm.height = 1.1
-	cm.radial_segments = 9
-	f.mesh = cm
-	f.material_override = Kit.mat("glow_fire")
-	f.position = Vector3(x, 0.6, z)
+	var flames := Kit.Batch.new()
+	for i in 7:
+		var a := i * TAU / 6
+		var base := Vector3.ZERO if i == 6 else Vector3(cos(a), 0, sin(a)) * 0.285
+		var h := 1.12 if i == 6 else 0.56 + 0.18 * sin(4.0 * i)
+		var r := 0.28 if i == 6 else 0.165
+		flames.lathe("glow_fire", base, [Vector2(r * 0.75, 0), Vector2(r, h * 0.23),
+			Vector2(r * 0.61, h * 0.55), Vector2(r * 0.35, h * 0.77), Vector2(0.0, h)], 7)
+	var f := flames.instance(self, "Hearth")
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/hearth.gdshader")
+	f.material_override = mat
+	f.position = Vector3(x, 0.13, z)
+	f.extra_cull_margin = 0.4
 	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(f)
-	_flames.append(f)
 	_lamp(Vector3(x, 1.2, z), Color(1.0, 0.55, 0.25), 2.4, 9.0)
 	Kit.solid_cyl(self, Vector3(x, 0, z), 0.8, 1.0)
 	_avoid.append([x, z, 1.5])
@@ -258,6 +274,9 @@ func _tent(b: Kit.Batch, x: float, z: float) -> void:
 func _sign(text: String, p: Vector3, rot := 0.0, size := 110) -> void:
 	for k in 2:
 		var l := Label3D.new()
+		# Painted crests are single calligraphic glyphs sized to their flags.
+		if text.length() == 1:
+			l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		l.text = text
 		l.font = Fx.font()
 		l.font_size = size
@@ -346,27 +365,17 @@ func _build_bamboo() -> void:
 	subtitle = "风过竹梢，刀光藏在影里"
 	spawn = Vector3(-26, 0.1, 0)
 	spawn_yaw = PI * 0.5
-	mood = {"top": Color(0.3, 0.55, 0.6), "horizon": Color(0.86, 0.92, 0.78), "sun": Color(0.95, 1.0, 0.8), "sun_e": 2.3, "fog": Color(0.78, 0.88, 0.76), "fog_d": 0.006, "mode": "gong", "root": 261.6}
+	mood = {"top": Color(0.3, 0.55, 0.6), "horizon": Color(0.86, 0.92, 0.78), "sun": Color(0.95, 1.0, 0.8), "sun_e": 2.3, "fog": Color(0.78, 0.88, 0.76), "fog_d": 0.013, "mode": "gong", "root": 261.6}
 	_ex(-31, 0, "town", "← 青川镇")
 	_ex(31, 0, "dock", "临江渡 →")
 	_ex(0, 31, "cave", "试剑洞")
 	var b := _floor("g_bamboo")
 	for p in [[4, 12, 0, 33, 3.0], [-32, 0, -8, 2, 3.4], [-8, 2, 8, -4, 3.4], [8, -4, 18, -10, 3.4], [-8, 2, -10, -15, 3.0], [8, -4, 22, 8, 3.0], [22, 8, 32, 0, 3.0]]:
-		_path(b, p[0], p[1], p[2], p[3], p[4])
-	_avoid.append_array([[18, -10, 9], [-10, -19, 4.5]])
-	_tent(b, 13, -15)
-	_tent(b, 23, -14)
-	_tent(b, 21, -5)
-	_fire(b, 18, -10)
-	# A palisade around the bandit camp, open toward the road.
-	for i in 12:
-		var a := i / 12.0 * TAU
-		if absf(angle_difference(a, PI * 0.8)) < 0.5:
-			continue
-		var p := Vector3(18 + cos(a) * 8.0, 0, -10 + sin(a) * 8.0)
-		b.cyl("wood_old", p, 0.16, 1.8, 6)
-		Kit.solid_cyl(self, p, 0.3, 1.8)
-	_done(b, "Ground", false)
+		_roads.append([Vector3(p[0], 0, p[1]), Vector3(p[2], 0, p[3]), p[4]])
+	_avoid.append_array([[18, -10, 10.7], [-10, -19, 4.5]])
+	var floor_mesh := _done(b, "Ground", false)
+	floor_mesh.material_override = BambooCamp.floor_material(_roads)
+	BambooCamp.build(self)
 	_hall(-10, -21, 4.5, 3.5, "plaster_old")
 	_who("zhu", "竹翁", -10, -17, {"robe": 0x6f8a5a, "trim": 0x3a4a2a, "hair": 0xdddddd, "beard": 0xeeeeee, "hat": "straw", "hatC": 0xa88a4a, "scale": 0.95},
 		{"face": 0.3, "mark": func(): return not Game.has("arc")})
@@ -380,7 +389,9 @@ func _build_bamboo() -> void:
 	_sp(6, -3, ["bandit", "bandit", "bandit"], free)
 	_sp(24, 6, ["bandit", "brute", "bandit"], free)
 	_sp(-2, -20, ["bandit", "bandit"], free)
-	_bamboo(70, 4, 48)
+	_bamboo(176, 4, 46)
+	# Fill the distant tree line without adding colliders to the play space.
+	_bamboo(215, 46, 59)
 	_rocks(10, 6, 30)
 	_plants(40, ["grass_medium_01", "grass_medium_02", "fern_02"])
 	_motes(Color(0.6, 0.8, 0.4), 120, 9.0, false, 0.3)
@@ -660,8 +671,6 @@ func _build_dock() -> void:
 	_ex(0, 31, "beggar", "破庙")
 	var b := _floor("g_dock")
 	_avoid.append_array([[-16, -6, 8], [14, -6, 8], [0, 6, 4], [22, 10, 6], [-14, 8, 3]])
-	for x in range(-56, 57, 7):
-		_avoid.append([x, -27, 12.5])
 	# The river, the stone bank and the jetty.
 	_plane(b, "water", Rect2(-90, -80, 180, 65.5), 0.05)
 	b.box("stone_blocks", Vector3(0, 0.12, -14.3), Vector3(130, 0.45, 0.9))
@@ -684,7 +693,14 @@ func _build_dock() -> void:
 	b.box("wood_old", Vector3(0, 0.48, 5.2), Vector3(3.4, 0.95, 1.1))
 	for sd in [-1.0, 1.0]:
 		b.cyl("wood", Vector3(sd * 1.7, 0, 6.2), 0.07, 2.6, 6)
-	b.box("flag_red", Vector3(0, 2.6, 5.8), Vector3(4.0, 0.08, 2.2))
+	# Pitched fabric awning with a scalloped, bound edge.
+	for side in [-1.0, 1.0]:
+		b.box("flag_red", Vector3(0, 2.78, 5.8 + 0.6 * side), Vector3(4.0, 0.06, 1.28), Basis(Vector3.RIGHT, side * 0.29))
+		for i in 10:
+			var h := 0.19 if i % 2 else 0.23
+			var x := -1.8 + i * 0.4
+			b.box("flag_red", Vector3(x, 2.6 - h * 0.5, 5.8 + 1.2 * side), Vector3(0.395, h, 0.04))
+			b.box("cloth_yellow", Vector3(x, 2.62 - h, 5.8 + 1.2 * side), Vector3(0.395, 0.035, 0.05))
 	b.box("iron", Vector3(-0.9, 1.1, 5.2), Vector3(0.5, 0.3, 0.4))
 	b.box("steel", Vector3(0.6, 1.02, 5.2), Vector3(0.9, 0.12, 0.25), Basis(Vector3.UP, 0.3))
 	Kit.solid(self, Vector3(0, 0.6, 5.2), Vector3(3.6, 1.2, 1.2))

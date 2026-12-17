@@ -1,8 +1,8 @@
 extends Actor
-## The player: combos for six weapon classes, a dodge roll, and the 25 martial
-## arts, with the same numbers as the browser game.
+## Player movement, weapon chains, dodge rolls and martial arts.
 
 const SPEED := 6.6
+const JOG_SPEED := 4.5
 const GOLD := Color(1.0, 0.84, 0.4)
 
 ## Per weapon class: duration, hit time, damage, knockback, arc (degrees),
@@ -73,6 +73,9 @@ const COMBO_CLIPS := {
 ## When the blow lands inside each clip (see WuxiaBody.IMPACT).
 const IMPACT := WuxiaBody.IMPACT
 
+const DuelStride := preload("res://scripts/duel_stride.gd")
+var footwork: DuelStride
+var stride_rate := 1.0
 var model: Node3D
 var anim: AnimationPlayer
 var skel: Skeleton3D
@@ -142,6 +145,7 @@ func _ready() -> void:
 	col.shape = cap
 	col.position.y = 0.9
 	add_child(col)
+	Fx.contact_shadow(self, 0.76)
 	rebuild()
 	Game.look_changed.connect(rebuild)
 
@@ -156,6 +160,9 @@ func rebuild() -> void:
 	skel = model.find_child("Skeleton3D", true, false)
 	react = model.find_child("HitReact", true, false)
 	life = model.find_child("BodyLife", true, false)
+	footwork = DuelStride.new()
+	footwork.name = "DuelStride"
+	skel.add_child(footwork)
 	_meshes.clear()
 	stagger = 0.0
 	down = 0.0
@@ -214,7 +221,6 @@ const READY_AIM := Vector3(0.42, 0.2, 0.88)
 const READY_GAP := 0.6
 var _ready_w := 0.0
 
-## Plays a clip so that its impact lands `hit_t` seconds from now.
 ## Breathing, the head following a foe, and the body leaning into what it does.
 func _life_tick(dt: float, mv: Vector3) -> void:
 	if life == null or dt <= 0.0:
@@ -228,6 +234,10 @@ func _life_tick(dt: float, mv: Vector3) -> void:
 		# lean forward with speed and with a sudden start, back on a sudden stop; bank into a turn
 		want.x = clampf(sp * 0.02 + (sp - _ps) / dt * 0.0035, -0.3, 0.34)
 		want.z = clampf(-turn * 0.035 * clampf(sp / SPEED, 0.0, 1.0), -0.3, 0.3)
+		if W.focused() and sp > 0.05:
+			var travel := mv.rotated(Vector3.UP, -facing)
+			want.x = 0.038 + travel.z * 0.019
+			want.z = -travel.x * 0.021
 		if _ps > 5.6 and sp < 0.5:
 			Fx.dust(W, global_position + fwd() * 0.4, 4, Color(0.62, 0.56, 0.48), 0.55)   # heels dug in
 	_pf = facing
@@ -237,8 +247,8 @@ func _life_tick(dt: float, mv: Vector3) -> void:
 	life.breath = 2.0 if not W.fight.is_empty() else 1.0
 	# half the lean is the whole body tipping about the feet, half the spine curving (BodyLife)
 	_tilt = Vector3(life.bend.x, 0.0, life.bend.z) * 0.4 if spin == 0.0 else Vector3.ZERO
-	var see: Node3D = null
-	if free:
+	var see: Node3D = W.focused()
+	if free and see == null:
 		var bd := 13.0
 		for e in W.enemies:
 			if is_instance_valid(e) and not e.dead:
@@ -253,13 +263,20 @@ func _life_tick(dt: float, mv: Vector3) -> void:
 	else:
 		life.watch(Vector3.ZERO, false)
 
+## Plays a clip so that its impact lands `hit_t` seconds from now.
 func _replay_hit(a: String, hit_t: float, blend := 0.05) -> void:
 	if not anim.has_animation(a) or not IMPACT.has(a):
 		_replay(a, hit_t * 2.6, blend)
 		return
 	cur_anim = a
-	anim.stop()
-	anim.play(a, blend, clampf(float(IMPACT[a]) / maxf(0.05, hit_t), 0.55, 2.8))
+	# Keep the outgoing pose for the blend. Seeking after play also
+	# restarts consecutive strikes that happen to share the same clip.
+	# For a long wind-up on a fast attack, trim the lead-in instead of
+	# letting the visible impact arrive after the damage.
+	var contact := float(IMPACT[a])
+	var rate := minf(contact / maxf(0.05, hit_t), 2.8)
+	anim.play(a, blend, rate)
+	anim.seek(maxf(0.0, contact - hit_t * rate), true)
 
 ## For blows dealt on the spot (inside an art): jump into the clip just before
 ## its impact so the strike visibly lands `lead` seconds from now.
@@ -296,6 +313,13 @@ func _input_vec() -> Vector2:
 
 func _wish() -> Vector3:
 	var iv := _input_vec()
+	# The lock camera is offset to one side. Advance directly toward the
+	# foe and strafe perpendicular to them, independent of that framing.
+	var foe: Enemy = Game.world.focused()
+	if foe:
+		var to := foe.global_position - global_position
+		if Vector2(to.x, to.z).length() > 0.55:
+			return Vector3(iv.x, 0, iv.y).rotated(Vector3.UP, atan2(-to.x, -to.z))
 	return Vector3(iv.x, 0, iv.y).rotated(Vector3.UP, cam_yaw)
 
 func press_attack() -> void:
@@ -313,6 +337,11 @@ func _cam_face() -> float:
 	return atan2(f.x, f.z)
 
 func _auto_face() -> void:
+	var foe: Enemy = Game.world.focused()
+	if foe:
+		var to := foe.global_position - global_position
+		facing = atan2(to.x, to.z)
+		return
 	if Controls.mouse_mode() and controls_on:
 		# Keyboard-and-mouse play: blows go where the camera looks.
 		facing = _cam_face()
@@ -722,7 +751,7 @@ func _use_skill(i: int) -> void:
 			"qianxing": cast["nn"] = 16 if L >= 10 else 12 if L >= 5 else 8
 			"qingying":
 				var tg: Array = W.foes().filter(func(e): return World._d2(e.global_position, global_position) < 9.0)
-				tg.sort_custom(func(a, b): return World._d2(a.global_position, global_position) < World._d2(b.global_position, global_position))
+				W.prioritize(tg)
 				tg = tg.slice(0, 5 if L >= 10 else 4 if L >= 5 else 3)
 				cast["tg"] = tg
 				cast["d"] = 0.22 + maxi(1, tg.size()) * 0.17
@@ -1218,7 +1247,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					if dv4.length() > 7.5 + e.hit_radius:
 						return false
 					return absf(angle_difference(facing, atan2(dv4.x, dv4.z))) < Aw or dv4.length() < 1.2)
-				tg2.sort_custom(func(a, b): return World._d2(a.global_position, p) < World._d2(b.global_position, p))
+				W.prioritize(tg2)
 				tg2 = tg2.slice(0, 5 if L >= 5 else 3)
 				C["tg"] = tg2
 				if tg2.is_empty():
@@ -1432,14 +1461,20 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func _physics_process(rdt: float) -> void:
 	var W = Game.world
-	if W == null or W.frozen():
+	# Preserve one press of each action during hit stop. Menus, death and
+	# transitions must never carry a strike into the next playable frame.
+	if W == null or W.busy or W.transit or not controls_on or dead:
 		want_attack = false
 		want_dodge = false
 		want_skill = -1
+	if W == null or W.frozen():
 		return
 	var dt: float = rdt * W.time_scale()
+	var guarding := false
+	if dead or down > 0.0 or stagger > 0.0 or not exe.is_empty():
+		footwork.influence = 0.0
 	var st := Game.state
-	anim.speed_scale = 1.0
+	stride_rate = 1.0
 	_grip_tick(dt)
 	tick_actor(dt)
 	rcd -= dt
@@ -1552,7 +1587,7 @@ func _physics_process(rdt: float) -> void:
 		want_skill = -1
 	if want_attack:
 		want_attack = false
-		if W.talk_target and W.near == 0 and atk < 0 and not busy():
+		if W.talk_target and not W.focused() and W.near == 0 and atk < 0 and not busy():
 			W.dialogue.emit("@talk")
 		else:
 			_press_atk()
@@ -1608,23 +1643,35 @@ func _physics_process(rdt: float) -> void:
 				atk = -1
 				cur_anim = ""
 	elif w.length() > 0.05:
-		# Keyboard only: turn to the way you walk. With the mouse: always face where the camera looks.
-		facing = lerp_angle(facing, _cam_face() if Controls.mouse_mode() else atan2(w.x, w.z), 1.0 - exp(-dt * 18.0))
-		var sp := w.length() * SPEED * (0.5 if slow_t > 0.0 else 1.0)
+		var focus: Enemy = W.focused()
+		var aim := _cam_face() if Controls.mouse_mode() else atan2(w.x, w.z)
+		if focus:
+			var bearing := focus.global_position - global_position
+			guarding = true
+			aim = atan2(bearing.x, bearing.z) if bearing.length_squared() > 0.16 else facing
+		facing = lerp_angle(facing, aim, 1.0 - exp(-dt * 18.0))
+		var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.05
+		var sp := w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0)
 		mv = w.normalized() * sp
-		_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 1.7 else "Walk", 0.18)
-		# the legs keep pace with the ground instead of sliding over it
-		anim.speed_scale = clampf(sp / (5.9 if sp > 5.6 else 3.6 if sp > 1.7 else 1.1), 0.65, 1.5)
+		if guarding:
+			_play("Sword_Idle", 0.15)
+		else:
+			_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 1.7 else "Walk", 0.18)
+			stride_rate = clampf(sp / (5.9 if sp > 5.6 else 3.6 if sp > 1.7 else 1.1), 0.65, 1.5)
 		if sp > 5.6 and _ps < 1.0:
 			Fx.dust(W, global_position, 4, Color(0.62, 0.56, 0.48), 0.6)   # kicking off into a run
-		_step_d += sp * dt
+		_step_d = 0.0 if guarding else _step_d + sp * dt
 		if _step_d >= (2.3 if sp > 5.6 else 1.7 if sp > 2.6 else 1.2):
 			_step_d = 0.0
 			Sfx.step(sp > 5.6)
 			if sp > 5.6 and Q.level > 0:
 				Fx.dust(W, global_position - fwd() * 0.3, 2, Color(0.62, 0.56, 0.48), 0.35)
 	else:
-		if Controls.mouse_mode() and controls_on:
+		var foe: Enemy = W.focused()
+		if foe:
+			var to := foe.global_position - global_position
+			facing = lerp_angle(facing, atan2(to.x, to.z), 1.0 - exp(-dt * 18.0))
+		elif Controls.mouse_mode() and controls_on:
 			facing = lerp_angle(facing, _cam_face(), 1.0 - exp(-dt * 18.0))
 		_play("Sword_Idle", 0.2)
 	_orbs_tick(dt)
@@ -1645,7 +1692,16 @@ func _physics_process(rdt: float) -> void:
 	else:
 		_ghost_t = 0.0
 	kvel *= exp(-dt * 8.0)
+	var before := global_position
 	velocity = (mv + kvel) * W.time_scale()
 	velocity.y = 0.0 if is_on_floor() else -9.0
 	move_and_slide()
 	W.keep_inside(self)
+	if guarding:
+		var delta_local := (global_position - before).rotated(Vector3.UP, -facing)
+		if footwork.travel(delta_local, dt):
+			Sfx.step(mv.length() > 5.6)
+	elif atk >= 0 or busy():
+		footwork.influence = 0.0
+	else:
+		footwork.settle(dt)

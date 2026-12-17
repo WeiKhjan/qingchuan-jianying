@@ -120,7 +120,12 @@ func save_game() -> void:
 		has_save = true
 
 func new_game() -> void:
+	# Preserve preferences before the first save and before listeners rebuild.
+	var previous := state
 	state = fresh()
+	for k in ["snd", "snd_v", "mus", "mus_v", "vib", "ctl", "diff", "camd", "shake", "flashes", "blood", "cine", "invy", "sens"]:
+		if previous.has(k):
+			state[k] = previous[k]
 	Saga.roll()
 	save_game()
 	state_changed.emit()

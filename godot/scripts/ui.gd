@@ -35,10 +35,12 @@ var fps_label: Label
 var boss_box: Control
 var boss_name: Label
 var boss_bar: HudBar
+var boss_cue: Label
 var cut := {}               # a cinematic title on screen: {t, d, title, sub, col}
 var banner_l: Label
 var banner_sub: Label
 var toast_l: Label
+var combat_notice: Label
 var prompt_l: Label
 var help_l: Label
 var overlay: Control
@@ -92,9 +94,9 @@ const TIPS := {
 	"guide": ["左上角写着眼下要办的事，金色标记指着去路。按 M 看地图，Esc 翻开江湖志。",
 		"左上角写着眼下要办的事，金色标记指着去路。按 M 看地图，Esc 翻开江湖志。",
 		"左上角写着眼下要办的事，金色标记指着去路。右上角可看地图和江湖志。"],
-	"fight": ["按 J 出招，连按成套。敌人脚下亮起红色范围时，按空格翻滚躲开。",
-		"鼠标左键出招，连按成套。敌人脚下亮起红色范围时，按空格翻滚躲开。",
-		"点「攻」出招，连点成套。敌人脚下亮起红色范围时，点「闪」翻滚躲开。"],
+	"fight": ["按 R 锁定或解除。连按 J 出招，金色双线可迎击，红色斜纹按空格闪避。",
+		"按 R 锁定或解除。连点左键出招，金色双线可迎击，红色斜纹按空格闪避。",
+		"点「锁定」瞄准敌人。金色双线可点「攻」迎击，红色斜纹点「闪」躲开。"],
 	"dodge": ["贴着敌人出手的一瞬翻滚，会进入片刻慢动作——正是反击的好时机。"],
 	"skill": ["内力够了：按 U I O L 施展武学。武学越用越熟，层数越高威力越大。",
 		"内力够了：右键施展选中的武学，滚轮或 1 到 4 切换。武学越用越熟，层数越高威力越大。",
@@ -268,6 +270,9 @@ func _build_hud() -> void:
 	top_bar.add_theme_constant_override("separation", 10)
 	top_bar.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(top_bar)
+	# Clock text, locale and FPS can change the width after layout.
+	top_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	top_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	fps_label = label("", 22, Color(1, 1, 1, 0.8))
 	fps_label.visible = false
 	top_bar.add_child(fps_label)
@@ -286,6 +291,12 @@ func _build_hud() -> void:
 	boss_bar = HudBar.new()
 	boss_bar.boss = true
 	boss_box.add_child(boss_bar)
+	boss_cue = label("", 24)
+	boss_cue.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_cue.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	boss_cue.add_theme_stylebox_override("normal", box_style(Color("101a1de3"), Color("cca164"), 1, 5, 4))
+	boss_cue.visible = false
+	boss_box.add_child(boss_cue)
 	banner_l = label("", 64, GOLD)
 	banner_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_l.modulate.a = 0.0
@@ -300,6 +311,12 @@ func _build_hud() -> void:
 	toast_l.modulate.a = 0.0
 	toast_l.add_theme_stylebox_override("normal", box_style(Color(0.05, 0.03, 0.03, 0.72), Color(0.9, 0.7, 0.35, 0.6), 1, 12, 6))
 	root.add_child(toast_l)
+	# While fighting, use the quest slot so messages never mask the opponent.
+	combat_notice = label("", 21)
+	combat_notice.autowrap_mode = wrap_mode()
+	combat_notice.visible = false
+	combat_notice.add_theme_stylebox_override("normal", toast_l.get_theme_stylebox("normal"))
+	stats.add_child(combat_notice)
 	prompt_l = label("", 24)
 	prompt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt_l.visible = false
@@ -338,8 +355,8 @@ func layout() -> void:
 	var s := safe()
 	stats.position = Vector2(s.x + 16, s.y + 12)
 	stats.size = Vector2(clampf(vp.x * 0.3, 240, 380), 0)
-	top_bar.size = Vector2.ZERO
-	top_bar.position = Vector2(vp.x - s.z - 14 - top_bar.get_combined_minimum_size().x, s.y + 12)
+	top_bar.reset_size()
+	top_bar.position = Vector2(vp.x - s.z - 14 - top_bar.size.x, s.y + 12)
 	boss_box.size = Vector2(minf(560, vp.x * 0.5), 0)
 	boss_box.position = Vector2((vp.x - boss_box.size.x) * 0.5, s.y + (16 if vp.x > 1100 else 130))
 	banner_l.size = Vector2(vp.x, 0)
@@ -376,15 +393,16 @@ func toast(t: String) -> void:
 		_toasts.append(t)
 		return
 	toast_l.text = t
+	combat_notice.text = t
 	toast_l.size.y = 0
 	toast_t = 3.2
 
 ## The line of key hints at the foot of the screen, for the chosen way of playing.
 func _help_text() -> void:
 	if Controls.mouse_mode():
-		help_l.text = "WASD 移动 · 鼠标 视角 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
+		help_l.text = "WASD 移动 · 鼠标 视角 · R 锁定 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
 	else:
-		help_l.text = "WASD 移动 · 方向键 视角 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
+		help_l.text = "WASD 移动 · 方向键 视角 · R 锁定 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
 
 ## Shows a piece of advice once per save (and never while a screen is open).
 func tip(key: String) -> bool:
@@ -421,7 +439,7 @@ func _goal_tick(dt: float) -> void:
 	if _goal_t > 0.0:
 		return
 	_goal_t = 0.5
-	for l in [goal_l, tip_l, toast_l]:
+	for l in [goal_l, tip_l, toast_l, combat_notice]:
 		l.autowrap_mode = wrap_mode()
 	var st := Game.state
 	var open: Array = Story.quests().filter(func(q): return not q["d"])
@@ -581,13 +599,17 @@ func _process(dt: float) -> void:
 		toast(_toasts.pop_front())
 	flash = maxf(0.0, flash - dt * 3.0)
 	cold_a = maxf(0.0, cold_a - dt * 1.6)
-	cold.color.a = cold_a * 0.4
+	var flashes: bool = st.get("flashes", true)
+	cold.color.a = cold_a * 0.4 if flashes else 0.0
 	if not cut.is_empty():
 		cut["t"] += dt / maxf(0.05, Engine.time_scale)
 		if cut["t"] >= cut["d"] + 0.25:
 			cut = {}
 	var low := float(st["hp"]) < float(st["mhp"]) * 0.25 and float(st["hp"]) > 0.0 and not blocking()
-	red.color.a = maxf(flash * 0.3, (0.17 + sin(Time.get_ticks_msec() * 0.006) * 0.07) if low else 0.0)
+	if flashes:
+		red.color.a = maxf(flash * 0.3, (0.17 + sin(Time.get_ticks_msec() * 0.006) * 0.07) if low else 0.0)
+	else:
+		red.color.a = 0.12 if low else 0.0
 	# A heartbeat while close to death: two thumps, a pause.
 	if low and main.hero and not main.hero.dead:
 		_heart_t -= dt
@@ -605,7 +627,11 @@ func _process(dt: float) -> void:
 	var W: World = main.world
 	var hud_on := not (title_ov.visible or end_ov.visible)
 	stats.visible = hud_on
-	goal_l.visible = not dlg.visible and not dead_ov.visible and goal_l.text != ""
+	var fighting := W != null and (not W.fight.is_empty() or W.focused() != null) and not blocking()
+	toast_l.visible = not fighting
+	combat_notice.visible = fighting and toast_t > 0.0
+	combat_notice.modulate.a = toast_l.modulate.a
+	goal_l.visible = not fighting and not dlg.visible and not dead_ov.visible and goal_l.text != ""
 	_goal_tick(dt)
 	top_bar.visible = hud_on and not dlg.visible and not menu.visible and not map_ov.visible and not dead_ov.visible
 	overlay.visible = hud_on and not blocking()
@@ -631,7 +657,13 @@ func _process(dt: float) -> void:
 			boss_bar.dazed = boss.dazed > 0.0
 			boss_bar.mhp = boss.max_hp
 			boss_bar.hp = boss.hp
-		var n: Npc = W.talk_target if W.fight.is_empty() and not blocking() else null
+			var cue: String = boss.boss_cue()
+			boss_cue.visible = not cue.is_empty() and not blocking() and cut.is_empty()
+			if boss_cue.visible:
+				boss_cue.text = cue
+				var counter: bool = boss.a["ty"] in ["arc", "charge"]
+				boss_cue.modulate = Color("ffe697") if counter else Color("ffb099")
+		var n: Npc = W.talk_target if W.fight.is_empty() and not W.focused() and not blocking() else null
 		touch.talk_mode = n != null
 		prompt_l.visible = n != null and not touch.visible
 		if n:
@@ -672,6 +704,16 @@ class Overlay extends Control:
 		var cam := get_viewport().get_camera_3d()
 		if cam:
 			var c := size * 0.5
+			var focus := W.focused()
+			if focus and ui.cut.is_empty() and not cam.is_position_behind(focus._mid()):
+				var point := cam.unproject_position(focus._mid())
+				# Four open jade brackets leave the weapon and health bars visible.
+				for i in 4:
+					var d := Vector2.RIGHT.rotated(i * PI * 0.5)
+					var side := d.orthogonal() * 8.0
+					var corner := PackedVector2Array([point + d * 13.0 - side, point + d * 21.0, point + d * 13.0 + side])
+					draw_polyline(corner, Color(0.02, 0.09, 0.1, 0.9), 7.0, true)
+					draw_polyline(corner, Color("abffe6"), 3.0, true)
 			for e in W.enemies:
 				if not is_instance_valid(e) or e.dead:
 					continue
@@ -727,7 +769,7 @@ class Overlay extends Control:
 		var pick := clampi(Game.sel_skill, 0, maxi(0, n - 1))
 		var slot := 76.0
 		var gap := 10.0
-		var total := (n + 2) * (slot + gap)
+		var total := (n + 2) * (slot + gap) - gap
 		var x := (size.x - total) * 0.5
 		var y := size.y - s.w - slot - 44
 		for i in n + 2:
@@ -759,8 +801,12 @@ class Overlay extends Control:
 				# The art the right mouse button will use: raised, with a gold frame.
 				r.position.y -= 10.0
 				draw_rect(r.grow(5.0), Color(1.0, 0.86, 0.45, 0.95), false, 3.0)
-			draw_rect(r, Color(0.08, 0.04, 0.03, 0.7))
-			draw_rect(r, Color(col, 0.35 if dim else 0.9), false, 2.0)
+			var rim := Color(col, 0.4 if dim else 0.9)
+			HudBar.frame(self, r.position.x, r.position.y, slot, slot, 0.0, rim)
+			HudBar.fill(self, r.position.x, r.position.y, slot, slot, 0.0, 1.0,
+				Color(col, 0.1 if dim else 0.32), Color("14202a"), Color("080e18"))
+			draw_rect(r.grow(-4), Color(col, 0.23), false, 1.0)
+			HudBar.diamond(self, r.position + Vector2(slot * 0.5, slot + 1), 4.0, rim)
 			if i < n and cd <= 0.0 and not dim:
 				var left := Brawl.ao_ready(hero, str(st["sk"][i]))
 				if left > 0.0:
@@ -768,9 +814,13 @@ class Overlay extends Control:
 					var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
 					draw_rect(r.grow(4.0 + 10.0 * left / Brawl.AO_GAP), Color(1.0, 0.86, 0.4, pulse), false, 3.0)
 					draw_string(font, r.position + Vector2(slot - 24, 20), "奥", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.9, 0.5))
-			var fs2 := 34
+			nm = Lang.t(nm)
+			var fs2 := 34 if nm.length() < 2 else 24
 			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
-			draw_string(font, r.position + Vector2((slot - tw) * 0.5, slot * 0.62), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.94, 0.8, 0.4 if dim else 1.0))
+			if tw > slot - 10:
+				fs2 = maxi(12, int(fs2 * (slot - 10) / tw))
+				tw = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
+			draw_string(font, r.position + Vector2((slot - tw) * 0.5, slot * 0.64), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.94, 0.8, 0.4 if dim else 1.0))
 			draw_string(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.7))
 			if i == n:
 				draw_string(font, r.position + Vector2(slot - 20, slot - 8), str(int(st["pot"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
@@ -1538,6 +1588,7 @@ func _render_menu() -> void:
 					_hint("鼠标转动视角（不用按键） · 左键出招 · 右键施展选中的武学 · 滚轮切换武学 · 1 2 3 4 直接施展 · WASD 移动 · 空格翻滚 · Shift 疾跑 · F 金创药 · Q 换兵器 · E 交谈")
 				else:
 					_hint("方向键 ← → 转动视角，↑ ↓ 俯仰，- = 拉远拉近 · WASD 移动 · J 出招 · 空格/K 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈（也可按住鼠标右键拖动视角）")
+				_hint("R 或按下右摇杆锁定敌人，再按解除。金色双线可拼招，红色斜纹须闪避。")
 			_head("语言 Language")
 			var hl := _flow()
 			for o in [["zh", "中文"], ["en", "English"]]:
@@ -1572,7 +1623,7 @@ func _render_menu() -> void:
 						Sfx.play("hit")
 					Game.save_game()
 					_render_menu(), 26, Vector2(190, 64)))
-			for o in [["vib", "震动"], ["shake", "镜头震动"], ["blood", "血迹"], ["cine", "特写镜头"]]:
+			for o in [["vib", "震动"], ["shake", "镜头震动"], ["flashes", "战斗闪光"], ["blood", "血迹"], ["cine", "特写镜头"]]:
 				var key2: String = o[0]
 				h.add_child(button("%s：%s" % [o[1], "开" if st.get(key2, true) else "关"], func():
 					st[key2] = not st.get(key2, true)

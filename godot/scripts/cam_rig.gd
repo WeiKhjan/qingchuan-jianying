@@ -52,6 +52,8 @@ func set_dist(v: float) -> void:
 	Game.state["camd"] = dist
 
 func look(delta: Vector2) -> void:
+	if Game.world and Game.world.focused():
+		return
 	delta *= Game.sens()
 	if Game.state.get("invy", false):
 		delta.y = -delta.y
@@ -89,8 +91,21 @@ func _process(dt: float) -> void:
 		var kz := Input.get_axis("cam_in", "cam_out")
 		if kz != 0.0:
 			set_dist(dist + kz * 4.0 * dt)
+	var foe: Enemy = Game.world.focused() if Game.world else null
+	var framing: bool = foe != null and cine.is_empty() and not Game.world.busy
+	if framing:
+		var to := foe.global_position - target.global_position
+		# When a roll crosses the enemy, avoid a one-frame 180 degree turn.
+		if Vector2(to.x, to.z).length() > 0.55:
+			# A slight three-quarter view keeps the two silhouettes apart.
+			var desired := atan2(-to.x, -to.z) + 0.34
+			var turn := angle_difference(yaw, desired) * (1.0 - exp(-9.0 * dt))
+			yaw += clampf(turn, -4.5 * dt, 4.5 * dt)
+		pitch = lerpf(pitch, -0.28, 1.0 - exp(-5.0 * dt))
 	if target:
 		var tp := target.global_position + Vector3(0, 1.45, 0)
+		if framing:
+			tp += Vector3(cos(yaw), 0, -sin(yaw)) * 0.6
 		global_position = global_position.lerp(tp, 1.0 - exp(-10.0 * dt))
 	rotation = Vector3(pitch, yaw, 0)
 	trauma = maxf(0.0, trauma - dt * 2.2)
@@ -100,7 +115,9 @@ func _process(dt: float) -> void:
 	# A phone held upright needs a wider view to see the same fight.
 	var vs := get_viewport().get_visible_rect().size
 	cam.fov = lerpf(cam.fov, 58.0 if vs.x >= vs.y else 82.0, 1.0 - exp(-6.0 * dt))
-	arm.spring_length = lerpf(arm.spring_length, dist, 1.0 - exp(-6.0 * dt))
+	# Keep both fighters in frame at close zoom without changing the saved distance.
+	var reach := maxf(dist, 5.2) if framing else dist
+	arm.spring_length = lerpf(arm.spring_length, reach, 1.0 - exp(-6.0 * dt))
 	if not cine.is_empty():
 		cine["t"] += dt / maxf(0.05, Engine.time_scale)
 		var ct: float = cine["t"]

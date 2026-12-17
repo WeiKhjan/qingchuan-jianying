@@ -22,6 +22,8 @@ static func outfit(look: Dictionary) -> Dictionary:
 		"pants": _c(look.get("pants"), robe.darkened(0.55)),
 		"inner": trim.lightened(0.2),
 		"skirt": not bare,
+		"traveler": look.get("traveler", false),
+		"plates": look.get("plates", false),
 		"sleeve": 0.0 if bare else 0.05,
 		"bun": look.get("bun", true) and look.get("hair") != null,
 		"hat": look.get("hat") in ["straw", "veil"],
@@ -32,7 +34,7 @@ static func outfit(look: Dictionary) -> Dictionary:
 
 ## The hero's look from what is worn.
 static func hero_look() -> Dictionary:
-	var L := {"robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e}
+	var L := {"traveler": true, "robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e}
 	var eq: Dictionary = Game.state["eq"]
 	for slot in ["body", "head", "wep"]:
 		var it: Dictionary = Game.gear.get(str(eq.get(slot)), {})

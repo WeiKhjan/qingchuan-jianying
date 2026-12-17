@@ -57,6 +57,7 @@ const MATS := {
 	"teal": ["", 1.0, Color(0.1, 0.27, 0.25), 0.9],
 	"autumn": ["", 1.0, Color(0.75, 0.33, 0.14), 0.9],
 	"deadwood": ["", 1.0, Color(0.2, 0.17, 0.19), 0.95],
+	"grove": ["", 1.0, Color(0.12, 0.32, 0.18), 0.73],
 	"bamboo_g": ["", 1.0, Color(0.36, 0.55, 0.25), 0.5],
 	"reed": ["", 1.0, Color(0.62, 0.6, 0.36), 0.9],
 	"tent": ["", 1.0, Color(0.52, 0.4, 0.27), 0.95],
@@ -81,10 +82,21 @@ static func tile(key: String) -> float:
 	return MATS[key][1] if MATS.has(key) else 1.0
 
 static func mat(key: String) -> Material:
-	if _cache.has(key):
-		return _cache[key]
+	var cache_key := key
+	if key in ["water", "water_dark"] and Q.level == 0:
+		cache_key += "_still"
+	if _cache.has(cache_key):
+		return _cache[cache_key]
 	var m: BaseMaterial3D
 	var d: Array = MATS.get(key, ["", 1.0, Color.MAGENTA, 0.8])
+	if key in ["water", "water_dark"] and Q.level > 0:
+		var water := ShaderMaterial.new()
+		water.shader = preload("res://shaders/water.gdshader")
+		water.set_shader_parameter("deep", d[2])
+		water.set_shader_parameter("jade", Color("458d91") if key == "water" else Color("245053"))
+		water.set_shader_parameter("strength", 1.0 if key == "water" else 0.5)
+		_cache[key] = water
+		return water
 	var id: String = d[0]
 	if id != "" and has_tex(id):
 		var o := ORMMaterial3D.new()
@@ -112,7 +124,7 @@ static func mat(key: String) -> Material:
 		"paper", "paper_red":
 			m.emission_enabled = true
 			m.emission = Color(1.0, 0.62, 0.3) if key == "paper" else Color(1.0, 0.3, 0.12)
-			m.emission_energy_multiplier = 1.35
+			m.emission_energy_multiplier = 0.54 if key == "paper_red" else 0.72
 			m.backlight_enabled = true
 			m.backlight = Color(1, 0.6, 0.3)
 		"bronze":
@@ -128,7 +140,7 @@ static func mat(key: String) -> Material:
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 			m.backlight_enabled = true
 			m.backlight = d[2] * 0.5
-	_cache[key] = m
+	_cache[cache_key] = m
 	return m
 
 

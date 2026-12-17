@@ -7,6 +7,7 @@ const WEPS := {"sword": "w0", "blade": "w3", "glaive": "w6", "spear": "w8", "sta
 const FOES := ["kldi", "puppet", "gu", "liu", "jianpo", "nie", "yang", "tangqi", "ge"]
 
 func _ready() -> void:
+	seed(7351)
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	_run.call_deferred(main)
@@ -18,6 +19,13 @@ func _run(main: Node) -> void:
 	await _wait(1.0)
 	var hero = main.hero
 	var world = main.world
+	# Keep this stress test in one arena. A charge or knockback can reach
+	# a gate, unload the World and invalidate every remaining test step.
+	world._gates.clear()
+	world._trigs.clear()
+	Game.state["bhp"] = 10000
+	Game.recalc()
+	Game.heal_full()
 	main.ui.title_ov.visible = false
 	Engine.time_scale = 3.0
 	world.start_fight({"ks": ["bandit"], "at": 1})
@@ -55,5 +63,10 @@ func _run(main: Node) -> void:
 	hero.use_salve()
 	await _wait(0.3)
 	print("salve clip=", hero.cur_anim)
+	if main.world != world or hero.dead or main.ui.blocking():
+		push_error("Crowd stress run interrupted")
+		get_tree().quit(1)
+		return
+	await Sfx.finish_review()
 	print("SMOKE DONE")
 	get_tree().quit()

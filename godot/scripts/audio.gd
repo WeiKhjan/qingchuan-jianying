@@ -110,6 +110,7 @@ var _area := ""          # where the hero is, for the sound of the ground
 var _step_i := 0
 var _last_v := {}
 var _maker: Thread
+var _draining := false
 # In the browser there are no Fx and Music channels (see _bus); their loudness is added per sound.
 var _web := OS.has_feature("web")
 var _fx_db := 0.0
@@ -131,6 +132,25 @@ func _ready() -> void:
 	# The layered sounds take a moment to work out, so they are made in the background.
 	_maker = Thread.new()
 	_maker.start(_make_layered)
+
+## Automated runs can end in the middle of a crossfade or a hit.
+## Let the audio mixer retire the playbacks before the tree is destroyed.
+func finish_review() -> void:
+	# The HUD processes while paused. Its second low-health heartbeat can
+	# otherwise start a new playback after all the players have stopped.
+	_draining = true
+	get_tree().paused = true
+	set_process(false)
+	for p in get_children():
+		if p is AudioStreamPlayer:
+			p.stop()
+	# A fixed-FPS run can advance many simulated frames in one audio
+	# buffer period. Drain in wall time, without drawing more review shots.
+	RenderingServer.render_loop_enabled = false
+	var end := Time.get_ticks_msec() + 250
+	while Time.get_ticks_msec() < end:
+		OS.delay_msec(10)
+		await get_tree().process_frame
 
 func _exit_tree() -> void:
 	if _maker and _maker.is_started():
@@ -312,7 +332,7 @@ func _tone(d: Array) -> AudioStreamWAV:
 	return _wav(out)
 
 func play(nm: String) -> void:
-	if not Game.state.get("snd", true):
+	if _draining or not Game.state.get("snd", true):
 		return
 	if Game.state.has("eq") and Game.wc_cur() in EDGED:
 		if EDGED_SWAP.has(nm) and _real.has(EDGED_SWAP[nm]):
@@ -344,7 +364,7 @@ func play(nm: String) -> void:
 ## One footfall of the hero, on whatever this area has underfoot.
 func step(run: bool) -> void:
 	var nm := "step_stone" if _area in HARD_GROUND else "step_soft"
-	if not _real.has(nm) or not Game.state.get("snd", true):
+	if _draining or not _real.has(nm) or not Game.state.get("snd", true):
 		return
 	var p := _pool[_next]
 	_next = (_next + 1) % _pool.size()
@@ -447,6 +467,8 @@ func volumes() -> void:
 	AudioServer.set_bus_volume_db(mi, float(Game.VOL_DB[Game.vol("mus")]))
 
 func refresh() -> void:
+	if _draining:
+		return
 	volumes()
 	if not _tracks.is_empty():
 		if not Game.state.get("mus", true):

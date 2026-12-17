@@ -363,6 +363,14 @@ func _paper_lantern(parent: Node3D, p: Vector3, r: float, red: bool, lit := true
 	b.cyl("gold", p + Vector3(0, -r * 2.3 - 0.04, 0), r * 0.5, 0.08, 10)
 	b.cyl("gold", p + Vector3(0, -0.08, 0), r * 0.45, 0.08, 10)
 	b.cyl("iron", p + Vector3(0, -0.02, 0), 0.015, 0.3, 4)
+	if r > 0.2:
+		# Painted hoops and a hanging silk tassel, batched with the lantern.
+		for i in [2, 4, 6]:
+			var y := p.y - r * 2.3
+			var band: Vector2 = prof[i]
+			b.lathe("lacquer", Vector3(p.x, y + band.y, p.z), [Vector2(band.x + 0.004, -0.009), Vector2(band.x + 0.004, 0.009)], 14)
+		b.cyl("gold", p - Vector3.UP * (r * 2.3 + 0.13), 0.024, 0.1, 6)
+		b.lathe("lacquer", p - Vector3.UP * (r * 2.3 + 0.36), [Vector2(0.06, 0), Vector2(0.025, 0.24)], 8)
 	var mi := b.instance(parent, "Lantern")
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not lit:
@@ -370,7 +378,7 @@ func _paper_lantern(parent: Node3D, p: Vector3, r: float, red: bool, lit := true
 	var l := OmniLight3D.new()
 	l.position = p + Vector3(0, -r * 1.2, 0)
 	l.light_color = Color(1.0, 0.55, 0.28) if red else Color(1.0, 0.68, 0.38)
-	l.light_energy = 1.6
+	l.light_energy = 0.8
 	l.omni_range = 6.5
 	l.omni_attenuation = 1.4
 	l.light_volumetric_fog_energy = 0.6
@@ -404,7 +412,7 @@ func _stone_lantern(p: Vector3) -> void:
 	var l := OmniLight3D.new()
 	l.position = p + Vector3(0, 1.5, 0)
 	l.light_color = Color(1.0, 0.62, 0.32)
-	l.light_energy = 1.3
+	l.light_energy = 0.85
 	l.omni_range = 5.0
 	add_child(l)
 	lamp_lights.append(l)
@@ -1080,23 +1088,24 @@ func _petals() -> void:
 func _hills() -> void:
 	# Rings of distant ridges, smooth and rounded, faded by fog and haze.
 	var b := Kit.Batch.new()
-	var n := 256
+	var n := 512
 	var noise := FastNoiseLite.new()
 	noise.seed = 11
-	noise.frequency = 0.45
+	noise.frequency = 0.88
 	noise.fractal_octaves = 4
 	for ring in 3:
-		var r := 140.0 + ring * 60.0
-		var h0 := 14.0 + ring * 18.0
+		var r := 88.0 + ring * 51.0
+		var h0 := 20.0 + ring * 25.0
 		var key: String = ["hills", "hills_far", "hills_far"][ring]
-		var prof: Array = [[0.0, -2.0], [0.35, 0.55], [0.7, 0.9], [1.0, 1.0]]
+		var prof: Array = [[0.0, -2.0], [0.35, 0.46], [0.7, 0.82], [1.0, 1.0]]
 		for i in n:
 			var a0 := TAU * i / n
 			var a1 := TAU * (i + 1) / n
 			var hs := []
 			for a in [a0, a1]:
 				var t: float = noise.get_noise_2d(cos(a) * 4.0 + ring * 9.0, sin(a) * 4.0) * 0.5 + 0.5
-				hs.append(h0 * (0.3 + 1.2 * t * t))
+				var ridge := noise.get_noise_2d(cos(a) * 30.0, sin(a) * 30.0 + ring)
+				hs.append(h0 * (0.32 + t * t + 0.08 * ridge))
 			for k in 3:
 				var f0: float = prof[k][0]
 				var f1: float = prof[k + 1][0]
@@ -1109,4 +1118,7 @@ func _hills() -> void:
 				var nn := -Vector3(cos((a0 + a1) * 0.5), -1.2 + k * 0.5, sin((a0 + a1) * 0.5)).normalized()
 				b.quad(key, [pts[0][0], pts[1][0], pts[1][1], pts[0][1]], [nn, nn, nn, nn], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
 	var mi := b.instance(self, "Hills")
+	ridges = ShaderMaterial.new()
+	ridges.shader = preload("res://shaders/ridges.gdshader")
+	mi.material_override = ridges
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

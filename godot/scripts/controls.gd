@@ -7,14 +7,14 @@ const KEYS := {
 	# The arrow keys turn and tilt the camera, so the game can be played without a mouse.
 	"cam_left": [KEY_LEFT], "cam_right": [KEY_RIGHT], "cam_up": [KEY_UP], "cam_down": [KEY_DOWN],
 	"cam_in": [KEY_EQUAL], "cam_out": [KEY_MINUS],
-	"sprint": [KEY_SHIFT], "attack": [KEY_J], "dodge": [KEY_SPACE, KEY_K],
+	"focus_foe": [KEY_R], "sprint": [KEY_SHIFT], "attack": [KEY_J], "dodge": [KEY_SPACE, KEY_K],
 	"interact": [KEY_E], "pause": [KEY_ESCAPE],
 	"skill_1": [KEY_U, KEY_1], "skill_2": [KEY_I, KEY_2], "skill_3": [KEY_O, KEY_3], "skill_4": [KEY_L, KEY_4],
 	"salve": [KEY_H, KEY_F], "swap_weapon": [KEY_Q], "map": [KEY_M],
 	"quality": [KEY_F2], "fullscreen": [KEY_F11], "show_fps": [KEY_F3],
 }
 const PADS := {
-	"attack": JOY_BUTTON_X, "dodge": JOY_BUTTON_B, "sprint": JOY_BUTTON_LEFT_SHOULDER,
+	"focus_foe": JOY_BUTTON_RIGHT_STICK, "attack": JOY_BUTTON_X, "dodge": JOY_BUTTON_B, "sprint": JOY_BUTTON_LEFT_SHOULDER,
 	"interact": JOY_BUTTON_A, "pause": JOY_BUTTON_START,
 	"skill_1": JOY_BUTTON_Y, "skill_2": JOY_BUTTON_RIGHT_SHOULDER, "skill_3": JOY_BUTTON_DPAD_UP, "skill_4": JOY_BUTTON_DPAD_RIGHT,
 	"salve": JOY_BUTTON_DPAD_DOWN, "swap_weapon": JOY_BUTTON_DPAD_LEFT, "map": JOY_BUTTON_BACK,

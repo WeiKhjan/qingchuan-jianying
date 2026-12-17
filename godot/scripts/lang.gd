@@ -35,6 +35,11 @@ func _ready() -> void:
 		saved = "zh" if OS.get_locale_language() == "zh" else "en"
 	set_lang(saved, false)
 
+func _exit_tree() -> void:
+	# SmartTr calls back into this autoload. Release it before script teardown.
+	if _tr:
+		TranslationServer.remove_translation(_tr)
+
 func code() -> String:
 	return "en" if en else "zh"
 
@@ -54,7 +59,9 @@ func set_lang(l: String, save := true) -> void:
 	DisplayServer.window_set_title(t("青川剑影"))
 	_apply_font()
 
-## English reads badly in the brush typeface, so it gets a plain serif;
+## Load both fonts here. A custom project font would be requested before
+## a clean checkout has imported the font data.
+## English uses a plain serif for readability.
 ## Chinese characters inside English text still fall back to the brush face.
 func _apply_font() -> void:
 	if _theme == null:

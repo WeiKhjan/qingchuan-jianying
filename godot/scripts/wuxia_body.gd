@@ -128,6 +128,33 @@ static func _cloth_mat() -> StandardMaterial3D:
 	m.rim_tint = 0.6
 	return m
 
+# A rising sun above two peaks, embroidered in the rest pose so the
+# thread bends with the spine. Transparent margins leave the robe dye intact.
+static var _mantle: StandardMaterial3D
+
+static func _mantle_mat() -> StandardMaterial3D:
+	if _mantle:
+		return _mantle
+	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	var thread := Color("ffdc91")
+	for y in range(18, 92):
+		for x in range(27, 101):
+			var p := Vector2(x - 64, y - 55)
+			var r := p.length()
+			var peak := minf(absf(p.x + 7.0) * 1.12 - 6.0, absf(p.x - 12.0) - 1.0)
+			if absf(r - 31.0) < 1.5 or (r < 26.0 and absf(p.y - peak) < 2.0):
+				img.set_pixel(x, y, thread)
+			elif p.distance_to(Vector2(8, -14)) < 6.0:
+				img.set_pixel(x, y, Color("ff915b"))
+			elif r < 24.0 and p.y > peak + 3.0 and y % 6 < 2:
+				img.set_pixel(x, y, Color("b7dfd6"))
+	img.generate_mipmaps()
+	_mantle = _cloth_mat().duplicate()
+	_mantle.detail_enabled = true
+	_mantle.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	_mantle.detail_albedo = ImageTexture.create_from_image(img)
+	return _mantle
+
 static func _bind_index(skin: Skin, skel: Skeleton3D, bone: String) -> int:
 	var bi := skel.find_bone(bone)
 	for i in skin.get_bind_count():
@@ -217,6 +244,10 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	var bC: PackedInt32Array = base["cls"]
 	var gP := PackedVector3Array()
 	gP.resize(bP.size())
+	var traveler: bool = o.get("traveler", false)
+	var back_uv := PackedVector2Array()
+	if traveler:
+		back_uv.resize(bP.size())
 	var gC := PackedColorArray()
 	gC.resize(bP.size())
 	# Cross-over collar (交领, right over left): a trim band from the left of
@@ -232,6 +263,16 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 		var o_ := 0.011
 		match bC[i]:
 			1:
+				if traveler:
+					# A layered shoulder mantle follows the same skin as the robe.
+					var edge := 1.28 + ax * 0.34
+					if p.y > edge and ax < 0.32:
+						o_ += 0.018
+						cc = robe.darkened(0.42) if p.y > edge + 0.025 else trim
+					if p.z < -0.025 and ax < 0.18:
+						back_uv[i] = Vector2(p.x / 0.36 + 0.5, (1.56 - p.y) / 0.36).clamp(Vector2.ZERO, Vector2.ONE)
+					if ax > 0.48 and ax < 0.59:
+						cc = robe.darkened(0.38)
 				if p.z > 0.02 and p.y > 1.2:
 					var q := Vector2(p.x, p.y)
 					var along := (q - a0).dot(e)
@@ -265,18 +306,22 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	ga[Mesh.ARRAY_NORMAL] = bN
 	ga[Mesh.ARRAY_TEX_UV] = base["UV"]
 	ga[Mesh.ARRAY_COLOR] = gC
+	if traveler:
+		ga[Mesh.ARRAY_TEX_UV2] = back_uv
 	ga[Mesh.ARRAY_BONES] = base["B"]
 	ga[Mesh.ARRAY_WEIGHTS] = base["W"]
 	ga[Mesh.ARRAY_INDEX] = base["I"]
 	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if int(base["per"]) == 8 else 0
 	st.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ga, [], {}, flags)
-	st.surface_set_material(0, _cloth_mat())
+	st.surface_set_material(0, _mantle_mat() if traveler else _cloth_mat())
 	_add_skinned(skel, body, st, "Clothes")
 
 	if skirt:
 		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, o.get("apron", Color(0, 0, 0, 0))), "RobeHem")
 	if o.get("bun", true):
 		_bun(skel, hair, trim)
+	if o.get("plates", false):
+		preload("res://scripts/wolf_armor.gd").dress(skel)
 	if o.get("hat", false):
 		_hat(skel)
 
@@ -297,9 +342,9 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 	var br := _bind_index(skin, skel, "thigh_r")
 	var cl := _bind_index(skin, skel, "calf_l")
 	var cr := _bind_index(skin, skel, "calf_r")
-	var segs := 28
-	# Row heights; the pair at 0.9 and 0.905 gives the hem trim a sharp edge.
-	var ts := [0.0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.82, 0.9, 0.905, 1.0]
+	var segs := 40
+	# Close row pairs give both trim bands a sharp edge.
+	var ts := [0.0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.82, 0.845, 0.85, 0.87, 0.875, 0.93, 0.935, 1.0]
 	var rows := ts.size()
 	var y0 := 1.02
 	var y1 := 0.36
@@ -316,15 +361,19 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 			# Leave a small gap at the front centre so the hem parts when walking.
 			var gap := 0.18 * t
 			var a := lerpf(-PI + gap * 0.5, PI - gap * 0.5, float(s) / segs) + PI * 0.5
-			var x := cos(a) * rx
-			var z := sin(a) * rz - 0.03
+			var fold := sin(a * 10.0 + 0.55 * t)
+			var pleat := fold * 0.015 * t
+			var x := cos(a) * (rx + pleat)
+			var z := sin(a) * (rz + pleat) - 0.03
 			var p := Vector3(x, y, z)
 			var side := clampf(x / 0.12, -1.0, 1.0)
 			var wl := clampf(0.5 + 0.5 * side, 0.0, 1.0)
 			var leg := smoothstep(0.0, 0.55, t)
 			var low := smoothstep(0.55, 1.0, t) * 0.5
-			var c := robe
-			if r >= rows - 2:
+			var c := robe.darkened((0.18 - fold * 0.1) * t)
+			if t >= 0.82:
+				c = robe.darkened(0.46)
+			if t >= 0.935 or (t >= 0.85 and t <= 0.87):
 				c = trim
 			if apron.a > 0.0 and z > 0.05 and absf(x) < 0.16 and r < rows - 3:
 				c = apron
@@ -388,23 +437,45 @@ static func _bun(skel: Skeleton3D, hair: Color, trim: Color) -> void:
 	at.add_child(band)
 	band.position = Vector3(0, 0.18, -0.035)
 
+static var _straw_hat: ArrayMesh
+
 static func _hat(skel: Skeleton3D) -> void:
 	var at := BoneAttachment3D.new()
 	at.bone_name = "Head"
 	skel.add_child(at)
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.62, 0.5, 0.3)
-	m.roughness = 0.9
-	m.normal_enabled = true
-	m.normal_texture = _fabric_normal()
-	m.uv1_scale = Vector3(14, 2, 1)
+	if not _straw_hat:
+		# Closed profile from the underside to the lacquered rim and crown.
+		# The radial variation suggests the bamboo ribs without extra draws.
+		var straw := Color("bb9052")
+		var edge := Color("462622")
+		var cord := Color("ad4024")
+		var profile := [
+			[0.0, 0.08, edge], [0.29, -0.064, straw.darkened(0.6)],
+			[0.306, -0.066, edge], [0.31, -0.048, edge],
+			[0.30, -0.044, straw], [0.276, -0.034, straw],
+			[0.274, -0.033, edge], [0.266, -0.03, edge],
+			[0.264, -0.029, straw], [0.15, 0.024, straw.lightened(0.1)],
+			[0.104, 0.052, straw], [0.105, 0.057, cord],
+			[0.087, 0.071, cord], [0.084, 0.072, edge],
+			[0.064, 0.089, straw], [0.044, 0.098, straw],
+			[0.04, 0.1, edge], [0.0, 0.105, edge]]
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for row in profile.size() - 1:
+			for seg in 64:
+				for corner in [0, 1, 2, 0, 2, 3]:
+					var j := seg + (1 if corner in [1, 2] else 0)
+					var a := j * TAU / 64.0
+					var v: Array = profile[row + (1 if corner >= 2 else 0)]
+					var shade: Color = v[2]
+					st.set_color(shade.darkened(0.16 if j % 2 else 0.0))
+					st.set_uv(Vector2(j / 8.0, v[0] * 7.0))
+					st.add_vertex(Vector3(cos(a) * v[0], v[1], sin(a) * v[0]))
+		st.generate_normals()
+		st.generate_tangents()
+		_straw_hat = st.commit()
+		_straw_hat.surface_set_material(0, _cloth_mat())
 	var hat := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.01
-	cm.bottom_radius = 0.3
-	cm.height = 0.13
-	cm.radial_segments = 24
-	hat.mesh = cm
-	hat.material_override = m
+	hat.mesh = _straw_hat
 	at.add_child(hat)
 	hat.position = Vector3(0, 0.25, -0.01)

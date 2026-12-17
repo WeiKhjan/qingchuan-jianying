@@ -18,6 +18,7 @@ var npcs: Array[Npc] = []
 var exits: Array = []          # {"pos", "to", "label", "cond", "msg"}
 var spawn_defs: Array = []     # {"pos", "ks", "cond"}
 var trig_defs: Array = []      # {"pos", "r", "key", "cond"}
+var ridges: ShaderMaterial
 var mood := {}                 # sky, sun and fog for this place (see main.gd)
 
 func build() -> void:

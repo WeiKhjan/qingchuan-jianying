@@ -120,6 +120,8 @@ jobs:
           sed -i 's/^          //' ~/.config/godot/editor_settings-$V.tres
       - name: Import
         run: timeout 1200 godot --headless --path godot --import
+      - name: Check controls, animation timing, combat and area saves
+        run: timeout 900 bash godot/tools/check_3d.sh
       - name: Leave unused assets out
         run: python3 godot/tools/set_export_filter.py
       - name: Export

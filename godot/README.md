@@ -1,12 +1,12 @@
 # 青川剑影 · Godot 4 项目
 
-用 Godot 4.6 打开本文件夹即可运行（第一次打开会导入素材，需要几分钟）。
+用 Godot 4.6.3 打开本文件夹即可运行（第一次打开会导入素材，需要几分钟）。
+制作计划、阶段验收标准和发布前检查见 [3D production plan](PRODUCTION_PLAN.md)。
 
 ## 现在有什么
 
-网页版的整个游戏已经移植过来：八个地区（青川镇、竹海、武当山、黑水泽、断碑谷、临江渡、少林寺、峨眉后山）、
-21 种敌人和首领、六类兵器的连招、25 门武学（含第五重、第十重的变化）、八个门派、全部剧情对话和九个结局、
-商店、装备、残页与秘籍、任务志、世界地图、存档。
+3D 版有 14 个地区、33 种敌人和首领、七类兵器的连招、33 门武学（含身法）、十二个门派，
+以及多结局剧情、商店、装备、残页与秘籍、任务志、世界地图和自动存档。
 
 ## 结构
 
@@ -17,16 +17,19 @@
 | `scripts/game.gd` | 自动加载 `Game`：存档、数据表、规则（攻防、升级、武学重数、装备、名声） |
 | `scripts/story.gd` | `Story`：全部对话、商店、任务志、结局 |
 | `scripts/world.gd` | `World`：一个地区里正在进行的战斗（敌人、刷怪点、剧情触发、出口、掉落） |
-| `scripts/hero.gd` | 主角：移动、六类兵器连招、翻滚与「身法」、25 门武学 |
+| `scripts/hero.gd` | 主角移动、兵器连招、翻滚与武学 |
 | `scripts/enemy.gd` | `Enemy`：敌人的行动、出招预警、精英、首领 |
 | `scripts/area.gd` | `GameArea`：地区的基类（出口、人物、刷怪点、触发点、天色） |
 | `scripts/town.gd` | 青川镇 |
-| `scripts/wild_area.gd` | 镇外的七个地区 |
+| `scripts/wild_area.gd` | 镇外的十三个地区 |
+| `scripts/bamboo_camp.gd`, `wolf_armor.gd` | 竹海山寨、道路和赵铁背的盔甲 |
+| `scripts/duel_stride.gd` | 锁定时的侧步、后退与双腿姿态 |
 | `scripts/npc.gd` | `Npc`：能交谈的人物，头顶「！」表示有新话要说 |
 | `scripts/looks.gd`, `wuxia_body.gd` | 人物服装和兵器模型 |
 | `scripts/fx.gd`, `kit.gd` | 招式光效、飘字；建模工具和材质 |
 | `scripts/audio.gd` | 自动加载 `Sfx`：音效和背景音乐。用 `assets/audio` 里的录音（出处见 `CREDITS.md`），缺的由代码生成；战斗和首领战会切换配乐 |
-| `scripts/touch.gd` | 手机上的摇杆和按钮（攻、闪、四个招式、药、换兵器） |
+| `scripts/touch.gd` | 手机上的摇杆和按钮（攻、闪、四个招式、药、换兵器、锁定） |
+| `shaders/` | 战斗预警、水面、远山、竹林地面、战旗、火焰和出口的着色器 |
 | `scripts/quality.gd` | 自动加载 `Q`：画质三档，手机和电脑各一套，帧率低时自动降档 |
 | `scripts/controls.gd` | 自动加载 `Controls`：键盘、鼠标、手柄的按键 |
 | `scripts/dummy.gd` | 武馆木桩，可以练招 |
@@ -35,14 +38,41 @@
 ## 操作
 
 - 电脑：WASD 移动，Shift 疾跑，J 或鼠标左键出招，空格翻滚，U I O L 四个招式，H 金创药，Q 换兵器，E 交谈，M 地图，Esc 打开「志」。
-- 手机：左下摇杆，右下「攻」「闪」和招式按钮，拖动屏幕转视角；横屏竖屏都可以。
+- 手机上用左下摇杆移动，推到底疾跑，右下点「攻」「闪」和招式按钮，拖动屏幕转视角。
+- 按 R、按下手柄右摇杆或点「锁定」瞄准视野内的敌人，再按解除。手柄按住 LB 疾跑。锁定后可以面朝敌人侧移或后退。
+- 出青川镇南门后往东进竹海。沿路找到悬挂狼旗的山寨，赵铁背的血条下方会提示招式和应对方式。
+- 金色双线表示可迎击拼招，红色斜纹表示要闪避。在「志 → 设置」中可分别关闭战斗闪光、镜头震动和特写镜头。
+
+## 3D development checks
+
+Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The last scene stresses combat in a crowd.
+
+```bash
+godot --headless --path godot --import
+bash godot/tools/check_3d.sh
+```
+
+To compare the combat view on a display, start a separate run with fresh save data. The scripted duel places two enemies in town for a repeatable view. The game writes saves even during a review.
+
+```bash
+out=$(mktemp -d)
+XDG_DATA_HOME="$out/data" godot --path godot --fixed-fps 30 --resolution 1280x720 \
+  -- --shots="$out/desktop" --quality=2 --views=ui_duel --frames=8
+XDG_DATA_HOME="$out/phone-data" godot --path godot --fixed-fps 30 --resolution 960x540 \
+  --rendering-method mobile -- --shots="$out/phone" --phone --quality=1 --views=ui_hud,ui_duel --frames=6
+XDG_DATA_HOME="$out/bamboo-data" godot --path godot --fixed-fps 30 --resolution 1280x720 \
+  -- --shots="$out/bamboo" --area=bamboo --quality=2 --views=camp,road,ui_zhao --frames=9
+test -s "$out/desktop/ui_duel.png" && test -s "$out/phone/ui_duel.png" && \
+  test -s "$out/bamboo/ui_zhao.png" && echo "$out"
+```
+
+On a headless Linux machine, insert `xvfb-run -a` before `godot` in the capture commands. Check the logs for shader errors. Inspect the framing, HUD margins and warning patterns in the captures. The ui_zhao view isolates Zhao’s ground slam. Play through the gate to check the full encounter with both escorts. Use a real phone to assess touch comfort and performance.
 
 ## 改内容
 
 - **新地区**：在 `wild_area.gd` 里加一个 `_build_<编号>()`，再加进 `main.gd` 的 `AREAS` 和 `ui.gd` 的地图表。
 - **对话**：在 `story.gd` 的 `node()` 里加一条；选项的动作见文件开头的说明。
-- **敌人、武学、装备的数值**：改完 `web-version.html` 后运行
-  `node godot/tools/extract_web_data.js web-version.html godot/data`
+- **敌人、武学、装备的数值** 直接编辑 `godot/data` 里的 JSON。网页版提取脚本会覆盖 3D 版独有的内容。
 - **不看标题直接进某个地区**（调试用）：`godot --path godot -- --area=bamboo`
 
 ## 画质与性能
@@ -53,7 +83,7 @@
 
 ## 打包
 
-推送到 `godot` 分支后 `.github/workflows/godot-build.yml` 会导出 Windows、Mac、Linux、安卓，任何一个平台失败整个任务就会失败。
+推送相关改动到 `godot` 或 `main` 分支后，`.github/workflows/godot-build.yml` 先运行 3D 测试，再导出 Windows、Mac、Linux、安卓。任何一个平台失败整个任务就会失败。
 
 安卓签名：在仓库 Settings > Secrets 里加上以下三项后，会打出正式签名的 release 包；不加则打 debug 包，签名密钥保存在 Actions 缓存里。
 

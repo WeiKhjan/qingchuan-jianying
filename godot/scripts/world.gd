@@ -17,6 +17,12 @@ var enemies: Array[Enemy] = []
 var _mus_t := 0.0
 var fight := {}                   # {"list", "on_clear", "on_fail", "spar", "boss"} while a set fight runs
 var near := 0
+# A lock belongs to one encounter space. Never persist an enemy across travel.
+var _focus: Enemy
+var _focus_requested := false
+var _blocked_for := 0.0
+const LOCK_RANGE := 14.0
+const RELEASE_RANGE := 18.0
 var now := 0.0
 var busy := false                 # a conversation or menu is open: the world holds still
 var transit := false
@@ -30,6 +36,7 @@ var _delays: Array = []
 var _orbs: Array = []
 var _spawns: Array = []
 var _trigs: Array = []
+const EXIT_RADIUS := 2.3
 var _gates: Array = []
 var _pending := {}
 var _boon_t := 0.0
@@ -57,11 +64,12 @@ func setup(a: GameArea, h: Actor) -> void:
 
 func _gate(e: Dictionary) -> void:
 	var p: Vector3 = e["pos"]
-	var m := Fx.glow(Color(1.0, 0.85, 0.5), 0.2)
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/waypoint.gdshader")
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	cm.top_radius = 1.6
-	cm.bottom_radius = 1.6
+	cm.top_radius = EXIT_RADIUS
+	cm.bottom_radius = EXIT_RADIUS
 	cm.height = 3.0
 	cm.cap_top = false
 	cm.cap_bottom = false
@@ -83,7 +91,7 @@ func _gate(e: Dictionary) -> void:
 	l.position = p + Vector3(0, 3.6, 0)
 	add_child(l)
 	var g: Dictionary = e.duplicate()
-	g["mat"] = m
+	g["label_node"] = l
 	_gates.append(g)
 
 func frozen() -> bool:
@@ -141,6 +149,62 @@ func nearest(reach: float, from := Vector3.INF) -> Node3D:
 			bd = d
 			best = e
 	return best
+
+## Multi-target arts still filter by reach and arc before choosing victims.
+func prioritize(candidates: Array) -> void:
+	var origin := hero.global_position
+	candidates.sort_custom(func(a, b): return _d2(a.global_position, origin) < _d2(b.global_position, origin))
+	var foe := focused()
+	if foe and candidates.has(foe):
+		candidates.erase(foe)
+		candidates.push_front(foe)
+
+func toggle_focus() -> void:
+	if not busy and not transit and not hero.dead:
+		_focus_requested = not _focus_requested
+
+func focused() -> Enemy:
+	if not is_instance_valid(_focus) or _focus.dead or _focus.is_queued_for_deletion() or hero.dead or transit:
+		return null
+	return _focus
+
+func _clear_sight(e: Enemy) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(hero.global_position + Vector3.UP * 1.3, e._mid(), Game.L_WORLD)
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+func _pick_focus(cam: Camera3D) -> Enemy:
+	if cam == null:
+		return null
+	var best: Enemy
+	var best_score := INF
+	var center := get_viewport().get_visible_rect().size * 0.5
+	for e in foes():
+		var dist := _d2(hero.global_position, e.global_position)
+		if dist > LOCK_RANGE or not cam.is_position_in_frustum(e._mid()):
+			continue
+		var offset := (cam.unproject_position(e._mid()) - center) / center
+		var score := offset.length() + 0.35 * dist / LOCK_RANGE
+		if score < best_score and _clear_sight(e):
+			best = e
+			best_score = score
+	return best
+
+func _focus_tick(dt: float) -> void:
+	_focus = focused()
+	if _focus_requested:
+		_focus_requested = false
+		_blocked_for = 0.0
+		if _focus:
+			_focus = null
+		elif not hero.dead:
+			_focus = _pick_focus(get_viewport().get_camera_3d())
+			if _focus == null:
+				Game.say("视野内没有敌人")
+	if _focus:
+		# Allow a brief obstruction when orbiting a pillar.
+		_blocked_for = 0.0 if _clear_sight(_focus) else _blocked_for + dt
+		if _blocked_for >= 0.35 or _d2(hero.global_position, _focus.global_position) > RELEASE_RANGE:
+			_focus = null
 
 func keep_inside(a: Node3D) -> void:
 	var p := a.global_position
@@ -448,7 +512,7 @@ func _process(rdt: float) -> void:
 	# Bodies freeze with the world on a hit, and slow with it in slow motion.
 	var asp := 0.0 if _stop_t > 0.0 else time_scale()
 	if hero and hero.anim:
-		hero.anim.speed_scale = asp
+		hero.anim.speed_scale = asp * hero.stride_rate
 	for e in enemies:
 		if is_instance_valid(e) and e.anim:
 			e.anim.speed_scale = asp * (e.anim_rate() if not e.dead else 1.0)
@@ -497,8 +561,11 @@ func _process(rdt: float) -> void:
 		_dead_t = 0.0
 
 func _physics_process(dt: float) -> void:
+	if busy or transit:
+		_focus_requested = false
 	if hero == null or frozen():
 		return
+	_focus_tick(dt)
 	dt *= time_scale()
 	now += dt
 	enemies = enemies.filter(func(e): return is_instance_valid(e))
@@ -575,9 +642,11 @@ func _physics_process(dt: float) -> void:
 	# Exits.
 	_gate_cd -= dt
 	for g in _gates:
-		g["mat"].albedo_color.a = 0.16 + sin(now * 3.0) * 0.05
 		var gp: Vector3 = g["pos"]
-		if _d2(gp, hp) < 2.3 and not transit:
+		var distance := _d2(gp, hp)
+		var label_node: Label3D = g["label_node"]
+		label_node.modulate.a = 1.0 - smoothstep(16.0, 22.0, distance)
+		if distance < EXIT_RADIUS and not transit:
 			if g.has("cond") and not g["cond"].call():
 				if _gate_cd <= 0.0:
 					Game.say(str(g["msg"].call()))

@@ -9,6 +9,7 @@ signal dodge
 signal skill(i: int)
 signal salve
 signal swap
+signal focus_foe
 
 var move := Vector2.ZERO
 var hero: Node                 # for cooldowns on the skill buttons
@@ -45,6 +46,8 @@ func _layout() -> void:
 		"salve": [Vector2(r - u * 0.08, b - u * 0.66), u * 0.045, "药"],
 		"swap": [Vector2(r - u * 0.2, b - u * 0.66), u * 0.045, "换"],
 	}
+	if Game.world and (Game.world.near > 0 or Game.world.focused()):
+		buttons["focus_foe"] = [Vector2(r - u * 0.32, b - u * 0.66), u * 0.045, "解锁" if Game.world.focused() else "锁定"]
 	var sk: Array = Game.state.get("sk", [])
 	for i in sk.size():
 		var a := deg_to_rad(175.0 - i * 35.0)
@@ -179,6 +182,10 @@ func _draw() -> void:
 			c_in = Color(0.12, 0.42, 0.22)
 			c_out = Color(0.02, 0.08, 0.04)
 			dim = int(st.get("pot", 0)) <= 0
+		elif nm == "focus_foe":
+			rim = Color("98f5df")
+			c_in = Color("237168") if Game.world.focused() else Color("1b3f47")
+			c_out = Color("061923")
 		elif nm == "swap":
 			c_in = Color(0.36, 0.3, 0.42)
 			c_out = Color(0.05, 0.04, 0.07)

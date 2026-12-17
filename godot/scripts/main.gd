@@ -52,7 +52,7 @@ func _ready() -> void:
 			skip_title = true
 		elif a == "--play":
 			skip_title = true
-		elif a.begins_with("--run="):
+		elif a.begins_with("--run=") and OS.has_feature("editor"):
 			# Development hook: run a test script inside the game.
 			skip_title = true
 			add_child.call_deferred(load(a.substr(6)).new())
@@ -79,6 +79,7 @@ func _ready() -> void:
 	ui.touch.dodge.connect(func(): hero.press_dodge())
 	ui.touch.skill.connect(func(i): hero.press_skill(i))
 	ui.touch.salve.connect(func(): hero.use_salve())
+	ui.touch.focus_foe.connect(func(): world.toggle_focus())
 	ui.touch.swap.connect(func(): hero.cycle_weapon())
 	Q.changed.connect(_apply_quality)
 	get_viewport().size_changed.connect(_fit_screen)
@@ -104,13 +105,7 @@ func begin(fresh: bool) -> void:
 
 func new_game() -> void:
 	had_save = true
-	# Starting over clears the story, not the player's settings.
-	var keep := {}
-	for k in ["snd", "mus", "vib", "ctl", "diff", "camd"]:
-		if Game.state.has(k):
-			keep[k] = Game.state[k]
 	Game.new_game()
-	Game.state.merge(keep, true)
 	hero.revive()
 	hero.cds = {}
 	await go("town", "")
@@ -160,7 +155,8 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	world.hero_hurt.connect(ui.hurt_flash)
 	world.dodged.connect(func():
 		ui.dodge_flash()
-		rig.cam.fov -= 7.0)
+		if Game.state.get("shake", true):
+			rig.cam.fov -= 7.0)
 	world.hero_died.connect(func(): ui.show_dead())
 	Game.state["area"] = id
 	Game.state["from"] = from
@@ -199,6 +195,18 @@ func _apply_mood() -> void:
 	sun.light_energy = m["sun_e"]
 	sun.rotation = Vector3(deg_to_rad(-52 if m["night"] else -27 + 13.0 * float(m.get("low", 0.0))), deg_to_rad(-38 - 30.0 * float(m.get("low", 0.0))), 0)
 	env.ambient_light_energy = m["amb"]
+	# Preserve night lighting, but keep paper and canvas detail at midday.
+	var daylight := 0.0 if dark or m["night"] else clampf(float(m["sun_e"]) / 2.6, 0.0, 1.0)
+	env.tonemap_exposure = 1.0 - 0.1 * daylight
+	for lamp in area.lamp_lights:
+		if not lamp.has_meta("full_energy"):
+			lamp.set_meta("full_energy", lamp.light_energy)
+		lamp.light_energy = float(lamp.get_meta("full_energy")) * (1.0 - 0.86 * daylight)
+	if area.ridges:
+		var fog: Color = m["fog"]
+		var sky_color: Color = m["top"]
+		area.ridges.set_shader_parameter("haze", fog.lerp(m["horizon"], 0.24))
+		area.ridges.set_shader_parameter("ink", sky_color.lerp(Color("163734"), 0.58).darkened(0.5 if m["night"] else 0.0))
 	env.fog_light_color = m["fog"]
 	env.fog_density = m["fog_d"]
 	env.volumetric_fog_albedo = (m["fog"] as Color).lightened(0.2)
@@ -351,7 +359,7 @@ func _talk() -> bool:
 	return true
 
 func _attack_or_talk() -> void:
-	if not _talk():
+	if world.focused() or not _talk():
 		hero.press_attack()
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -359,6 +367,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		Q.cycle()
 	elif e.is_action_pressed("fullscreen"):
 		toggle_full()
+	elif e.is_action_pressed("focus_foe") and not ui.blocking() and not moving:
+		world.toggle_focus()
 	elif e.is_action_pressed("interact"):
 		_talk()
 
@@ -429,6 +439,10 @@ func _take_shots() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--views="):
 			only = a.get_slice("=", 1)
+	if "ui_zhao" in only.split(",") and area.area_id == "bamboo":
+		views.append(["ui_zhao", Vector3(14.7, 0.05, -8.02), atan2(10.0, -6.0), Vector3.ZERO, Vector3.ZERO])
+	if "ui_duel" in only.split(","):
+		views.append(["ui_duel", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	if only != "":
 		views = views.filter(func(v): return v[0] in only.split(","))
 	await get_tree().process_frame
@@ -442,6 +456,10 @@ func _take_shots() -> void:
 	rig.set_physics_process(false)
 	for v in views:
 		if String(v[0]).begins_with("ui_"):
+			if not ui.visible:
+				hero.global_position = v[1]
+				hero.facing = v[2]
+				hero.model.rotation.y = hero.facing
 			ui.visible = true
 			ui.touch.visible = Q.is_mobile
 			ui.layout()
@@ -452,6 +470,32 @@ func _take_shots() -> void:
 			ui.title_ov.visible = false
 			match v[0]:
 				"ui_title": ui.show_title()
+				"ui_zhao":
+					# Capture the teaching attack independently of random elite patrols.
+					world._spawns.clear()
+					world.kill_quiet("!none")
+					hero.global_position = v[1]
+					hero.facing = v[2]
+					rig.global_position = hero.global_position + Vector3.UP * 1.45
+					rig.yaw = hero.facing + PI
+					rig.rotation.y = rig.yaw
+					world.start_fight({"ks": ["zhao"], "x": 18, "z": -10})
+					var boss: Enemy = world.fight["boss"]
+					boss.born = 0.0
+					boss._wind(boss.d["atks"][1], boss.rotation.y, hero.global_position)
+					world.toggle_focus()
+				"ui_duel":
+					world.kill_quiet("!none")
+					var at: Vector3 = hero.global_position
+					var foe := world.spawn_enemy("bandit", at + hero.fwd() * 3.3, {})
+					var other := world.spawn_enemy("brute", at + hero.fwd() * 2.6 + Vector3.RIGHT * 3.1, {})
+					foe.born = 0.0
+					other.born = 0.0
+					foe._wind({"ty": "arc", "r": 3.5, "a": 120, "w": 1.0}, foe.rotation.y, at)
+					other._wind({"ty": "slam", "r": 2.3, "w": 1.0}, other.rotation.y, at)
+					foe.t = 0.46
+					other.t = 0.58
+					world.toggle_focus()
 				"ui_fight":
 					world.start_fight({"ks": ["zhao", "bandit"], "at": 1})
 					world.spawn_enemy("brute", hero.global_position + hero.fwd() * 3.0 + Vector3(1.5, 0, 0), {"elite": true})
@@ -521,13 +565,19 @@ func _take_shots() -> void:
 			continue
 		hero.global_position = v[1]
 		hero.velocity = Vector3.ZERO
+		hero.facing = v[2]
 		hero.model.rotation.y = v[2]
 		cam.global_position = v[3]
 		cam.look_at(v[4])
-		for i in (12 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 60):
+		var settle := 12 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 60
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--frames="):
+				settle = maxi(2, int(a.substr(9)))
+		for i in settle:
 			hero.global_position = v[1]
 			await get_tree().process_frame
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(shots_dir.path_join(v[0] + ".png"))
 		print("SHOT ", v[0])
+	await Sfx.finish_review()
 	get_tree().quit()

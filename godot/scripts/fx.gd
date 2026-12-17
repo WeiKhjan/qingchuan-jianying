@@ -10,6 +10,32 @@ static var _slash_sh: Shader
 static var _star: Mesh
 static var _soft: Texture2D
 
+# Shared soft occlusion at foot level keeps the stance legible in shade.
+static var _contact: PlaneMesh
+
+static func contact_shadow(parent: Node3D, radius: float) -> void:
+	if _contact == null:
+		var tex := GradientTexture2D.new()
+		tex.width = 64
+		tex.height = 64
+		tex.fill = GradientTexture2D.FILL_RADIAL
+		tex.fill_from = Vector2(0.5, 0.5)
+		tex.fill_to = Vector2(1.0, 0.5)
+		tex.gradient = Gradient.new()
+		tex.gradient.colors = PackedColorArray([Color(0.02, 0.02, 0.04, 0.5), Color(0.02, 0.02, 0.04, 0.0)])
+		var mat := glow(Color.WHITE, 1.0, false)
+		mat.albedo_texture = tex
+		mat.render_priority = -2
+		_contact = PlaneMesh.new()
+		_contact.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = _contact
+	mi.scale = Vector3(radius, 1.0, radius * 0.8)
+	mi.position.y = 0.055
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 18.0
+	parent.add_child(mi)
+
 static func font() -> Font:
 	if _font == null:
 		_font = load("res://assets/fonts/MaShanZheng-Regular.ttf")
@@ -279,6 +305,10 @@ static func blood(parent: Node, at: Vector3, dir: Vector3, heavy := false) -> vo
 ## The flash where a blow lands: a star of light, sparks thrown along the
 ## blow, and (on heavy blows, not on phones) a brief light on the surroundings.
 static func impact(parent: Node, at: Vector3, dir: Vector3, col: Color, heavy := false) -> void:
+	if not Game.state.get("flashes", true):
+		# Keep directional feedback without the star, flare or point light.
+		burst(parent, at, 6 if heavy else 3, col, 6.0, 0.32, 1.0, dir, false)
+		return
 	if _star == null:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -385,35 +415,36 @@ static func bolt(parent: Node, at: Vector3, face: float, width: float, length: f
 	mi.rotation.y = face
 	return mi
 
-## Warning shapes. Each returns a node whose child "Fill" grows from 0 to 1.
-static func warn_arc(parent: Node, r: float, arc_deg: float, col: Color) -> Node3D:
-	return _warn(parent, sector(0.0, r, deg_to_rad(arc_deg) * 0.5, 16), col)
+## A single surface per warning. The enemy advances it on the combat clock.
+const WARNING := preload("res://shaders/warning.gdshader")
 
-static func warn_circle(parent: Node, r: float, col: Color) -> Node3D:
-	return _warn(parent, sector(0.0, r, PI, 28), col)
+static func warn_arc(parent: Node, r: float, arc_deg: float, col: Color, clash := false) -> MeshInstance3D:
+	var half := deg_to_rad(arc_deg) * 0.5
+	return _warn(parent, sector(0.0, r, half, 32), col, r, 0.0, half, clash)
 
-static func warn_lane(parent: Node, length: float, width: float, col: Color) -> Node3D:
+static func warn_circle(parent: Node, r: float, col: Color) -> MeshInstance3D:
+	return _warn(parent, sector(0.0, r, PI, 64), col, r, 0.0, PI, false)
+
+static func warn_lane(parent: Node, length: float, width: float, col: Color, clash := false) -> MeshInstance3D:
 	var q := QuadMesh.new()
 	q.size = Vector2(width, length)
 	q.orientation = PlaneMesh.FACE_Y
 	q.center_offset = Vector3(0, 0, length * 0.5)
-	return _warn(parent, q, col)
+	return _warn(parent, q, col, length, width * 0.5, 0.0, clash)
 
-static func _warn(parent: Node, mesh: Mesh, col: Color) -> Node3D:
-	var n := Node3D.new()
+static func _warn(parent: Node, mesh: Mesh, col: Color, reach: float, width: float, angle: float, clash: bool) -> MeshInstance3D:
+	var m := ShaderMaterial.new()
+	m.shader = WARNING
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	m.set_shader_parameter("reach", reach)
+	m.set_shader_parameter("half_width", width)
+	m.set_shader_parameter("half_angle", angle)
+	m.set_shader_parameter("clash", clash)
+	m.render_priority = -1
+	var n := MeshInstance3D.new()
+	n.mesh = mesh
+	n.material_override = m
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.position.y = 0.085
 	parent.add_child(n)
-	var base := MeshInstance3D.new()
-	base.mesh = mesh
-	base.material_override = glow(col, 0.16, false)
-	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	base.position.y = 0.05
-	n.add_child(base)
-	var fill := MeshInstance3D.new()
-	fill.name = "Fill"
-	fill.mesh = mesh
-	fill.material_override = glow(col, 0.42, false)
-	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	fill.position.y = 0.07
-	fill.scale = Vector3(0.01, 1, 0.01)
-	n.add_child(fill)
 	return n
