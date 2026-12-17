@@ -165,6 +165,62 @@ func _l(a: Vector2, b: Vector2, w: float, c: Color) -> void:
 		draw_circle(b, w * 0.5, c)
 
 # ---- the pose ----------------------------------------------------------------------
+## Moves taken from the 3D game's animation clips (Quaternius Universal Animation
+## Library 2, and spear thrusts captured from video), baked by
+## godot/tools/bake_poses2d.gd. An act {ty: "clip", c: name, p, hp} plays clip c
+## so that its blow lands at p = hp.
+const POSES := preload("res://scripts/poses_gen.gd")
+## when the blow lands in each clip, seconds
+const CLIP_HIT := {
+	"Sword_Regular_A": 0.267, "Sword_Regular_B": 0.267, "Sword_Regular_C": 0.667, "Sword_Heavy_A": 0.5,
+	"Sword_Heavy_B": 0.4, "Sword_Heavy_C": 0.5, "Sword_Heavy_D": 1.0, "Sword_Light_A": 0.167, "Sword_Light_B": 0.1,
+	"Sword_Light_C": 0.5, "Sword_Dash": 0.9, "Sword_GroundPound": 0.45, "Sword_UpperCut": 0.267,
+	"Sword_Aerial_A": 0.267, "Sword_Aerial_B": 0.333, "Melee_Hook": 0.267, "Melee_Knee": 0.267,
+	"Melee_Uppercut": 0.267, "OverhandThrow": 0.4, "Shield_OneShot": 0.1,
+	"Spear_Thrust_A": 0.27, "Spear_Thrust_B": 0.24, "Spear_Lunge": 0.72,
+}
+const KA := 13.0           # arm: chibi units per metre
+var _cf := PackedFloat32Array()   # the clip frame being drawn
+var _cf0 := PackedFloat32Array()  # a moment earlier, for the smear
+var _rw := 0.0                    # how far the clip has settled back to the guard
+
+static func has_clip(c: String) -> bool:
+	return POSES.CLIPS.has(c)
+
+## the clip time for move progress p: the lead-in up to the blow over [0, hp], the
+## follow-through over [hp, 1]
+func _clip_t(c: String, p: float, hp: float) -> float:
+	var L: float = POSES.CLIPS[c].len
+	var imp: float = CLIP_HIT.get(c, L * 0.4)
+	var t0 := maxf(0.0, imp - 0.5)
+	var t1 := minf(L, imp + 0.5)
+	if p < hp:
+		return lerpf(t0, imp, p / maxf(0.01, hp))
+	return lerpf(imp, t1, (p - hp) / maxf(0.01, 1.0 - hp))
+
+func _clip_frame(c: String, ct: float) -> PackedFloat32Array:
+	var F: Array = POSES.CLIPS[c].f
+	var x := clampf(ct * 30.0, 0.0, F.size() - 1.0)
+	var i := int(x)
+	var j := mini(i + 1, F.size() - 1)
+	var k := x - i
+	var a: Array = F[i]
+	var b: Array = F[j]
+	var r := PackedFloat32Array()
+	r.resize(a.size())
+	for n in a.size():
+		r[n] = lerpf(a[n], b[n], k)
+	return r
+
+## a body-frame vector (forward, right, up) on screen
+func _pj(f: float, s: float, u: float) -> Vector2:
+	var F := Vector2(sin(face), cos(face))
+	var g := F * f + Vector2(-F.y, F.x) * s
+	if _dir() == 2:
+		# side on, cheat a three-quarter view so cuts across the body still sweep
+		g.x -= signf(F.x) * 0.55 * s
+	return Vector2(g.x, g.y * 0.8 - u)
+
 func _dir() -> int:
 	# 0 down (towards the viewer), 1 up, 2 side
 	var dx := sin(face)
@@ -193,6 +249,31 @@ func _wpose(view: int, sx: float) -> Array:
 		ang = PI / 2 - 0.55 * sx
 	if mv > 0.3 and not pole:
 		ang += sin(ph) * 0.12
+	if act != null and act.ty == "clip" and has_clip(act.c):
+		var c: String = act.c
+		var hp: float = act.get("hp", 0.4)
+		var ct := _clip_t(c, act.p, hp)
+		_cf = _clip_frame(c, ct)
+		_cf0 = _clip_frame(c, ct - 0.06)
+		_rw = clampf((act.p - 0.8) / 0.2, 0.0, 1.0)
+		_rw = _rw * _rw * (3.0 - 2.0 * _rw)
+		var v := _pj(_cf[6], _cf[7], _cf[8])
+		var v0 := _pj(_cf0[6], _cf0[7], _cf0[8])
+		var a1 := atan2(v.y, v.x)
+		var da := wrapf(a1 - atan2(v0.y, v0.x), -PI, PI)
+		var g := Vector2(sin(face), cos(face)) * _cf[6] + Vector2(-cos(face), sin(face)) * _cf[7]
+		var base_ang := ang
+		ang = lerp_angle(a1, base_ang, _rw)
+		ext = lerpf(lerpf(0.62, 1.08, clampf(v.length(), 0.0, 1.0)), 1.0, _rw)
+		var hv := (_cf[0] - _cf0[0]) / 0.06       # the hand driving forward, m/s
+		if absf(da) > 0.35 and _rw < 0.05:
+			_sm = [ang - clampf(da * 2.2, -1.7, 1.7), ang, clampf(absf(da) / 1.1, 0.25, 0.85)]
+		elif hv > 1.6 and _cf[6] > 0.6 and _rw < 0.05:
+			_sm = [0.0, 0.0, -clampf(hv / 4.0, 0.3, 1.0)]
+		var behind2 := g.y < -0.25 and _rw < 0.5
+		if _rw >= 0.5:
+			behind2 = sin(ang) < -0.35 or view == 1
+		return [ang, ext, behind2]
 	if act != null:
 		var p: float = act.p
 		var dir: float = act.get("dir", 1.0)
@@ -567,6 +648,8 @@ func _pose(wang: float, hs: float) -> Dictionary:
 		elif mv > 0.05:
 			q.ln = 1.7 * minf(1.0, mv)
 		return q
+	if act.ty == "clip" and _cf.size() >= 22:
+		return _clip_pose(q, wang, hs)
 	var p: float = act.p
 	var dir: float = act.get("dir", 1.0)
 	match act.ty:
@@ -708,6 +791,43 @@ func _pose(wang: float, hs: float) -> Dictionary:
 			q.ln = -2.6; q.cr = 2.0; q.st = 1.4
 			q.hp = -F * 4.0 + Vector2(0, 2.0)
 			q.fp = F * 2.0 + Vector2(0, 2.0)
+	return q
+
+## The body in a baked clip frame: hands from the shoulders, lean, crouch and feet.
+func _clip_pose(q: Dictionary, wang: float, hs: float) -> Dictionary:
+	var f := _cf
+	var view := _dir()
+	var sx := 1.0 if sin(face) >= 0 else -1.0
+	var side := view == 2
+	# where the shoulders sit on the drawing, measured from the chest
+	var hsd := hs if not side else 0.0
+	var sh_w := Vector2(4.6 * hsd, -3.0) if not side else Vector2(0.0, -3.0)
+	var sh_f := Vector2(-4.6 * hsd, -3.0) if not side else Vector2(-1.0 * sx, -3.0)
+	# the big head fills the space above the shoulders, so hands rise less than they reach
+	var aw := _pj(f[0], f[1], f[2] * (0.6 if f[2] > 0.0 else 0.85)) * KA
+	var af := _pj(f[3], f[4], f[5] * (0.6 if f[5] > 0.0 else 0.85)) * KA
+	var hp := sh_w + aw.limit_length(8.2)
+	var fp := sh_f + af.limit_length(8.2)
+	if str(o.get("wep", "")) in ["spear", "glaive", "staff", "big"]:
+		# the other hand stays on the shaft
+		var d := Vector2(cos(wang), sin(wang))
+		fp = hp - d * 4.2
+	# back to the guard as the move ends
+	var r := _rw
+	var hp0 := Vector2(6.0 * hs, 4.0) if not side else Vector2(2.0 * sx, 3.0)
+	var fp0 := Vector2(-6.0 * hs, 4.0) if not side else Vector2(-2.0 * sx, 3.5)
+	q.hp = hp.lerp(hp0, r)
+	q.fp = fp.lerp(fp0, r)
+	var k := 1.0 - r
+	q.ln = clampf(f[9] * 11.0, -3.0, 3.5) * k
+	var pel := f[21]
+	q.cr = clampf((0.86 - pel) * 11.0, -1.2, 4.2) * k
+	# the feet: how far apart sideways, and which is forward (+ the weapon hand's foot)
+	var sep := absf(f[13] - f[16])
+	q.st = clampf((sep - 0.45) * 6.0, -0.6, 3.0) * k
+	q.lg = clampf((f[12] - f[15]) * 6.0, -4.0, 5.5) * k
+	if maxf(f[14], f[17]) > 0.32 and r < 0.5:
+		q.kick = 1.0
 	return q
 
 ## an arm or leg in two parts: it bends at the middle when the end is drawn in
