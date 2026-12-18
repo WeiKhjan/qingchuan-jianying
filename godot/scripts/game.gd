@@ -9,6 +9,7 @@ signal look_changed            # the hero's gear changed: rebuild the body
 signal skills_changed          # the skill bar changed
 signal leveled(text: String)   # level up or an art broke through
 signal ended(key: String)
+signal learned(k: String)       # a new art: the lesson card
 
 const SAVE := "user://save.json"
 const VERSION := 1
@@ -340,6 +341,7 @@ func learn(k: String) -> void:
 	else:
 		later(1.8, func(): say("招式栏已满，可在「志 → 武学」中替换"))
 	say("习得武学「%s」" % skills[k]["n"])
+	learned.emit(k)
 	leveled.emit("习得 " + str(skills[k]["n"]))
 	skills_changed.emit()
 	state_changed.emit()

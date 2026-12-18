@@ -184,7 +184,31 @@ func _draw() -> void:
 			c_out = Color(0.05, 0.04, 0.07)
 			dim = Game.owned_weapons().size() < 2
 		var a := 0.45 if dim else 0.92
+		var bs := {}
+		if nm.begins_with("skill") and hero:
+			bs = Arts.btn(hero, str(st["sk"][int(nm.substr(5))]))
+			if bs["g"] != "":
+				text = str(bs["g"])
+				cd = 0.0          # the second press is ready whatever the art's own rest
+				dim = false
+				a = 0.92
+				c_in = c_in.lightened(0.35)
 		HudBar.orb(self, c, r, rim, c_in, c_out, on, a)
+		if not bs.is_empty():
+			if bs["pulse"]:
+				draw_arc(c, r * 1.1, 0, TAU, 48, Color(1, 1, 1, 0.55 + 0.45 * sin(now * 14.0)), 3.5, true)
+			if float(bs["ring"]) >= 0.0:
+				# 蓄力: the ring fills as the art gathers
+				var fr: float = bs["ring"]
+				draw_arc(c, r * 1.16, -PI * 0.5, -PI * 0.5 + TAU * fr, 48, Color(1.0, 0.95, 0.6) if fr >= 1.0 else Color(1.0, 0.75, 0.3), 6.0, true)
+			if bs["tag"] != "":
+				var gs := font.get_string_size(str(bs["tag"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.5))
+				draw_string(font, c + Vector2(r * 0.6, -r * 0.6) - Vector2(gs.x * 0.5, 0), str(bs["tag"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.5), Color(0.7, 0.95, 1.0))
+		if nm == "attack" and hero:
+			var en := Arts.emp_now(hero)
+			if en.size():
+				# 借势: the next blow carries the last art's sect
+				draw_arc(c, r * 1.12, -PI * 0.5, -PI * 0.5 + TAU * float(en[2]), 64, Color(en[1], 0.95), 5.0, true)
 		if nm.begins_with("skill") and hero and cd <= 0.0 and not dim:
 			var left := Brawl.ao_ready(hero, str(st["sk"][int(nm.substr(5))]))
 			if left > 0.0:

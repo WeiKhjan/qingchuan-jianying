@@ -28,6 +28,7 @@ var hero: Actor
 var rig: Node3D
 var ui: CanvasLayer
 var shots_dir := ""
+var lessons_off := false
 var moving := false
 var had_save := false      # was there a saved game when the app started?
 
@@ -55,6 +56,7 @@ func _ready() -> void:
 		elif a.begins_with("--run="):
 			# Development hook: run a test script inside the game.
 			skip_title = true
+			lessons_off = true
 			add_child.call_deferred(load(a.substr(6)).new())
 	had_save = Game.has_save
 	_environment()
@@ -78,6 +80,8 @@ func _ready() -> void:
 	ui.touch.attack.connect(_attack_or_talk)
 	ui.touch.dodge.connect(func(): hero.press_dodge())
 	ui.touch.skill.connect(func(i): hero.press_skill(i))
+	ui.lessons_on = not lessons_off and shots_dir == ""
+	hero.held_fn = func(i): return ui.touch.visible and ui.touch.pressed_btn.values().has("skill%d" % i)
 	ui.touch.salve.connect(func(): hero.use_salve())
 	ui.touch.swap.connect(func(): hero.cycle_weapon())
 	Q.changed.connect(_apply_quality)

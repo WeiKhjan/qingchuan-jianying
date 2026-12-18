@@ -194,6 +194,30 @@ static func _show(e: Enemy) -> void:
 		e.exe_lbl.scale = Vector3(p, p, p)
 	elif e.exe_lbl:
 		e.exe_lbl.visible = false
+	# 梅花印: one petal for each mark
+	if e.mark > 0:
+		e.mark_t -= Game.world.get_process_delta_time()
+		if e.mark_t <= 0.0:
+			e.mark = 0
+	if e.mark > 0:
+		if e.mark_lbl == null:
+			var ml := Label3D.new()
+			ml.font = Fx.font()
+			ml.font_size = 64
+			ml.pixel_size = 0.005
+			ml.outline_size = 14
+			ml.modulate = Color(1.0, 0.62, 0.85)
+			ml.outline_modulate = Color(0.25, 0.0, 0.12, 0.9)
+			ml.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			ml.no_depth_test = true
+			ml.render_priority = 5
+			ml.position.y = (2.45 * e.sc if not e.scorp else 1.3)
+			e.add_child(ml)
+			e.mark_lbl = ml
+		e.mark_lbl.visible = true
+		e.mark_lbl.text = "✿".repeat(e.mark)
+	elif e.mark_lbl:
+		e.mark_lbl.visible = false
 
 ## thrown hard into a wall or the edge of the ground: hurt again, winded further
 static func wall_slam(e: Enemy) -> void:

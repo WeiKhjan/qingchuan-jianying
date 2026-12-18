@@ -230,9 +230,29 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	var ao: bool = Brawl.ao_live(hero, sk)
 	if ao:
 		dmg *= Brawl.AO_MUL + 0.2 * Saga.boon_n("tongming")
-	var crit := randf() < Game.crit() and not exact
+	var art: bool = Game.skills.has(sk)
+	var crit: bool = (randf() < Game.crit() or o.get("crit", false)) and not exact
+	if art and sk != "zhi" and en.fx.has("seal"):
+		crit = true                               # 穿云指: a sealed foe takes the next art full on
 	if crit:
 		dmg *= 1.8
+	match sk:
+		"fly":
+			en.mark = mini(3, en.mark + 1)
+			en.mark_t = 7.0
+		"qingying":
+			if en.mark > 0:
+				dmg *= 1.0 + 0.4 * en.mark
+				Fx.ring(self, en.global_position, 1.6 + 0.4 * en.mark, Color(1.0, 0.6, 0.85), 0.3)
+				Fx.number(self, en.global_position + Vector3(0, 2.7 * en.sc, 0), "梅花绽", Color(1.0, 0.7, 0.9), 72)
+				en.mark = 0
+		"luoyan":
+			if heavy and en.fx.has("bleed"):
+				dmg *= 1.5
+		"binghe":
+			if en.fx.has("freeze"):
+				dmg *= 1.8
+				Fx.number(self, en.global_position + Vector3(0, 2.7 * en.sc, 0), "碎冰", Color(0.75, 0.93, 1.0), 72)
 	dmg = maxf(1.0, round(dmg * (1.0 if exact else randf_range(0.9, 1.1))))
 	var col: Color = o.get("col", Color(1.0, 0.94, 0.78))
 	var dealt := en.hit(dmg, kb * (1.0 if o.has("raw_kb") else 1.0), dir, heavy, float(o.get("pb", 1.0)), o)
@@ -260,7 +280,11 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 		Input.vibrate_handheld(18)
 	if en.hp > 0 and not o.get("nofx", false):
 		Status.from_hit(en, sk, heavy, ao)
+	if en.hp > 0 and o.get("emp", "") == "唐门":
+		en.poison(Game.attack() * 0.4, 4.0)
 	if en.hp <= 0:
+		if art and hero:
+			hero.refund(sk)
 		kill_enemy(en)
 	return dealt
 
@@ -442,6 +466,23 @@ func add_cloud(at: Vector3, r: float, sec: float, dps: float) -> void:
 	Fx.ring(self, at, r, Color(0.6, 1.0, 0.35), 0.5)
 	var n := Fx.disc(self, at, r, Color(0.42, 1.0, 0.23), sec, 0.22)
 	_clouds.append({"pos": Vector3(at.x, 0, at.z), "r": r, "t": sec, "dps": dps, "tk": 0.0, "n": n})
+
+## Takes the poison cloud nearest `at` off the field and returns it (for 星砂毒雾's second press).
+func pop_cloud(at: Vector3):
+	var best := -1
+	var bd := 3.0
+	for i in _clouds.size():
+		var d := _d2(_clouds[i]["pos"], at)
+		if d < bd:
+			bd = d
+			best = i
+	if best < 0:
+		return null
+	var c: Dictionary = _clouds[best]
+	if is_instance_valid(c["n"]):
+		c["n"].queue_free()
+	_clouds.remove_at(best)
+	return c
 
 # ---------------------------------------------------------------- frame
 func _process(rdt: float) -> void:
@@ -652,7 +693,7 @@ func _projs_tick(dt: float) -> void:
 					continue
 				if _d2(e.global_position, pos) < float(q["r"]) + e.hit_radius:
 					q["hit"].append(e)
-					hit(e, float(q["dmg"]), 3.0 if q.get("once", false) else 9.0, dir, false, {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", "")})
+					hit(e, float(q["dmg"]), 3.0 if q.get("once", false) else 9.0, dir, false, {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", ""), "emp": q.get("emp", "")})
 					if q.get("once", false):
 						q["l"] = 0.0
 						break

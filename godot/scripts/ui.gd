@@ -67,6 +67,10 @@ var map_draw: Control
 var title_ov: Control
 var dead_ov: Control
 var end_ov: Control
+var lesson_ov: Control          # the card that teaches a newly learned art
+var lessons: Array[String] = []
+var lessons_on := true
+var _lesson_gap := 0.0
 var banner_t := 0.0
 var toast_t := 0.0
 var flash := 0.0
@@ -129,6 +133,7 @@ func _ready() -> void:
 	Game.toast.connect(toast)
 	Game.leveled.connect(func(t): banner(t, ""))
 	Game.ended.connect(show_ending)
+	Game.learned.connect(func(k): lessons.append(k))
 	Game.skills_changed.connect(func(): overlay.queue_redraw())
 	get_viewport().size_changed.connect(layout)
 	layout()
@@ -543,7 +548,7 @@ func hurt_tip() -> void:
 		tip("dodge")
 
 func blocking() -> bool:
-	return dlg.visible or menu.visible or map_ov.visible or title_ov.visible or dead_ov.visible or end_ov.visible
+	return dlg.visible or menu.visible or map_ov.visible or title_ov.visible or dead_ov.visible or end_ov.visible or lesson_ov.visible
 
 ## a clean dodge: the edges of the screen flash cold for a moment
 func dodge_flash() -> void:
@@ -554,6 +559,7 @@ func hurt_flash() -> void:
 	hurt_tip()
 
 func _process(dt: float) -> void:
+	_lesson_tick(dt)
 	var st := Game.state
 	if st.is_empty():
 		return
@@ -722,6 +728,14 @@ class Overlay extends Control:
 			return
 		# Skill slots.
 		var mm: bool = Controls.mouse_mode()
+		var en := Arts.emp_now(hero)
+		if en.size():
+			# 借势: the next plain blow carries the last art's sect
+			var et := Lang.t("借势·%s") % Lang.t(str(en[0]))
+			var ew := font.get_string_size(et, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+			var ep := Vector2((size.x - ew) * 0.5, size.y - s.w - 76.0 - 44 - 22)
+			draw_string_outline(font, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 6, Color(0, 0, 0, 0.7))
+			draw_string(font, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(en[1], 0.5 + 0.5 * float(en[2])))
 		var keys := ["1", "2", "3", "4"] if mm else ["U", "I", "O", "L"]
 		var n: int = st["sk"].size()
 		var pick := clampi(Game.sel_skill, 0, maxi(0, n - 1))
@@ -768,6 +782,21 @@ class Overlay extends Control:
 					var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.012)
 					draw_rect(r.grow(4.0 + 10.0 * left / Brawl.AO_GAP), Color(1.0, 0.86, 0.4, pulse), false, 3.0)
 					draw_string(font, r.position + Vector2(slot - 24, 20), "奥", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.9, 0.5))
+			if i < n:
+				# 二段 / 蓄力 / 连段: the slot says what a press will do now
+				var bs := Arts.btn(hero, str(st["sk"][i]))
+				if bs["g"] != "":
+					nm = Lang.t(str(bs["g"]))
+					cd = 0.0
+				if bs["pulse"]:
+					var pz := 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.014)
+					draw_rect(r.grow(3.0), Color(1.0, 1.0, 1.0, pz), false, 3.0)
+				if bs["tag"] != "":
+					draw_string(font, r.position + Vector2(slot - 20, 20), str(bs["tag"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.7, 0.95, 1.0))
+				if float(bs["ring"]) >= 0.0:
+					var fr: float = bs["ring"]
+					draw_rect(Rect2(r.position.x, r.position.y - 12, slot * fr, 7), Color(1.0, 0.95, 0.6) if fr >= 1.0 else Color(1.0, 0.75, 0.3))
+					draw_rect(Rect2(r.position.x, r.position.y - 12, slot, 7), Color(1, 1, 1, 0.7), false, 1.0)
 			var fs2 := 34
 			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
 			draw_string(font, r.position + Vector2((slot - tw) * 0.5, slot * 0.62), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.94, 0.8, 0.4 if dim else 1.0))
@@ -1225,7 +1254,14 @@ func _art_detail() -> void:
 		ch.add_child(chip("内力", str(Game.sk_q(k)), Color("6ab0ff")))
 		ch.add_child(chip("调息", "%.1f 秒" % Game.sk_cd(k), Color("c8c0b0")))
 		ch.add_child(chip("威力", "%d%%" % int(round(Game.sk_mul(k) * 100)), Color("ff9a5a")))
+		if Arts.role(k) != "":
+			ch.add_child(chip("定位", Arts.role(k), Arts.ROLE_COL[Arts.role(k)]))
 	sb.add_child(rich(str((Game.weapon_classes[k] if is_w else Game.skills[k]).get("tx", "")), 22))
+	if not is_w:
+		if Arts.HOW.has(k):
+			sb.add_child(rich("[color=#ffe6b8]◆ %s[/color]" % Lang.t(str(Arts.HOW[k])), 20))
+		var em: Array = Arts.EMP[Arts.sect(k)]
+		sb.add_child(rich("[color=#b8d8ff]◆ %s[/color]" % (Lang.t("借势·%s：用完这一招的三秒内，下一记普通攻击%s。") % [Lang.t(str(em[0])), Lang.t(str(em[1]))]), 20))
 	# 属性异常: what it does to a foe besides the damage.
 	var sfx := Status.kind_of(k)
 	if sfx != "":
@@ -1439,6 +1475,8 @@ func _render_menu() -> void:
 				show_help = not show_help
 				_render_menu(), 22, Vector2(0, 52)))
 			if show_help:
+				_hint("武学不止按一下：有的可以按住蓄力，有的按住不放能一直打下去，有的能再按一次打出第二段，有的要合着节拍按。每门武学的页面上都写着它的用法。")
+				_hint("借势：用完任何一门武学，三秒内的下一记普通攻击会带上那一派的劲道。击杀敌人，会让刚用的武学调息缩短三成；闪躲得恰到好处，所有武学的调息各减一秒。")
 				_hint("武学靠「秘籍残页」精进：小怪有 %d%% 机会掉落，精英必掉 2 张，首领必掉 3 张，多半落在招式栏里的武学和手上兵器的武学上。" % int(Game.PAGE_RATE * 100))
 				_hint("每突破一重威力更强、内力消耗更少；第五重与第十重会领悟新变化。")
 				_hint("江湖秘籍人人可学：首领有 %d%% 机会掉落，精英有 %d%%（精英带金色血条）。门派武学要拜入门派、完成师门的事才能学到。" % [int(Game.BOOK_BOSS * 100), int(Game.BOOK_ELITE * 100)])
@@ -1730,6 +1768,58 @@ func _build_screens() -> void:
 	title_ov = screen(0.55)
 	dead_ov = screen(0.7)
 	end_ov = screen(0.86)
+	lesson_ov = screen(0.6)
+
+## A newly learned art: its role, how to press it, its 借势 and its 奥义, on one card.
+func show_lesson(k: String) -> void:
+	var v := _fill(lesson_ov)
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", box_style(Color(0.07, 0.05, 0.045, 0.96), GOLD, 2, 22, 10))
+	pc.custom_minimum_size = Vector2(minf(720.0, get_viewport().get_visible_rect().size.x - 40.0), 0)
+	v.add_child(pc)
+	var b := VBoxContainer.new()
+	b.add_theme_constant_override("separation", 12)
+	pc.add_child(b)
+	var ls := Arts.lesson(k)
+	b.add_child(label("新武学", 22, DIM))
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	b.add_child(top)
+	top.add_child(Glyph.new(_art_glyph(k), _art_col(k), 84.0))
+	var tv := VBoxContainer.new()
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_child(tv)
+	tv.add_child(label(str(ls[0]), 36, GOLD))
+	var sub_t := Lang.t(Game.sk_cat(k))
+	var tag := Arts.input_tag(k)
+	if tag != "":
+		sub_t += " · " + Lang.t(tag)
+	tv.add_child(label(sub_t, 20, _art_col(k)))
+	var rt := rich(str(ls[1]), 22)
+	rt.custom_minimum_size.x = pc.custom_minimum_size.x - 48.0
+	b.add_child(rt)
+	var i: int = Game.state["sk"].find(k)
+	if i >= 0:
+		b.add_child(label(Lang.t("已放在招式栏第 %d 格，按 %s 施展。") % [i + 1, str(_slot_keys()[i])] if not touch.visible else Lang.t("已放在招式栏第 %d 格。") % (i + 1), 20, DIM))
+	else:
+		b.add_child(label("招式栏已满，可在「志 → 武学」中替换。", 20, DIM))
+	var ok := button("明白了", close_lesson, 26, Vector2(220, 64))
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.add_child(ok)
+	lesson_ov.visible = true
+	ok.grab_focus.call_deferred()
+
+func close_lesson() -> void:
+	lesson_ov.visible = false
+	_lesson_gap = 0.4
+
+func _lesson_tick(dt: float) -> void:
+	_lesson_gap -= dt
+	if lessons.is_empty() or _lesson_gap > 0.0 or blocking() or not lessons_on:
+		return
+	if main == null or main.world == null or main.hero == null or main.moving or not main.world.fight.is_empty() or main.hero.dead or not cut.is_empty():
+		return
+	show_lesson(lessons.pop_front())
 
 func _fill(ov: Control) -> VBoxContainer:
 	for c in ov.get_children():
@@ -1863,6 +1953,11 @@ func fade(to: float, sec: float) -> void:
 
 # ---------------------------------------------------------------- keys
 func _unhandled_input(e: InputEvent) -> void:
+	if lesson_ov.visible:
+		if e.is_action_pressed("interact") or e.is_action_pressed("pause") or (e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_ENTER):
+			close_lesson()
+			get_viewport().set_input_as_handled()
+		return
 	if dlg.visible:
 		if e is InputEventKey and e.pressed and not e.echo:
 			var n: int = e.physical_keycode - KEY_1
@@ -1892,7 +1987,9 @@ func _unhandled_input(e: InputEvent) -> void:
 
 ## Esc and the phone's back button: close what is open, or open the menu.
 func back() -> void:
-	if map_ov.visible:
+	if lesson_ov.visible:
+		close_lesson()
+	elif map_ov.visible:
 		close_map()
 	elif menu.visible:
 		close_menu()
