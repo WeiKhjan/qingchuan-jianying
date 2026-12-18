@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Run after importing the Godot 4.6 project. Each scene writes its own save.
+set -euo pipefail
+if [[ $(uname -s) != Linux ]]; then
+    echo "Run on Linux so XDG_DATA_HOME isolates the tests from player saves." >&2
+    exit 1
+fi
+cd "$(dirname "$0")/.."
+run_dir=$(mktemp -d "${TMPDIR:-/tmp}/qingchuan-tests.XXXXXXXX")
+echo "3D logs and isolated saves in $run_dir"
+
+run_scene() {
+    local scene=$1 marker=$2 log="$run_dir/$1.log"
+    mkdir -p "$run_dir/$scene"
+    XDG_DATA_HOME="$run_dir/$scene" "${GODOT:-godot}" --headless --fixed-fps 60 \
+        --quit-after 9000 --path . "res://${3:-tests}/$scene.tscn" 2>&1 | tee "$log"
+    # Some engine failures and frame-limit exits return zero.
+    if grep -Eq 'ERROR:|ObjectDB instances leaked' "$log" || ! grep -Eq "$marker" "$log"; then
+        echo "Failed $scene. Check $log" >&2
+        exit 1
+    fi
+}
+
+QC_DISPOSABLE_TEST=1 run_scene protection3d '^PROTECTION DONE: [1-9][0-9]* checks, 0 failures$'
+QC_DISPOSABLE_TEST=1 run_scene reach3d '^REACH DONE: 32 checks, 0 failures$' tools
+run_scene duel3d '^DUEL DONE: [1-9][0-9]* checks, 0 failures$'
+run_scene weapons3d '^WEAPONS DONE: [1-9][0-9]* checks, 0 failures$'
+run_scene areas3d '^AREAS DONE: [1-9][0-9]*$'
+run_scene bamboo3d '^BAMBOO DONE: [1-9][0-9]* checks, 0 failures$'
+run_scene combat3d '^SMOKE DONE$'

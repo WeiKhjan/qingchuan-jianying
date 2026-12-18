@@ -7,14 +7,14 @@ const KEYS := {
 	# The arrow keys turn and tilt the camera, so the game can be played without a mouse.
 	"cam_left": [KEY_LEFT], "cam_right": [KEY_RIGHT], "cam_up": [KEY_UP], "cam_down": [KEY_DOWN],
 	"cam_in": [KEY_EQUAL], "cam_out": [KEY_MINUS],
-	"sprint": [KEY_SHIFT], "attack": [KEY_J], "dodge": [KEY_SPACE, KEY_K],
+	"focus_foe": [KEY_R], "sprint": [KEY_SHIFT], "attack": [KEY_J], "dodge": [KEY_SPACE, KEY_K],
 	"interact": [KEY_E], "pause": [KEY_ESCAPE],
 	"skill_1": [KEY_U, KEY_1], "skill_2": [KEY_I, KEY_2], "skill_3": [KEY_O, KEY_3], "skill_4": [KEY_L, KEY_4],
 	"salve": [KEY_H, KEY_F], "swap_weapon": [KEY_Q], "map": [KEY_M],
 	"quality": [KEY_F2], "fullscreen": [KEY_F11], "show_fps": [KEY_F3],
 }
 const PADS := {
-	"attack": JOY_BUTTON_X, "dodge": JOY_BUTTON_B, "sprint": JOY_BUTTON_LEFT_SHOULDER,
+	"focus_foe": JOY_BUTTON_RIGHT_STICK, "attack": JOY_BUTTON_X, "dodge": JOY_BUTTON_B, "sprint": JOY_BUTTON_LEFT_SHOULDER,
 	"interact": JOY_BUTTON_A, "pause": JOY_BUTTON_START,
 	"skill_1": JOY_BUTTON_Y, "skill_2": JOY_BUTTON_RIGHT_SHOULDER, "skill_3": JOY_BUTTON_DPAD_UP, "skill_4": JOY_BUTTON_DPAD_RIGHT,
 	"salve": JOY_BUTTON_DPAD_DOWN, "swap_weapon": JOY_BUTTON_DPAD_LEFT, "map": JOY_BUTTON_BACK,
@@ -54,3 +54,69 @@ func _ready() -> void:
 		jm.axis = axes[a][0]
 		jm.axis_value = axes[a][1]
 		InputMap.action_add_event(a, jm)
+	var config := ConfigFile.new()
+	var saved := config.load(FILE) == OK
+	for action in EDITABLE:
+		keys[action] = config.get_value("keys",action,KEYS[action][0]) if saved else KEYS[action][0]
+	_apply_keys()
+
+## Remap primary physical keys independently of saves and keyboard layout.
+const FILE := "user://keys.cfg"
+const EDITABLE := {
+	"move_fwd":"向前", "move_back":"向后", "move_left":"向左", "move_right":"向右",
+	"attack":"出招", "dodge":"翻滚", "interact":"交谈", "focus_foe":"锁定",
+	"swap_weapon":"换兵器", "sprint":"疾跑", "salve":"金创药", "map":"地图",
+	"skill_1":"武学 1", "skill_2":"武学 2", "skill_3":"武学 3", "skill_4":"武学 4"
+}
+var keys := {}
+
+func _apply_keys() -> void:
+	for action in EDITABLE:
+		for event in InputMap.action_get_events(action):
+			if event is InputEventKey:
+				InputMap.action_erase_event(action, event)
+		var key := InputEventKey.new()
+		key.physical_keycode = keys[action]
+		InputMap.action_add_event(action, key)
+		for i in range(1, KEYS[action].size()):
+			var extra := InputEventKey.new()
+			extra.physical_keycode = KEYS[action][i]
+			InputMap.action_add_event(action, extra)
+
+func key_name(action: String) -> String:
+	var code: Key = keys.get(action,KEYS[action][0])
+	if DisplayServer.get_name() != "headless":
+		code = DisplayServer.keyboard_get_keycode_from_physical(code)
+	return OS.get_keycode_string(code)
+
+func _save_keys() -> bool:
+	var cfg := ConfigFile.new()
+	for a in EDITABLE:
+		cfg.set_value("keys",a,keys[a])
+	if cfg.save(FILE) != OK:
+		return false
+	_apply_keys()
+	return true
+
+func reset_keys() -> void:
+	for a in EDITABLE:
+		keys[a] = KEYS[a][0]
+	_save_keys()
+
+func bind_key(action: String, code: Key) -> bool:
+	if not action in EDITABLE or code in [KEY_NONE,KEY_ESCAPE,KEY_TAB,KEY_ENTER]:
+		return false
+	for a in KEYS:
+		if code in KEYS[a] and (not a in EDITABLE or KEYS[a][0] != code):
+			return false
+	var previous := keys.duplicate()
+	# Swap conflicting primary actions so no action becomes unreachable.
+	for a in EDITABLE:
+		if keys[a] == code:
+			keys[a] = keys[action]
+			break
+	keys[action] = code
+	if _save_keys():
+		return true
+	keys = previous
+	return false

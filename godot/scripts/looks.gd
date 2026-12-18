@@ -22,17 +22,22 @@ static func outfit(look: Dictionary) -> Dictionary:
 		"pants": _c(look.get("pants"), robe.darkened(0.55)),
 		"inner": trim.lightened(0.2),
 		"skirt": not bare,
+		"traveler": look.get("traveler", false),
+		"plates": look.get("plates", false),
 		"sleeve": 0.0 if bare else 0.05,
 		"bun": look.get("bun", true) and look.get("hair") != null,
 		"hat": look.get("hat") in ["straw", "veil"],
 	}
+	for key in ["band", "beard", "long", "pin", "scarf"]:
+		if look.get(key):
+			o[key] = look[key]
 	if look.get("hair") != null:
 		o["hair"] = _c(look.get("hair"), Color(0.08, 0.07, 0.06))
 	return o
 
 ## The hero's look from what is worn.
 static func hero_look() -> Dictionary:
-	var L := {"robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e}
+	var L := {"traveler": true, "robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e}
 	var eq: Dictionary = Game.state["eq"]
 	for slot in ["body", "head", "wep"]:
 		var it: Dictionary = Game.gear.get(str(eq.get(slot)), {})
@@ -50,7 +55,8 @@ static func bone(skel: Skeleton3D, names: Array) -> String:
 
 ## Builds a dressed body with its weapon in hand. Returns the body root.
 static func body(look: Dictionary) -> Node3D:
-	var root := WuxiaBody.create(outfit(look))
+	var clothes := outfit(look)
+	var root := WuxiaBody.create(clothes)
 	var skel: Skeleton3D = root.find_child("Skeleton3D", true, false)
 	var hr := HitReact.new()
 	hr.name = "HitReact"
@@ -91,84 +97,91 @@ static func _mask(skel: Skeleton3D, col: Color) -> void:
 	mi.position = Vector3(0, 0.09, 0.115)
 	att.add_child(mi)
 
+const WeaponPose := preload("res://scripts/weapon_pose.gd")
+const POLE := ["glaive", "spear", "staff"]
+const POLE_HOLD := -0.05
+# The handle crosses the fingers, with the blade extending past the thumb.
+const HOLD_BASIS := Basis(Vector3.UP, Vector3.BACK, Vector3.RIGHT)
+
 ## Removes any weapon in hand and attaches the one named.
 static func arm(skel: Skeleton3D, wep: String) -> void:
 	for c in skel.get_children():
-		if c.name.begins_with("Wep") or c.name.begins_with("GripIK"):
+		if c.name in ["WepR", "WepL", "WeaponPose"]:
+			skel.remove_child(c)
 			c.queue_free()
-	if wep == "" or wep == "claw":
+	if wep.is_empty():
 		return
+	# Enemy looks use "claw" for the player's "talon" weapon.
+	if wep == "claw":
+		wep = "talon"
 	var r := bone(skel, HAND_R)
 	if r == "":
 		return
-	_hold(skel, r, weapon(wep), "WepR", wep)
-	if wep == "talon":
-		var l2 := bone(skel, HAND_L)
-		if l2 != "":
-			_hold(skel, l2, weapon("talon"), "WepL", "talon")
-	if wep == "twin":
+	_hold(skel, r, wep, true)
+	if wep in ["talon", "twin"] or wep in POLE:
 		var l := bone(skel, HAND_L)
-		if l != "":
-			_hold(skel, l, weapon("short"), "WepL", "short")
+		if l == "":
+			return
+		if wep in ["talon", "twin"]:
+			_hold(skel, l, "talon" if wep == "talon" else "short", false)
+		if skel.owner == null:
+			return
+		var pose := WeaponPose.new()
+		pose.name = "WeaponPose"
+		pose.kind = wep
+		pose.player = skel.owner.find_child("AnimationPlayer", true, false)
+		if pose.player:
+			skel.add_child(pose)
+		else:
+			pose.free()
 
-static func _hold(skel: Skeleton3D, bone_name: String, mesh: Mesh, nm: String, wep: String) -> void:
+static func _hold(skel: Skeleton3D, bone_name: String, wep: String, right: bool) -> void:
 	var att := BoneAttachment3D.new()
-	att.name = nm
+	att.name = "WepR" if right else "WepL"
 	att.bone_name = bone_name
 	skel.add_child(att)
 	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
+	mi.mesh = weapon(wep)
 	mi.name = "Weapon"
-	# Lay the weapon across the palm (tuned for the UAL hand bone).
-	# The hand bone's Y runs along the fingers: the weapon crosses the palm 8 cm out from the wrist.
-	# A long weapon is slid along its own length so the hand closes on the shaft at POLE_HOLD.
-	mi.transform = Transform3D(HOLD_BASIS, POLE_AT if wep in POLE else Vector3(0.0, 0.08, 0.02))
+	if wep == "talon":
+		# Mirror the plate around the wrist. The blades run along +Y on
+		# both hands, from the wrist through the knuckles.
+		var back := Vector3.RIGHT if right else Vector3.LEFT
+		var basis := Basis(Vector3.UP.cross(back), Vector3.UP, back)
+		mi.transform = Transform3D(basis, basis * Vector3(0, 0.043, -0.009))
+	else:
+		var palm := WeaponPose.PALM_R if right else WeaponPose.PALM_L
+		var hold := POLE_HOLD if wep in POLE else 0.0
+		mi.transform = Transform3D(HOLD_BASIS, palm - HOLD_BASIS.y * hold)
 	att.add_child(mi)
-	if wep in POLE:
-		_two_hands(skel, att, mi)
 
-const POLE := ["glaive", "spear", "staff"]
-## where on the shaft (the weapon's own Y) the right hand holds a long weapon
-const POLE_HOLD := -0.05
-const POLE_AT := Vector3(-POLE_HOLD, 0.08, 0.02)
-const HOLD_BASIS := Basis(Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1))   # a quarter turn about Z
-## How far down the shaft from the right hand the left hand grips (metres).
-const GRIP_GAP := 0.42
+## Blade sections are [height, sideways offset, half-width, ridge depth].
+## A narrow polished bevel catches the light as the wrist turns.
+static func _blade(b: Kit.Batch, sections: Array) -> void:
+	for side in [-1.0, 1.0]:
+		for face in [-1.0, 1.0]:
+			for i in sections.size() - 1:
+				for strip in 2:
+					var pts := []
+					for k in [0,1,2,3]:
+						var s: Vector4 = sections[i + (1 if k >= 2 else 0)]
+						var u: float = [0.0,0.72,1.0][strip + (1 if k in [1,2] else 0)]
+						pts.append(Vector3(s.y + side * s.z * u, s.x, face * s.w * (1.0 - u * u)))
+					var n := Vector3(side * (0.49 if strip else 0.13),0,face).normalized()
+					b.quad("edge" if strip else "steel", pts, [n,n,n,n], [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN])
 
-## Long weapons are held in both hands: the left hand is pulled onto the shaft
-## below the right, whatever the animation is doing with the right arm.
-## (The animation set only has one-handed clips.)
-static func _two_hands(skel: Skeleton3D, att: BoneAttachment3D, wep_mesh: MeshInstance3D) -> void:
-	if skel.find_bone("upperarm_l") < 0 or skel.find_bone("hand_l") < 0:
-		return
-	var old := skel.get_node_or_null("GripIK")
-	if old:
-		old.name = "GripIK_old"
-		old.queue_free()
-	# A point on the shaft: the weapon's own -Y is toward its butt end.
-	var grip := Node3D.new()
-	grip.name = "GripL"
-	wep_mesh.add_child(grip)
-	grip.position = Vector3(0, POLE_HOLD - GRIP_GAP, 0)
-	var ik := SkeletonIK3D.new()
-	ik.name = "GripIK"
-	ik.root_bone = "upperarm_l"
-	ik.tip_bone = "hand_l"
-	ik.override_tip_basis = false
-	ik.use_magnet = true
-	ik.magnet = Vector3(0.6, -0.3, -0.4)   # keeps the elbow out and down
-	skel.add_child(ik)
-	ik.target_node = ik.get_path_to(grip)
-	ik.start()
+static var _weapons := {}
 
 ## Weapon meshes point along +Y with the grip at the origin.
 static func weapon(kind: String) -> Mesh:
+	if _weapons.has(kind):
+		return _weapons[kind]
 	var b := Kit.Batch.new()
 	match kind:
 		"blade", "club", "hammer":
 			if kind == "blade":
-				b.box("steel", Vector3(0.015, 0.5, 0), Vector3(0.075, 0.72, 0.01))
-				b.box("steel", Vector3(0.03, 0.9, 0), Vector3(0.045, 0.12, 0.01))
+				_blade(b, [Vector4(0.13,0,0.028,0.009),Vector4(0.59,0.01,0.038,0.008),
+					Vector4(0.82,0.034,0.043,0.007),Vector4(0.91,0.061,0.024,0.005),Vector4(0.97,0.095,0.001,0.001)])
 				b.box("gold", Vector3(0, 0.12, 0), Vector3(0.12, 0.03, 0.05))
 			elif kind == "club":
 				b.cyl("wood", Vector3(0, 0.1, 0), 0.05, 0.75, 8)
@@ -179,12 +192,13 @@ static func weapon(kind: String) -> Mesh:
 			b.cyl("dark", Vector3(0, -0.08, 0), 0.018, 0.2, 8)
 		"glaive":
 			b.cyl("wood", Vector3(0, -0.55, 0), 0.022, 1.75, 8)
-			b.box("steel", Vector3(0.03, 1.5, 0), Vector3(0.13, 0.62, 0.012))
-			b.box("steel", Vector3(0.05, 1.86, 0), Vector3(0.07, 0.14, 0.012))
+			_blade(b, [Vector4(1.19,0,0.032,0.014),Vector4(1.36,0.006,0.065,0.014),
+				Vector4(1.57,0.035,0.093,0.012),Vector4(1.77,0.082,0.058,0.009),Vector4(1.93,0.192,0.001,0.001)])
 			b.box("gold", Vector3(0, 1.2, 0), Vector3(0.09, 0.05, 0.05))
 		"spear":
 			b.cyl("wood", Vector3(0, -0.6, 0), 0.018, 2.05, 8)
-			b.lathe("steel", Vector3(0, 1.45, 0), [Vector2(0.0, 0.0), Vector2(0.035, 0.0), Vector2(0.0, 0.3)], 4)
+			_blade(b, [Vector4(1.43,0,0.016,0.012),Vector4(1.51,0,0.043,0.013),Vector4(1.75,0,0.001,0.001)])
+			b.cyl("gold", Vector3(0,1.42,0),0.025,0.048)
 			b.lathe("lacquer", Vector3(0, 1.32, 0), [Vector2(0.02, 0.12), Vector2(0.07, 0.0), Vector2(0.02, 0.0)], 8)
 		"staff":
 			b.cyl("wood", Vector3(0, -0.75, 0), 0.024, 1.9, 8)
@@ -200,21 +214,26 @@ static func weapon(kind: String) -> Mesh:
 			b.box("gold", Vector3(0, 0.085, 0.035), Vector3(0.12, 0.02, 0.026))
 			for i in 3:
 				var x := (i - 1) * 0.038
-				b.box("steel", Vector3(x, 0.23, 0.04), Vector3(0.02, 0.3, 0.01))
-				b.lathe("steel", Vector3(x, 0.38, 0.04), [Vector2(0.0, 0.0), Vector2(0.014, 0.0), Vector2(0.0, 0.08)], 4)
+				b.xf = Transform3D(Basis.IDENTITY,Vector3(x,0,0.04))
+				b.cyl("bronze", Vector3.ZERO + Vector3.UP*0.09,0.016,0.044,8)
+				_blade(b, [Vector4(0.12,0,0.014,0.007),Vector4(0.34,x*0.1,0.01,0.006),
+					Vector4(0.46-absf(x)*0.6,x*0.24,0.001,0.001)])
 		"short":
-			b.box("steel", Vector3(0, 0.38, 0), Vector3(0.03, 0.5, 0.007))
+			_blade(b,[Vector4(0.125,0,0.023,0.006),Vector4(0.55,0,0.016,0.005),Vector4(0.63,0,0.001,0.001)])
 			b.box("gold", Vector3(0, 0.12, 0), Vector3(0.1, 0.03, 0.04))
 			b.cyl("dark", Vector3(0, -0.06, 0), 0.016, 0.17, 8)
 		_:
 			# Straight double-edged sword (also the long half of twin swords).
 			var L := 0.62 if kind == "twin" else 0.8
-			b.box("steel", Vector3(0, 0.15 + L * 0.5, 0), Vector3(0.034, L, 0.007))
-			b.lathe("steel", Vector3(0, 0.15 + L, 0), [Vector2(0.0, 0.0), Vector2(0.024, 0.0), Vector2(0.0, 0.08)], 4)
+			_blade(b,[Vector4(0.14,0,0.023,0.007),Vector4(0.15+L,0,0.016,0.004),Vector4(0.23+L,0,0.001,0.001)])
 			b.box("gold", Vector3(0, 0.13, 0), Vector3(0.13, 0.03, 0.04))
 			b.cyl("dark", Vector3(0, -0.07, 0), 0.016, 0.19, 8)
 			b.lathe("gold", Vector3(0, -0.1, 0), [Vector2(0, 0), Vector2(0.025, 0.0), Vector2(0.025, 0.03), Vector2(0, 0.04)], 8)
-	return b.build()
+	if kind in ["sword","blade","short","twin","staff","spear","glaive"]:
+		for y in [-0.065, 0.07]:
+			b.cyl("bronze", Vector3(0,y,0), 0.027, 0.014, 10)
+	_weapons[kind] = b.build()
+	return _weapons[kind]
 
 ## A scorpion the size of a dog, built from a few boxes.
 static func scorpion(scale := 1.0) -> Node3D:

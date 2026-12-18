@@ -41,6 +41,7 @@ static func create(id: String, nm: String, dlg_key: String, outfit: Dictionary, 
 	cs.position.y = 0.9
 	sb.add_child(cs)
 	n.add_child(sb)
+	Fx.contact_shadow(n, 0.62 * scale)
 	n._label = _text(nm, 64, Color(1.0, 0.92, 0.72))
 	n._label.position = Vector3(0, n._h, 0)
 	n._label.visible = false
@@ -56,17 +57,23 @@ static func _text(t: String, size: int, col: Color) -> Label3D:
 	l.text = t
 	l.font = Fx.font()
 	l.font_size = size
-	l.pixel_size = 0.004
+	l.pixel_size = 0.003
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
+	l.no_depth_test = false
 	l.modulate = col
 	l.outline_size = 12
 	l.outline_modulate = Color(0, 0, 0, 0.8)
 	return l
 
 func set_highlight(on: bool) -> void:
-	if _label.visible != on:
-		_label.visible = on
+	if on:
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			var dist := cam.global_position.distance_to(_label.global_position)
+			_label.pixel_size = minf(0.003, 0.00048 * dist)
+			on = dist > 2.6
+		_label.font = ThemeDB.fallback_font
+	_label.visible = on
 
 ## Shows a bobbing "！" while there is something new to hear.
 func tick_mark(now: float) -> void:

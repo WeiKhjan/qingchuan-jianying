@@ -25,6 +25,15 @@ const DEFS := {
 #   "m"  struck metal:   f base Hz, d decay s, g gain (several ringing partials)
 # name: [seconds, volume, drive, versions, layers]
 const LAYERED := {
+	"rake": [0.18, 0.37, 1.1, 3, [
+		{"k":"n","f0":4650.0,"f1":1300.0,"q":0.24,"a":0.004,"d":0.04,"g":0.95},
+		{"k":"m","f":1430.0,"d":0.032,"g":0.22}]],
+	"pole": [0.24, 0.52, 1.2, 3, [
+		{"k":"s","f0":320.0,"f1":128.0,"d":0.064,"g":0.78},
+		{"k":"n","f0":1540.0,"f1":540.0,"q":0.37,"a":0.002,"d":0.027,"g":0.95}]],
+	"edge": [0.28,0.29,1.0,3,[
+		{"k":"m","f":892.0,"d":0.092,"g":0.55},
+		{"k":"n","f0":2260.0,"f1":860.0,"q":0.48,"a":0.005,"d":0.024,"g":0.5}]],
 	"swing": [0.22, 0.5, 1.0, 4, [
 		{"k": "n", "f0": 900.0, "f1": 2600.0, "q": 0.41, "a": 0.07, "d": 0.06, "g": 1.0},
 		{"k": "n", "f0": 3200.0, "f1": 4800.0, "q": 0.23, "a": 0.09, "d": 0.035, "g": 0.45}]],
@@ -106,10 +115,12 @@ var _music: AudioStreamPlayer
 var _tune := ""
 var _songs := {}
 var _last := {}
+var _air := AudioStreamPlayer.new()
 var _area := ""          # where the hero is, for the sound of the ground
 var _step_i := 0
 var _last_v := {}
 var _maker: Thread
+var _draining := false
 # In the browser there are no Fx and Music channels (see _bus); their loudness is added per sound.
 var _web := OS.has_feature("web")
 var _fx_db := 0.0
@@ -128,9 +139,39 @@ func _ready() -> void:
 		_streams[k] = [_tone(DEFS[k])]
 	_load_recorded()
 	_bus()
+	_air.volume_db = -60
+	if not _web:
+		_air.bus = "Fx"
+	add_child(_air)
 	# The layered sounds take a moment to work out, so they are made in the background.
 	_maker = Thread.new()
 	_maker.start(_make_layered)
+
+## Both window close and the menu exit can arrive during a crossfade.
+func quit_game() -> void:
+	if _draining:
+		return
+	await finish_review()
+	get_tree().quit()
+
+## Automated runs can end in the middle of a crossfade or a hit.
+## Let the audio mixer retire the playbacks before the tree is destroyed.
+func finish_review() -> void:
+	# The HUD processes while paused. Its second low-health heartbeat can
+	# otherwise start a new playback after all the players have stopped.
+	_draining = true
+	get_tree().paused = true
+	set_process(false)
+	for p in get_children():
+		if p is AudioStreamPlayer:
+			p.stop()
+	# A fixed-FPS run can advance many simulated frames in one audio
+	# buffer period. Drain in wall time, without drawing more review shots.
+	RenderingServer.render_loop_enabled = false
+	var end := Time.get_ticks_msec() + 250
+	while Time.get_ticks_msec() < end:
+		OS.delay_msec(10)
+		await get_tree().process_frame
 
 func _exit_tree() -> void:
 	if _maker and _maker.is_started():
@@ -205,6 +246,38 @@ func _make_layered() -> void:
 		for v in int(d[3]):
 			list.append(_layered(k, d, v))
 		_set_stream.call_deferred(k, list)
+	# Low filtered wind with a second, brighter rustle. A private generator
+	# keeps sound generation independent of item drops and attack rolls.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 817
+	var air := PackedFloat32Array()
+	air.resize(4 * RATE)
+	var low := 0.0
+	var high := 0.0
+	for i in air.size():
+		var u := float(i) / air.size()
+		var noise := rng.randf_range(-1.0,1.0)
+		low = lerpf(low,noise,0.031)
+		high = lerpf(high,noise,0.27)
+		air[i] = (low * 1.6 + high*0.16) * (0.68 + sin(u*TAU)*0.21 + sin(u*TAU*3)*0.09) * minf(1.0, minf(u,1.0-u)*120)
+	_air_ready.call_deferred(_wav(air,true))
+
+func _air_ready(stream: AudioStreamWAV) -> void:
+	if not _draining:
+		_air.stream = stream
+		if Game.state.get("snd",true):
+			_air.play()
+
+func weapon_hit(family: String, heavy: bool) -> void:
+	play("hit_heavy" if heavy else "hit")
+	match family:
+		"talon": play("rake",1.18)
+		"staff": play("pole",0.87)
+		"spear": play("pole",1.38)
+		"twin": play("edge",1.24)
+		"blade": play("edge",0.86)
+		"glaive": play("edge",0.64)
+		"sword": play("edge",1.0)
 
 func _set_stream(k: String, list: Array) -> void:
 	_streams[k] = list
@@ -311,8 +384,8 @@ func _tone(d: Array) -> AudioStreamWAV:
 		out[i] = s * env * float(d[4])
 	return _wav(out)
 
-func play(nm: String) -> void:
-	if not Game.state.get("snd", true):
+func play(nm: String, pitch := 1.0) -> void:
+	if _draining or not Game.state.get("snd", true):
 		return
 	if Game.state.has("eq") and Game.wc_cur() in EDGED:
 		if EDGED_SWAP.has(nm) and _real.has(EDGED_SWAP[nm]):
@@ -334,7 +407,7 @@ func play(nm: String) -> void:
 		v = (v + 1) % list.size()   # never the same version twice running
 	_last_v[nm] = v
 	p.stream = list[v]
-	p.pitch_scale = randf_range(0.95, 1.05)
+	p.pitch_scale = pitch * randf_range(0.95, 1.05)
 	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0) + _fx_db
 	p.play()
 
@@ -344,7 +417,7 @@ func play(nm: String) -> void:
 ## One footfall of the hero, on whatever this area has underfoot.
 func step(run: bool) -> void:
 	var nm := "step_stone" if _area in HARD_GROUND else "step_soft"
-	if not _real.has(nm) or not Game.state.get("snd", true):
+	if _draining or not _real.has(nm) or not Game.state.get("snd", true):
 		return
 	var p := _pool[_next]
 	_next = (_next + 1) % _pool.size()
@@ -381,6 +454,13 @@ func combat(level: int) -> void:
 		_hold = 4.0
 
 func _process(dt: float) -> void:
+	if _air.playing:
+		var wet := _area in ["marsh","dock"]
+		_air.pitch_scale = 1.6 if wet else 0.74 if _area == "kunlun" else 1.0
+		var level := -16.0 if wet else -21.0 if _area in ["bamboo","kunlun","mountain"] else -29.0
+		if _combat > 0 or get_tree().paused or (Game.world and Game.world.busy):
+			level -= 9.0
+		_air.volume_db = move_toward(_air.volume_db,level + _fx_db,dt*30.0)
 	if _tracks.is_empty():
 		return
 	if _hold > 0.0:
@@ -447,7 +527,13 @@ func volumes() -> void:
 	AudioServer.set_bus_volume_db(mi, float(Game.VOL_DB[Game.vol("mus")]))
 
 func refresh() -> void:
+	if _draining:
+		return
 	volumes()
+	if not Game.state.get("snd",true):
+		_air.stop()
+	elif _air.stream and not _air.playing:
+		_air.play()
 	if not _tracks.is_empty():
 		if not Game.state.get("mus", true):
 			for p in _players:

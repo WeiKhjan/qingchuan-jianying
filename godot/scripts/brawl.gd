@@ -247,6 +247,7 @@ static func try_clash(e: Enemy) -> bool:
 	var boss: bool = e.d.has("boss")
 	var mid: Vector3 = h.global_position + to * 0.5 + Vector3(0, 1.2, 0)
 	h.sw_t = -9.0
+	Game.practice("clash")
 	Fx.number(W, mid + Vector3(0, 1.2, 0), "拼招！", Color(1.0, 0.86, 0.4), 104)
 	Fx.impact(W, mid, -to.normalized(), Color(1.0, 0.92, 0.6), true)
 	Fx.burst(W, mid, 26, Color(1.0, 0.86, 0.45), 9.0, 0.45)
@@ -279,10 +280,12 @@ static func try_exec(h) -> bool:
 	var best: Enemy = null
 	var bd := 3.4
 	for e in W.enemies:
+		if W.focused() and W.focused() != e:
+			continue
 		if not is_instance_valid(e) or e.dead or e.dazed <= 0.0 or not can_exe(e):
 			continue
 		var d: float = World._d2(e.global_position, h.global_position) - e.hit_radius
-		if d < bd:
+		if d < bd and W._clear_sight(e):
 			bd = d
 			best = e
 	if best == null:
@@ -421,8 +424,13 @@ static func _start_ao(h, k: String, sect: String, dur: float) -> void:
 	h.ao = {"k": k, "t": W.now + dur + 2.5}
 	h.invulnerable = maxf(h.invulnerable, 0.6)
 	var target: Vector3 = h.global_position + h.fwd() * 3.5
-	var tg: Node3D = W.nearest(7.0)
-	if tg:
+	var tg: Enemy = W.focused()
+	if tg == null or World._d2(tg.global_position, h.global_position) > 7.0 + tg.hit_radius:
+		# Unlocked arts can also strike training posts.
+		var nearby: Node3D = W.nearest(7.0)
+		if nearby:
+			target = nearby.global_position
+	else:
 		target = tg.global_position
 	Fx.number(W, h.global_position + Vector3(0, 3.3, 0), "奥义", col, 110)
 	Fx.ring(W, h.global_position, 3.6, col, 0.5)

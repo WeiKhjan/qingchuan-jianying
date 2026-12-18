@@ -50,14 +50,11 @@ func _body(wep: String) -> Array:
 	add_child(body)
 	var skel: Skeleton3D = body.find_child("Skeleton3D", true, false)
 	Looks.arm(skel, wep)
-	return [body, skel, body.find_child("AnimationPlayer", true, false)]
+	return [body, body.find_child("AnimationPlayer", true, false)]
 
-func _pose(ap: AnimationPlayer, skel: Skeleton3D, clip: String, t: float) -> void:
+func _pose(ap: AnimationPlayer, clip: String, t: float) -> void:
 	ap.play(clip, 0.0, 0.0)
 	ap.seek(t, true)
-	var ik := skel.get_node_or_null("GripIK") as SkeletonIK3D
-	if ik:
-		ik.interpolation = 0.0 if clip.begins_with("Spear_") else 1.0
 	for i in 3:
 		await get_tree().process_frame
 
@@ -79,13 +76,13 @@ func _run() -> void:
 			b = _body(j[0])
 			cur_w = j[0]
 			await get_tree().process_frame
-		var ap: AnimationPlayer = b[2]
+		var ap: AnimationPlayer = b[1]
 		var L: float = ap.get_animation(j[1]).length
 		var imp: float = H.IMPACT.get(j[1], L * 0.4)
 		var ts := [maxf(0.0, imp - 0.3), maxf(0.0, imp - 0.12), imp, minf(L, imp + 0.15), minf(L, imp + 0.4)]
 		if OS.get_cmdline_user_args().has("--even"):
 			ts = [0.0, L * 0.2, L * 0.4, L * 0.6, L * 0.8]
 		for k in ts.size():
-			await _pose(ap, b[1], j[1], ts[k])
+			await _pose(ap, j[1], ts[k])
 			await _shot("%s__%s__%d" % [j[0], j[1], k])
 		print("SHOT ", j[0], " ", j[1])

@@ -1,0 +1,170 @@
+extends Node
+## Run with a fresh XDG_DATA_HOME, as the game saves automatically.
+## godot --headless --fixed-fps 60 --path godot res://tests/duel3d.tscn
+
+var checks := 0
+var failures := 0
+
+func check(ok: bool, description: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		push_error(description)
+
+func frames(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+func _ready() -> void:
+	seed(12345)
+	var main = load("res://scenes/main.tscn").instantiate()
+	add_child(main)
+	main.ui.title_ov.visible = false
+	var w: World = main.world
+	var h = main.hero
+	var rig = main.rig
+	await frames(8)
+	var start: Vector3 = h.global_position
+	Input.action_press("move_fwd")
+	await frames(3)
+	check(h.cur_anim == "Jog_Fwd" and is_equal_approx(h.velocity.length(), h.JOG_SPEED), "Unmodified keyboard jog")
+	Input.action_press("sprint")
+	await frames(3)
+	check(h.cur_anim == "Sprint" and is_equal_approx(h.velocity.length(), h.SPEED), "Sprint input")
+	w.slowmo(0.6, 0.4)
+	await frames(3)
+	check(is_equal_approx(h.anim.speed_scale, 0.4 * h.SPEED / 5.9), "Stride rate composed with slow motion")
+	Input.action_release("sprint")
+	Input.action_release("move_fwd")
+	w._slow_t = 0.0
+	h.global_position = start
+	await frames(4)
+
+	# Advance each real clip to the damage marker, including the trimmed spins.
+	for family in h.COMBOS:
+		for i in h.COMBOS[family].size():
+			var clip: String = h.COMBO_CLIPS[family][i]
+			var hit: float = h.COMBOS[family][i]["h"]
+			h._replay_hit(clip, hit)
+			h.anim.advance(hit)
+			check(h.cur_anim == clip and absf(h.anim.current_animation_position - h.IMPACT[clip]) < 0.002,
+				"%s contact %d (%s)" % [family, i, clip])
+	await frames(3)
+
+	# Exercise acquisition through the real camera. The closer rival is off axis.
+	var dummy := TrainingDummy.new()
+	w.add_child(dummy)
+	dummy.global_position = start + Vector3.FORWARD * 1.5
+	var front := w.spawn_enemy("bandit", start + Vector3.FORWARD * 3.5)
+	var side := w.spawn_enemy("brute", start + Vector3.RIGHT * 2.5)
+	for e in [front, side]:
+		e.set_physics_process(false)
+	w.toggle_focus()
+	await frames(2)
+	check(w.focused() == front, "Prefer a centered enemy over the nearer rival and post")
+	main.ui.touch._layout()
+	check(main.ui.touch.buttons.has("focus_foe"), "Touch lock button in combat")
+	main.ui.touch.focus_foe.emit()
+	await frames(2)
+	check(w.focused() == null, "Release via touch action")
+	var event := InputEventAction.new()
+	event.action = "focus_foe"
+	event.pressed = true
+	main._unhandled_input(event)
+	await frames(2)
+	check(w.focused() == front, "Acquire via mapped action")
+	var saved: float = rig.dist
+	await frames(25)
+	check(rig.yaw > 0.1 and rig.dist == saved, "Offset duel camera preserves zoom")
+	Input.action_press("move_fwd")
+	check(h._wish().dot(Vector3.FORWARD) > 0.999, "Forward input follows target, independent of camera bias")
+	Input.action_release("move_fwd")
+	var candidates := [side, front]
+	w.prioritize(candidates)
+	check(candidates.front() == front, "Lock priority for multi-target arts")
+	w.hitstop(0.1)
+	h.press_attack()
+	await frames(2)
+	check(h.atk == -1 and h.want_attack, "Attack queued during hit stop")
+	await frames(7)
+	check(h.atk == 0 and h.fwd().dot(Vector3.FORWARD) > 0.99, "Single buffered attack aimed at locked opponent")
+	h.atk = -1
+	var wall := Kit.solid(w, start + Vector3(0, 1, -2), Vector3(2, 2, 0.2))
+	await frames(6)
+	check(w.focused() == front, "Momentary cover retains target")
+	await frames(25)
+	check(w.focused() == null, "Drop lock behind a wall")
+	side.global_position = start + Vector3.RIGHT * 20.0
+	w.toggle_focus()
+	await frames(2)
+	check(w.focused() == null, "No lock through wall or beyond range")
+	wall.queue_free()
+	await frames(3)
+	w.toggle_focus()
+	await frames(2)
+	check(w.focused() == front, "Reacquire after obstruction clears")
+	front.global_position = start + Vector3.FORWARD * 19.0
+	await frames(2)
+	check(w.focused() == null, "Release outside leash")
+	front.global_position = start + Vector3.FORWARD * 3.5
+	w.toggle_focus()
+	await frames(2)
+	check(w.focused() == front, "Acquire before death")
+	front.dead = true
+	check(w.focused() == null, "Release on death")
+
+	for kind in ["arc", "charge", "slam", "blast", "wave"]:
+		var attack := {"ty": kind, "r": 3.0, "a": 90.0, "w": 1.0, "d": 10}
+		side._wind(attack, 0.0, start)
+		side._physics_process(0.25)
+		var mat := side.tele[0].material_override as ShaderMaterial
+		check(mat.get_shader_parameter("clash") == (kind in ["arc", "charge"]), kind + " pattern")
+		check(is_equal_approx(mat.get_shader_parameter("progress"), 0.25), kind + " timing")
+		side._interrupt()
+		check(side.tele.is_empty(), kind + " cancelled")
+	# Exercise each cast without the interruptions of the crowd stress test.
+	# Check that the chosen slot spends qi and actually enters its action.
+	w.enemies.clear()
+	dummy.queue_free()
+	front.queue_free()
+	side.queue_free()
+	await frames(3)
+	Game.state["known"] = Game.skills.keys()
+	for k in Game.skills:
+		h.global_position = start
+		h.chain.clear()
+		Game.state["sk"] = [k]
+		Game.state["qi"] = Game.state["mqi"]
+		h.press_skill(0)
+		await frames(2)
+		var active: bool = not h.dashing.is_empty() if k == "dash" else h.cast.get("k", "") == k
+		check(active and h.cds.get(k, 0.0) > 0.0 and Game.state["qi"] < Game.state["mqi"], "Activate " + k)
+		await frames(100)
+		check(h.cast.is_empty() and h.dashing.is_empty(), "Recover from " + k)
+	print("Arts exercised: ", Game.skills.size())
+	Game.state["flashes"] = false
+	Game.state["shake"] = false
+	Game.state["cine"] = false
+	Game.set_vol("mus", 2)
+	Game.set_vol("snd", 1)
+	Game.new_game()
+	check(Game.load_game() and not Game.state.get("flashes", true) and not Game.state.get("shake", true)
+		and not Game.state.get("cine", true), "New game saves comfort settings")
+	check(Game.vol("mus") == 2 and Game.vol("snd") == 1, "New game saves both volume steps")
+	check(Game.state["known"] == ["dash"], "New game resets learned arts")
+	var fov: float = rig.cam.fov
+	w.dodged.emit()
+	check(is_equal_approx(rig.cam.fov, fov), "Dodge respects disabled camera shake")
+	main.ui.hurt_flash()
+	await frames(2)
+	check(main.ui.cold.color.a == 0.0 and main.ui.red.color.a == 0.0, "Hit and dodge flashes disabled")
+	Game.state["hp"] = 1
+	await frames(2)
+	check(is_equal_approx(main.ui.red.color.a, 0.12), "Steady low-health warning with flashes disabled")
+	Game.state["flashes"] = true
+	main.ui.dodge_flash()
+	await frames(2)
+	check(main.ui.cold.color.a > 0.0, "Restore dodge flash")
+	await Sfx.finish_review()
+	print("DUEL DONE: %d checks, %d failures" % [checks, failures])
+	get_tree().quit(1 if failures else 0)

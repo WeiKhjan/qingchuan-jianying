@@ -11,8 +11,12 @@ signal leveled(text: String)   # level up or an art broke through
 signal ended(key: String)
 signal learned(k: String)       # a new art: the lesson card
 
-const SAVE := "user://save.json"
-const VERSION := 1
+const Store := preload("res://scripts/save_file.gd")
+const SAVE := Store.PATH
+const VERSION := Store.VERSION
+var save_issue := Store.FileState.MISSING
+var at_title := false
+var save_failed := false
 
 ## Collision layers (bit values). Names are also set in project.godot.
 const L_WORLD := 1
@@ -94,13 +98,11 @@ func fresh() -> Dictionary:
 
 func load_game() -> bool:
 	has_save = false
-	if not FileAccess.file_exists(SAVE):
-		return false
-	var f := FileAccess.open(SAVE, FileAccess.READ)
-	if f == null:
-		return false
-	var d = JSON.parse_string(f.get_as_text())
-	if not (d is Dictionary) or int(d.get("v", 0)) != VERSION:
+	var d := {}
+	save_issue = Store.inspect(SAVE, d)
+	if save_issue == Store.FileState.MISSING and Store.inspect(Store.BACKUP, {}) == Store.FileState.OK:
+		save_issue = Store.FileState.DAMAGED
+	if save_issue != Store.FileState.OK:
 		return false
 	state = fresh()
 	state.merge(d, true)
@@ -114,19 +116,37 @@ func load_game() -> bool:
 	has_save = true
 	return true
 
-func save_game() -> void:
-	var f := FileAccess.open(SAVE, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(state))
-		has_save = true
+func needs_recovery() -> bool:
+	return save_issue in [Store.FileState.DAMAGED, Store.FileState.NEWER, Store.FileState.UNREADABLE]
 
-func new_game() -> void:
+func save_game() -> bool:
+	if at_title or needs_recovery():
+		return false
+	save_failed = not Store.commit(state)
+	if save_failed:
+		toast.emit("存档失败，请检查剩余空间")
+		return false
+	save_issue = Store.FileState.OK
+	has_save = true
+	return true
+
+func new_game() -> bool:
+	if needs_recovery():
+		return false
+	# Preserve preferences before the first save and before listeners rebuild.
+	var previous := state
 	state = fresh()
+	for k in ["snd", "snd_v", "mus", "mus_v", "vib", "ctl", "diff", "camd", "shake", "flashes", "blood", "cine", "invy", "sens", "touch_layout", "large_text"]:
+		if previous.has(k):
+			state[k] = previous[k]
 	Saga.roll()
-	save_game()
+	if not save_game():
+		state = previous
+		return false
 	state_changed.emit()
 	look_changed.emit()
 	skills_changed.emit()
+	return true
 
 # ---------------------------------------------------------------- settings and records
 const VOL_DB := [-80.0, -16.0, -9.0, -4.0, 0.0]        # 关, 25%, 50%, 75%, 100%
@@ -280,6 +300,31 @@ func sk_name(k: String) -> String:
 
 func sk_cat(k: String) -> String:
 	return "门派·" + str(sect_of[k]) if sect_of.has(k) else "江湖"
+
+## Optional practice for each weapon. These flags round-trip through old saves.
+const DRILLS := ["post", "clash", "roll"]
+
+func drill_count(family: String) -> int:
+	var n := 0
+	for task in DRILLS:
+		if flag("practice_" + family + "_" + task):
+			n += 1
+	return n
+
+func practice(task: String) -> void:
+	var family := wc_cur()
+	var key := "practice_" + family + "_" + task
+	if flag(key) or task not in DRILLS:
+		return
+	set_flag(key)
+	if drill_count(family) == DRILLS.size():
+		state.pot = int(state.pot) + 1
+		sk_xp(family, 8)
+		say("试招完成，获得金创药和八点兵器心得")
+		Sfx.play("lvl")
+	elif task == "post":
+		say("再试试迎击金色招式，翻滚避开红色招式")
+	save_game()
 
 func sk_mul(k: String) -> float:
 	var zc := 0.25 if weapon_classes.has(k) and flag("zc_" + k) else 0.0

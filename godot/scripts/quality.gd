@@ -14,6 +14,16 @@ var is_mobile := false
 var forward_plus := true
 var auto_adjust := true
 var fps := 60.0
+var p95_ms := 0.0
+var _pacing := PackedFloat32Array()
+var _last_us := 0
+var _profiling := false
+
+func measure_frames(active: bool) -> void:
+	_profiling = active
+	_pacing.clear()
+	_last_us = 0
+	p95_ms = 0.0
 
 var _acc := 0.0
 var _frames := 0
@@ -52,10 +62,20 @@ func _save() -> void:
 	cfg.save(SAVE)
 
 func _process(dt: float) -> void:
+	if _profiling:
+		# Wall time includes shader stalls even when the simulation clamps dt.
+		var now := Time.get_ticks_usec()
+		if _last_us > 0:
+			_pacing.append((now - _last_us) * 0.001)
+		_last_us = now
 	_acc += dt
 	_frames += 1
 	if _acc < 1.0:
 		return
+	if not _pacing.is_empty():
+		_pacing.sort()
+		p95_ms = _pacing[ceili(0.95 * _pacing.size()) - 1]
+		_pacing.clear()
 	fps = _frames / _acc
 	_acc = 0.0
 	_frames = 0
@@ -79,6 +99,9 @@ func density() -> float:
 func fine_detail() -> bool:
 	return level >= 1 and not (is_mobile and level < 2)
 
+func _fxaa_supported() -> bool:
+	return RenderingServer.get_current_rendering_method() != "gl_compatibility"
+
 func apply_viewport(vp: Viewport) -> void:
 	# Resolution scale keeps phones smooth.
 	var scale := 1.0
@@ -93,10 +116,10 @@ func apply_viewport(vp: Viewport) -> void:
 	# Phones: one cheap anti-aliasing pass, not two.
 	if is_mobile:
 		vp.msaa_3d = Viewport.MSAA_2X if level == 2 else Viewport.MSAA_DISABLED
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if level == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if level == 1 and _fxaa_supported() else Viewport.SCREEN_SPACE_AA_DISABLED
 	else:
 		vp.msaa_3d = Viewport.MSAA_2X if level >= 1 else Viewport.MSAA_DISABLED
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if level >= 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if level >= 1 and _fxaa_supported() else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.use_taa = false   # MSAA + FXAA already smooth the edges; a third pass only blurred the picture
 	# Distant and small meshes switch to their lighter versions sooner on phones.
 	vp.mesh_lod_threshold = ([6.0, 4.0, 2.0] if is_mobile else [3.0, 1.5, 1.0])[level]

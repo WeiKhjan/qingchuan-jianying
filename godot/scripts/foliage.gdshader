@@ -3,6 +3,7 @@ render_mode cull_disabled, depth_draw_opaque;
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 backlight : source_color = vec3(1.0, 0.75, 0.82);
+uniform vec3 tint : source_color = vec3(1.0);
 uniform float sway = 0.06;
 
 // COLOR.r = baked ambient occlusion, COLOR.g = how much this vertex sways.
@@ -22,7 +23,7 @@ void fragment() {
 	vec4 c = texture(albedo_tex, UV);
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
-	ALBEDO = c.rgb * mix(0.55, 1.0, ao);
+	ALBEDO = c.rgb * tint * mix(0.55, 1.0, ao);
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
 	ROUGHNESS = 0.78;
 	SPECULAR = 0.3;

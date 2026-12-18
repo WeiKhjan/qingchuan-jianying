@@ -21,6 +21,12 @@ var poise := 0.0
 var elite := false
 var spar := false
 var born := 0.35
+const Stride := preload("res://scripts/duel_stride.gd")
+var footwork: Stride
+var flank_side := 1.0
+var circle_time := 0.0
+var retreat_time := 0.0
+var retreated := false
 var kvel := Vector3.ZERO    # knockback
 var dash := {}
 var fx := {}                # 属性异常 (see status.gd): kind -> {"t": seconds left, ...}
@@ -28,7 +34,7 @@ var _ctl_immune := 0.0      # a boss shakes off stuns and freezes for a while af
 var _fx_labels: Array[Label3D] = []
 var _fxn := {}              # kind -> what shows it (ice block, stars, flames...)
 var sum_cd := 0.0
-var tele: Array[Node3D] = []
+var tele: Array[MeshInstance3D] = []
 var blast_pts: Array = []
 var dt_dead := 0.0
 var hook := {}              # being dragged by 蝎尾钩
@@ -57,6 +63,8 @@ var sgm := 1.0
 var sg_t := 0.0
 var dazed := 0.0            # seconds left winded, open to a 处决
 var wall_cd := 0.0
+var last_pattern := ""
+var opened_stage := 0
 var stage := 1              # bosses: 1, then 2 at 60% health and 3 at 30%
 var spk := 1.0              # speed and attack-pace factors (stages, traits)
 var cdk := 1.0
@@ -122,6 +130,7 @@ func _ready() -> void:
 	col.shape = cap
 	col.position.y = cap.height * 0.5
 	add_child(col)
+	Fx.contact_shadow(self, 0.7 * sc)
 	if scorp:
 		body = Looks.scorpion(1.0)
 	else:
@@ -129,6 +138,8 @@ func _ready() -> void:
 		anim = body.find_child("AnimationPlayer", true, false)
 		react = body.find_child("HitReact", true, false)
 		life = body.find_child("BodyLife", true, false)
+		footwork = Stride.new()
+		life.get_parent().add_child(footwork)
 	body.scale = Vector3.ONE * sc
 	add_child(body)
 	if not d.has("boss"):
@@ -610,6 +621,8 @@ func _fx_refresh() -> void:
 			l.position.y = y0 + i * 0.18
 
 func die() -> void:
+	if footwork:
+		footwork.influence = 0.0
 	dead = true
 	dt_dead = 0.0
 	fx.clear()
@@ -643,7 +656,34 @@ func _pick(dist: float) -> Dictionary:
 			"summon": good = W.alive() < 5 and hp < max_hp * 0.65 and sum_cd <= 0.0
 		if good:
 			ok.append(at)
+	if kind == "zhao" and not ok.is_empty():
+		# Introduce the new move once it is in range. Between introductions,
+		# alternate threats when possible without bypassing range or cooldown.
+		var first: String = ["", "arc", "chain", "nova"][stage]
+		var choices := []
+		for attack in ok:
+			var pattern := _pattern(attack)
+			if opened_stage != stage and pattern == first:
+				return attack
+			if pattern != last_pattern:
+				choices.append(attack)
+		if not choices.is_empty():
+			return choices.pick_random()
 	return ok.pick_random() if ok.size() else {}
+
+func _pattern(attack: Dictionary) -> String:
+	return "chain" if attack.has("ch") else str(attack["ty"])
+
+func boss_cue() -> String:
+	if st != "wind" or kind != "zhao" or dead or dazed > 0.0:
+		return ""
+	match _pattern(a):
+		"arc": return "横斩 · 迎击"
+		"chain": return "连斩 · 迎击"
+		"slam": return "震地 · 闪避"
+		"charge": return "突进 · 迎击"
+		"nova": return "剑气 · 穿隙"
+	return ""
 
 func _physics_process(dt: float) -> void:
 	var W = Game.world
@@ -682,8 +722,9 @@ func _physics_process(dt: float) -> void:
 			queue_free()
 		return
 	if born > 0.0:
+		if born == 0.35 and Q.level > 0:
+			Fx.dust(W, global_position, 4, Color("b39d77"), 0.85)
 		born -= dt
-		body.scale = Vector3.ONE * sc * (1.0 - maxf(0.0, born) / 0.35 * 0.7)
 	if bar_fg and bar_fg.visible:
 		var hf := clampf(float(hp) / max_hp, 0.0, 1.0)
 		_lag = hf if _lag < hf else maxf(hf, _lag - real_dt * 0.45)
@@ -702,6 +743,7 @@ func _physics_process(dt: float) -> void:
 		body.position.y = 0.35 + sin(W.now * 2.0) * 0.12
 	if scorp:
 		body.position.y = absf(sin(W.now * 9.0 + position.x)) * 0.04
+	var sidestep := false
 	var move := Vector3.ZERO
 	var hero: Actor = W.hero
 	var to := hero.global_position - global_position
@@ -737,7 +779,7 @@ func _physics_process(dt: float) -> void:
 		dash["t"] -= dt
 		move = dash["dir"] * float(dash["sp"])
 		_play("Sprint", 0.05, 1.3)
-		if not dash["hit"] and dist < 1.1 + hit_radius:
+		if not dash["hit"] and dist < 1.1 + hit_radius and W._clear_sight(self):
 			dash["hit"] = true
 			if Brawl.try_clash(self):
 				dash = {}
@@ -750,15 +792,42 @@ func _physics_process(dt: float) -> void:
 	elif st == "chase":
 		cd -= dt
 		rotation.y = rotate_toward(rotation.y, want, dt * (5.0 if d.has("boss") else 7.0))
+		var boss := d.has("boss")
+		var agile := not boss and not scorp and not d.has("armor") and not spar
+		# A wounded fighter can disengage once without invulnerability.
+		if agile and not retreated and hp < max_hp * 0.35 and dist < 2.4 and Game.diff() > 0:
+			retreated = true
+			retreat_time = 0.36
+			cd = maxf(cd, 0.68)
+		circle_time = maxf(0.0, circle_time - dt)
+		retreat_time = maxf(0.0, retreat_time - dt)
 		var at := _pick(dist) if cd <= 0.0 else {}
-		if not at.is_empty() and not d.has("boss") and at["ty"] != "summon" and Brawl.attackers(self) >= 2:
-			at = {}                 # two are already striking: wait for a turn
-			cd = randf_range(0.3, 0.6)
+		if not at.is_empty() and at.ty != "summon":
+			var behind_cover: bool = not W._clear_sight(self)
+			var pressure := Brawl.attackers(self) if not boss else 0
+			var limit := 1 if Game.diff() == 0 or not W.fight.is_empty() else 2
+			if behind_cover or pressure >= limit:
+				at = {}
+				cd = 0.48
+				circle_time = 0.45
+			elif agile and pressure > 0:
+				# Stagger starts so one warning does not hide the other.
+				for other in W.enemies:
+					if is_instance_valid(other) and other != self and other.st == "wind" and other.tw - other.t < 0.24:
+						at = {}
+						cd = 0.29
+						circle_time = 0.28
+						break
 		if not at.is_empty():
 			_wind(at, want, hero.global_position)
 		else:
-			var pref := 2.4 * sc if d.has("boss") else 1.7
-			if dist > pref:
+			var pref := 2.4 * sc if boss else 1.7
+			if retreat_time > 0.0 or (circle_time > 0.0 and dist < 6.0 and not scorp):
+				sidestep = true
+				var lateral := Vector3(to.z,0,-to.x).normalized() * flank_side
+				move = lateral * 2.05 + to.normalized() * (-1.9 if retreat_time > 0.0 else clampf(dist - 2.8,-1.1,1.1))
+				_play("Sword_Idle", 0.14)
+			elif dist > pref:
 				var sp := float(d["sp"]) * spk * (0.85 if W.near > 3 and not d.has("boss") else 1.0)
 				move = fwd() * sp
 				_play("Jog_Fwd" if sp > 3.0 else "Walk", 0.2, sp / 4.0)
@@ -772,8 +841,8 @@ func _physics_process(dt: float) -> void:
 			rotation.y = rotate_toward(rotation.y, want, dt * (2.4 if d.has("boss") else 2.0))
 		for n in tele:
 			if is_instance_valid(n):
-				var fill: Node3D = n.get_node("Fill")
-				fill.scale = Vector3(1, 1, pr) if ty in ["charge", "wave"] or a.get("sh", "") == "line" else Vector3(pr, 1, pr)
+				var mat := n.material_override as ShaderMaterial
+				mat.set_shader_parameter("progress", clampf(pr, 0.0, 1.0))
 		if t <= 0.0:
 			_exec()
 	elif st == "rec":
@@ -789,7 +858,16 @@ func _physics_process(dt: float) -> void:
 	kvel *= exp(-dt * 7.0)
 	velocity = move * cold + kvel
 	velocity.y = 0.0 if is_on_floor() else -9.0
+	var start := global_position
 	move_and_slide()
+	if footwork:
+		if sidestep:
+			footwork.travel((global_position - start).rotated(Vector3.UP,-rotation.y) / sc, dt)
+			if is_on_wall():
+				flank_side *= -1.0
+				circle_time = 0.0
+		else:
+			footwork.settle(dt)
 	var hit_wall := false
 	if thrown:
 		for i in get_slide_collision_count():
@@ -808,12 +886,16 @@ func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 	tw = t
 	rotation.y = want
 	var ty: String = at["ty"]
+	if kind == "zhao":
+		last_pattern = _pattern(at)
+		if last_pattern == ["", "arc", "chain", "nova"][stage]:
+			opened_stage = stage
 	var col := Game.col(int(at["col"])) if at.has("col") else WARN
-	if not at.has("col") and ty in ["arc", "charge"]:
+	if ty in ["arc", "charge"]:
 		col = Brawl.YELLOW          # yellow can be met with a swing (拼招); red must be dodged
 	match ty:
 		"arc":
-			tele.append(Fx.warn_arc(self, float(at["r"]), float(at["a"]), col))
+			tele.append(Fx.warn_arc(self, float(at["r"]), float(at["a"]), col, true))
 		"nova":
 			tele.append(Fx.warn_circle(self, float(at["r"]), col))
 		"spirit":
@@ -824,13 +906,13 @@ func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 				"line": tele.append(Fx.warn_lane(self, float(at["len"]), float(at["wd"]), col))
 				"spot":
 					var c0 := Fx.warn_circle(W, float(at["r"]), col)
-					c0.global_position = blast_pts[0]
+					c0.global_position = blast_pts[0] + Vector3.UP * c0.position.y
 					tele.append(c0)
 			SpiritFx.spawn(W, str(at["kind"]), global_position, want, blast_pts[0], Brawl.AO[at["sect"]][2], t / 0.55)
 		"slam":
 			tele.append(Fx.warn_circle(self, float(at["r"]), col))
 		"charge":
-			tele.append(Fx.warn_lane(self, float(at.get("len", 8)), float(at.get("wd", 1.2)), col))
+			tele.append(Fx.warn_lane(self, float(at.get("len", 8)), float(at.get("wd", 1.2)), col, true))
 		"wave":
 			var n := int(at.get("n", 1))
 			for i in n:
@@ -845,12 +927,23 @@ func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 				blast_pts.append(Vector3(target.x + cos(an) * rr, 0, target.z + sin(an) * rr))
 			for p in blast_pts:
 				var c := Fx.warn_circle(W, float(at["r"]), col)
-				c.global_position = p
+				c.global_position = p + Vector3.UP * c.position.y
 				tele.append(c)
 	if d.has("boss"):
 		Sfx.play("warn")
 	cur_anim = ""
-	if ty in ["blast", "summon", "spirit", "nova"]:
+	if kind == "zhao":
+		# The pose is also a cue. Alternate the cutting arm through the chain.
+		var clip := "Sword_Heavy_A"
+		match ty:
+			"arc":
+				if at.has("ch"):
+					clip = ["Sword_Heavy_C", "Sword_Regular_B", "Sword_Regular_A"][int(at["ch"])]
+			"charge": clip = "Sword_Dash"
+			"slam": clip = "Sword_GroundPound"
+			"nova": clip = "Sword_Regular_C"
+		_replay(clip, minf(0.09, tw * 0.25), float(WuxiaBody.IMPACT[clip]) / tw)
+	elif ty in ["blast", "summon", "spirit", "nova"]:
 		_play("Spell_Simple_Shoot", 0.1, 0.9 / maxf(0.2, tw))
 	elif ty == "charge":
 		_play("Sword_Idle", 0.1)
@@ -890,7 +983,7 @@ func _exec() -> void:
 			Fx.slash(W, global_position, rotation.y, float(a["r"]), deg_to_rad(float(a["a"])), Color(1.0, 0.6, 0.45), 0.2, 1.0 * sc)
 			Sfx.play("swing")
 			var met := false
-			if dist < float(a["r"]) + 0.45 and (dist < 0.5 or to.normalized().dot(f) >= cos(deg_to_rad(float(a["a"])) * 0.5)):
+			if dist < float(a["r"]) + 0.45 and W._clear_sight(self) and (dist < 0.5 or to.normalized().dot(f) >= cos(deg_to_rad(float(a["a"])) * 0.5)):
 				met = Brawl.try_clash(self)
 				if not met:
 					W.hurt_hero(dmg, global_position)
@@ -948,7 +1041,7 @@ func _exec() -> void:
 			Fx.burst(W, global_position + Vector3(0, 0.3, 0), 20, Color(0.8, 0.66, 0.47), 7.0, 0.5)
 			W.shake(0.6 if d.has("boss") else 0.35)
 			Sfx.play("boom")
-			if dist < float(a["r"]) + 0.4:
+			if dist < float(a["r"]) + 0.4 and W._clear_sight(self):
 				W.hurt_hero(dmg, global_position)
 		"charge":
 			dash = {"t": 0.3, "dir": f, "sp": float(a.get("len", 8)) / 0.3, "dmg": dmg, "hit": false}
