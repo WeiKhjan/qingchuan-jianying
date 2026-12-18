@@ -1,0 +1,30 @@
+name: Co-op room server
+# The rooms the co-op mode meets in (coop/). Needs the Cloudflare token to allow
+# "Workers Scripts: Edit" as well as Pages.
+on:
+  push:
+    branches: [main]
+    paths: ["coop/**", ".github/workflows/coop-server.yml"]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the room logic locally
+        working-directory: coop
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          (npx wrangler dev --port 8787 --ip 127.0.0.1 > dev.log 2>&1 &)
+          for i in $(seq 1 60); do curl -s 127.0.0.1:8787/ && break; sleep 2; done
+          node test/room_test.mjs
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: coop
+          command: deploy
