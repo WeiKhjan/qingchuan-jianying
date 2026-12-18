@@ -23,6 +23,7 @@
 | `scripts/town.gd` | 青川镇 |
 | `scripts/wild_area.gd` | 镇外的十三个地区 |
 | `scripts/bamboo_camp.gd`, `wolf_armor.gd` | 竹海山寨、道路和赵铁背的盔甲 |
+| `scripts/weapon_pose.gd` | 双爪起手式、左手握拳、长兵器的双手握姿 |
 | `scripts/duel_stride.gd` | 锁定时的侧步、后退与双腿姿态 |
 | `scripts/npc.gd` | `Npc`：能交谈的人物，头顶「！」表示有新话要说 |
 | `scripts/looks.gd`, `wuxia_body.gd` | 人物服装和兵器模型 |
@@ -43,9 +44,17 @@
 - 出青川镇南门后往东进竹海。沿路找到悬挂狼旗的山寨，赵铁背的血条下方会提示招式和应对方式。
 - 金色双线表示可迎击拼招，红色斜纹表示要闪避。在「志 → 设置」中可分别关闭战斗闪光、镜头震动和特写镜头。
 
+- 在「志 → 江湖事」里查看当前兵器的试招进度。在木桩上打出连招收尾、迎击拼招、完成一次完美闪避，每类兵器首次完成后获得一份金创药和八点兵器心得。
+- 在「志 → 设置」里调整键盘主键、触屏布局和对话提示字号。两个主键冲突时会互换。按键单独保存在 `user://keys.cfg`。
+- 存档受损时，标题界面会暂停自动保存。若上次备份可用，可选择恢复。请保留新版本的存档并用相应版本的游戏打开。重开前请另行备份重要进度。
+
 ## 3D development checks
 
-Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The last scene stresses combat in a crowd.
+Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The weapon scene checks the hand attachments, the direction of all seven families at contact, both claw sets, two-handed spear grips and every armed enemy. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The last scene stresses combat in a crowd.
+
+The protection scene writes malformed data and verifies that the title, pause and area loading paths leave it intact. Run it only through the isolated runner. The reach scene checks the first strike of all seven families and both claw sets at the training post, including the edges of the hit range, a doorway and a pillar. It also exercises the desktop close handler during audio playback. The runner rejects script errors, leaked objects and missing completion markers.
+
+`scripts/save_file.gd` stages and verifies writes in the user data directory. A changed save rotates the previous verified data into `save.json.bak`. Explicit recovery archives damaged bytes before replacing the file. Keep separate backups of important saves, especially before testing a reset or an upgrade.
 
 ```bash
 godot --headless --path godot --import
@@ -77,13 +86,13 @@ On a headless Linux machine, insert `xvfb-run -a` before `godot` in the capture 
 
 ## 画质与性能
 
-- 游戏里按 F3（或在暂停菜单里）显示帧率，F2 切换画质。
+- 游戏里按 F3（或在暂停菜单里）显示帧率和帧间隔的第 95 百分位数（毫秒），F2 切换画质。
 - 手机用单独的一套设置：阴影更小、不开体积雾和环境光遮蔽、花草更少、灯笼不投影。
 - 在电脑上想看手机设置的效果：`godot --path godot --rendering-method mobile -- --phone --quality=1`
 
 ## 打包
 
-推送相关改动到 `godot` 或 `main` 分支后，`.github/workflows/godot-build.yml` 先运行 3D 测试，再导出 Windows、Mac、Linux、安卓。任何一个平台失败整个任务就会失败。
+推送相关改动到 `godot` 或 `main` 分支后，`.github/workflows/godot-build.yml` 先运行 3D 测试，再导出 Windows、Mac、Linux、安卓。发布前还会检查三个桌面版的数据包、安卓压缩包和 19 张必需的截图。网页版部署前会验证分块压缩后的数据。
 
 安卓签名：在仓库 Settings > Secrets 里加上以下三项后，会打出正式签名的 release 包；不加则打 debug 包，签名密钥保存在 Actions 缓存里。
 

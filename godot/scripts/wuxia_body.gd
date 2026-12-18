@@ -21,11 +21,11 @@ const LOOPS := ["Idle", "Sword_Idle", "Walk", "Jog_Fwd", "Sprint", "Walk_Formal"
 ## When the blow lands inside each clip (seconds at normal speed), so a clip
 ## can be timed to put its impact on the frame the hit is dealt.
 const IMPACT := {
-	"Sword_Regular_A": 0.267, "Sword_Regular_B": 0.267, "Sword_Regular_C": 0.667, "Sword_Heavy_A": 0.5,
-	"Sword_Heavy_B": 0.4, "Sword_Heavy_C": 0.5, "Sword_Heavy_D": 1.0, "Sword_Light_A": 0.167, "Sword_Light_B": 0.1,
-	"Sword_Light_C": 0.5, "Sword_Dash": 0.9, "Sword_GroundPound": 0.45, "Sword_UpperCut": 0.267,
-	"Sword_Aerial_A": 0.267, "Sword_Aerial_B": 0.333, "Melee_Hook": 0.267, "Melee_Knee": 0.267,
-	"Melee_Uppercut": 0.267, "Melee_Combo": 1.133, "OverhandThrow": 0.4, "Shield_OneShot": 0.1,
+	"Sword_Regular_A": 0.267, "Sword_Regular_B": 0.267, "Sword_Regular_C": 0.693, "Sword_Heavy_A": 0.5,
+	"Sword_Heavy_B": 0.38, "Sword_Heavy_C": 0.508, "Sword_Heavy_D": 1.0, "Sword_Light_A": 0.263, "Sword_Light_B": 0.25,
+	"Sword_Light_C": 0.473, "Sword_Dash": 0.333, "Sword_GroundPound": 0.45, "Sword_UpperCut": 0.22,
+	"Sword_Aerial_A": 0.267, "Sword_Aerial_B": 0.333, "Melee_Hook": 0.267, "Melee_Knee": 0.30,
+	"Punch_Jab": 0.2, "Melee_Uppercut": 0.233, "Melee_Combo": 1.133, "OverhandThrow": 0.4, "Shield_OneShot": 0.1,
 	"Spear_Thrust_A": 0.27, "Spear_Thrust_B": 0.24, "Spear_Lunge": 0.72,
 }
 
@@ -56,6 +56,9 @@ static func create(outfit: Dictionary = {}) -> Node3D:
 	ap.root_node = NodePath("..")
 	ap.add_animation_library("", _library())
 	_dress(skel, body, outfit)
+	preload("res://scripts/costume.gd").dress(skel, outfit)
+	for part in skel.find_children("*","MeshInstance3D",true,false):
+		part.set_layer_mask_value(2,true)
 	return root
 
 static func _library() -> AnimationLibrary:
@@ -78,7 +81,13 @@ static func _library() -> AnimationLibrary:
 			var turn := Quaternion(Vector3(0, 0, 1), deg_to_rad(TURN.get(n, 0.0)))
 			for t in a.get_track_count():
 				var pelvis := str(a.track_get_path(t)).ends_with(":pelvis") and TURN.has(n)
-				if a.track_get_type(t) == Animation.TYPE_POSITION_3D:
+				# The custom spear capture encodes the shaft along wrist X.
+				# Retarget its wrist once so all handles can use the same grip.
+				if TURN.has(n) and str(a.track_get_path(t)).ends_with(":hand_r") and a.track_get_type(t) == Animation.TYPE_ROTATION_3D:
+					for i in a.track_get_key_count(t):
+						var q: Quaternion = a.track_get_key_value(t, i)
+						a.track_set_key_value(t, i, q * Quaternion(Vector3.UP, PI * 0.5))
+				elif a.track_get_type(t) == Animation.TYPE_POSITION_3D:
 					for i in a.track_get_key_count(t):
 						var v: Vector3 = a.track_get_key_value(t, i) * k
 						a.track_set_key_value(t, i, turn * v if pelvis else v)
@@ -292,8 +301,12 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 				cc = robe if skirt and p.y > 0.42 else pants
 				o_ = 0.014
 			3:
-				cc = boots
-				o_ = 0.01
+				cc = boots.lightened(0.075) if p.y > 0.105 else boots
+				if p.y < 0.028:
+					cc = boots.darkened(0.6)
+				elif p.y > 0.295 or (p.y > 0.126 and p.y < 0.148):
+					cc = trim.darkened(0.48)
+				o_ = 0.013
 			4:
 				cc = hair
 				o_ = 0.009 if p.y < 1.8 else 0.014
@@ -371,8 +384,13 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 			var leg := smoothstep(0.0, 0.55, t)
 			var low := smoothstep(0.55, 1.0, t) * 0.5
 			var c := robe.darkened((0.18 - fold * 0.1) * t)
+			# The overlapping panel and piping follow the weighted pleats.
+			if z < -0.095 and absf(x) < 0.074 + t * 0.039:
+				c = c.darkened(0.24)
 			if t >= 0.82:
 				c = robe.darkened(0.46)
+			if t >= 0.87 and t < 0.93:
+				c = trim.darkened(0.42) if s % 4 == 0 else robe.darkened(0.54)
 			if t >= 0.935 or (t >= 0.85 and t <= 0.87):
 				c = trim
 			if apron.a > 0.0 and z > 0.05 and absf(x) < 0.16 and r < rows - 3:

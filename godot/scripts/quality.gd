@@ -14,6 +14,16 @@ var is_mobile := false
 var forward_plus := true
 var auto_adjust := true
 var fps := 60.0
+var p95_ms := 0.0
+var _pacing := PackedFloat32Array()
+var _last_us := 0
+var _profiling := false
+
+func measure_frames(active: bool) -> void:
+	_profiling = active
+	_pacing.clear()
+	_last_us = 0
+	p95_ms = 0.0
 
 var _acc := 0.0
 var _frames := 0
@@ -52,10 +62,20 @@ func _save() -> void:
 	cfg.save(SAVE)
 
 func _process(dt: float) -> void:
+	if _profiling:
+		# Wall time includes shader stalls even when the simulation clamps dt.
+		var now := Time.get_ticks_usec()
+		if _last_us > 0:
+			_pacing.append((now - _last_us) * 0.001)
+		_last_us = now
 	_acc += dt
 	_frames += 1
 	if _acc < 1.0:
 		return
+	if not _pacing.is_empty():
+		_pacing.sort()
+		p95_ms = _pacing[ceili(0.95 * _pacing.size()) - 1]
+		_pacing.clear()
 	fps = _frames / _acc
 	_acc = 0.0
 	_frames = 0

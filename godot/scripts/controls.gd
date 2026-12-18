@@ -54,3 +54,69 @@ func _ready() -> void:
 		jm.axis = axes[a][0]
 		jm.axis_value = axes[a][1]
 		InputMap.action_add_event(a, jm)
+	var config := ConfigFile.new()
+	var saved := config.load(FILE) == OK
+	for action in EDITABLE:
+		keys[action] = config.get_value("keys",action,KEYS[action][0]) if saved else KEYS[action][0]
+	_apply_keys()
+
+## Remap primary physical keys independently of saves and keyboard layout.
+const FILE := "user://keys.cfg"
+const EDITABLE := {
+	"move_fwd":"向前", "move_back":"向后", "move_left":"向左", "move_right":"向右",
+	"attack":"出招", "dodge":"翻滚", "interact":"交谈", "focus_foe":"锁定",
+	"swap_weapon":"换兵器", "sprint":"疾跑", "salve":"金创药", "map":"地图",
+	"skill_1":"武学 1", "skill_2":"武学 2", "skill_3":"武学 3", "skill_4":"武学 4"
+}
+var keys := {}
+
+func _apply_keys() -> void:
+	for action in EDITABLE:
+		for event in InputMap.action_get_events(action):
+			if event is InputEventKey:
+				InputMap.action_erase_event(action, event)
+		var key := InputEventKey.new()
+		key.physical_keycode = keys[action]
+		InputMap.action_add_event(action, key)
+		for i in range(1, KEYS[action].size()):
+			var extra := InputEventKey.new()
+			extra.physical_keycode = KEYS[action][i]
+			InputMap.action_add_event(action, extra)
+
+func key_name(action: String) -> String:
+	var code: Key = keys.get(action,KEYS[action][0])
+	if DisplayServer.get_name() != "headless":
+		code = DisplayServer.keyboard_get_keycode_from_physical(code)
+	return OS.get_keycode_string(code)
+
+func _save_keys() -> bool:
+	var cfg := ConfigFile.new()
+	for a in EDITABLE:
+		cfg.set_value("keys",a,keys[a])
+	if cfg.save(FILE) != OK:
+		return false
+	_apply_keys()
+	return true
+
+func reset_keys() -> void:
+	for a in EDITABLE:
+		keys[a] = KEYS[a][0]
+	_save_keys()
+
+func bind_key(action: String, code: Key) -> bool:
+	if not action in EDITABLE or code in [KEY_NONE,KEY_ESCAPE,KEY_TAB,KEY_ENTER]:
+		return false
+	for a in KEYS:
+		if code in KEYS[a] and (not a in EDITABLE or KEYS[a][0] != code):
+			return false
+	var previous := keys.duplicate()
+	# Swap conflicting primary actions so no action becomes unreachable.
+	for a in EDITABLE:
+		if keys[a] == code:
+			keys[a] = keys[action]
+			break
+	keys[action] = code
+	if _save_keys():
+		return true
+	keys = previous
+	return false

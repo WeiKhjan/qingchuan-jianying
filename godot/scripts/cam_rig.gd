@@ -29,6 +29,18 @@ func _ready() -> void:
 	cam.far = 400.0
 	arm.add_child(cam)
 	cam.current = true
+	# A dim, cool bounce reaches faces under hats without flattening the world.
+	var fill := OmniLight3D.new()
+	fill.light_cull_mask = 2
+	fill.light_color = Color("cfebff")
+	fill.light_energy = 0.48
+	fill.omni_attenuation = 0.45
+	fill.omni_range = 9.0
+	fill.position = Vector3(0.68,0.32,1.8)
+	fill.light_specular = 0.28
+	add_child(fill)
+	fill.visible = Q.level > 0
+	Q.changed.connect(func(level): fill.visible = level > 0)
 
 func shake(a: float) -> void:
 	if not Game.state.get("shake", true):
@@ -98,14 +110,15 @@ func _process(dt: float) -> void:
 		# When a roll crosses the enemy, avoid a one-frame 180 degree turn.
 		if Vector2(to.x, to.z).length() > 0.55:
 			# A slight three-quarter view keeps the two silhouettes apart.
-			var desired := atan2(-to.x, -to.z) + 0.34
+			var desired := atan2(-to.x, -to.z) + (0.22 if Q.is_mobile else 0.34)
 			var turn := angle_difference(yaw, desired) * (1.0 - exp(-9.0 * dt))
 			yaw += clampf(turn, -4.5 * dt, 4.5 * dt)
 		pitch = lerpf(pitch, -0.28, 1.0 - exp(-5.0 * dt))
 	if target:
 		var tp := target.global_position + Vector3(0, 1.45, 0)
 		if framing:
-			tp += Vector3(cos(yaw), 0, -sin(yaw)) * 0.6
+			tp += Vector3(cos(yaw), 0, -sin(yaw)) * (0.88 if Q.is_mobile else 0.6)
+			tp.y += clampf((foe.sc - 1.0) * 0.51,0.0,0.56)
 		global_position = global_position.lerp(tp, 1.0 - exp(-10.0 * dt))
 	rotation = Vector3(pitch, yaw, 0)
 	trauma = maxf(0.0, trauma - dt * 2.2)
@@ -116,7 +129,7 @@ func _process(dt: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	cam.fov = lerpf(cam.fov, 58.0 if vs.x >= vs.y else 82.0, 1.0 - exp(-6.0 * dt))
 	# Keep both fighters in frame at close zoom without changing the saved distance.
-	var reach := maxf(dist, 5.2) if framing else dist
+	var reach := maxf(dist, 5.2 + clampf(foe.sc - 1.0,0.0,1.25)) if framing else dist
 	arm.spring_length = lerpf(arm.spring_length, reach, 1.0 - exp(-6.0 * dt))
 	if not cine.is_empty():
 		cine["t"] += dt / maxf(0.05, Engine.time_scale)
@@ -127,7 +140,16 @@ func _process(dt: float) -> void:
 		var right := Vector3(cos(yaw), 0, -sin(yaw))
 		var back := Vector3(sin(yaw), 0, cos(yaw))
 		var from := mid + right * 3.1 * float(cine["side"]) + back * 1.5 + Vector3(0, 0.75, 0)
-		var want := Transform3D(Basis.IDENTITY, from).looking_at(mid + Vector3(0, 1.15, 0), Vector3.UP)
+		# A side cut can put the lens through the gate or a nearby wall.
+		var center := mid + Vector3.UP * 1.15
+		var query := PhysicsRayQueryParameters3D.create(center,from,Game.L_WORLD)
+		query.hit_from_inside = true
+		var block := get_world_3d().direct_space_state.intersect_ray(query)
+		if block:
+			var distance := center.distance_to(block.position)
+			ck *= smoothstep(1.55,2.85,distance)
+			from = center + center.direction_to(from) * maxf(1.2,distance - 0.24)
+		var want := Transform3D(Basis.IDENTITY, from).looking_at(center, Vector3.UP)
 		var base := arm.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0, arm.get_hit_length()))
 		cam.global_transform = base.interpolate_with(want, ck)
 		cam.fov = lerpf(cam.fov, 46.0, ck * 0.5)

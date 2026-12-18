@@ -159,7 +159,7 @@ static func disc(parent: Node, at: Vector3, r: float, col: Color, life: float, a
 
 ## The sweep of a blade: a crescent that is drawn from one end to the other,
 ## bright along its outer edge and fading behind, tilted like the cut itself.
-static func slash(parent: Node, at: Vector3, face: float, r: float, arc: float, col: Color, life := 0.2, y := 1.05, tilt := 0.0, flip := false) -> void:
+static func slash(parent: Node, at: Vector3, face: float, r: float, arc: float, col: Color, life := 0.2, y := 1.05, tilt := 0.0, flip := false, inner := 0.35) -> void:
 	if _slash_sh == null:
 		_slash_sh = Shader.new()
 		_slash_sh.code = """shader_type spatial;
@@ -182,7 +182,7 @@ void fragment() {
 	m.shader = _slash_sh
 	m.set_shader_parameter("col", Color(col.r, col.g, col.b, 0.95))
 	m.set_shader_parameter("flip", 1.0 if flip else 0.0)
-	var mi := _mi(parent, sector(r * 0.35, r, minf(PI, arc * 0.5), 20), m, Vector3(at.x, y, at.z))
+	var mi := _mi(parent, sector(r * inner, r, minf(PI, arc * 0.5), 20), m, Vector3(at.x, y, at.z))
 	mi.basis = Basis(Vector3.UP, face) * Basis(Vector3.BACK, tilt)
 	mi.scale = Vector3.ONE * 0.9
 	var tw := mi.create_tween()

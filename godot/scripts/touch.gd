@@ -39,11 +39,18 @@ func _layout() -> void:
 	var u := minf(s.x, s.y)
 	var r := s.x - safe.z
 	var b := s.y - safe.w
+	# Shift the entire cluster toward the edge without shrinking touch targets.
+	var layout := int(Game.state.get("touch_layout", 1))
+	if layout == 1:
+		r += 0.043 * u
+		b += 0.028 * u
+	elif layout == 2:
+		b -= 0.072 * u
 	var ac := Vector2(r - u * 0.2, b - u * 0.22)
 	buttons = {
 		"attack": [ac, u * 0.11, "谈" if talk_mode else "攻"],
 		"dodge": [Vector2(r - u * 0.42, b - u * 0.13), u * 0.08, "闪"],
-		"salve": [Vector2(r - u * 0.08, b - u * 0.66), u * 0.045, "药"],
+		"salve": [Vector2(minf(s.x - safe.z - u * 0.06, r - u * 0.08), b - u * 0.66), u * 0.045, "药"],
 		"swap": [Vector2(r - u * 0.2, b - u * 0.66), u * 0.045, "换"],
 	}
 	if Game.world and (Game.world.near > 0 or Game.world.focused()):

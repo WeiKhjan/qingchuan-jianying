@@ -31,16 +31,22 @@ jobs:
         run: timeout 1200 godot --headless --path godot --import
       - name: Render review shots (Forward+, high and phone settings)
         run: |
+          set -euo pipefail
           mkdir -p shots
-          timeout 1500 xvfb-run -a -s "-screen 0 1600x900x24" godot --path godot --resolution 1600x900 -- --shots=$PWD/shots/high --quality=2 2>&1 | grep -vE "ALSA|^\s*$" | tail -40 || true
-          timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --path godot --rendering-method mobile --resolution 1280x720 -- --shots=$PWD/shots/phone --quality=1 --phone --views=plaza,hero,gate,ui_hud,ui_fight,ui_menu 2>&1 | grep -vE "ALSA|^\s*$" | tail -20 || true
-          # One view of each place beyond the town.
-          for a in bamboo mountain marsh valley dock temple firefly; do
-            timeout 500 xvfb-run -a -s "-screen 0 1280x720x24" godot --path godot --resolution 1280x720 -- --shots=$PWD/shots/areas/$a --quality=1 --area=$a --views=camp,gate,altar,stele,river,court,pond 2>&1 | grep -E "SHOT|ERROR" | tail -5 || true
+          capture() {
+            local seconds=$1 screen=$2 label=$3
+            shift 3
+            local log="$RUNNER_TEMP/godot-$label.log"
+            XDG_DATA_HOME="$(mktemp -d)" timeout "$seconds" xvfb-run -a -s "-screen 0 ${screen}x24" \
+              godot --path godot --resolution "$screen" --audio-driver Dummy "$@" 2>&1 | tee "$log" | tail -25
+            if grep -E 'SCRIPT ERROR:|SHADER ERROR:|^ERROR:' "$log"; then exit 1; fi
+          }
+          capture 1500 1600x900 high -- --shots="$PWD/shots/high" --quality=2 --frames=6
+          capture 900 1280x720 phone --rendering-method mobile -- --shots="$PWD/shots/phone" --quality=1 --phone --frames=6 --views=plaza,hero,gate,ui_hud,ui_fight,ui_menu
+          for area in bamboo mountain marsh valley dock temple firefly; do
+            capture 500 1280x720 "$area" -- --shots="$PWD/shots/areas/$area" --quality=1 --frames=5 --area="$area" --views=camp,gate,altar,stele,river,court,pond
           done
-          ls -R shots
-          # Software rendering on the runner is slow and can time out; that should not block the builds, but say so.
-          for f in high/plaza.png phone/plaza.png; do [ -s "shots/$f" ] || echo "::warning::Review shot $f was not produced"; done
+          python3 godot/tools/check_shots.py shots
       - name: Publish shots to the godot-shots branch
         run: |
           cd shots
@@ -150,6 +156,21 @@ jobs:
           one Android build/android/QingchuanJianying.apk --export-$ANDROID_MODE "Android" ../build/android/QingchuanJianying.apk
           ls -laR build
           exit $fail
+      - name: Verify the exported game data
+        run: |
+          set -euo pipefail
+          unzip -tq build/android/QingchuanJianying.apk
+          unzip -q build/macos/QingchuanJianying-mac.zip -d "$RUNNER_TEMP/mac"
+          mac_pack=$(find "$RUNNER_TEMP/mac" -name '*.pck' -print -quit)
+          for pack in "$PWD"/build/linux/*.x86_64 "$PWD"/build/windows/*.exe "$mac_pack"; do
+            test -s "$pack"
+            profile=$(mktemp -d)
+            XDG_DATA_HOME="$profile" QC_DISPOSABLE_TEST=1 timeout 240 godot --headless \
+              --main-pack "$pack" --fixed-fps 60 --quit-after 3000 \
+              res://tests/protection3d.tscn 2>&1 | tee "$profile/test.log"
+            if grep -E 'ERROR:|ObjectDB instances leaked' "$profile/test.log"; then exit 1; fi
+            grep -Eq '^PROTECTION DONE: [1-9][0-9]* checks, 0 failures$' "$profile/test.log"
+          done
       - name: Package
         run: |
           cd build
@@ -167,6 +188,15 @@ jobs:
             build/QingchuanJianying-Mac.zip
             build/QingchuanJianying-Android.apk
             build/QingchuanJianying-Linux.zip
+  publish:
+    needs: [export, screenshots]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: qingchuan-godot-builds
+          path: build
       # Only builds of the godot and main branches replace the public preview; manual runs elsewhere stop at the artifact above.
       - name: Update the "godot-preview" pre-release
         if: github.ref_name == 'godot' || github.ref_name == 'main'
@@ -178,7 +208,7 @@ jobs:
           NOTES="青川剑影 Godot 版试玩包（自动生成，提交 ${GITHUB_SHA::7}）。
           Windows：解压后运行 exe。
           Mac：解压后打开 App；若提示无法验证开发者，到「系统设置 > 隐私与安全性」底部点「仍要打开」。
-          安卓：下载 APK 安装。若提示与已安装的版本签名不一致，先卸载旧版再安装。"
+          安卓：下载 APK 安装。若提示签名不一致，请保留旧版并等待相同签名的更新。卸载会删除本地存档。"
           if gh release view godot-preview > /dev/null 2>&1; then
             # Move the tag too, so the release's source download matches the builds.
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/godot-preview" -f sha="$GITHUB_SHA" -F force=true > /dev/null
@@ -190,6 +220,7 @@ jobs:
 
   # The browser version. It goes to its own Cloudflare Pages project and to the main site (the classic browser game moved to a preview address, see deploy-pages.yml).
   web:
+    needs: [export, screenshots]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -219,6 +250,13 @@ jobs:
         run: |
           cd godot && GODOT=godot tools/web_build.sh
           ls -la ../build/site ../build/site/d
+      - name: Verify the compressed web files
+        run: |
+          set -euo pipefail
+          for fmt in s3tc etc2; do
+            cat build/site/d/pck-"$fmt".* | gzip -dc | cmp - "build/web_tmp/$fmt/index.pck"
+          done
+          cat build/site/d/wasm.* | gzip -dc | cmp - build/web_tmp/s3tc/index.wasm
       - name: Deploy to Cloudflare Pages
         if: github.ref_name == 'godot' || github.ref_name == 'main'
         uses: cloudflare/wrangler-action@v3

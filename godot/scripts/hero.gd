@@ -66,7 +66,7 @@ const COMBO_CLIPS := {
 	"spear": ["Spear_Thrust_A", "Spear_Thrust_B", "Sword_Regular_C", "Spear_Lunge"],
 	"glaive": ["Sword_UpperCut", "Sword_Heavy_B", "Sword_Regular_C", "Sword_Heavy_D"],
 	"staff": ["Spear_Thrust_A", "Sword_UpperCut", "Sword_Regular_C", "Sword_Heavy_D"],
-	"talon": ["Melee_Hook", "Sword_Light_A", "Melee_Knee", "Melee_Uppercut", "Sword_GroundPound"],
+	"talon": ["Melee_Hook", "Punch_Jab", "Melee_Knee", "Melee_Uppercut", "Melee_Combo"],
 	"twin": ["Sword_Light_A", "Sword_Light_B", "Sword_Light_C", "Sword_Regular_C", "Sword_GroundPound"],
 }
 
@@ -128,6 +128,8 @@ var down := 0.0             # seconds left of a knockdown
 var _rising := false
 var _air := 9.0
 var _flash_t := 0.0
+const WeaponTrail := preload("res://scripts/weapon_trail.gd")
+var _trail: WeaponTrail
 var _step_d := 0.0          # ground covered since the last footfall
 var _ghost_t := 0.0         # time until the next 残影
 var _meshes: Array = []
@@ -153,6 +155,8 @@ func _ready() -> void:
 func rebuild() -> void:
 	if model:
 		model.queue_free()
+	if _trail:
+		_trail.queue_free()
 	model = Looks.body(Looks.hero_look())
 	add_child(model)
 	model.rotation.y = facing
@@ -163,6 +167,9 @@ func rebuild() -> void:
 	footwork = DuelStride.new()
 	footwork.name = "DuelStride"
 	skel.add_child(footwork)
+	_trail = WeaponTrail.new()
+	_trail.configure(skel, Game.wc_cur(), _wcol())
+	add_child(_trail)
 	_meshes.clear()
 	stagger = 0.0
 	down = 0.0
@@ -170,7 +177,9 @@ func rebuild() -> void:
 	atk = -1
 	last_i = -1
 	cast = {}
-	_play("Sword_Idle")
+	_play("Sword_Idle", 0.0)
+	# Gear can be changed while paused. Apply the pose before the next draw.
+	anim.advance(0.0)
 
 func _play(a: String, blend := 0.15, speed := 1.0) -> void:
 	if a == cur_anim or not anim.has_animation(a):
@@ -184,42 +193,6 @@ func _replay(a: String, dur: float, blend := 0.05) -> void:
 	cur_anim = a
 	anim.stop()
 	anim.play(a, blend, anim.get_animation(a).length / maxf(0.05, dur))
-
-## The spear clips captured from video place the left hand themselves; every other
-## clip has it pulled onto the shaft (Looks._two_hands). Blend between the two.
-func _grip_tick(dt: float) -> void:
-	if skel == null:
-		return
-	var ik := skel.get_node_or_null("GripIK") as SkeletonIK3D
-	if ik == null:
-		return
-	var want := 0.0 if cur_anim.begins_with("Spear_") else 1.0
-	ik.interpolation = move_toward(ik.interpolation, want, dt * 6.0)
-	# At rest a long weapon is carried at the ready: point forward across the body,
-	# left hand ahead of the right on the shaft (the idle clip alone leaves it behind the back).
-	var gl := skel.get_node_or_null("WepR/Weapon/GripL") as Node3D
-	if gl == null:
-		return
-	var wep := gl.get_parent() as Node3D
-	var att := wep.get_parent() as Node3D
-	var rest: bool = cur_anim in READY_ANIMS and atk < 0 and cast.is_empty() and exe.is_empty()
-	_ready_w = move_toward(_ready_w, 1.0 if rest else 0.0, dt * (5.0 if rest else 14.0))
-	var w := smoothstep(0.0, 1.0, _ready_w)
-	var b0: Basis = Looks.HOLD_BASIS
-	var hand: Vector3 = b0.inverse() * -Looks.POLE_AT     # the wrist, in the weapon's own space
-	var lb := b0
-	if w > 0.0:
-		var aim: Vector3 = (model.global_transform.basis.orthonormalized() * READY_AIM).normalized()
-		var side := aim.cross(Vector3.UP).normalized()
-		var tgt := Basis(side, aim, side.cross(aim).normalized())
-		lb = b0.slerp((att.global_transform.basis.orthonormalized().inverse() * tgt).orthonormalized(), w)
-	wep.transform = Transform3D(lb, -(lb * hand))
-	gl.position = Vector3(0, lerpf(Looks.POLE_HOLD - Looks.GRIP_GAP, Looks.POLE_HOLD + READY_GAP, w), 0)
-
-const READY_ANIMS := ["Sword_Idle", "Walk", "Jog_Fwd", "Sprint"]
-const READY_AIM := Vector3(0.42, 0.2, 0.88)
-const READY_GAP := 0.6
-var _ready_w := 0.0
 
 ## Breathing, the head following a foe, and the body leaning into what it does.
 func _life_tick(dt: float, mv: Vector3) -> void:
@@ -240,6 +213,16 @@ func _life_tick(dt: float, mv: Vector3) -> void:
 			want.z = -travel.x * 0.021
 		if _ps > 5.6 and sp < 0.5:
 			Fx.dust(W, global_position + fwd() * 0.4, 4, Color(0.62, 0.56, 0.48), 0.55)   # heels dug in
+	elif atk >= 0 and atk < _combo().size():
+		var stroke: Dictionary = _combo()[atk]
+		var elapsed := at - float(stroke.h)
+		var load := smoothstep(-0.16,0.0,elapsed) * (1.0 - smoothstep(0.0,0.18,elapsed))
+		if stroke.fx == "thrust":
+			want.x = load * (0.21 if Game.wc_cur() == "spear" else 0.12)
+		elif Game.wc_cur() == "talon":
+			want = Vector3(0.13,0,0.095 if atk % 2 else -0.095) * load
+		elif stroke.fx == "slam":
+			want.x = 0.18 * load
 	_pf = facing
 	_ps = sp
 	life.bend_to = want
@@ -316,7 +299,7 @@ func _wish() -> Vector3:
 	# The lock camera is offset to one side. Advance directly toward the
 	# foe and strafe perpendicular to them, independent of that framing.
 	var foe: Enemy = Game.world.focused()
-	if foe:
+	if foe and Game.world._clear_sight(foe):
 		var to := foe.global_position - global_position
 		if Vector2(to.x, to.z).length() > 0.55:
 			return Vector3(iv.x, 0, iv.y).rotated(Vector3.UP, atan2(-to.x, -to.z))
@@ -404,6 +387,10 @@ func _melee(c: Dictionary) -> void:
 			continue
 		if dist > 0.6 and dv.normalized().dot(f) < cos(half):
 			continue
+		if not W._clear_sight(e):
+			continue
+		if e is TrainingDummy and c.get("fin",false):
+			Game.practice("post")
 		W.hit(e, Game.attack() * float(c["dm"]) * Game.sk_mul(wc), float(c["kb"]) * Game.kbm(), dv.normalized() if dist > 0.01 else f, c.get("hv", false), {"sk": wc, "pb": pb, "col": _wcol()})
 
 func _strike_fx(c: Dictionary) -> void:
@@ -411,6 +398,16 @@ func _strike_fx(c: Dictionary) -> void:
 	var col := _wcol()
 	var f := fwd()
 	var p := global_position
+	# Short parallel cuts read as fingers even at the lowest graphics setting.
+	if Game.wc_cur() == "talon":
+		var tilt := 0.43 if atk % 2 == 0 else -0.43
+		for i in [-1,0,1]:
+			Fx.slash(W, p, facing, float(c.r), deg_to_rad(c.ang) * 0.78, col, 0.105,
+				1.08 + i * 0.095, tilt, tilt < 0, 0.87)
+		Sfx.play("swing_heavy" if c.get("hv",false) else "swing")
+		if c.get("fin", false) and Game.slv("talon") >= 5:
+			_finisher()
+		return
 	match c["fx"]:
 		"slash":
 			# Alternate the cut left and right, on a slant, so a combo reads as separate strokes.
@@ -419,10 +416,18 @@ func _strike_fx(c: Dictionary) -> void:
 			Fx.slash(W, p, facing, float(c["r"]) + 0.15, deg_to_rad(float(c["ang"])) * 0.9, col, 0.2, 1.05, (0.42 if odd else -0.42) * (1.4 if c.get("hv", false) else 1.0), odd)
 			Sfx.play("swing_heavy" if c.get("hv", false) else "swing")
 		"thrust":
-			Fx.beam(W, p + f * 0.6, facing, float(c["r"]) - 0.3, 0.28, col, 0.16)
+			# Draw the continuation of the point only as far as solid cover.
+			var origin := p + Vector3.UP * 1.1
+			var query := PhysicsRayQueryParameters3D.create(origin, origin + f * float(c.r), Game.L_WORLD)
+			var stop := get_world_3d().direct_space_state.intersect_ray(query)
+			var reach := origin.distance_to(stop.position) if stop else float(c.r)
+			if reach > 0.9:
+				Fx.beam(W, p + f * 0.9, facing, reach - 0.9, 0.075, col, 0.13)
+				if Q.level > 0:
+					Fx.beam(W, p + f * 0.9, facing, reach - 0.9, 0.026, Color.WHITE, 0.095)
 			Sfx.play("thrust")
 			if c.get("big", false):
-				Fx.ring(W, p + f * float(c["r"]), 2.4, col, 0.3)
+				Fx.ring(W, p + f * reach, 2.4, col, 0.3)
 				W.shake(0.5)
 				Sfx.play("boom")
 		"spin":
@@ -491,7 +496,7 @@ func _ring_hit(c: Vector3, R: float, dm: float, kb: float, heavy: bool, sk: Stri
 	for e in W.targets():
 		var dv: Vector3 = e.global_position - c
 		dv.y = 0.0
-		if dv.length() < R + e.hit_radius:
+		if dv.length() < R + e.hit_radius and W._clear_sight(e):
 			W.hit(e, Game.attack() * dm, kb, dir if dir != Vector3.ZERO else (dv.normalized() if dv.length() > 0.01 else fwd()), heavy, {"col": col, "hs": hs, "sk": sk})
 			got.append(e)
 	return got
@@ -506,6 +511,8 @@ func _lane_hit(o: Vector3, dir: Vector3, ln: float, hw: float, dm: float, kb: fl
 		dv.y = 0.0
 		var along := dv.dot(dir)
 		if along < -0.6 or along > ln + e.hit_radius or absf(dv.dot(side)) > hw + e.hit_radius:
+			continue
+		if not W._clear_sight(e):
 			continue
 		W.hit(e, Game.attack() * dm, kb, dir, heavy, {"col": col, "hs": 0.06, "sk": sk})
 		got.append(e)
@@ -523,6 +530,8 @@ func _cone_hit(R: float, cos_min: float, dm: float, kb: float, heavy: bool, sk: 
 		if dist > R + e.hit_radius:
 			continue
 		if dist > 0.6 and dv.normalized().dot(f) < cos_min:
+			continue
+		if not W._clear_sight(e):
 			continue
 		var dealt: int = W.hit(e, Game.attack() * dm, kb, dv.normalized() if radial and dist > 0.01 else f, heavy, {"col": col, "hs": hs, "sk": sk})
 		got.append([e, dealt])
@@ -543,6 +552,7 @@ func hurt(dmg: float, src: Vector3) -> void:
 		if roll > 0.0 and not perf:
 			perf = true
 			Game.stat("perf")
+			Game.practice("roll")
 			# time slows, a bright shadow stays where the blow passed, the screen edges turn cold
 			var cc := Color(0.62, 0.9, 1.0)
 			W.slowmo(1.0, 0.18)
@@ -918,7 +928,8 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			var nh := 4 if L >= 5 else 3
 			if C["n"] < nh and t >= times[C["n"]]:
 				C["n"] += 1
-				_strike("Melee_Hook" if C["n"] % 2 else "Sword_Light_B", 0.05, 1.7)
+				var follow := "Punch_Jab" if Game.wc_cur() == "talon" else "Sword_Light_B"
+				_strike("Melee_Hook" if C["n"] % 2 else follow, 0.05, 1.7)
 				var tot := 0
 				for r in _cone_hit(2.8, 0.3, 0.95 * m, 4.0, C["n"] == nh, k, Color(1.0, 0.29, 0.42), true, 0.05):
 					tot += int(r[1])
@@ -1469,13 +1480,13 @@ func _physics_process(rdt: float) -> void:
 		want_skill = -1
 	if W == null or W.frozen():
 		return
+	_trail.follow(false)
 	var dt: float = rdt * W.time_scale()
 	var guarding := false
 	if dead or down > 0.0 or stagger > 0.0 or not exe.is_empty():
 		footwork.influence = 0.0
 	var st := Game.state
 	stride_rate = 1.0
-	_grip_tick(dt)
 	tick_actor(dt)
 	rcd -= dt
 	salve_cd -= dt
@@ -1624,8 +1635,14 @@ func _physics_process(rdt: float) -> void:
 			atk = 0
 		var c: Dictionary = cb[atk]
 		at += dt
-		if at < float(c["h"]):
-			mv = fwd() * 3.0
+		var contact := float(c["h"])
+		var lead := at / contact
+		_trail.follow(at >= contact - 0.115 and at < contact + 0.09 + (int(c.get("hits",1)) - 1) * 0.14)
+		if at < contact:
+			# Accelerate into a thrust, then plant the front foot at contact.
+			var weight := 0.44 if c.fx == "thrust" else 0.18
+			mv = fwd() * 3.0 * (1.0 - weight * cos(TAU * lead))
+
 		if c["fx"] == "spin":
 			spin = clampf(at / float(c["d"]), 0.0, 1.0) * TAU
 		var hits := int(c.get("hits", 1))
@@ -1660,12 +1677,7 @@ func _physics_process(rdt: float) -> void:
 			stride_rate = clampf(sp / (5.9 if sp > 5.6 else 3.6 if sp > 1.7 else 1.1), 0.65, 1.5)
 		if sp > 5.6 and _ps < 1.0:
 			Fx.dust(W, global_position, 4, Color(0.62, 0.56, 0.48), 0.6)   # kicking off into a run
-		_step_d = 0.0 if guarding else _step_d + sp * dt
-		if _step_d >= (2.3 if sp > 5.6 else 1.7 if sp > 2.6 else 1.2):
-			_step_d = 0.0
-			Sfx.step(sp > 5.6)
-			if sp > 5.6 and Q.level > 0:
-				Fx.dust(W, global_position - fwd() * 0.3, 2, Color(0.62, 0.56, 0.48), 0.35)
+
 	else:
 		var foe: Enemy = W.focused()
 		if foe:
@@ -1705,3 +1717,14 @@ func _physics_process(rdt: float) -> void:
 		footwork.influence = 0.0
 	else:
 		footwork.settle(dt)
+		# Measure actual travel so a blocked runner stops playing footsteps.
+		var moved := global_position - before
+		var distance := Vector2(moved.x,moved.z).length()
+		var speed := distance / maxf(dt, 0.0001)
+		_step_d = _step_d + distance if speed > 0.35 else 0.0
+		var stride := 2.3 if speed > 5.6 else 1.7 if speed > 2.6 else 1.2
+		if _step_d >= stride:
+			_step_d -= stride
+			Sfx.step(speed > 5.6)
+			if speed > 5.6 and Q.level > 0:
+				Fx.dust(W, global_position - fwd() * 0.3, 2, Color(0.62, 0.56, 0.48), 0.35)

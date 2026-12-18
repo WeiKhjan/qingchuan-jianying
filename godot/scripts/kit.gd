@@ -30,6 +30,8 @@ const MATS := {
 	"cloth_blue": ["", 1.0, Color(0.2, 0.26, 0.38), 0.95],
 	"bamboo": ["", 1.0, Color(0.56, 0.58, 0.3), 0.55],
 	"dark": ["", 1.0, Color(0.05, 0.045, 0.04), 0.9],
+	"indigo": ["", 1.0, Color("162c46"), 0.69],
+	"edge": ["", 1.0, Color("d2e6ee"), 0.16],
 	"steel": ["", 1.0, Color(0.75, 0.76, 0.78), 0.22],
 	# The wild areas: tinted earth, water, rock and plants.
 	"g_bamboo": ["forrest_ground_01", 3.0, Color(0.5, 0.7, 0.36), -1.0],
@@ -103,7 +105,7 @@ static func mat(key: String) -> Material:
 		o.albedo_texture = load(PH + "textures/" + id + "/diff.jpg")
 		o.normal_enabled = true
 		o.normal_texture = load(PH + "textures/" + id + "/nor.jpg")
-		o.normal_scale = 1.1
+		o.normal_scale = 0.55 if key == "floor" else 0.82 if key in ["ground","dirt","g_bamboo"] else 1.0
 		o.orm_texture = load(PH + "textures/" + id + "/arm.jpg")
 		o.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		m = o
@@ -119,6 +121,10 @@ static func mat(key: String) -> Material:
 			m.clearcoat = 0.6
 		"gold", "steel":
 			m.metallic = 1.0
+		"edge":
+			m.metallic = 0.65
+			m.rim_enabled = true
+			m.rim = 0.32
 		"iron":
 			m.metallic = 0.8
 		"paper", "paper_red":

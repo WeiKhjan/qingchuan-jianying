@@ -69,6 +69,13 @@ func build() -> void:
 	_townsfolk()
 	_petals()
 	_hills()
+	# The fork is visible from the south gate, even without the HUD.
+	for side in [-1,1]:
+		_stone_lantern(Vector3(3.5*side,0,24))
+		_lamp_post(Vector3(15.8*side,0,24.1))
+		_bamboo_bundle(Vector3(17.2*side,0,24.1),0.32*side)
+		_stone_lantern(Vector3(8.1*side,0,33))
+	_lantern_string(Vector3(-3.9,4.25,-8.9),Vector3(4.5,4.05,-8.9),7)
 
 # ---------------------------------------------------------------- ground
 func _ground() -> void:
@@ -1086,6 +1093,7 @@ func _petals() -> void:
 	add_child(gp)
 
 func _hills() -> void:
+	preload("res://scripts/horizon.gd").build(self)
 	# Rings of distant ridges, smooth and rounded, faded by fog and haze.
 	var b := Kit.Batch.new()
 	var n := 512

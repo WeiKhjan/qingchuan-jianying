@@ -384,7 +384,8 @@ func _build_bamboo() -> void:
 		{"face": 0.9, "mark": func(): return int(S()["al"]) < 40 and ((not Game.flag("xx") and int(S()["silver"]) >= 80) or (Game.flag("xx") and not Game.flag("xx2") and int(S()["lv"]) >= 7))})
 	_tr(18, -10, 7, "zhao", func(): return not Game.flag("bandit"))
 	var free := func(): return str(F().get("bandit", "")) != "joined"
-	_sp(-12, 7, ["bandit", "bandit", "bandit"], free)
+	# Leave space to learn the gold counter before the first group.
+	_sp(-13, 4, ["bandit"], free, {"elite": 0.0})
 	_sp(4, 12, ["bandit", "bandit", "brute"], free)
 	_sp(6, -3, ["bandit", "bandit", "bandit"], free)
 	_sp(24, 6, ["bandit", "brute", "bandit"], free)

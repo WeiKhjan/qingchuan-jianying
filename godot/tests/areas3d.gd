@@ -6,6 +6,7 @@ func _ready() -> void:
 	var main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.ui.title_ov.visible = false
+	Game.save_game()
 	var count := 0
 	for id in main.AREAS:
 		if id != "town":

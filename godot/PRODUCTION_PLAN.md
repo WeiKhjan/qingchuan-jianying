@@ -8,7 +8,21 @@ Scope is the Godot 4.6.3 project in this directory. Use the current seven weapon
 
 ## Execution status
 
-The first pass and the Bamboo Sea encounter are playable. Review the approach to the camp and Zhao’s fight before extending this art direction to the remaining locations. For a local build and repeatable captures, follow the [3D development checks](README.md#3d-development-checks). Keep a copy of the current save before testing a new game.
+The current 3D playtest covers the seven priorities below. The reference route runs from the town's training post through Bamboo Sea to Zhao and back. See [3D development checks](README.md#3d-development-checks) for isolated test runs and repeatable captures.
+
+| Priority | Changes in this build | Remaining review |
+| --- | --- | --- |
+| 1. Save integrity and combat rules | Validate a staged save before replacing the active file. Keep one backup. Offer recovery for damaged data, protect newer versions and confirm resets. Solid cover stops ordinary strikes, target lock and projectile paths. All seven weapon families use hand-specific grips. | Interrupt real writes on a device. Check low storage, upgrade continuity, stairs and partial cover. |
+| 2. Character and equipment | Layered collars, sash, jade fittings, boots, facial hair and shaped blades distinguish outfits and equipment. Both sets of claws point past the knuckles. Enemies enter at their combat scale. | Review hand and garment intersections, silhouette and faces in motion. Bespoke models and additional levels of detail remain art work. |
+| 3. Animation | Sample weapon trails at the animated hands, including three claw tips. Lean into thrusts and heavy cuts. Drive footsteps from distance travelled and add secondary motion to clothing and hair. | Compare animation, visible reach, hit effects and damage at 30 and 60 fps. Weapon arcs include intentional extra reach. |
+| 4. Scenery | Add a distant pagoda and trees, detail at the town gate, revised lighting, drifting leaves in Bamboo Sea and at the temple, rain at the dock and marsh, and snow in Kunlun. The low preset omits local weather. | Compare all 14 locations at dusk and in motion. Check water edges and distant props on a phone. |
+| 5. Enemies and progression | Space enemy wind-ups, circle when obstructed and allow wounded agile enemies a defensive step. Track a finisher at a training post, clash and perfect dodge separately for each family. Completing a set awards one salve and 8 mastery XP once. | Have new players attempt the route without hints. Record retries, damage taken, unused arts and whether they recognize the two attack warnings. |
+| 6. Camera, sound and interface | Limit cinematic cuts behind cover. Mix weapon-specific impacts with quieter ambience during combat. Add three touch layouts, 16 remappable primary keys, larger dialogue and prompts, and menu focus navigation. | Test controllers, key layouts, touch reach, menu wrapping and both languages on physical devices. |
+| 7. Performance and packaging | Batch repeated scenery and weather. F3 adds a 95th percentile frame interval readout. Release automation checks captures and exported desktop data before publication and compares web chunks with the original files. | Profile actual GPUs and test native installers, signing and updates. Run the device matrix below before release. |
+
+The Linux test suite passed 603 assertions across protection (93), reach (32), duels (137), weapon poses (275) and the camp (66). It also loaded and saved all 14 areas and completed a crowd combat run. The reach fixture puts a post 5 cm inside and outside the configured first-hit distance, including the post radius. It repeats the test through a doorway, with a closer target and behind a pillar. The fixture evaluates the damage decision independently of the animation.
+
+### Earlier work on the reference route
 
 | Delivered | Evidence and remaining review |
 | --- | --- |
@@ -60,7 +74,7 @@ Run the route on the current build before tuning. Use identical starting equipme
 
 ### Judging character scale
 
-The standard bandit and the player use the same body scale. The brute uses 1.35× and Zhao uses 1.55× in combat. Elite variants receive a further 1.22× multiplier. Hats, shoulder armor and poses change the silhouette. The perspective camera makes a farther character occupy fewer pixels. Compare identical idle poses on level ground at equal depth before changing scale. Then check an actual duel at minimum, default and maximum zoom. Use the projected head and weapon position to judge attack readability. During the first 0.35 seconds of a regular spawn the visible body grows from 30% to full size. Exclude this transition from size measurements.
+The standard bandit and the player use the same body scale. The brute uses 1.35× and Zhao uses 1.55× in combat. Elite variants receive a further 1.22× multiplier. Hats, shoulder armor and poses change the silhouette. The perspective camera makes a farther character occupy fewer pixels. Compare identical idle poses on level ground at equal depth before changing scale. Then check an actual duel at minimum, default and maximum zoom. Use the projected head and weapon position to judge attack readability. Enemies now appear at full size on the first frame. A short dust effect marks an arrival on higher quality settings.
 
 ### Production backlog and owners
 
@@ -94,7 +108,7 @@ Proposed budgets require real devices. Start with a 1080p midrange desktop on Fo
 
 ## Milestone 4 · release candidate
 
-1. Automate clean imports, logic assertions, combat smoke and missing-image checks before export. Save error logs, screenshots and commit IDs. Use the existing export filter only in a disposable CI build directory. Validate asset permissions and attribution for each new file.
+1. Run clean imports, logic assertions and combat smoke checks before export. Require complete captures before publication. Save error logs, screenshots and commit IDs. Use the existing export filter only in a disposable CI build directory. Validate asset permissions and attribution for each new file.
 2. Exercise all origins, major branches, endings, defeat, interrupted saves, prior-version saves, gamepad reconnect, touch safe areas, audio focus and suspend/resume. Repeat area changes 30 times and check for monotonic memory growth. Track repro steps, severity, owner and fixed build.
 3. Test actual Windows, Linux, macOS, Android and browser builds on clean devices. Verify packaging, signing, offline behavior where supported and update continuity. Build release artifacts separately from development screenshots. Keep credentials in the release system.
 4. Block release on crashes, progression loss, corrupt saves, missing assets, inaccessible essential controls or sustained performance misses. Require sign-off from design, art, engineering and QA. Archive the previous known-good build and test rollback with a copy of a real save before staged distribution.

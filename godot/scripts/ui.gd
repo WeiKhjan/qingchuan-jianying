@@ -17,6 +17,8 @@ var notes := {}                 # art -> what its 5th and 10th levels add
 var show_fps := false
 var tab := "q"
 var reset_arm := false
+var _binding := ""
+var _show_keys := false
 var sel_art := ""               # the art shown in the detail panel of the 武学 tab
 var sel_item := ""              # the item shown in the detail panel of the 装备 tab
 var sel_slot := "wep"
@@ -123,6 +125,7 @@ func _ready() -> void:
 	_build_menu()
 	_build_map()
 	_build_screens()
+	_text_scale()
 	fade_r = ColorRect.new()
 	fade_r.color = Color(0.02, 0.015, 0.02, 0.0)
 	fade_r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -159,10 +162,10 @@ func box_style(bg: Color, border: Color, bw := 2, pad := 14, radius := 8) -> Sty
 func button(t: String, cb: Callable, fs := 26, min_size := Vector2(96, 60)) -> Button:
 	var b := Button.new()
 	b.text = t
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	b.add_theme_font_size_override("font_size", fs)
 	b.custom_minimum_size = min_size
-	var sb := box_style(Color(0.2, 0.05, 0.04, 0.78), Color(0.95, 0.76, 0.4, 0.9), 2, 6, 10)
+	var sb := box_style(Color("102e32ed"), Color("c7a669d9"), 2, 6, 10)
 	sb.shadow_color = Color(0, 0, 0, 0.45)
 	sb.shadow_size = 5
 	sb.shadow_offset = Vector2(0, 3)
@@ -171,7 +174,7 @@ func button(t: String, cb: Callable, fs := 26, min_size := Vector2(96, 60)) -> B
 	sb.content_margin_left = 16
 	sb.content_margin_right = 16
 	var sp: StyleBoxFlat = sb.duplicate()
-	sp.bg_color = Color(0.45, 0.14, 0.06, 0.9)
+	sp.bg_color = Color("23605b")
 	var sd: StyleBoxFlat = sb.duplicate()
 	sd.bg_color = Color(0.12, 0.1, 0.1, 0.5)
 	sd.border_color = Color(0.5, 0.45, 0.4, 0.5)
@@ -399,6 +402,12 @@ func toast(t: String) -> void:
 
 ## The line of key hints at the foot of the screen, for the chosen way of playing.
 func _help_text() -> void:
+	if Controls.EDITABLE.keys().any(func(a): return Controls.keys[a] != Controls.KEYS[a][0]):
+		var parts := PackedStringArray()
+		for action in ["attack","dodge","interact","focus_foe","swap_weapon","sprint","salve","map"]:
+			parts.append(Controls.key_name(action) + " " + Lang.t(Controls.EDITABLE[action]))
+		help_l.text = "   ·   ".join(parts)
+		return
 	if Controls.mouse_mode():
 		help_l.text = "WASD 移动 · 鼠标 视角 · R 锁定 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
 	else:
@@ -583,7 +592,7 @@ func _process(dt: float) -> void:
 	vit.lv = int(st["lv"])
 	vit.line = Lang.t("银 %d　药 %d") % [int(st["silver"]), int(st["pot"])]
 	if show_fps:
-		fps_label.text = "%d 帧" % int(round(Q.fps))
+		fps_label.text = "%d FPS  ·  P95 %.1f ms" % [roundi(Q.fps), Q.p95_ms]
 	var ct := Game.stat_get("t")
 	if ct != _clock_s:
 		_clock_s = ct
@@ -625,15 +634,17 @@ func _process(dt: float) -> void:
 		_heart_t = 0.0
 		_heart_2 = 0.0
 	var W: World = main.world
-	var hud_on := not (title_ov.visible or end_ov.visible)
+	var hud_on := not (title_ov.visible or end_ov.visible or menu.visible or map_ov.visible)
+	banner_l.visible = hud_on
+	banner_sub.visible = hud_on
 	stats.visible = hud_on
 	var fighting := W != null and (not W.fight.is_empty() or W.focused() != null) and not blocking()
-	toast_l.visible = not fighting
+	toast_l.visible = hud_on and not fighting
 	combat_notice.visible = fighting and toast_t > 0.0
 	combat_notice.modulate.a = toast_l.modulate.a
 	goal_l.visible = not fighting and not dlg.visible and not dead_ov.visible and goal_l.text != ""
 	_goal_tick(dt)
-	top_bar.visible = hud_on and not dlg.visible and not menu.visible and not map_ov.visible and not dead_ov.visible
+	top_bar.visible = hud_on and not dlg.visible and not dead_ov.visible
 	overlay.visible = hud_on and not blocking()
 	touch.modulate.a = 1.0 if not blocking() else 0.0
 	touch.active = not blocking()
@@ -667,7 +678,7 @@ func _process(dt: float) -> void:
 		touch.talk_mode = n != null
 		prompt_l.visible = n != null and not touch.visible
 		if n:
-			prompt_l.text = "按 E 与%s交谈" % n.display_name
+			prompt_l.text = "[%s] %s · %s" % [Controls.key_name("interact"), Lang.t("交谈"), Lang.t(n.display_name)]
 		for p in main.area.npcs:
 			if is_instance_valid(p):
 				p.set_highlight(p == n)
@@ -1015,12 +1026,14 @@ func open_menu(t := "q") -> void:
 	if title_ov.visible or dead_ov.visible or end_ov.visible or dlg.visible:
 		return
 	map_ov.visible = false
+	_binding = ""
 	tab = t
 	menu.visible = true
 	get_tree().paused = true
 	_render_menu()
 
 func close_menu() -> void:
+	_binding = ""
 	menu.visible = false
 	reset_arm = false
 	get_tree().paused = false
@@ -1074,7 +1087,7 @@ class Glyph extends Control:
 ## the next level is. `on` marks the tile now shown in the detail panel.
 func tile(glyph: String, col: Color, title: String, sub: String, on: bool, cb: Callable, prog := -1.0, badge := "", dim := false) -> Button:
 	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	b.custom_minimum_size = Vector2(150, 168)
 	var sb := box_style(Color(0.12, 0.07, 0.06, 0.78), Color(0.9, 0.7, 0.35, 0.22), 1, 8, 10)
 	var so := box_style(Color(0.3, 0.12, 0.06, 0.92), GOLD, 3, 8, 10)
@@ -1426,6 +1439,13 @@ func _render_menu() -> void:
 					track(qq)
 					_goal_tick(0.0)
 					_render_menu(), 20, Vector2(120, 44)))
+			var family := Game.wc_cur()
+			_head("%s   %d / 3" % [Lang.t("兵器试招") + " · " + Lang.t(Game.sk_name(family)), Game.drill_count(family)])
+			var goals := ["在镇东木桩上打出最后一击", "迎击一次金色招式", "完成一次完美闪避"]
+			for i in Game.DRILLS.size():
+				var done: bool = Game.flag("practice_" + family + "_" + Game.DRILLS[i]) != null
+				_hint(("✓ " if done else "○ ") + Lang.t(goals[i]))
+			_hint("每种兵器首次完成可得金创药和八点兵器心得")
 			_head("线索（%d/3）" % st["clues"].size())
 			var cf := _flow()
 			for k in Game.CLUE:
@@ -1584,11 +1604,41 @@ func _render_menu() -> void:
 						_help_text()
 						_render_menu(), 26, Vector2(230, 64))
 					hc.add_child(b)
-				if Controls.mouse_mode():
-					_hint("鼠标转动视角（不用按键） · 左键出招 · 右键施展选中的武学 · 滚轮切换武学 · 1 2 3 4 直接施展 · WASD 移动 · 空格翻滚 · Shift 疾跑 · F 金创药 · Q 换兵器 · E 交谈")
-				else:
-					_hint("方向键 ← → 转动视角，↑ ↓ 俯仰，- = 拉远拉近 · WASD 移动 · J 出招 · 空格/K 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈（也可按住鼠标右键拖动视角）")
-				_hint("R 或按下右摇杆锁定敌人，再按解除。金色双线可拼招，红色斜纹须闪避。")
+				hc.add_child(button("按键设置", func():
+					_show_keys = not _show_keys
+					_render_menu(), 24))
+				if _show_keys:
+					_hint("选择按键后按新键。冲突时互换，Esc 取消。")
+					var actions := _flow()
+					for name_key in Controls.EDITABLE:
+						var action: String = name_key
+						var key := "…" if _binding == action else Controls.key_name(action)
+						actions.add_child(button(Lang.t(Controls.EDITABLE[action]) + "   " + key, func():
+							_binding = action
+							_render_menu(), 23, Vector2(205,54)))
+					actions.add_child(button("恢复默认按键", func():
+						Controls.reset_keys()
+						_help_text()
+						_render_menu(), 23))
+				_hint("金色双线可拼招，红色斜纹须闪避。")
+			else:
+				_head("触控布局")
+				var layout_row := _flow()
+				for index in 3:
+					var option := index
+					var title: String = ["标准", "靠边", "上移"][option]
+					layout_row.add_child(button(("● " if int(st.get("touch_layout",1)) == option else "○ ") + Lang.t(title),func():
+						st.touch_layout = option
+						Game.save_game()
+						touch._layout()
+						_render_menu(),24))
+			_head("可读性")
+			var readability := _flow()
+			readability.add_child(button("大号文字" if not st.get("large_text",false) else "标准文字",func():
+				st.large_text = not st.get("large_text",false)
+				_text_scale()
+				Game.save_game()
+				_render_menu(),24))
 			_head("语言 Language")
 			var hl := _flow()
 			for o in [["zh", "中文"], ["en", "English"]]:
@@ -1671,7 +1721,7 @@ func _render_menu() -> void:
 			if not OS.has_feature("web"):
 				h3.add_child(button("退出游戏", func():
 					Game.save_game()
-					get_tree().quit(), 26, Vector2(190, 64)))
+					Sfx.quit_game(), 26, Vector2(190, 64)))
 
 ## A tile for an art in the "still to learn" lists: grey until learned.
 func _lore_tile(k: String) -> Button:
@@ -1716,6 +1766,7 @@ func _cmp(id: String, cur) -> String:
 func toggle_fps() -> void:
 	show_fps = not show_fps
 	fps_label.visible = show_fps
+	Q.measure_frames(show_fps)
 	layout.call_deferred()
 
 # ---------------------------------------------------------------- world map
@@ -1779,6 +1830,7 @@ func close_map() -> void:
 # ---------------------------------------------------------------- title, defeat, ending
 func _build_screens() -> void:
 	title_ov = screen(0.55)
+	title_ov.visibility_changed.connect(func(): Game.at_title = title_ov.visible)
 	dead_ov = screen(0.7)
 	end_ov = screen(0.86)
 
@@ -1787,7 +1839,21 @@ func _fill(ov: Control) -> VBoxContainer:
 		c.queue_free()
 	return centre_box(ov)
 
-func show_title() -> void:
+func _recover_save(restore: bool) -> void:
+	if not Game.Store.recover(restore):
+		Game.save_failed = true
+		show_title()
+		return
+	if restore:
+		Game.load_game()
+		get_tree().reload_current_scene()
+	else:
+		Game.save_issue = Game.Store.FileState.MISSING
+		title_ov.visible = false
+		main.begin(true)
+
+func show_title(confirm := false) -> void:
+	Game.at_title = true
 	var v := _fill(title_ov)
 	var t := label("青川剑影", 84 if Lang.en else 120, GOLD)
 	t.add_theme_font_override("font", load("res://assets/fonts/MaShanZheng-Regular.ttf"))
@@ -1798,13 +1864,37 @@ func show_title() -> void:
 	v.add_child(s)
 	v.add_child(Control.new())
 	var big := Vector2(340, 72)
-	if main.had_save:
+	var blocked := Game.needs_recovery()
+	var newer := Game.save_issue == Game.Store.FileState.NEWER
+	var unreadable := Game.save_issue == Game.Store.FileState.UNREADABLE
+	if blocked or Game.save_failed:
+		var msg := "存档失败，请检查剩余空间" if Game.save_failed else "存档受损，已暂停自动保存"
+		if newer:
+			msg = "请更新游戏以读取此存档"
+		if unreadable:
+			msg = "无法读取存档，请检查文件权限"
+		var note := label(msg, 26, GOLD)
+		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(note)
+	if blocked and not newer and not unreadable and Game.Store.inspect(Game.Store.BACKUP, {}) == Game.Store.FileState.OK:
+		v.add_child(button("恢复上次存档", func(): _recover_save(true), 30, big))
+	if main.had_save and not blocked:
 		v.add_child(button("继续江湖（修为 %d · %s）" % [int(Game.state["lv"]), AREA_NAMES.get(str(Game.state["area"]), "")], func():
 			title_ov.visible = false
 			main.begin(false), 30, big))
-	v.add_child(button("重新开始" if main.had_save else "踏入江湖", func():
-		title_ov.visible = false
-		main.begin(true), 30, big))
+	if not newer and not unreadable:
+		var restart: bool = blocked or main.had_save
+		var caption := "重新开始" if restart else "踏入江湖"
+		v.add_child(button("确定重来？进度会清空" if confirm else caption, func():
+			if restart and not confirm:
+				show_title(true)
+			elif blocked:
+				_recover_save(false)
+			else:
+				title_ov.visible = false
+				main.begin(true), 30, big))
+		if confirm:
+			v.add_child(button("取消", func(): show_title(), 26, big))
 	v.add_child(button("画质：" + Q.NAMES[Q.level], func():
 		Q.cycle()
 		show_title(), 30, big))
@@ -1877,7 +1967,7 @@ func show_ending(key: String) -> void:
 	v.add_child(button("继续闯荡", func(): end_ov.visible = false, 30, big))
 	v.add_child(button("重新开始", func():
 		end_ov.visible = false
-		main.new_game(), 30, big))
+		show_title(true), 30, big))
 	end_ov.visible = true
 
 ## The record kept across journeys: endings, origins and titles, those not yet seen in grey.
@@ -1913,6 +2003,40 @@ func fade(to: float, sec: float) -> void:
 	await tw.finished
 
 # ---------------------------------------------------------------- keys
+func _text_scale() -> void:
+	var large: bool = Game.state.get("large_text",false)
+	for l in [tip_l, toast_l, combat_notice, boss_cue, prompt_l]:
+		if not l.has_meta("regular"):
+			l.set_meta("regular",l.get_theme_font_size("font_size"))
+		l.add_theme_font_size_override("font_size",roundi(float(l.get_meta("regular")) * (1.2 if large else 1.0)))
+	if not dlg_text.has_meta("regular"):
+		dlg_text.set_meta("regular",dlg_text.get_theme_font_size("normal_font_size"))
+	dlg_text.add_theme_font_size_override("normal_font_size",roundi(float(dlg_text.get_meta("regular")) * (1.2 if large else 1.0)))
+
+func _input(event: InputEvent) -> void:
+	if not _binding.is_empty() and menu.visible and event is InputEventKey and event.pressed:
+		get_viewport().set_input_as_handled()
+		if event.echo:
+			return
+		if event.physical_keycode != KEY_ESCAPE and not Controls.bind_key(_binding,event.physical_keycode):
+			toast("该按键不可用")
+		_binding = ""
+		_help_text()
+		_render_menu()
+		return
+	# Enter keyboard/gamepad navigation without leaving a button focused
+	# during normal gameplay.
+	if not blocking() or not event.is_pressed() or get_viewport().gui_get_focus_owner() != null:
+		return
+	if event.is_action_pressed("ui_down") or event.is_action_pressed("ui_up") or event.is_action_pressed("ui_focus_next"):
+		for panel in [title_ov, dead_ov, end_ov, dlg, menu, map_ov]:
+			if panel.visible:
+				for b in panel.find_children("*","Button",true,false):
+					if b.is_visible_in_tree() and not b.disabled and b.focus_mode != Control.FOCUS_NONE:
+						b.grab_focus()
+						get_viewport().set_input_as_handled()
+						return
+
 func _unhandled_input(e: InputEvent) -> void:
 	if dlg.visible:
 		if e is InputEventKey and e.pressed and not e.echo:

@@ -145,7 +145,7 @@ func nearest(reach: float, from := Vector3.INF) -> Node3D:
 	var bd := reach
 	for e in targets():
 		var d: float = Vector2(e.global_position.x - p.x, e.global_position.z - p.z).length() - e.hit_radius
-		if d < bd:
+		if d < bd and _clear_sight(e):
 			bd = d
 			best = e
 	return best
@@ -168,9 +168,10 @@ func focused() -> Enemy:
 		return null
 	return _focus
 
-func _clear_sight(e: Enemy) -> bool:
-	var ray := PhysicsRayQueryParameters3D.create(hero.global_position + Vector3.UP * 1.3, e._mid(), Game.L_WORLD)
-	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+## The same solid cover blocks lock-on, auto aim, melee and executions.
+func _clear_sight(e: Node3D) -> bool:
+	var center: Vector3 = e._mid() if e is Enemy else e.global_position + Vector3.UP
+	return not _blocked(hero.global_position + Vector3.UP * 1.3, center)
 
 func _pick_focus(cam: Camera3D) -> Enemy:
 	if cam == null:
@@ -225,6 +226,7 @@ func spawn_enemy(k: String, at: Vector3, opts := {}) -> Enemy:
 	e.global_position = Vector3(at.x, 0.05, at.z)
 	var to := hero.global_position - e.global_position
 	e.rotation.y = atan2(to.x, to.z)
+	e.flank_side = 1.0 if enemies.size() % 2 == 0 else -1.0
 	enemies.append(e)
 	if e.elite:
 		Fx.ring(self, at, 2.6, Brawl.TRAIT[e.trt][1], 0.5)
@@ -319,7 +321,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	combo_t = 2.2
 	var st := Game.state
 	st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 3.0)
-	Sfx.play("hit_heavy" if heavy or crit else "hit")
+	Sfx.weapon_hit(sk, heavy or crit)
 	if heavy and st.get("vib", true):
 		Input.vibrate_handheld(18)
 	if en.hp > 0 and not o.get("nofx", false):
@@ -496,8 +498,18 @@ func _hazards_tick(dt: float) -> void:
 			Fx.burst(self, hero.global_position + Vector3(0, 0.6, 0), 6, Brawl.TRAIT[h["k"]][1], 3.0, 0.4)
 			Game.state_changed.emit()
 
+func _blocked(start: Vector3, end: Vector3) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(start, end, Game.L_WORLD)
+	ray.hit_from_inside = true
+	return not get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
 func add_proj(q: Dictionary) -> void:
 	var dir: Vector3 = q["dir"]
+	# Bolts begin ahead of the hand. Check this first metre as well as
+	# each swept segment, including the gap between bolt and victim.
+	var source := hero.global_position + Vector3.UP if q.own == "p" else (q.pos - dir) as Vector3
+	if _blocked(source, q.pos):
+		return
 	q["hit"] = []
 	q["node"] = Fx.bolt(self, q["pos"], atan2(dir.x, dir.z), float(q.get("w", 1.4)), float(q.get("len", 1.4)), q.get("col", Color.WHITE))
 	_projs.append(q)
@@ -709,7 +721,12 @@ func _projs_tick(dt: float) -> void:
 				want.y = 0.0
 				dir = dir.lerp(want.normalized(), minf(1.0, 9.0 * dt)).normalized()
 			q["sp"] = minf(30.0, float(q["sp"]) + 30.0 * dt)
-		pos += dir * float(q["sp"]) * dt
+		var next := pos + dir * float(q["sp"]) * dt
+		if _blocked(pos, next):
+			q.node.queue_free()
+			_projs.remove_at(i)
+			continue
+		pos = next
 		q["pos"] = pos
 		q["dir"] = dir
 		var node: MeshInstance3D = q["node"]
@@ -719,13 +736,13 @@ func _projs_tick(dt: float) -> void:
 			for e in targets():
 				if e in q["hit"]:
 					continue
-				if _d2(e.global_position, pos) < float(q["r"]) + e.hit_radius:
+				if _d2(e.global_position, pos) < float(q["r"]) + e.hit_radius and not _blocked(pos, e.global_position + Vector3.UP):
 					q["hit"].append(e)
 					hit(e, float(q["dmg"]), 3.0 if q.get("once", false) else 9.0, dir, false, {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", "")})
 					if q.get("once", false):
 						q["l"] = 0.0
 						break
-		elif _d2(hero.global_position, pos) < float(q["r"]) + 0.4:
+		elif _d2(hero.global_position, pos) < float(q["r"]) + 0.4 and not _blocked(pos, hero.global_position + Vector3.UP):
 			hurt_hero(float(q["dmg"]), pos - dir)
 			q["l"] = 0.0
 		if q["l"] <= 0.0:

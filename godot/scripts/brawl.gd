@@ -223,6 +223,7 @@ static func try_clash(e: Enemy) -> bool:
 	var boss: bool = e.d.has("boss")
 	var mid: Vector3 = h.global_position + to * 0.5 + Vector3(0, 1.2, 0)
 	h.sw_t = -9.0
+	Game.practice("clash")
 	Fx.number(W, mid + Vector3(0, 1.2, 0), "拼招！", Color(1.0, 0.86, 0.4), 104)
 	Fx.impact(W, mid, -to.normalized(), Color(1.0, 0.92, 0.6), true)
 	Fx.burst(W, mid, 26, Color(1.0, 0.86, 0.45), 9.0, 0.45)
@@ -260,7 +261,7 @@ static func try_exec(h) -> bool:
 		if not is_instance_valid(e) or e.dead or e.dazed <= 0.0 or not can_exe(e):
 			continue
 		var d: float = World._d2(e.global_position, h.global_position) - e.hit_radius
-		if d < bd:
+		if d < bd and W._clear_sight(e):
 			bd = d
 			best = e
 	if best == null:

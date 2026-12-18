@@ -36,6 +36,8 @@ func _ready() -> void:
 	# The HUD and menus keep working while the world is paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().set_quit_on_go_back(false)
+	# Let the mixer retire its playbacks before Godot tears down the window.
+	get_tree().set_auto_accept_quit(false)
 	var start := ""
 	var skip_title := false
 	for a in OS.get_cmdline_user_args():
@@ -57,6 +59,7 @@ func _ready() -> void:
 			skip_title = true
 			add_child.call_deferred(load(a.substr(6)).new())
 	had_save = Game.has_save
+	Game.at_title = not skip_title and shots_dir.is_empty()
 	_environment()
 	hero = Actor.new()
 	hero.set_script(load("res://scripts/hero.gd"))
@@ -94,6 +97,7 @@ func _ready() -> void:
 
 ## Starts play from the title screen: a new story, or the saved one.
 func begin(fresh: bool) -> void:
+	Game.at_title = false
 	if fresh:
 		new_game()
 	else:
@@ -104,8 +108,10 @@ func begin(fresh: bool) -> void:
 			ui.open_dialogue("intro")
 
 func new_game() -> void:
+	if not Game.new_game():
+		ui.show_title()
+		return
 	had_save = true
-	Game.new_game()
 	hero.revive()
 	hero.cds = {}
 	await go("town", "")
@@ -139,6 +145,10 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	area.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(area)
 	area.build()
+	if id in ["marsh", "dock", "kunlun", "bamboo", "temple"]:
+		var weather := preload("res://scripts/weather.gd").new()
+		area.add_child(weather)
+		weather.start(hero, id)
 	world = World.new()
 	world.name = "World"
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -195,6 +205,15 @@ func _apply_mood() -> void:
 	sun.light_energy = m["sun_e"]
 	sun.rotation = Vector3(deg_to_rad(-52 if m["night"] else -27 + 13.0 * float(m.get("low", 0.0))), deg_to_rad(-38 - 30.0 * float(m.get("low", 0.0))), 0)
 	env.ambient_light_energy = m["amb"]
+	sun.shadow_opacity = 0.84 if dark or m["night"] else 0.78
+	# Preserve the green midtones under the bamboo canopy and a cool sky in rain.
+	if area.area_id in ["marsh", "dock"] and not dark and not m["night"]:
+		sun.light_color = sun.light_color.lerp(Color("dfe9ed"),0.55)
+		sun.light_energy *= 0.76
+		m["fog_d"] = float(m["fog_d"])*1.55
+		ps.sky_horizon_color = ps.sky_horizon_color.lerp(Color("b0c6ca"),0.5)
+	elif area.area_id == "bamboo":
+		m["fog_d"] = float(m["fog_d"])*0.82
 	# Preserve night lighting, but keep paper and canvas detail at midday.
 	var daylight := 0.0 if dark or m["night"] else clampf(float(m["sun_e"]) / 2.6, 0.0, 1.0)
 	env.tonemap_exposure = 1.0 - 0.1 * daylight
@@ -252,7 +271,7 @@ func _environment() -> void:
 	env.glow_hdr_threshold = 1.25
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_radius = 1.4
-	env.ssao_intensity = 2.2
+	env.ssao_intensity = 1.48
 	env.ssao_power = 1.6
 	env.ssil_radius = 4.0
 	env.ssil_intensity = 0.8
@@ -272,7 +291,7 @@ func _environment() -> void:
 	env.volumetric_fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.07
-	env.adjustment_saturation = 1.06
+	env.adjustment_saturation = 1.025
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -283,7 +302,7 @@ func _environment() -> void:
 	sun.light_angular_distance = 1.2
 	sun.light_volumetric_fog_energy = 1.6
 	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 1.2
+	sun.shadow_normal_bias = 0.92
 	add_child(sun)
 	_clouds()
 
@@ -374,7 +393,9 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	# Android back button: close what is open, or open the menu.
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and ui:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		Sfx.quit_game()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and ui:
 		ui.back()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and Q.is_mobile and ui and not ui.blocking():
 		ui.open_menu("q")
@@ -441,6 +462,8 @@ func _take_shots() -> void:
 			only = a.get_slice("=", 1)
 	if "ui_zhao" in only.split(",") and area.area_id == "bamboo":
 		views.append(["ui_zhao", Vector3(14.7, 0.05, -8.02), atan2(10.0, -6.0), Vector3.ZERO, Vector3.ZERO])
+	if "ui_options" in only.split(","):
+		views.append(["ui_options", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	if "ui_duel" in only.split(","):
 		views.append(["ui_duel", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	if only != "":
@@ -468,6 +491,12 @@ func _take_shots() -> void:
 			Game.state["sk"] = ["dash", "arc", "palm", "bell"]
 			Game.state["known"] = Game.state["sk"].duplicate()
 			ui.title_ov.visible = false
+			if ui.menu.visible:
+				ui.close_menu()
+			if ui.map_ov.visible:
+				ui.close_map()
+			if ui.dlg.visible:
+				ui.close_dialogue()
 			match v[0]:
 				"ui_title": ui.show_title()
 				"ui_zhao":
@@ -516,6 +545,9 @@ func _take_shots() -> void:
 					ui.open_menu("c")
 				"ui_quest":
 					ui.open_menu("q")
+				"ui_options":
+					ui._show_keys = true
+					ui.open_menu("o")
 				"ui_map":
 					ui.close_menu()
 					ui.open_map()
