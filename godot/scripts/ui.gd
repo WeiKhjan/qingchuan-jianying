@@ -1992,7 +1992,7 @@ func show_title(confirm := false) -> void:
 				main.begin(true), 30, big))
 		if confirm:
 			v.add_child(button("取消", func(): show_title(), 26, big))
-	if not newer and not unreadable and main.coop:
+	if not newer and not unreadable and main.coop and main.coop.url != "":
 		v.add_child(button("同道共战（联机）", func(): coop_ui.open(), 30, big))
 	v.add_child(button("画质：" + Q.NAMES[Q.level], func():
 		Q.cycle()
