@@ -13,6 +13,7 @@ const LINKS := [["town", "bamboo"], ["bamboo", "dock"], ["town", "mountain"], ["
 const TABS := [["q", "江湖事"], ["s", "武学"], ["e", "装备"], ["c", "侠客"], ["o", "设置"]]
 
 var main: Node
+var coop_ui: Control        # 同道共战: the room, the party's health, the result
 var notes := {}                 # art -> what its 5th and 10th levels add
 var show_fps := false
 var tab := "q"
@@ -129,6 +130,10 @@ func _ready() -> void:
 	_build_menu()
 	_build_map()
 	_build_screens()
+	if main and main.get("coop"):
+		coop_ui = preload("res://scripts/coop_ui.gd").new()
+		root.add_child(coop_ui)
+		coop_ui.setup(self, main.coop)
 	_text_scale()
 	fade_r = ColorRect.new()
 	fade_r.color = Color(0.02, 0.015, 0.02, 0.0)
@@ -546,6 +551,8 @@ func _next_hop(from: String, to: String) -> String:
 ## Where the followed quest leads from here: the way out toward its place, or
 ## (once there) whoever has something new to say. {} when there is nothing to point at.
 func waypoint() -> Dictionary:
+	if Coop.on:
+		return {}
 	if _goal.is_empty() or main == null or main.world == null or main.area == null or not main.world.fight.is_empty():
 		return {}
 	var to := str(_goal.get("to", ""))
@@ -575,7 +582,7 @@ func hurt_tip() -> void:
 		tip("dodge")
 
 func blocking() -> bool:
-	return dlg.visible or menu.visible or map_ov.visible or title_ov.visible or dead_ov.visible or end_ov.visible or lesson_ov.visible
+	return dlg.visible or menu.visible or map_ov.visible or title_ov.visible or dead_ov.visible or end_ov.visible or lesson_ov.visible or (coop_ui != null and coop_ui.blocks())
 
 ## a clean dodge: the edges of the screen flash cold for a moment
 func dodge_flash() -> void:
@@ -648,7 +655,7 @@ func _process(dt: float) -> void:
 	toast_l.visible = hud_on and not fighting
 	combat_notice.visible = fighting and toast_t > 0.0
 	combat_notice.modulate.a = toast_l.modulate.a
-	goal_l.visible = not fighting and not dlg.visible and not dead_ov.visible and goal_l.text != ""
+	goal_l.visible = not fighting and not dlg.visible and not dead_ov.visible and goal_l.text != "" and not Coop.on
 	_goal_tick(dt)
 	top_bar.visible = hud_on and not dlg.visible and not dead_ov.visible
 	overlay.visible = hud_on and not blocking()
@@ -1985,6 +1992,8 @@ func show_title(confirm := false) -> void:
 				main.begin(true), 30, big))
 		if confirm:
 			v.add_child(button("取消", func(): show_title(), 26, big))
+	if not newer and not unreadable and main.coop:
+		v.add_child(button("同道共战（联机）", func(): coop_ui.open(), 30, big))
 	v.add_child(button("画质：" + Q.NAMES[Q.level], func():
 		Q.cycle()
 		show_title(), 30, big))

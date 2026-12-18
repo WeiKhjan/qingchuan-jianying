@@ -159,7 +159,7 @@ static func tick(e: Enemy, dt: float) -> bool:
 			if e.hz_t <= 0.0 and e.stun <= 0.0 and e.born <= 0.0:
 				e.hz_t = 1.2
 				W.add_hazard(e.global_position, 1.5, 4.5, e.trt)
-	if e.d.has("boss") and e.stage < 3 and W.hero.exe.is_empty() and not W.hero.dead and e.hp <= e.max_hp * (0.6 if e.stage == 1 else 0.3):
+	if e.d.has("boss") and e.stage < 3 and not e.remote and W.hero.exe.is_empty() and not W.hero.dead and e.hp <= e.max_hp * (0.6 if e.stage == 1 else 0.3):
 		boss_stage(e)
 		return true
 	return false
@@ -244,7 +244,6 @@ static func try_clash(e: Enemy) -> bool:
 	to.y = 0.0
 	if to.length() > 0.5 and to.normalized().dot(h.fwd()) < 0.3:
 		return false
-	var boss: bool = e.d.has("boss")
 	var mid: Vector3 = h.global_position + to * 0.5 + Vector3(0, 1.2, 0)
 	h.sw_t = -9.0
 	Game.practice("clash")
@@ -262,15 +261,23 @@ static func try_clash(e: Enemy) -> bool:
 	var st := Game.state
 	st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 10.0)
 	h.invulnerable = maxf(h.invulnerable, 0.35)
-	e._interrupt()
-	e.stun = maxf(e.stun, 0.5 if boss else 0.9)
-	e.kvel += to.normalized() * (3.0 if boss else 7.0)
-	e.sg += e.sgm * (0.25 if boss else 0.45)
-	if e.sg >= e.sgm and e.dazed <= 0.0:
-		wind_out(e)
+	clash_on(e, to)
+	if Coop.on:
+		Coop.I.clashed(e, to)
 	if not flag("t_cl"):
 		Game.say("拼招！黄色范围的招，都可以这样迎着出手顶回去；红色范围的只能闪开。")
 	return true
+
+## what a turned blow does to the foe (here, or in the host's game for a friend's 拼招)
+static func clash_on(e: Enemy, to: Vector3) -> void:
+	var boss: bool = e.d.has("boss")
+	var dir := to.normalized() if to.length() > 0.01 else e.fwd() * -1.0
+	e._interrupt()
+	e.stun = maxf(e.stun, 0.5 if boss else 0.9)
+	e.kvel += dir * (3.0 if boss else 7.0)
+	e.sg += e.sgm * (0.25 if boss else 0.45)
+	if e.sg >= e.sgm and e.dazed <= 0.0:
+		wind_out(e)
 
 # ---------------------------------------------------------------- 处决
 static func try_exec(h) -> bool:
@@ -301,6 +308,8 @@ static func try_exec(h) -> bool:
 	best.dazed = maxf(best.dazed, EXE_T + 0.2)
 	best.stun = maxf(best.stun, EXE_T + 0.2)
 	h.facing = atan2(dir.x, dir.z)
+	if Coop.on:
+		Coop.I.held(best, EXE_T + 0.2)
 	W.slowmo(0.6, 0.5)
 	W.cine(h.global_position.lerp(best.global_position, 0.5), 1.35, "处决", str(Game.weapon_classes.get(Game.wc_cur(), {}).get("art", "")), Color(1.0, 0.92, 0.7))
 	Sfx.play("swing_heavy")
@@ -368,6 +377,8 @@ static func exec_tick(h, dt: float) -> void:
 				e.sg = 0.0
 				e.sgm *= 1.25
 				e.stun = 0.6
+				if Coop.on:
+					Coop.I.exe_done(e)
 				W.hit(e, dmg, 6.0 if boss else 16.0, dir, true, {"exe": true, "exact": true, "hs": 0.16, "sk": Game.wc_cur(), "nofx": true})
 				Game.stat("exe")
 				Sfx.play("boom")
@@ -574,6 +585,8 @@ static func _spirit(h, k: String, sect: String, target: Vector3, face: float) ->
 # ---------------------------------------------------------------- bosses in three stages
 static func boss_stage(e: Enemy) -> void:
 	var W = Game.world
+	if Coop.on:
+		Coop.I.staged(e)
 	e.stage += 1
 	var n := e.stage
 	var col := Color(1.0, 0.63, 0.25) if n == 2 else Color(1.0, 0.29, 0.23)

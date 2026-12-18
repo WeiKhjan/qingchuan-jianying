@@ -31,6 +31,7 @@ var shots_dir := ""
 var lessons_off := false
 var moving := false
 var had_save := false      # was there a saved game when the app started?
+var coop: Coop             # 同道共战: the room and the fight with friends
 
 
 func _ready() -> void:
@@ -73,6 +74,10 @@ func _ready() -> void:
 	rig.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(rig)
 	rig.target = hero
+	coop = Coop.new()
+	coop.name = "Coop"
+	coop.main = self
+	add_child(coop)
 	ui = CanvasLayer.new()
 	ui.set_script(load("res://scripts/ui.gd"))
 	ui.main = self
@@ -159,9 +164,16 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	world.name = "World"
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(world)
-	Saga.place(area, from)
+	if not Coop.on:
+		Saga.place(area, from)
 	world.setup(area, hero)
 	Game.world = world
+	if Coop.on:
+		# an arena: the area as it stands, with nobody else in it and no way out but leaving
+		for n in area.npcs:
+			if is_instance_valid(n):
+				n.queue_free()
+		area.npcs.clear()
 	world.travel.connect(func(to): go(to, area.area_id))
 	world.dialogue.connect(func(key): ui.open_dialogue(key))
 	world.shook.connect(func(a): rig.shake(a))
@@ -173,10 +185,13 @@ func _enter(id: String, from: String, announce: bool) -> void:
 		ui.dodge_flash()
 		if Game.state.get("shake", true):
 			rig.cam.fov -= 7.0)
-	world.hero_died.connect(func(): ui.show_dead())
-	Game.state["area"] = id
-	Game.state["from"] = from
-	Game.set_flag("v_" + id, 1)
+	world.hero_died.connect(func():
+		if not Coop.on:
+			ui.show_dead())
+	if not Coop.on:
+		Game.state["area"] = id
+		Game.state["from"] = from
+		Game.set_flag("v_" + id, 1)
 	hero.global_position = area.entry_point(from)
 	hero.velocity = Vector3.ZERO
 	hero.facing = area.entry_yaw(from)
@@ -188,6 +203,42 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	Game.save_game()
 	if announce:
 		ui.banner(area.display_name, area.subtitle)
+
+## 同道共战 begins: everyone goes to the arena the host chose, healed and ready.
+func coop_play(map_id: String) -> void:
+	Game.at_title = false
+	ui.title_ov.visible = false
+	ui.dead_ov.visible = false
+	if ui.menu.visible:
+		ui.close_menu()
+	if ui.dlg.visible:
+		ui.close_dialogue()
+	Game.heal_full()
+	hero.revive()
+	hero.cds = {}
+	while moving:
+		await get_tree().process_frame
+	await go(map_id, "")
+	if Coop.on:
+		coop.arena_ready()
+
+## Leaving the friends: the save is read back, and play goes on where it was.
+func coop_exit() -> void:
+	if not Game.load_game():
+		Game.state = Game.fresh()
+		Game.recalc()
+	Game.state_changed.emit()
+	Game.look_changed.emit()
+	Game.skills_changed.emit()
+	if float(Game.state["hp"]) <= 0.0:
+		Game.heal_full()
+	hero.revive()
+	hero.cds = {}
+	while moving:
+		await get_tree().process_frame
+	await go(str(Game.state.get("area", "town")), str(Game.state.get("from", "")))
+	if not had_save:
+		ui.show_title()
 
 ## After a defeat: fight on from where this area was entered, or rest in town.
 func retry(to_town: bool) -> void:
@@ -416,7 +467,7 @@ func _process(_dt: float) -> void:
 	if not moving and _mood_key() != _mood_k:
 		_apply_mood()
 	var block: bool = ui.blocking()
-	world.busy = block
+	world.busy = block and not Coop.on      # with friends the fight goes on behind a menu
 	hero.controls_on = not block and not moving
 	hero.cam_yaw = rig.yaw
 	# Keyboard-and-mouse play hides the pointer while fighting and frees it for menus and talk.

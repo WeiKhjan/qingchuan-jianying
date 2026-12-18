@@ -120,8 +120,8 @@ func needs_recovery() -> bool:
 	return save_issue in [Store.FileState.DAMAGED, Store.FileState.NEWER, Store.FileState.UNREADABLE]
 
 func save_game() -> bool:
-	if at_title or needs_recovery():
-		return false
+	if at_title or needs_recovery() or Coop.on:
+		return false          # 同道共战 is never saved: the save is read back on leaving
 	save_failed = not Store.commit(state)
 	if save_failed:
 		toast.emit("存档失败，请检查剩余空间")
@@ -338,6 +338,8 @@ func sk_q(k: String) -> int:
 
 ## Adds practice to an art; announces a breakthrough.
 func sk_xp(k: String, n: int) -> void:
+	if Coop.on:
+		return                # nothing learned with friends is kept, so nothing is shown
 	if not state["sl"].has(k):
 		state["sl"][k] = {"lv": 1, "xp": 0}
 	var o: Dictionary = state["sl"][k]
