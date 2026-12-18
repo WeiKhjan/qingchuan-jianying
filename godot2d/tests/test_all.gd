@@ -6,6 +6,10 @@ var q: Array = []
 var wait := 0
 
 func _ready() -> void:
+	if FileAccess.file_exists(G.SAVE_PATH) or FileAccess.file_exists(G.Store.BACKUP):
+		push_error("Use an empty user data directory for the combat tour")
+		get_tree().quit(1)
+		return
 	M = load("res://main.tscn").instantiate()
 	add_child(M)
 	q.append(func(): G.U._start(false); wait = 60)
@@ -54,7 +58,14 @@ func _ready() -> void:
 			G.S.hp = 9999.0
 			M.start_fight({"ks": [ek], "x": 3.0, "z": 3.0, "spar": false})
 			wait = 360)
-	q.append(func(): _clear(); print("DONE"); get_tree().quit())
+	q.append(_finish)
+
+func _finish() -> void:
+	_clear()
+	M.set_process(false)
+	await A.drain()
+	print("DONE")
+	get_tree().quit()
 
 func _clear() -> void:
 	M.IN.atkHeld = false

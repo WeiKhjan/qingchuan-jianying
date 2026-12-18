@@ -138,11 +138,10 @@ func _rr(r: Rect2, rad: float) -> PackedVector2Array:
 
 func _p(pts: PackedVector2Array, c: Color) -> void:
 	if _ol:
-		var q := pts.duplicate()
-		q.append(pts[0])
-		draw_polyline(q, OLC, OW * 2.0, true)
-		for v in pts:
-			draw_circle(v, OW, OLC)
+		# Rounded joins keep long miters off the brim and blade tips.
+		for i in pts.size():
+			draw_line(pts[i - 1], pts[i], OLC, OW * 2.0, true)
+			draw_circle(pts[i], OW, OLC)
 		cpoly(pts, OLC)
 	else:
 		cpoly(pts, c)
@@ -175,8 +174,8 @@ const CLIP_HIT := {
 	"Sword_Regular_A": 0.267, "Sword_Regular_B": 0.267, "Sword_Regular_C": 0.667, "Sword_Heavy_A": 0.5,
 	"Sword_Heavy_B": 0.4, "Sword_Heavy_C": 0.5, "Sword_Heavy_D": 1.0, "Sword_Light_A": 0.167, "Sword_Light_B": 0.1,
 	"Sword_Light_C": 0.5, "Sword_Dash": 0.9, "Sword_GroundPound": 0.45, "Sword_UpperCut": 0.267,
-	"Sword_Aerial_A": 0.267, "Sword_Aerial_B": 0.333, "Melee_Hook": 0.267, "Melee_Knee": 0.267,
-	"Melee_Uppercut": 0.267, "OverhandThrow": 0.4, "Shield_OneShot": 0.1,
+	"Sword_Aerial_A": 0.267, "Sword_Aerial_B": 0.333, "Melee_Hook": 0.267, "Melee_Knee": 0.30, "Punch_Jab": 0.20, "Melee_Combo": 1.133,
+	"Melee_Uppercut": 0.233, "OverhandThrow": 0.4, "Shield_OneShot": 0.1,
 	"Spear_Thrust_A": 0.27, "Spear_Thrust_B": 0.24, "Spear_Lunge": 0.72,
 }
 const KA := 13.0           # arm: chibi units per metre
@@ -338,7 +337,7 @@ func _draw() -> void:
 		_fx_under(lo)
 		for pass_i in 2:
 			_ol = pass_i == 0
-			_fl = 0.0 if _ol else flash
+			_fl = 0.0 if _ol or not G.S.get("flashes", true) else flash
 			_scorp(lo)
 		_ol = false
 		_fx_over(lo)
@@ -362,7 +361,7 @@ func _draw() -> void:
 		_fx_under(lo)
 	for pass_i in 2:
 		_ol = pass_i == 0
-		_fl = 0.0 if _ol else flash
+		_fl = 0.0 if _ol or not G.S.get("flashes", true) else flash
 		if roll > 0:
 			_posed = false
 			draw_set_transform(piv, rot, Vector2(0.85, 0.85))
@@ -643,7 +642,7 @@ func _pose(wang: float, hs: float) -> Dictionary:
 			q.ln = sin(t * 3.2) * 2.4; q.cr = 1.6; q.hd = 1.2
 		elif stun > 0:
 			q.ln = sin(t * 7.0) * 1.1; q.cr = 0.8
-		elif flash > 0:
+		elif flash > 0 and G.S.get("flashes", true):
 			q.ln = -2.8; q.cr = 0.7          # struck: thrown back on the heels
 		elif mv > 0.05:
 			q.ln = 1.7 * minf(1.0, mv)
@@ -884,6 +883,71 @@ func _smear(h: Vector2, ext: float) -> void:
 		cpoly(PackedVector2Array([h + Vector2(cos(b0), sin(b0)) * R * 0.5, h + Vector2(cos(b0), sin(b0)) * R * 1.03,
 			h + Vector2(cos(b1), sin(b1)) * R * 1.03, h + Vector2(cos(b1), sin(b1)) * R * 0.5]), Color(col, al))
 
+## Each plate is carried on the back of the hand. Reserve enough space
+## beside the head to keep both sets of blades readable when facing north.
+func _talon_guard(q: Dictionary, view: int, sx: float, hs: float) -> void:
+	var lead := Vector2(5.8 * hs, 0.5)
+	var rear := Vector2(-6.1 * hs, -1.1)
+	if view == 2:
+		lead = Vector2(4.0 * sx, 1.8)
+		rear = Vector2(6.6 * sx, -2.3)
+	elif view == 1:
+		lead.x *= 1.17
+		rear.x *= 1.17
+	var blend := 0.0
+	if act and _posed:
+		blend = smoothstep(0.0, 0.22, act.p) * (1.0 - smoothstep(0.75, 1.0, act.p))
+	var front: Vector2 = q.get("hp", lead)
+	var back: Vector2 = q.get("fp", rear)
+	if act and act.ty == "clip":
+		# Keep both wrists legible in projection, especially on the double rake.
+		var hit := smoothstep(0.0, 1.0, 1.0 - absf(act.p - act.hp) / 0.28)
+		if view == 2:
+			var link := 0.5 * (front.y + back.y)
+			front.y = maxf(front.y, link + 2.35)
+			back.y = minf(back.y, link - 2.35)
+			front.x = sx * maxf(2.6, front.x * sx)
+			back.x = sx * maxf(3.7, back.x * sx)
+			if act.c == "Melee_Combo":
+				front = front.lerp(Vector2(sx * 8.8, 1.0), hit)
+				back = back.lerp(Vector2(sx * 8.1, -4.0), hit)
+			elif act.c == "Melee_Uppercut":
+				back = back.lerp(Vector2(sx * 6.0, -6.3), hit)
+		elif view == 1:
+			front.x = maxf(6.4, front.x)
+			back.x = minf(-6.4, back.x)
+	q.hp = lead.lerp(front, blend)
+	q.fp = rear.lerp(back, blend)
+
+func claw_direction(side: float, view: int) -> Vector2:
+	var f := Vector2(sin(face), cos(face))
+	var turn := side * (signf(f.x) * 0.18 if view == 2 else 0.34)
+	if act and act.ty == "clip":
+		turn += 0.30 * sin((act.p - act.hp) * 5.5) * sin(PI * act.p)
+	return f.rotated(turn)
+
+func _talon(h: Vector2, side: float, view: int) -> void:
+	var d := claw_direction(side, view)
+	var n := d.orthogonal()
+	var guard := K(o.get("guard", 0x503224))
+	var metal := K(o.get("blade", 0xd6e5ee))
+	var gold := K(0xe3ad56)
+	var sweep := 0.0
+	if act and act.ty == "clip":
+		sweep = 1.0 - smoothstep(0.0, 0.18, absf(act.p - act.hp))
+	_l(h - n * 1.6, h + n * 1.6, 2.7, guard)
+	_l(h + d - n * 1.9, h + d + n * 1.9, 0.8, gold)
+	for i in [-1, 0, 1]:
+		var base: Vector2 = h + d * 1.4 + n * i * 1.5
+		var tip: Vector2 = base + d * (6.6 - absf(i) * 0.9) + n * i * 0.48
+		if not _ol and sweep > 0.0:
+			var tail: Vector2 = tip - (d * 4.3 + n * side * 4.0) * sweep
+			draw_line(tail, tip, Color(metal.lightened(0.4), sweep * 0.55), 0.72, true)
+		_l(base, tip, 0.9, metal)
+		if not _ol:
+			draw_line(base - n * 0.24, tip, Color(1, 0.98, 0.91, 0.92), 0.38, true)
+			_c(base, 0.48, gold)
+
 func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	var robe := K(o.get("robe", 0x3d6fa8))
 	var trim := K(o.get("trim", 0xe8d8b0))
@@ -901,6 +965,9 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	if view == 2:
 		hand_side = sx
 	var q := _pose(wp[0], hand_side)
+	var claws: bool = o.get("wep") == "talon"
+	if claws:
+		_talon_guard(q, view, sx, hand_side)
 	var b: float = y0 + bobw + q.cr
 	var F := Vector2(sin(face), cos(face))
 	var chest := Vector2(0.5 * sx if view == 2 else 0.0, b - 10.5)
@@ -918,7 +985,7 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	if _posed:
 		draw_set_transform_matrix(lean)
 	# the weapon behind the body
-	if wp[2]:
+	if wp[2] and not claws:
 		_weapon(hand, wp[0], wp[1], hand_side, view)
 	# long hair behind (front view)
 	if o.get("long", false) and hairv != null and view == 0:
@@ -967,7 +1034,11 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 		cpoly(PackedVector2Array([Vector2(-bw * 0.93, b - 7.5), Vector2(bw * 0.93, b - 7.5), Vector2(bw, b - 4), Vector2(-bw, b - 4)]), Color(robe.darkened(0.3), 0.35))
 		for fx in [-2.2, 0.6, 3.0]:
 			draw_line(Vector2(fx * 0.8, b - 9.5), Vector2(fx * 1.05, b - 4.6), robe.darkened(0.28), 0.5)
-		draw_rect(Rect2(-bw, b - 5, bw * 2, 1), trim)
+		var flutter := sin(t * 3.0 + ph) * 0.36 + mv * sin(ph) * 0.7
+		var hem_pts := PackedVector2Array([Vector2(-bw, b - 4.7 + flutter), Vector2(0, b - 4.3), Vector2(bw, b - 4.7 - flutter)])
+		draw_polyline(hem_pts, trim, 1.0, true)
+		if not bare:
+			draw_polyline(hem_pts * Transform2D(0, Vector2(0, 1.2)), Color(trim, 0.78), 0.45, true)
 		draw_rect(Rect2(-bw, b - 4.2, bw * 2, 0.4), trim.darkened(0.3))
 		cpoly(_arc_pts(Vector2(0, b - 15), tw * 0.9, 0, PI, 8), Color(0, 0, 0, 0.16))
 	if bare and not _ol:
@@ -987,8 +1058,13 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 		var acc = o.get("acc")
 		if acc == "a2" and view == 0:
 			draw_circle(Vector2(0, b - 13), 1.2, K(0xc8963c))
-		if acc == "a0" and view != 1:
-			draw_rect(Rect2(1.5 * (sx if view == 2 else 1.0), b - 9, 1.5, 2.5), K(0x7fc4a0))
+		if acc != null and view != 1:
+			var pin := Vector2(1.8 * (sx if view == 2 else 1.0), b - 9.4)
+			var jewel := pin + Vector2(sin(t * 4.5) * 0.35 + sin(ph) * mv, 1.7)
+			draw_line(pin, jewel, K(0x764628), 0.65)
+			_c(pin, 0.8, K(0xffcb72))
+			_c(jewel, 1.05, K(0x27796d))
+			_c(jewel - Vector2(0.18, 0.24), 0.62, K(0x9df7c9))
 	# arms
 	var armc := skin if arm_skin else robe
 	var fh := Vector2(-6.0 * hand_side, b - 6.5 - (la * 0.7 if act == null else 0.0))  # the free hand
@@ -1021,8 +1097,15 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	if o.get("scarf") != null and not _ol:
 		var scf := K(o.scarf)
 		draw_rect(Rect2(-4, b - 16, 8, 1.6), scf)
-		var tail := Vector2(-sin(face), -cos(face)) * 5.0 + Vector2(sin(t * 6.0) * 1.0, 0)
-		draw_line(Vector2(2, b - 15), Vector2(2, b - 15) + tail + Vector2(2, 3), scf, 1.5)
+		# Two lengths of silk with a phase lag at the free ends.
+		var start := Vector2(2, b - 15)
+		var sway := sin(t * 4.5) + sin(ph) * mv
+		var tail := Vector2(-sin(face), -cos(face) * 0.64) * (4.4 + mv * 3.2)
+		var mid := start + tail * 0.62 + Vector2(1.8, 1.4 + sway)
+		var tip := start + tail + Vector2(3.7 + sin(t * 4.5 - 0.8), 4.8 + sway * 1.9 - mv * 3.4)
+		cpoly(PackedVector2Array([start, mid, tip, mid + Vector2(0, 1.9), start + Vector2(0, 1.4)]), scf)
+		draw_line(start, mid, scf.lightened(0.24), 0.65)
+		draw_line(mid, tip, scf.lightened(0.24), 0.55)
 	# head
 	_head(view, sx, b + q.hd, hair, hairv, skin, hat)
 	if view == 2:
@@ -1030,6 +1113,10 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 		if not _ol:
 			draw_line(e3 + Vector2(0.7, 0.3), hand + Vector2(0.7, -0.5), armc.darkened(0.22), 0.9)
 		_sc(hand, 1.6, skin, 0.0)
+	if claws:
+		_talon(fh, -1.0, view)
+		_talon(hand, 1.0, view)
+		return
 	if not wp[2]:
 		_weapon(hand, wp[0], wp[1], hand_side, view)
 	_smear(hand, wp[1])
@@ -1163,6 +1250,9 @@ func _hat(view: int, sx: float, hc: Vector2) -> void:
 			_p(PackedVector2Array([hc + Vector2(-11, -3), hc + Vector2(11, -3), hc + Vector2(3.5, -8.5), hc + Vector2(0, -12), hc + Vector2(-3.5, -8.5)]), hcol)
 			if not _ol:
 				cpoly(PackedVector2Array([hc + Vector2(1, -3.2), hc + Vector2(11, -3.2), hc + Vector2(3.5, -8.5), hc + Vector2(0.5, -11.5)]), hcol.darkened(0.16))
+				for i in range(-4, 5):
+					var rib := hc + Vector2(i * 2.0, -3.4)
+					draw_line(hc + Vector2(i * 0.36, -9.6), rib, hcol.darkened(0.21), 0.36)
 				for i in 3:
 					var yy := -4.6 - i * 2.2
 					var hw := 9.5 - i * 2.6
@@ -1170,6 +1260,8 @@ func _hat(view: int, sx: float, hc: Vector2) -> void:
 				draw_line(hc + Vector2(-10, -3.2), hc + Vector2(10, -3.2), hcol.darkened(0.3), 1)
 				draw_line(hc + Vector2(-9, -2.2), hc + Vector2(9, -2.2), Color(0, 0, 0, 0.18), 1.2)
 				draw_line(hc + Vector2(-5, -6.5), hc + Vector2(-1, -10), hcol.lightened(0.25), 1)
+				draw_line(hc + Vector2(-3.4, -8.5), hc + Vector2(0, -7.9), K(0xb6321c), 1.05)
+				draw_line(hc + Vector2(0, -7.9), hc + Vector2(3.4, -8.5), K(0x952916), 1.05)
 				if hat == "veil":
 					draw_rect(Rect2(hc.x - 8, hc.y - 3, 16, 12), Color(0.95, 0.95, 1.0, 0.35))
 		"cap":

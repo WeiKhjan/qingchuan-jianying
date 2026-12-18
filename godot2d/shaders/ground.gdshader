@@ -93,7 +93,12 @@ void fragment() {
 			float m = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y) * 0.8);
 			c = mix(c * 0.6, c, smoothstep(0.025, 0.025 + aa * 1.5, m));
 		} else if (kind < 2.5) {
-			float ripple = vnoise(vec2(w.x * 0.6 + TIME * 0.25, w.y * 2.4));
+			float drift = sin(w.x * 1.4 + TIME * 0.9) * 0.12;
+			float ripple = vnoise(vec2(w.x * 0.6 + TIME * 0.25, w.y * 2.4 + drift));
+			float wave = vnoise(vec2(w.x * 0.9 - TIME * 0.4, w.y * 6.2 + ripple * 2.6));
+			float gleam = smoothstep(0.74, 0.89, wave) * smoothstep(0.42, 0.62, ripple);
+			c *= mix(vec3(0.72, 0.86, 0.99), vec3(1.04, 1.16, 1.12), wave);
+			c += vec3(0.48, 0.51, 0.45) * gleam;
 			c = mix(c, vec3(0.78, 0.9, 0.96), smoothstep(0.72, 0.76, ripple) * 0.4);
 			c = mix(c, c * 1.22, smoothstep(0.5, 0.3, edge));
 			c = mix(c, vec3(0.88, 0.94, 0.92), smoothstep(0.2, 0.14, edge) * 0.6);

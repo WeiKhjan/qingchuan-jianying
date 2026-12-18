@@ -50,6 +50,21 @@ var _mus_t := 0.0
 const FX_DB := -8.5      # sound effects sit this far under the music
 var _fx_db := 0.0        # applied per sound where there is no Fx channel (browser)
 
+# Give the audio mixer time to release Ogg playback before destroying the tree.
+var draining := false
+
+func drain() -> void:
+	draining = true
+	get_tree().paused = true
+	for player in get_children():
+		if player is AudioStreamPlayer:
+			player.stop()
+	RenderingServer.render_loop_enabled = false
+	var end := Time.get_ticks_msec() + 250
+	while Time.get_ticks_msec() < end:
+		OS.delay_msec(10)
+		await get_tree().process_frame
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for i in 14:
@@ -150,8 +165,8 @@ func _tone(d: Array) -> AudioStreamWAV:
 		out[i] = s * env * float(d[4])
 	return _wav(out)
 
-func sfx(nm: String, _vol := 0.0) -> void:
-	if not G.S.get("snd", true):
+func sfx(nm: String, _vol := 0.0, pitch := 1.0) -> void:
+	if draining or not G.S.get("snd", true):
 		return
 	if G.S.has("eq") and G.wc_cur() in EDGED:
 		if EDGED_SWAP.has(nm) and _real.has(EDGED_SWAP[nm]):
@@ -173,12 +188,20 @@ func sfx(nm: String, _vol := 0.0) -> void:
 		v = (v + 1) % list.size()   # never the same version twice running
 	_last_v[nm] = v
 	p.stream = list[v]
-	p.pitch_scale = randf_range(0.95, 1.05)
+	p.pitch_scale = randf_range(0.95, 1.05) * pitch
 	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0) + _fx_db
 	p.play()
 
-func hit(heavy: bool) -> void:
-	sfx("hit_heavy" if heavy else "hit")
+const HIT_PITCH := {"sword": 1.05, "blade": 0.91, "glaive": 0.77, "spear": 1.14, "staff": 0.86, "twin": 1.22, "talon": 1.32}
+
+func hit(heavy: bool, family := "") -> void:
+	sfx("hit_heavy" if heavy else "hit", 0.0, HIT_PITCH.get(family, 1.0))
+	if family == "staff":
+		sfx("thud", 0.0, 1.3)
+	elif family == "spear":
+		sfx("stab", 0.0, 0.88)
+	elif family == "talon":
+		sfx("slash", 0.0, 1.35)
 	if heavy:
 		sfx("thud")
 

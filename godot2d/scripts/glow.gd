@@ -7,6 +7,7 @@ extends Node2D
 const U := 16.0
 var W: Node = null
 var amb: Dictionary = {}
+var raining := false
 var mist := 0.0
 var mist_col := Color.WHITE
 var pts: Array = []
@@ -22,12 +23,15 @@ const NPTS := 420
 const TILE := 640.0     # particles repeat on a world tile this wide, so they stay put as the camera moves
 
 func set_area(id: String, a: Dictionary) -> void:
+	raining = id in ["dock", "marsh"]
 	amb = a.get("amb", D.AMBC.get(id, {}))
 	mist = float(a.get("mist", D.MIST.get(id, 0.0)))
 	mist_col = D.col(a.get("fog", 0xffffff)).lerp(Color.WHITE, 0.35)
 	pts.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(id)
 	for i in NPTS:
-		pts.append({"x": randf(), "y": randf(), "r": randf(), "ph": randf() * TAU})
+		pts.append({"x": rng.randf(), "y": rng.randf(), "r": rng.randf(), "ph": rng.randf() * TAU})
 
 func _process(dt: float) -> void:
 	t += dt
@@ -70,6 +74,10 @@ func _draw() -> void:
 		draw_circle(p, maxf(1.0, l.get("core", 1.5)), Color(l.c, 0.9))
 	# Ambient particles (snow, leaves, fireflies) and mist: each has a place in the world and only
 	# drifts on its own, so the hero walks past them. They repeat on a world tile big enough to fill the view.
+	if not G.S.get("weather", true):
+		return
+	if raining:
+		_rain(cam, half)
 	if amb.is_empty() and mist <= 0:
 		return
 	var span: Vector2 = half * 2 + Vector2(60, 60)
@@ -117,3 +125,28 @@ func _draw() -> void:
 				continue
 			var p := org + Vector2(x, y)
 			draw_texture_rect(soft_tex(), Rect2(p + Vector2(-58, -24 + sin(q.ph) * 4), Vector2(116, 48)), false, Color(mist_col, mist * 0.16))
+
+## A bounded set of drops in world coordinates. Each landing leaves a
+## widening ring before the drop wraps into the next shower.
+func _rain(cam: Vector2, half: Vector2) -> void:
+	var size := half * 2.0 + Vector2(52, 52)
+	var corner := cam - size * 0.5
+	var drops := PackedVector2Array()
+	var count := clampi(int(size.x * size.y / 1250.0), 45, 190)
+	for i in count:
+		var q: Dictionary = pts[i]
+		var clock: float = t * (0.85 + q.r * 0.55) + q.ph
+		var phase := fposmod(clock, 1.0)
+		var target := Vector2(q.x * 808 + floor(clock) * 121, q.y * 720 + floor(clock) * 74)
+		var hit := corner + (target - corner).posmodv(size)
+		if phase < 0.8:
+			var pos := hit + Vector2(44.0, -275.0) * (0.8 - phase)
+			drops.append(pos)
+			drops.append(pos + Vector2(-1.0, 6.4))
+		elif i % 3 == 0:
+			var u := (phase - 0.8) * 5.0
+			draw_set_transform(hit, 0, Vector2(1, 0.43))
+			draw_arc(Vector2.ZERO, 1.0 + u * 3.8, 0, TAU, 12, Color(0.64, 0.84, 1, 0.42 * (1.0 - u)), 0.8)
+			draw_set_transform(Vector2.ZERO)
+	if not drops.is_empty():
+		draw_multiline(drops, Color(0.65, 0.84, 1.0, 0.28), 0.72)

@@ -58,7 +58,9 @@ var num_i := 0
 var t_now := 0.0
 var coarse := false
 var slot_sel := -1       # the slot of the bar picked in the 武学 tab: the next art put on goes there
-const SLOT_KEYS := ["U", "I", "O", "L"]
+var slot_keys := ["U", "I", "O", "L"]
+var binding: int = KEY_NONE
+var title_help: Label
 var fs_ok := true
 
 # ---- controls -------------------------------------------------------------------------
@@ -86,6 +88,11 @@ var menu_tabs := {}
 var map_c: Control
 var map_cells: Array = []
 var bCont: Button
+var start_btn: Button
+var restore_btn: Button
+var start_note: Label
+var cancel_btn: Button
+var restart_pending := false
 var endT: Label
 var endX: Label
 var endR: RichTextLabel
@@ -96,7 +103,8 @@ var OV_T: GradientTexture2D
 func _ready() -> void:
 	W = G.W
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	coarse = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
+	# Mouse-to-touch emulation also reports a touchscreen on desktop.
+	coarse = OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 	# In a browser, ask it whether a page may go full screen (Android Chrome and
 	# desktops can; iPhone Safari cannot, there the home-screen app is the way).
 	# Installed phone apps are full screen already.
@@ -239,6 +247,8 @@ func _btn(t: String, cb: Callable, kind := "") -> Button:
 	return b
 
 func _rt(bb: String, sz := 15) -> RichTextLabel:
+	if G.S.get("large_text", false):
+		sz += 3
 	var r := RichTextLabel.new()
 	r.bbcode_enabled = true
 	r.fit_content = true
@@ -447,9 +457,14 @@ func _build_overlays() -> void:
 	v.add_child(_h1("青川剑影", 112))
 	v.add_child(_lbl("原创武侠动作冒险 · 第一卷", 17, Color("#f3dfb2")))
 	bCont = _btn("继续江湖", func(): _start(true), "big")
-	_btns(v, [bCont, _btn("新的江湖", func(): _start(false), "big")])
-	var h := _lbl("手机：左侧拖动移动 · 攻 连击 · 闪 翻滚 · 药 回血 · 靠近人物点 谈\n电脑：WASD 移动 · J 攻 · K 或空格 闪 · U I O L 武学 · H 用药 · E 交谈 · M 地图", 13, Color(1, 1, 1, 0.78))
-	v.add_child(h)
+	start_btn = _btn("新的江湖", func(): _start(false), "big")
+	restore_btn = _btn("恢复备份", _restore, "big")
+	cancel_btn = _btn("取消", show_title, "big")
+	start_note = _lbl("", 15, GOLD)
+	v.add_child(start_note)
+	_btns(v, [bCont, restore_btn, start_btn, cancel_btn])
+	title_help = _lbl("", 13, Color(1, 1, 1, 0.78))
+	v.add_child(title_help)
 	# defeat
 	v = _ov("dead", 560)
 	v.add_child(_h1("胜败乃兵家常事", 64))
@@ -468,7 +483,7 @@ func _build_overlays() -> void:
 	v.add_child(endX)
 	endR = _rt("", 13)
 	v.add_child(endR)
-	_btns(v, [_btn("继续闯荡", func(): A.sfx("ui"); hide_ov(); W.load_area("town"), "big"), _btn("重新开始", func(): A.sfx("ui"); hide_ov(); W.new_game(), "alt")])
+	_btns(v, [_btn("继续闯荡", func(): A.sfx("ui"); hide_ov(); W.load_area("town"), "big"), _btn("回到标题", func(): A.sfx("ui"); hide_ov(); show_title(), "alt")])
 	# menu
 	v = _ov("menu", 560, true)
 	OV.menu.box.add_theme_stylebox_override("panel", _sb(Color(0.114, 0.09, 0.149, 0.95), Color(0.94, 0.72, 0.29, 0.53), 2, 16, Vector4(16, 16, 16, 16)))
@@ -476,7 +491,7 @@ func _build_overlays() -> void:
 	tabs.add_theme_constant_override("separation", 6)
 	for p in [["q", "江湖志"], ["s", "武学"], ["e", "装备"], ["c", "人物"], ["o", "设置"]]:
 		var tk: String = p[0]
-		var b := _btn(p[1], func(): menu_tab = tk; A.sfx("ui"); render_menu())
+		var b := _btn(p[1], func(): binding = KEY_NONE; reset_arm = false; menu_tab = tk; A.sfx("ui"); render_menu())
 		b.custom_minimum_size = Vector2(0, 44)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(b)
@@ -511,7 +526,35 @@ func _build_overlays() -> void:
 	mb.custom_minimum_size = Vector2(110, 38)
 	v.add_child(mb)
 
+func _restore() -> void:
+	if not G.Store.recover(true):
+		start_note.text = "恢复失败，请检查可用空间"
+		return
+	G.load_save()
+	show_title()
+
 func _start(cont: bool) -> void:
+	if cont and not G.has_save:
+		return
+	if not cont:
+		if G.save_issue in [G.Store.FileState.NEWER, G.Store.FileState.UNREADABLE]:
+			return
+		if G.has_save or G.save_issue == G.Store.FileState.DAMAGED:
+			if not restart_pending:
+				restart_pending = true
+				start_btn.text = "确认重来"
+				start_note.text = "重新开始将清空进度，确定吗？"
+				start_note.show()
+				cancel_btn.show()
+				bCont.hide()
+				restore_btn.hide()
+				_layout_ov()
+				return
+			if G.save_issue == G.Store.FileState.DAMAGED:
+				if not G.Store.recover(false):
+					start_note.text = "无法保留旧存档，请检查可用空间"
+					return
+				G.save_issue = G.Store.FileState.MISSING
 	# on a phone, starting to play goes full screen (the tap allows it)
 	if fs_ok and (OS.has_feature("web_android") or OS.has_feature("web_ios")) and not _is_fs():
 		toggle_fs()
@@ -519,7 +562,18 @@ func _start(cont: bool) -> void:
 	W.start_game(cont)
 
 func show_title() -> void:
+	restart_pending = false
 	bCont.visible = G.has_save
+	cancel_btn.hide()
+	start_btn.text = "新的江湖"
+	start_btn.visible = G.save_issue not in [G.Store.FileState.NEWER, G.Store.FileState.UNREADABLE]
+	restore_btn.visible = G.save_issue == G.Store.FileState.DAMAGED and G.Store.inspect(G.Store.BACKUP, {}) == G.Store.FileState.OK
+	start_note.text = {
+		G.Store.FileState.NEWER: "存档来自更新的版本，请先更新游戏",
+		G.Store.FileState.UNREADABLE: "无法读取存档，请检查文件权限",
+		G.Store.FileState.DAMAGED: "存档受损，已暂停自动保存"
+	}.get(G.save_issue, "")
+	start_note.visible = not start_note.text.is_empty()
 	show_ov("title")
 
 func show_ov(id: String) -> void:
@@ -572,6 +626,7 @@ func open_menu() -> void:
 	render_menu()
 
 func close_menu() -> void:
+	binding = KEY_NONE
 	hide_ov()
 	reset_arm = false
 	if menu_tab == "o":
@@ -639,7 +694,7 @@ func _slot_tile(i: int) -> Button:
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(g)
 	var n := Label.new()
-	n.text = (str(D.SK[k].n) if k != "" else "空位") if coarse else ("〔" + SLOT_KEYS[i] + "〕 " + (str(D.SK[k].n) if k != "" else "空位"))
+	n.text = (str(D.SK[k].n) if k != "" else "空位") if coarse else ("〔" + slot_keys[i] + "〕 " + (str(D.SK[k].n) if k != "" else "空位"))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	n.add_theme_font_size_override("font_size", 11)
 	n.add_theme_color_override("font_color", PALE)
@@ -748,6 +803,17 @@ func _cmp(id: String, cur) -> String:
 		out += "[color=" + ("#7ad08a" if d > 0 else "#e07a6a") + "]" + p[1] + ("+" if d > 0 else "") + v + "[/color]  "
 	return ("\n[font_size=11]" + out + "[/font_size]") if out != "" else ""
 
+func capture_key(code: int) -> void:
+	if code != KEY_ESCAPE:
+		if not G.valid_key(code):
+			return
+		if not G.bind_key(binding, code):
+			toast("按键保存失败")
+		W.IN.keys.clear()
+	binding = KEY_NONE
+	layout()
+	render_menu()
+
 func render_menu() -> void:
 	if not menu_body:
 		return
@@ -762,6 +828,12 @@ func render_menu() -> void:
 	var add := func(c: Control): menu_body.add_child(c)
 	match menu_tab:
 		"q":
+			add.call(_eqh("试招 · " + D.WC[G.wc_cur()].art))
+			for task in G.DRILLS:
+				var line: String = G.DRILLS[task]
+				add.call(_rt(gold("◆ " + line) if G.practiced(task) else "◇ " + line))
+			add.call(_rt(hint("每类兵器首次完成三项试招，获得一份金创药和八点兵器心得。")))
+			add.call(_eqh("江湖事"))
 			for q in G.quests():
 				var done := G.truthy(q.get("d"))
 				var r := _rt(("[s][color=#f6efe280]" + esc(q.t) + "[/color][/s]") if done else esc(q.t))
@@ -803,7 +875,7 @@ func render_menu() -> void:
 						build_skills()
 						G.save()
 						render_menu(), "skb")
-					add.call(_drag_row(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk) + ("" if coarse else " · 键 " + SLOT_KEYS[S.sk.find(kk)])), kk))
+					add.call(_drag_row(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk) + ("" if coarse else " · 键 " + slot_keys[S.sk.find(kk)])), kk))
 			else:
 				add.call(_li([hint("招式栏是空的，从下面装上武学。")]))
 			var offMP := []
@@ -904,10 +976,11 @@ func render_menu() -> void:
 			if S.get("ended") != null and D.ENDS.has(S.ended):
 				add.call(_li(["已达成结局：" + gold(esc(D.ENDS[S.ended][0]))]))
 		"o":
-			add.call(_eqh("声音与震动"))
+			add.call(_eqh("声音与画面"))
 			var r := HFlowContainer.new()
 			r.add_theme_constant_override("h_separation", 8)
-			for p in [["mus", "音乐"], ["snd", "音效"], ["vib", "震动"], ["blood", "血迹"]]:
+			for p in [["mus", "音乐"], ["snd", "音效"], ["vib", "震动"], ["blood", "血迹"],
+					["shake", "镜头晃动"], ["flashes", "受击闪光"], ["cine", "战前特写"], ["weather", "风雨"]]:
 				var key: String = p[0]
 				var on: bool = S.get(key, true) != false
 				r.add_child(_btn(p[1] + "：" + ("开" if on else "关"), func():
@@ -918,6 +991,39 @@ func render_menu() -> void:
 					G.save()
 					render_menu(), "gold"))
 			add.call(r)
+			add.call(_eqh("阅读与操作"))
+			var options := HFlowContainer.new()
+			options.add_theme_constant_override("h_separation", 8)
+			options.add_child(_btn("正文：" + ("大字" if S.get("large_text", false) else "标准"), func():
+				S.large_text = not S.get("large_text", false)
+				G.save()
+				layout()
+				render_menu(), "gold"))
+			var layouts := ["标准", "靠边", "抬高"]
+			var preset := clampi(int(S.get("layout", 0)), 0, 2)
+			options.add_child(_btn("触屏：" + layouts[preset], func():
+				S.layout = (preset + 1) % layouts.size()
+				G.save()
+				layout()
+				render_menu(), "gold"))
+			add.call(options)
+			add.call(_eqh("键盘"))
+			add.call(_rt(hint("选择操作后按 A 到 Z 改键，重复时互换。F 全屏，Esc 取消，F3 查看帧率。")))
+			var keys := HFlowContainer.new()
+			keys.add_theme_constant_override("h_separation", 6)
+			for key in G.KEY_LABELS:
+				var action: int = key
+				keys.add_child(_btn(G.KEY_LABELS[action] + " " + ("…" if binding == action else G.key_name(action)), func():
+					binding = action if binding != action else KEY_NONE
+					render_menu(), "gold" if binding == action else ""))
+			keys.add_child(_btn("恢复默认按键", func():
+				binding = KEY_NONE
+				if not G.bind_key():
+					toast("按键保存失败")
+				W.IN.keys.clear()
+				layout()
+				render_menu()))
+			add.call(keys)
 			add.call(_eqh("存档"))
 			add.call(_rt(hint("进度会在换地图、打完一场架、升级和对话结束后自动保存。")))
 			var r2 := HFlowContainer.new()
@@ -1126,6 +1232,7 @@ func toast(t: String, d := 2.4) -> void:
 	toast_a = 1.0
 
 func flash(v: float) -> void:
+	if not G.S.get("flashes", true): return
 	flash_v = maxf(flash_v, v)
 
 func banner(t: String, sub := "") -> void:
@@ -1155,6 +1262,7 @@ var cut_clip: Control
 var cut_ch: Node2D
 
 func cutin(title: String, sub: String, col: Color, d: float) -> void:
+	if not G.S.get("cine", true): return
 	cut = {"title": title, "sub": sub, "col": col, "t": 0.0, "d": d}
 	if cut_clip == null:
 		cut_clip = Control.new()
@@ -1280,7 +1388,12 @@ func toggle_fs() -> void:
 func key(k: int) -> bool:
 	if state == "title":
 		if k == KEY_ENTER or k == KEY_KP_ENTER:
-			_start(G.has_save)
+			if restore_btn.visible:
+				_restore()
+			else:
+				_start(G.has_save and not restart_pending)
+		elif k == KEY_ESCAPE and restart_pending:
+			show_title()
 		return true
 	if dl != null:
 		if k >= KEY_1 and k <= KEY_9:
@@ -1312,6 +1425,14 @@ func key(k: int) -> bool:
 
 # ---- layout -------------------------------------------------------------------------------------------
 func layout() -> void:
+	slot_keys = [G.key_name(KEY_U), G.key_name(KEY_I), G.key_name(KEY_O), G.key_name(KEY_L)]
+	if title_help:
+		title_help.text = "手机：左侧拖动移动 · 攻 连击 · 闪 翻滚 · 药 回血 · 锁 锁定 · 靠近人物点 谈\n电脑：%s 移动 · %s 攻 · %s 或空格 闪 · %s 武学 · %s 用药 · %s 锁定 · %s 交谈 · %s 地图" % [
+			G.key_name(KEY_W) + G.key_name(KEY_A) + G.key_name(KEY_S) + G.key_name(KEY_D),
+			G.key_name(KEY_J), G.key_name(KEY_K), " ".join(slot_keys), G.key_name(KEY_H),
+			G.key_name(KEY_R), G.key_name(KEY_E), G.key_name(KEY_M)]
+	if dlg_text:
+		dlg_text.add_theme_font_size_override("font_size", 20 if G.S.get("large_text", false) else 17)
 	safe = {"l": 0.0, "t": 0.0, "r": 0.0, "b": 0.0}
 	if OS.has_feature("mobile"):
 		var ws := Vector2(DisplayServer.window_get_size())
@@ -1320,20 +1441,24 @@ func layout() -> void:
 			var kk := size.x / ws.x
 			safe = {"l": maxf(0, sa.position.x * kk), "t": maxf(0, sa.position.y * kk), "r": maxf(0, (ws.x - sa.end.x) * kk), "b": maxf(0, (ws.y - sa.end.y) * kk)}
 	sm = 0.9 if minf(size.x, size.y) < 340 else 1.0
-	var cx = 70 * sm + 16 + safe.r
-	var cy = 74 * sm + 16 + safe.b
+	var preset := int(G.S.get("layout", 0))
+	var edge := 16.0 if preset == 1 else 0.0
+	var rise := 32.0 if preset == 2 and size.y > 420 else 0.0
+	var cx = 70 * sm + 16 + safe.r - edge
+	var cy = 74 * sm + 16 + safe.b + rise
 	var at := func(r: float, b: float) -> Vector2: return Vector2(size.x - r, size.y - b)
 	BTN.atk = {"c": at.call(cx, cy), "r": 47.0 * sm}
 	var da := deg_to_rad(116.0)
 	var pa := deg_to_rad(34.0)
 	BTN.dodge = {"c": at.call(cx + sin(da) * 110 * sm, cy + cos(da) * 110 * sm), "r": 32.0 * sm}
 	BTN.salve = {"c": at.call(cx + sin(pa) * 178 * sm, cy + cos(pa) * 178 * sm), "r": 23.0 * sm}
+	BTN.lock = {"c": at.call(cx + 23 * sm, cy + 177 * sm), "r": 22.0 * sm}
 	var angs := [-12, 19, 50, 81]
 	for i in SKB.size():
 		var a := deg_to_rad(float(angs[i]))
 		SKB[i].c = at.call(cx + sin(a) * 104 * sm, cy + cos(a) * 104 * sm)
 		SKB[i].r = 29.0 * sm
-	joy.home = Vector2(90 + safe.l, size.y - 110 - safe.b)
+	joy.home = Vector2(90 + safe.l - edge, size.y - 110 - safe.b - rise)
 	if joy.id < 0:
 		joy.o = joy.home
 	var top = 10 + safe.t
@@ -1458,7 +1583,7 @@ func _touch_down(i: int, p: Vector2) -> void:
 	if not _ctl_on():
 		return
 	var hitb := ""
-	for b in ["atk", "dodge", "salve"]:
+	for b in ["atk", "dodge", "salve", "lock"]:
 		if p.distance_to(BTN[b].c) < BTN[b].r + 8:
 			hitb = b
 	for j in SKB.size():
@@ -1473,6 +1598,8 @@ func _touch_down(i: int, p: Vector2) -> void:
 				W.IN.atkP = true
 			"dodge":
 				W.IN.dodgeP = true
+			"lock":
+				W.toggle_lock()
 			"salve":
 				W.use_salve()
 			_:
@@ -1609,12 +1736,12 @@ func _tutor() -> void:
 			if W.P.combo >= 3:
 				F.t_atk = 1
 			else:
-				t = "按住「攻」连续出招" if coarse else "按住 J 连续出招"
+				t = "按住「攻」连续出招" if coarse else "按住 %s 连续出招" % G.key_name(KEY_J)
 		elif not G.truthy(F.get("t_dg")):
 			if W.P.roll > 0:
 				F.t_dg = 1
 			else:
-				t = "红色范围：点「闪」翻滚躲开。黄色范围：也可以迎着出「攻」拼招" if coarse else "红色范围：按 K 或空格翻滚躲开。黄色范围：也可以迎着按 J 拼招"
+				t = "红色范围：点「闪」翻滚躲开。黄色范围：也可以迎着出「攻」拼招" if coarse else "斜纹范围：按 %s 或空格翻滚躲开。双线范围：也可以迎着按 %s 拼招" % [G.key_name(KEY_K), G.key_name(KEY_J)]
 		elif not G.truthy(F.get("t_sk")):
 			var any := false
 			for v in W.P.cd.values():
@@ -1623,7 +1750,7 @@ func _tutor() -> void:
 			if any:
 				F.t_sk = 1
 			elif G.S.sk.size():
-				t = "内力够时，点「攻」旁边的招式施展武学" if coarse else "内力够时，按 U 施展武学"
+				t = "内力够时，点「攻」旁边的招式施展武学" if coarse else "内力够时，按 %s 施展武学" % slot_keys[0]
 			else:
 				F.t_sk = 1
 		elif not G.truthy(F.get("t_pf")):
@@ -1644,12 +1771,14 @@ func _tutor() -> void:
 func _draw() -> void:
 	if W == null or W.cam == null:
 		return
+	if state in ["menu", "map"]:
+		return
 	_draw_world_text()
 	if state == "title":
 		_draw_banner()
 		return
 	var vv := maxf(vig, (0.45 + sin(t_now * 6) * 0.15) if (float(G.S.hp) < float(G.S.mhp) * 0.25 and state == "play") else 0.0)
-	if vv > 0.01:
+	if vv > 0.01 and G.S.get("flashes", true):
 		_edge_frame(self, size, 130.0, Color(0.82, 0.06, 0.06, 0.5 * minf(1.0, vv)), Color(0.82, 0.06, 0.06, 0.0), Color(0, 0, 0, 0))
 	_draw_nums()
 	_draw_arrows()
@@ -1670,6 +1799,8 @@ func _draw() -> void:
 	_draw_toast()
 	if _ctl_on() and cine_a > 0.01:
 		_draw_controls(cine_a)
+	if W.profile and state == "play":
+		_tm(FB, W.profile_text, Vector2(size.x * 0.5, size.y - 14), 13, CREAM, 4)
 
 func _draw_top() -> void:
 	if flash_v > 0.001:
@@ -1719,7 +1850,8 @@ func _diamond(c: Vector2, r: float, col: Color) -> void:
 func _draw_stat() -> void:
 	var S: Dictionary = G.S
 	var o := Vector2(10 + safe.l, 10 + safe.t)
-	var pw := minf(330.0, size.x * 0.58)
+	# Keep the health bars clear of alignment when all three top buttons appear.
+	var pw := clampf(topr.wep.position.x - o.x - 144.0, 152.0, 330.0)
 	# backdrop fading to the right
 	draw_polygon(PackedVector2Array([o, o + Vector2(pw, 0), o + Vector2(pw, 68), o + Vector2(0, 68)]),
 		PackedColorArray([Color(0.047, 0.035, 0.059, 0.8), Color(0.047, 0.035, 0.059, 0), Color(0.047, 0.035, 0.059, 0), Color(0.047, 0.035, 0.059, 0.8)]))
@@ -1889,9 +2021,10 @@ func _draw_mini(a: float) -> void:
 func _draw_boss(a: float) -> void:
 	if boss_e == null:
 		return
-	var w := minf(size.x * 0.8, 520.0)
+	var wide := size.x - 2 * maxf(safe.l, safe.r) >= 950
+	var w := minf(size.x * 0.8, minf(480, size.x - 690 - 2 * maxf(safe.l, safe.r)) if wide else 520.0)
 	var x := (size.x - w) / 2
-	var y = 10 + safe.t + 96
+	var y = safe.t + (10 if wide else 130)
 	var nm: String = boss_e.d.n
 	var fxs := []
 	for fk in boss_e.get("fx", {}).keys():
@@ -1917,6 +2050,16 @@ func _draw_boss(a: float) -> void:
 	var sgk: float = clampf(float(boss_e.get("sg", 0.0)) / maxf(1.0, float(boss_e.get("sgm", 1.0))), 0.0, 1.0)
 	draw_rect(Rect2(x + w * 0.2, by + 17, w * 0.6, 4), Color(0, 0, 0, 0.55 * a))
 	draw_rect(Rect2(x + w * 0.2, by + 17, w * 0.6 * sgk, 4), Color(1.0, 0.88, 0.35, a) if float(boss_e.get("daze", 0.0)) <= 0 else Color(1, 1, 1, a))
+
+	if boss_e.st == "wind" and boss_e.a and state == "play" and not dl:
+		var ty: String = boss_e.a.ty
+		var clash := ty in ["arc", "charge"]
+		var move: String = {"arc": "横斩", "charge": "突进", "blast": "落击", "slam": "震地", "wave": "气刃", "nova": "飞刃", "spirit": "绝学"}.get(ty, "")
+		if not move.is_empty():
+			var cue := move + (" · 迎击" if clash else " · 闪避")
+			var w2 := 122.0 if G.S.get("large_text") else 106.0
+			draw_rect(Rect2((size.x - w2) * 0.5, by + 25, w2, 24), Color(0.09, 0.045, 0.03, a * 0.87))
+			_ctext(self, FB, cue, size.x * 0.5, by + 43, 18 if G.S.get("large_text") else 15, Color("#ffe695" if clash else "#ffac91"), 1)
 
 func _draw_card() -> void:
 	if card_a <= 0.01:
@@ -1980,6 +2123,10 @@ func _toast_pos(sz: Vector2) -> Vector2:
 	var top: float = 10.0 + safe.t
 	if state != "play" or topr.is_empty():
 		return Vector2(size.x / 2 - sz.x / 2, top + 8)
+	if boss_e != null:
+		# Reserve the top centre for the name, health and response cue.
+		var y: float = size.y - safe.b - sz.y - 28.0 if size.x >= 850 else top + 209.0
+		return Vector2((size.x - sz.x) * 0.5, y)
 	var gap := _toast_gap()
 	if gap.y - gap.x >= sz.x:
 		var cx := clampf(size.x / 2, gap.x + sz.x / 2, gap.y - sz.x / 2)
@@ -2017,7 +2164,7 @@ func _toast_lines(t: String) -> PackedStringArray:
 	return PackedStringArray([t.substr(0, cut + 1), t.substr(cut + 1)])
 
 func _draw_toast() -> void:
-	if toast_a <= 0.01 or toast_txt == "":
+	if toast_a <= 0.01 or toast_txt == "" or cut != null or card_a > 0.01:
 		return
 	var a := toast_a
 	var maxw := size.x * 0.86
@@ -2033,7 +2180,7 @@ func _draw_toast() -> void:
 	draw_rect(r, Color(0.09, 0.063, 0.075, 0.94 * a))
 	draw_rect(r, Color(0.9, 0.75, 0.48, 0.6 * a), false, 1)
 	for i in lines.size():
-		_ctext(self, FR, lines[i], size.x / 2, r.position.y + 8 + 16 + i * 22, 15, Color(CREAM, a))
+		_ctext(self, FR, lines[i], r.get_center().x, r.position.y + 8 + 16 + i * 22, 15, Color(CREAM, a))
 
 const NUMSTY := {
 	"": [26, "#ffffff", false], "c": [46, "#ffe07a", true], "p": [30, "#ff6a5a", false], "h": [26, "#7dffa6", false],
@@ -2113,8 +2260,18 @@ func _draw_world_text() -> void:
 			var sz2 := 15 if l.get("gate") else 13
 			_ctext(self, FB, l.t, p.x, p.y + sz2 * 0.35, sz2, c, 5, Color(0.08, 0.055, 0.1, 0.9))
 	if state == "play" and cut == null:
+		if W.locked != null and not W.locked.dead:
+			var target: Vector2 = W.to_screen(W.locked.x, 1.12 * W.sc_of(W.locked), W.locked.z)
+			for i in 4:
+				var axis := Vector2.RIGHT.rotated(i * PI * 0.5)
+				var scale_factor: float = W.sc_of(W.locked)
+				var edge := target + axis * Vector2(27, 44) * scale_factor
+				var ray := axis.orthogonal() * 6.0
+				var points := PackedVector2Array([edge + ray, edge + axis * 6.0, edge - ray])
+				draw_polyline(points, Color("#102729"), 5, true)
+				draw_polyline(points, Color("#8bffdf"), 2, true)
 		for e in W.EN:
-			if e.dead or e.daze <= 0 or not W.can_exe(e):
+			if e.dead or e.daze <= 0 or not W.can_exe(e) or not W.in_view(e):
 				continue
 			var pe: Vector2 = W.to_screen(e.x, 3.3 * W.sc_of(e) + sin(t_now * 6) * 0.1, e.z)
 			if view.has_point(pe):
@@ -2212,6 +2369,9 @@ func _draw_controls(a: float) -> void:
 	b = BTN.dodge
 	_cb(b.c, b.r, Color("#8fd0ff"), Color("#2f587c"), Color("#060a12"), pressed.has("dodge"), a)
 	_tm(FC, "闪", b.c, int(26 * sm), Color(Color("#fbe9c2"), a), 5, Color(0.56, 0.82, 1, 0.2 * a))
+	b = BTN.lock
+	_cb(b.c, b.r, Color("#73dfc6"), Color("#267f75"), Color("#102d30"), pressed.has("lock"), a)
+	_tm(FB, "解" if W.locked != null else "锁", b.c, int(19 * sm), Color(CREAM, a))
 	# salve
 	b = BTN.salve
 	var pa := a * (0.35 if S.pot <= 0 else 1.0)
@@ -2242,18 +2402,22 @@ func _draw_controls(a: float) -> void:
 			draw_arc(sb.c, sb.r + 6, -PI * 0.5, -PI * 0.5 + TAU * ar / W.AO_GAP, 48, Color(ac, a), 4, true)
 			_tm(FC, "奥义", sb.c - Vector2(0, sb.r + 16), int(15 * sm), Color(ac, a), 4)
 		var gc := Color("#6e6a78") if low else Color("#fbe9c2")
-		_tm(FC, D.SK[k].g, sb.c, int(26 * sm), Color(gc, a), 0 if low else 5, Color(0.9, 0.75, 0.48, 0.25 * a))
+		_tm(FC, D.SK[k].g, sb.c - Vector2(0, 5 * sm), int(23 * sm), Color(gc, a), 0 if low else 5, Color(0.9, 0.75, 0.48, 0.25 * a))
 		if cd > 0:
 			_fan(sb.c, sb.r - 1, cd / G.sk_cd(k), Color(0, 0, 0, 0.8 * a))
 			_tm(FB, sb.cd, sb.c, 20, Color(1, 1, 1, a), 4)
-		_ctext(self, FR, D.SK[k].n, sb.c.x, sb.c.y + sb.r + 15, 11, Color(PALE, a), 3)
+		# The two inner buttons have no free space below them. Put the
+		# caption inside each disc so nearby actions cannot cover its name.
+		if cd <= 0:
+			_ctext(self, FR, D.SK[k].n, sb.c.x, sb.c.y + 17 * sm, int(10 * sm), Color(PALE, a), 2)
 		var lv := G.slv(k)
 		if lv > 1:
 			_badge(sb.c + Vector2(sb.r * 0.78, -sb.r * 0.78), D.CN[lv], a)
 	if not coarse:
 		# drawn last so no button hides another's key
-		for i in mini(SKB.size(), SLOT_KEYS.size()):
-			_keycap(SKB[i].c + Vector2(-SKB[i].r * 0.78, SKB[i].r * 0.72), SLOT_KEYS[i], a)
-		_keycap(BTN.atk.c + Vector2(-BTN.atk.r * 0.78, BTN.atk.r * 0.72), "J", a)
-		_keycap(BTN.dodge.c + Vector2(-BTN.dodge.r * 0.78, BTN.dodge.r * 0.72), "K", a)
-		_keycap(BTN.salve.c + Vector2(-BTN.salve.r * 0.78, BTN.salve.r * 0.72), "H", a)
+		for i in mini(SKB.size(), slot_keys.size()):
+			_keycap(SKB[i].c + Vector2(-SKB[i].r * 0.82, -SKB[i].r * 0.72), slot_keys[i], a)
+		_keycap(BTN.atk.c + Vector2(-BTN.atk.r * 0.78, BTN.atk.r * 0.72), G.key_name(KEY_J), a)
+		_keycap(BTN.dodge.c + Vector2(-BTN.dodge.r * 0.78, BTN.dodge.r * 0.72), G.key_name(KEY_K), a)
+		_keycap(BTN.salve.c + Vector2(-BTN.salve.r * 0.78, BTN.salve.r * 0.72), G.key_name(KEY_H), a)
+		_keycap(BTN.lock.c + Vector2(-BTN.lock.r * 0.78, BTN.lock.r * 0.72), G.key_name(KEY_R), a)

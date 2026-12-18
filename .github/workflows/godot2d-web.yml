@@ -12,9 +12,37 @@ concurrency:
 env:
   GODOT_VERSION: "4.4.1"
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          curl -fsSL --retry 3 -o engine.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q engine.zip
+          sudo install -m755 Godot_v*_linux.x86_64 /usr/local/bin/godot
+      - name: Exercise saves, controls, combat, areas and rendering
+        env:
+          QC2D_SHOTS: ${{ runner.temp }}/shots
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          timeout 900 godot --headless --path godot2d --import
+          bash godot2d/tools/check_2d.sh --shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 2d-review
+          path: ${{ runner.temp }}/shots
+          retention-days: 14
+
   # The pixel 2D version, on its own Cloudflare Pages project
   # (qingchuan-jianying-2d.aitomate.it.com). The other sites are not touched.
   web:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +97,7 @@ jobs:
   # Downloadable builds: Windows, Mac, Linux and an Android APK, published to
   # the "godot2d-preview" pre-release.
   export:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

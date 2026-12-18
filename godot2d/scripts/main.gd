@@ -47,6 +47,7 @@ const MODUL := {"town": Color(1.03, 1.0, 0.95), "bamboo": Color(0.97, 1.02, 0.95
 
 func _ready() -> void:
 	G.W = self
+	get_tree().set_auto_accept_quit(false)
 	reset_player()
 	box = SubViewportContainer.new()
 	box.stretch = false   # sized by _fit_vp, so the world is drawn at the screen's real resolution
@@ -103,6 +104,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_resize)
 	_on_resize()
 	G.load_save()
+	ui.layout()
 	load_area("town", null, true)
 	ui.show_title()
 
@@ -349,7 +351,7 @@ func npc(def: Dictionary) -> void:
 	n.face = def.get("face", 0.0)
 	ch.position = Vector2(n.x * U, n.z * U)
 	ch.face = n.face
-	n.col = {"x": n.x, "z": n.z, "r": 0.55 * float(def.look.get("scale", 1.0))}
+	n.col = {"actor": true, "x": n.x, "z": n.z, "r": 0.55 * float(def.look.get("scale", 1.0))}
 	COL.append(n.col)
 	NPCS.append(n)
 
@@ -362,7 +364,7 @@ func remove_npc(id: String) -> void:
 			NPCS.remove_at(i)
 			burst(n.x, 1, n.z, 14, 0xffffff, 4, {"life": 0.4, "gr": 2})
 
-# ---- the eight areas -------------------------------------------------------------------
+# ---- the fourteen areas -------------------------------------------------------------------
 func build_town(r: Callable) -> void:
 	shape_ell(0, 0, 9, 9, 0xc8bca4, 1)
 	AV.c.append([0, 0, 10])
@@ -371,6 +373,10 @@ func build_town(r: Callable) -> void:
 	prop("well", 2.5, -2.5)
 	col_c(2.5, -2.5, 1.3)
 	house(-10, -9.5, 9, 6, 0xf1e6cf, 0x3c4b5c, 1, "茶馆"); house(11, -8.5, 7, 5, 0xd9cbb0, 0x5a3a2a, 1, "铁铺")
+	post = {"x": 10.0, "z": 3.5}
+	post.node = prop("dummy", post.x, post.z, {"training": true})
+	COL.append({"x": post.x, "z": post.z, "r": 0.53, "actor": true})
+	LABELS.append({"x": post.x, "z": post.z, "y": 2.9, "t": "试招", "c": Color("#ffde8a"), "cal": true, "small": true})
 	prop("forge", 15, -5)
 	light(15, -5, 0.6, 2.4, 0xff6a2a, {"f": 9.0, "fa": 0.1})
 	FIRES.append({"x": 15, "z": -5, "y": 0.8, "c": 0xff6a2a})
@@ -394,6 +400,10 @@ func build_bamboo(r: Callable) -> void:
 	shape_ell(18, -10, 7.6, 7.6, 0xb8a878, 4)
 	AV.c.append_array([[18, -10, 9], [-10, -19, 4.5], [-12, 7, 3], [4, 12, 3], [6, -3, 3], [24, 6, 3], [-22, -6, 3]])
 	tent(13, -15, 0x8a6a4a); tent(23, -14, 0x7a5a3a); tent(21, -5, 0x8a6a4a)
+	# Mark the approach from the western road without blocking the gap.
+	for flag in [Vector2(10.8, -8.7), Vector2(13.2, -3.8)]:
+		prop("flag", flag.x, flag.y, {"c": 0xa92b21, "wolf": true})
+		light(flag.x, flag.y, 1.1, 2.2, 0xff8c41, {"a": 0.30, "f": 5})
 	fire(18, -10)
 	for i in 12:
 		var a := float(i) / 12 * TAU
@@ -857,6 +867,8 @@ func unload() -> void:
 		G.U.boss_bar(null)
 
 func load_area(id: String, from = null, peek := false) -> void:
+	locked = null
+	post = null
 	G.S.f["v_" + id] = 1
 	if G.U:
 		G.U.upd_wbtn()
@@ -963,10 +975,13 @@ func _make_ground(A: Dictionary) -> void:
 	area_root.add_child(ground)
 	decor = Node2D.new()
 	area_root.add_child(decor)
-	decor.draw.connect(_draw_decor)
+	decor.draw.connect(_draw_decor.bind(decor))
 	decor.queue_redraw()
 
-func _draw_decor() -> void:
+func _draw_decor(layer: Node2D) -> void:
+	# Two area changes in one frame can leave a pending draw on the old node.
+	if layer != decor or layer.is_queued_for_deletion():
+		return
 	for q in TUFTS:
 		var p := Vector2(q[0] * U, q[1] * U)
 		var c: Color = q[3]
@@ -1007,9 +1022,10 @@ func start_fight(o: Dictionary) -> void:
 	shake(0.3)
 
 func boss_intro(b: Dictionary) -> void:
-	if G.U:
-		G.U.boss_card(b.d.n)
-	CINE = {"t": 0.0, "d": 1.9, "e": b}
+	if G.S.get("cine", true):
+		if G.U:
+			G.U.boss_card(b.d.n)
+		CINE = {"t": 0.0, "d": 1.9, "e": b}
 	b.cd = maxf(b.cd, 2.2)
 	for e in fight.list:
 		e.cd = maxf(e.cd, 1.6)
@@ -1147,6 +1163,9 @@ func go_area(to: String) -> void:
 # ---- camera -----------------------------------------------------------------------------------
 func upd_cam(rdt: float) -> void:
 	var tgt := Vector2(P.x * U, (P.z - (0.6 if portrait else 0.3)) * U)
+	if locked != null and not locked.dead:
+		var toward := Vector2(locked.x - P.x, locked.z - P.z)
+		tgt += toward.limit_length(10.0) * U * 0.38
 	cam_punch = maxf(0, cam_punch - rdt * 3.2)
 	if cam_snap:
 		cam.position = tgt
@@ -1208,16 +1227,27 @@ func to_screen(x: float, y: float, z: float) -> Vector2:
 	return (wp - c) * cam.zoom.x / vp_f + sz * 0.5
 
 # ---- input -----------------------------------------------------------------------------------
-const KEYMAP := {KEY_H: "salve", KEY_J: "atk", KEY_K: "dodge", KEY_SPACE: "dodge", KEY_U: 0, KEY_I: 1, KEY_O: 2, KEY_L: 3, KEY_E: "talk", KEY_Q: "wep"}
+const KEYMAP := {KEY_H: "salve", KEY_J: "atk", KEY_K: "dodge", KEY_SPACE: "dodge", KEY_U: 0, KEY_I: 1, KEY_O: 2, KEY_L: 3, KEY_E: "talk", KEY_Q: "wep", KEY_R: "lock"}
 
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventKey:
-		var k: int = ev.keycode
+		if G.U and G.U.binding != KEY_NONE and ev.pressed and not ev.echo:
+			G.U.capture_key(ev.keycode)
+			get_viewport().set_input_as_handled()
+			return
+		var k: int = G.logical(ev.keycode)
 		if ev.pressed and not ev.echo:
+			if k == KEY_F3:
+				profile = not profile
+				_frame_ms.clear()
+				_stamp = 0
+				return
 			if G.U and G.U.key(k):
 				get_viewport().set_input_as_handled()
 				return
 		IN.keys[k] = ev.pressed
+		if not ev.pressed and k == KEY_J:
+			IN.atkHeld = false
 		if not G.U or G.U.state != "play" or G.U.dl != null:
 			return
 		if ev.pressed and not ev.echo:
@@ -1237,18 +1267,16 @@ func _unhandled_input(ev: InputEvent) -> void:
 				try_talk()
 			elif a == "wep":
 				G.U.cycle_wep()
-		elif not ev.pressed and KEYMAP.get(k) == "atk":
-			IN.atkHeld = false
+			elif a == "lock":
+				toggle_lock()
 
 # ---- game flow -----------------------------------------------------------------------------
 func new_game() -> void:
-	var snd: bool = G.S.snd
-	var mus: bool = G.S.mus
-	var vib: bool = G.S.vib
+	var previous := G.S
 	G.S = G.fresh()
-	G.S.snd = snd
-	G.S.mus = mus
-	G.S.vib = vib
+	for key in ["snd", "mus", "vib", "blood", "shake", "flashes", "cine", "large_text", "layout", "weather"]:
+		if previous.has(key):
+			G.S[key] = previous[key]
 	Saga.roll()
 	P.cd = {}
 	if G.U:
@@ -1282,6 +1310,9 @@ func _notification(what: int) -> void:
 			or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if G.U and G.U.state != "title" and not P.get("dead", false):
 			G.save()
+		if what == NOTIFICATION_WM_CLOSE_REQUEST and not A.draining:
+			await A.drain()
+			get_tree().quit()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# Android back (button or edge swipe) must never quit mid-game: it opens or closes the menu.
 		if G.U and G.U.state != "title":
@@ -1291,7 +1322,31 @@ func _notification(what: int) -> void:
 var _sky_t := 0.0
 var _boon_t := 0.0
 
+var profile := false
+var profile_text := ""
+var _frame_ms := PackedFloat32Array()
+var _stamp := 0
+var _sample_start := 0
+
+func _profile() -> void:
+	var stamp := Time.get_ticks_usec()
+	if _stamp == 0:
+		_sample_start = stamp
+	else:
+		_frame_ms.append((stamp - _stamp) / 1000.0)
+	_stamp = stamp
+	if stamp - _sample_start < 1000000:
+		return
+	_frame_ms.sort()
+	var n := _frame_ms.size()
+	profile_text = "%.0f FPS   p95 %.1f ms   %d%%   %d 人" % [
+		n * 1000000.0 / (stamp - _sample_start), _frame_ms[ceili(n * 0.95) - 1], roundi(vp_q * 100), EN.size()]
+	_frame_ms.clear()
+	_sample_start = stamp
+
 func _process(delta: float) -> void:
+	if profile:
+		_profile()
 	if DisplayServer.window_get_size() != _win:
 		_fit_vp()
 	_adapt(delta)

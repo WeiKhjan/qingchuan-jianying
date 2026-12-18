@@ -33,12 +33,18 @@ func setup(kind: String, params: Dictionary) -> void:
 		"maskgate": tall = 6.2 * U * H
 		"cage": tall = 3.0 * U * H
 		"bigstele": tall = 10.0 * U * H
-	set_process(animated)
+	set_process(animated or k in ["tree", "pine", "bamboo"])
 	queue_redraw()
 
 func _process(dt: float) -> void:
 	t += dt
-	queue_redraw()
+	if animated:
+		queue_redraw()
+	elif G.S.get("weather", true):
+		# Sway the cached drawing about its base without rebuilding the canopy.
+		skew = (0.034 if k == "bamboo" else 0.016) * sin(t * 1.35 + position.x * 0.028) * cos(t * 0.48 + position.y * 0.012)
+	elif skew != 0:
+		skew = 0
 
 static func C(v) -> Color:
 	return D.col(v)
@@ -593,6 +599,18 @@ func _flag() -> void:
 	var wv := sin(t * 3.0) * 2
 	opoly(PackedVector2Array([Vector2(2, -hh + 2), Vector2(22, -hh + 2 + wv), Vector2(22, -hh + 26 + wv), Vector2(2, -hh + 24)]), c)
 
+	if p.get("wolf"):
+		var h := Vector2(12, -hh + 14 + wv * 0.5)
+		var gold := C(0xffdb82)
+		draw_line(h + Vector2(-9, -10), h + Vector2(9, -10 + wv), gold, 1)
+		draw_line(h + Vector2(-9, 9), h + Vector2(9, 10 + wv), gold, 1)
+		var crest := PackedVector2Array()
+		for point in [Vector2(-7,-7), Vector2(-2,-4), Vector2(2,-4), Vector2(7,-7), Vector2(5,1), Vector2(0,7), Vector2(-5,1)]:
+			crest.append(h + point)
+		opoly(crest, gold)
+		for side in [-1, 1]:
+			draw_line(h + Vector2(side, 1), h + Vector2(4 * side, -1), c.darkened(0.6), 1.2)
+
 func _rack() -> void:
 	shadow(16, 5)
 	var n: int = p.n
@@ -645,8 +663,38 @@ func _post() -> void:
 	shadow(5, 2)
 	orect(Rect2(-2.5, -hh, 5, hh), C(0x7a5a3a))
 
+var rebound: Tween
+
+func struck(direction: float, heavy: bool) -> void:
+	if rebound and rebound.is_valid():
+		rebound.kill()
+	var angle := (0.21 if heavy else 0.11) * (-1 if direction < 0 else 1)
+	rebound = create_tween()
+	rebound.tween_property(self, "rotation", angle, 0.045)
+	rebound.tween_property(self, "rotation", -0.32 * angle, 0.08)
+	rebound.tween_property(self, "rotation", 0.0, 0.12)
+
 func _dummy() -> void:
-	_post()
+	if not p.get("training"):
+		_post()
+		return
+	var wood := C(0xa26438)
+	var rope := C(0xeab76f)
+	var red := C(0xb73624)
+	shadow(10, 3.5)
+	orect(Rect2(-6, -3, 12, 4), wood.darkened(0.26))
+	orect(Rect2(-10, -17, 20, 3.2), wood)
+	orect(Rect2(-3.4, -23, 6.8, 21), wood)
+	oell(Vector2(0, -23), 3.4, 1.6, rope)
+	for i in 3:
+		draw_line(Vector2(-3.6, -9 + i), Vector2(3.6, -8 + i), rope, 0.7)
+	for side in [-1, 1]:
+		draw_rect(Rect2(7.4 * side - 1, -17, 2, 3.2), red)
+	var center := Vector2(0, -15.3)
+	oell(center, 5.9, 5.9, rope)
+	draw_circle(center, 4.6, red)
+	draw_circle(center, 3.2, C(0xffe6b2))
+	draw_circle(center, 1.8, red)
 
 func _mush() -> void:
 	var c := C(p.c)

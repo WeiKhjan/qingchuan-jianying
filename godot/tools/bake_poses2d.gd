@@ -7,7 +7,8 @@ extends SceneTree
 
 ## Only the clips the 2D game plays (the sword clips read worse flat on screen than
 ## its drawn swings: try one with godot2d/tests/test_clips before adding it).
-const CLIPS := ["Spear_Thrust_A", "Spear_Thrust_B", "Spear_Lunge"]
+const CLIPS := ["Spear_Thrust_A", "Spear_Thrust_B", "Spear_Lunge",
+	"Melee_Hook", "Punch_Jab", "Melee_Knee", "Melee_Uppercut", "Melee_Combo"]
 const FPS := 30.0
 
 func _r(v: float) -> float:
@@ -16,12 +17,15 @@ func _r(v: float) -> float:
 var _body: Node3D
 var _done := false
 
-func _initialize() -> void:
-	_body = WuxiaBody.create({})
-	root.add_child(_body)
-
 func _process(_dt: float) -> bool:
-	if not _done:
+	if _body == null:
+		# Resolve the character after the game's autoloads are available.
+		_body = load("res://scripts/wuxia_body.gd").create({})
+		if not _body:
+			quit(1)
+			return true
+		root.add_child(_body)
+	elif not _done:
 		_done = true
 		_bake(_body)
 	return false
@@ -60,7 +64,9 @@ func _bake(body: Node3D) -> void:
 			var hl: Vector3 = g.call("hand_l")
 			var shr: Vector3 = g.call("upperarm_r")
 			var shl: Vector3 = g.call("upperarm_l")
-			var wx: Vector3 = (sk.global_transform.basis * sk.get_bone_global_pose(B["hand_r"]).basis).x.normalized()
+			var hand := sk.global_transform.basis * sk.get_bone_global_pose(B["hand_r"]).basis
+			# The spear crosses the palm. Claws project along the knuckles.
+			var wx := (hand.x if c.begins_with("Spear") else hand.y).normalized()
 			var fr_r: Vector3 = (g.call("foot_r") + g.call("ball_r")) * 0.5 - base
 			var fr_l: Vector3 = (g.call("foot_l") + g.call("ball_l")) * 0.5 - base
 			var f := []
@@ -75,7 +81,7 @@ func _bake(body: Node3D) -> void:
 	txt += "# chest - pelvis, right foot, left foot (from the point under the pelvis), head - chest: 3 numbers\n"
 	txt += "# each as forward, to the right, up (metres); then the pelvis height.\nextends RefCounted\n\n"
 	txt += "const CLIPS = " + JSON.stringify(out) + "\n"
-	var fa := FileAccess.open("res://../godot2d/scripts/poses_gen.gd", FileAccess.WRITE)
+	var fa := FileAccess.open(ProjectSettings.globalize_path("res://").path_join("../godot2d/scripts/poses_gen.gd").simplify_path(), FileAccess.WRITE)
 	fa.store_string(txt)
 	fa.close()
 	print("baked ", out.size(), " clips, ", txt.length(), " bytes")

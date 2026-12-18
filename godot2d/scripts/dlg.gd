@@ -136,7 +136,7 @@ func d_huOre():
 	G.toast("寒潭玄铁入刃：攻击 +8")
 	return {"n": "铁匠阿虎", "t": "（炉火一下子窜得老高，玄铁在锤下发出龙吟般的声响）成了！这刃口，削铁如泥。（攻击 +8）"}
 
-func d_shopHu(): return G.shop_dlg("铁匠阿虎", ["w1", "w5", "w8", "w10", "b2", "a2"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！")
+func d_shopHu(): return G.shop_dlg("铁匠阿虎", ["w1", "w5", "w8", "w10", "w15", "b2", "a2"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！")
 
 func d_xiu():
 	F.xiu = 1
@@ -268,7 +268,7 @@ func d_liu():
 	if F.get("cult") == "joined":
 		return {"n": "柳青萝", "t": "断霜就在断碑谷。教主在等你的好消息，别让他失望。"}
 	return {"n": "柳青萝", "t": "哟，好俊的少侠。血蝎教求才若渴，你若肯入教，我便传你「噬血爪」——以敌之血，养己之身。", "o": [
-		{"t": "入教（邪）", "f": func(): F.cult = "joined"; G.align(-20); G.learn("claw"); G.clue("poison"); G.give_item("b4"); kill_all("cultist"), "go": "liuJoin"},
+		{"t": "入教（邪）", "f": func(): F.cult = "joined"; G.align(-20); G.learn("claw"); G.clue("poison"); G.give_item("b4"); G.give_item("w16"); kill_all("cultist"), "go": "liuJoin"},
 		{"t": "邪魔歪道，看剑！", "f": func(): fight({"ks": ["liu", "cultist", "cultist"], "x": -16, "z": -8, "onClear": "liuWin", "hide": ["liu"]})},
 		{"t": "告辞"}]}
 
@@ -279,6 +279,7 @@ func d_liuWin():
 	G.clue("poison")
 	G.align(10)
 	G.give_item("a3")
+	G.give_item("w16")
 	return {"n": "旁白", "t": "柳青萝踉跄退入毒雾，只留下一句「你会后悔的」。一只青瓷小瓶滚到你脚边——是蝎王毒，旁边还有一条染血的剑穗。"}
 
 func d_rumor2(): return {"n": "钱掌柜", "t": "竹海再往东是临江渡，长缨镖局和怒涛刀堂在那儿隔街对峙，一个使枪一个使刀。武当山东边翻过去就是少林寺，方丈了尘最讲规矩。黑水泽往西是峨眉后山，峨眉派的女侠夜里提灯巡山。最近这几处，都有人看见戴鬼面的黑衣人——江湖上叫他们「无面堂」。再往远处说：少林寺东边是华山论剑台，临江渡南边的破庙住着丐帮，峨眉后山往北是唐家堡，武当山西边是昆仑雪岭——四家各有各的脾气，名声好坏，待你可不一样。"}
