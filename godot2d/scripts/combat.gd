@@ -5,6 +5,7 @@ extends Node
 ## extends this with areas, input, the camera and the main loop.
 
 const Chara := preload("res://scripts/chara.gd")
+const Arts := preload("res://scripts/arts.gd")
 const AR := 34.0
 const U := 16.0
 
@@ -28,7 +29,7 @@ var pending_dlg = null
 var near := 0
 var now := 0.0
 var FXK := 0.0
-var IN := {"jx": 0.0, "jy": 0.0, "keys": {}, "dodgeP": false, "skP": -1, "atkP": false, "atkHeld": false}
+var IN := {"jx": 0.0, "jy": 0.0, "keys": {}, "dodgeP": false, "skP": -1, "atkP": false, "atkHeld": false, "skHeld": {}}
 var talk_target = null
 var salve_cd := 0.0
 var eid := 0
@@ -54,7 +55,8 @@ func reset_player() -> void:
 		"roll": 0.0, "rdx": 0.0, "rdz": 1.0, "rcd": 0.0, "inv": 0.0, "perf": false, "dash": null, "cast": null, "cd": {}, "combo": 0, "ct": 0.0,
 		"dead": false, "dt": 0.0, "stepT": 0.0, "shield": 0.0, "bellT": 0.0, "buf": null, "regen": null, "regT": 0.0, "orb": null, "fin": null,
 		"bufA": 0.0, "mvN": 0, "gw": 0.0, "ghT": 0.0,
-		"swT": -9.0, "exe": null, "chain": null, "ao": null}
+		"swT": -9.0, "exe": null, "chain": null, "ao": null,
+		"emp": null, "st2": null, "charge": null, "multi": null, "ward": 0.0, "wardT": 0.0, "bellAbs": 0.0, "lastDash": -9.0}
 
 # ---- small helpers -----------------------------------------------------------------
 static func hyp(a: float, b: float) -> float:
@@ -239,8 +241,17 @@ func auto_face() -> void:
 	if m[2] > 0.2:
 		P.face = atan2(m[0], m[1])
 
+## is that art's button (or key) still down?
+func sk_held(i: int) -> bool:
+	return i >= 0 and G.truthy(IN.skHeld.get(i, false))
+
+## A kill with an art gives part of its rest back; 青萍掠影 comes back whole.
+func refund(k: String) -> void:
+	if float(P.cd.get(k, 0.0)) > 0:
+		P.cd[k] = 0.0 if k == "qingying" else float(P.cd[k]) * 0.7
+
 func busy() -> bool:
-	return P.roll > 0 or P.dash != null or P.cast != null or P.dead or P.exe != null
+	return P.get("charge") != null or P.roll > 0 or P.dash != null or P.cast != null or P.dead or P.exe != null
 
 func start_atk(i: int) -> void:
 	P.atk = i
@@ -252,6 +263,15 @@ func start_atk(i: int) -> void:
 func press_atk() -> void:
 	P.swT = now   # the moment of the swing, for 拼招
 	if try_exec():
+		return
+	if P.cast != null and P.cast.k in Arts.TAPS and int(P.cast.get("tap", 0)) < 8:
+		# 连点: every tap of 攻 feeds the art
+		var Ct: Dictionary = P.cast
+		Ct.tap = int(Ct.get("tap", 0)) + 1
+		if Ct.k == "qianxing" and Ct.tap <= 6:
+			Ct.nn += 1
+			Ct.d += 0.07
+		burst(P.x, 1.2, P.z, 4, 0xffe6a0, 4, {"life": 0.25, "gr": 0})
 		return
 	if busy():
 		if P.cast != null or P.dash != null:
@@ -271,6 +291,35 @@ func do_melee(C: Dictionary) -> int:
 	var fz := cos(P.face)
 	var half: float = C.ang * PI / 360.0
 	var hit := 0
+	var wc := G.wc_cur()
+	var wm: float = G.sk_mul(wc)
+	# 借势: the first blow after an art carries that art's sect
+	var es := ""
+	if P.emp != null and P.ahit <= 1:
+		if now < P.emp.until:
+			es = str(P.emp.sect)
+		P.emp = null
+	var dmul := 1.0
+	var kmul := 1.0
+	var heavy = C.get("hv", 0)
+	if es != "":
+		dmul = 1.4 if es == "江湖" else (1.3 if es == "少林" else 1.2)
+		kmul = 2.6 if es == "武当" else 1.0
+		if es == "少林" or es == "丐帮":
+			heavy = true
+		var ecol: int = int(AO[es][2]) if AO.has(es) else 0xffd27a
+		num(P.x, 2.7, P.z, str(Arts.EMP[es][0]), "t")
+		slash(P.x, P.z, P.face, 0.6, float(C.r) + 0.8, half * 2.0 + 0.4, ecol, 1.15, 0.2, 0)
+		match es:
+			"唐门":
+				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 30.0, "l": 0.5, "r": 0.8, "own": "p", "dmg": G.ATK() * 1.2 * wm, "col": ecol, "sk": wc, "once": true, "emp": "唐门", "vis": {"t": "needle"}})
+			"杨家枪":
+				fx_hi.add({"k": "beam", "x": P.x, "z": P.z, "face": P.face, "len": 7.5, "w": 0.35, "col": D.col(ecol), "l": 0.25})
+				_line_hit(P.x, P.z, P.face, 7.5, 1.0, 1.1 * wm, 6, {"col": ecol, "hs": 0.04, "sk": wc})
+			"怒涛刀堂":
+				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 18.0, "l": 0.45, "r": 1.6, "own": "p", "dmg": G.ATK() * 1.1 * wm, "col": ecol, "sk": wc, "y": 0.6, "vis": {"t": "sector", "r0": 1.0, "r1": 1.8, "ang": 1.4}})
+	var tot := 0
+	var got := []
 	for e in EN.duplicate():
 		if e.dead:
 			continue
@@ -283,9 +332,40 @@ func do_melee(C: Dictionary) -> int:
 			var c := (dx * fx + dz * fz) / d
 			if c < cos(half):
 				continue
-		var wc := G.wc_cur()
-		hit_e(e, G.ATK() * C.dm * G.sk_mul(wc), C.kb * G.KBM(), dx / d if d > 0.01 else fx, dz / d if d > 0.01 else fz, C.get("hv", 0), {"sk": wc, "pb": D.WC[wc].get("pb", 1.0), "col": D.WC[wc].col if C.has("fx") else null})
+		var o := {"sk": wc, "pb": D.WC[wc].get("pb", 1.0), "col": D.WC[wc].col if C.has("fx") else null}
+		if es == "华山" and bleeds(e):
+			o.crit = true
+		var di := hit_e(e, G.ATK() * C.dm * wm * dmul, C.kb * G.KBM() * kmul, dx / d if d > 0.01 else fx, dz / d if d > 0.01 else fz, heavy, o)
 		hit += 1
+		if di > 0:
+			tot += di
+			got.append([e, di])
+	if es == "" or got.is_empty():
+		return hit
+	for r in got:
+		var e2: Dictionary = r[0]
+		if e2.dead:
+			continue
+		match es:
+			"少林": _stagger(e2, int(r[1]), wc, true)
+			"昆仑": afflict(e2, "chill", 4.0)
+			"丐帮":
+				if not e2.d.get("boss", 0):
+					afflict(e2, "stun", 0.7)
+			"星宿": poison_e(e2, G.ATK() * 0.4, 4)
+			"峨眉":
+				var dm2: float = G.ATK() * C.dm * wm * 0.7
+				later(0.1, func():
+					if not e2.dead:
+						slash(P.x, P.z, P.face, 0.6, float(C.r) + 0.4, 0.5, 0x9affd0, 1.1, 0.12, 0)
+						hit_e(e2, dm2, 2, fx, fz, false, {"sk": wc, "hs": 0.03, "col": 0x9affd0}))
+	var S: Dictionary = G.S
+	match es:
+		"武当": S.qi = minf(S.mqi, S.qi + 8)
+		"恒山", "血蝎教":
+			var h := int(round(S.mhp * 0.04)) if es == "恒山" else int(round(tot * 0.3))
+			S.hp = mini(S.mhp, S.hp + h)
+			num(P.x, 2.2, P.z, "+" + str(h), "h")
 	return hit
 
 ## a flying slash or other projectile
@@ -423,9 +503,30 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		return 0
 	heavy = G.truthy(heavy)
 	var exact: bool = o.get("exact", false)      # a 处决 deals just what it means to
-	var crit := randf() < G.CRIT() and not exact
+	var skn: String = str(o.get("sk", "")) if o.get("sk") != null else ""
+	var art: bool = D.SK.has(skn)
+	var crit: bool = (randf() < G.CRIT() or G.truthy(o.get("crit", false))) and not exact
+	if art and skn != "zhi" and e.fx.has("seal"):
+		crit = true                    # 穿云指: a sealed foe takes the next art full on
 	if crit:
 		dmg *= 1.8
+	match skn:
+		"fly":
+			e.mark = mini(3, int(e.get("mark", 0)) + 1)
+			e.markT = 7.0
+		"qingying":
+			if int(e.get("mark", 0)) > 0:
+				dmg *= 1.0 + 0.4 * e.mark
+				shock(e.x, e.z, 1.6 + 0.4 * e.mark, 0xff99d9, 0.3)
+				num(e.x, 2.7 * sc_of(e), e.z, "梅花绽", "t")
+				e.mark = 0
+		"luoyan":
+			if heavy and bleeds(e):
+				dmg *= 1.5
+		"binghe":
+			if e.fx.has("freeze"):
+				dmg *= 1.8
+				num(e.x, 2.7 * sc_of(e), e.z, "碎冰", "t")
 	if ao_live(str(o.get("sk", "")) if o.get("sk") != null else ""):
 		dmg *= AO_MUL + 0.2 * Saga.boon_n("tongming")
 	var di := maxi(1, int(round(dmg * (1.0 if exact else rand(0.9, 1.1)))))
@@ -492,6 +593,8 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		fx_from_hit(e, str(o.get("sk", "")) if o.get("sk") != null else "", heavy)
 	if e.hp <= 0:
 		kill_enemy(e)
+		if art:
+			refund(skn)
 	return di
 
 func kill_enemy(e: Dictionary, quiet := false) -> void:
@@ -1362,6 +1465,10 @@ func upd_status(dt: float) -> void:
 			continue
 		if e.immune > 0:
 			e.immune -= dt
+		if int(e.get("mark", 0)) > 0:
+			e.markT -= dt
+			if e.markT <= 0:
+				e.mark = 0
 		if e.fx.is_empty():
 			continue
 		var sc := sc_of(e)
@@ -1443,11 +1550,11 @@ func upd_orbs(dt: float) -> void:
 		end_orbs(P.dead)
 
 # ---- 纯阳剑罡 / 寒月凝霜 / 蝎尾钩 ------------------------------------------------------------
-func fire_beam(L: int, mul: float) -> void:
+func fire_beam(L: int, mul: float, big := 1.0) -> void:
 	var fx := sin(P.face)
 	var fz := cos(P.face)
-	var ln := 13.0 if L >= 10 else 11.0
-	var w := 1.7 if L >= 5 else 1.2
+	var ln := (13.0 if L >= 10 else 11.0) * big
+	var w := (1.7 if L >= 5 else 1.2) * big
 	var ox: float = P.x
 	var oz: float = P.z
 	fx_hi.add({"k": "beam", "x": ox, "z": oz, "face": P.face, "len": ln, "w": w, "l": 0.45})
@@ -1483,7 +1590,11 @@ func frost_ring(x: float, z: float, R: float, st: float, mul: float) -> void:
 			continue
 		hit_e(e, G.ATK() * 1.3 * mul * G.sk_mul("hanyue"), 3, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.05, "sk": "hanyue"})
 		if not e.dead:
-			afflict(e, "freeze", st)
+			var mk: bool = int(e.get("mark", 0)) > 0
+			afflict(e, "freeze", st * (2.0 if mk else 1.0))      # 梅花印: frozen twice as long
+			if mk:
+				e.mark = 0
+				num(e.x, 2.7 * sc_of(e), e.z, "借印", "t")
 
 func hook_line(tx: float, tz: float) -> void:
 	fx_hi.add({"k": "hook", "x0": P.x, "z0": P.z, "x1": tx, "z1": tz, "l": 0.4})
@@ -1597,6 +1708,8 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 			sfx("parry")
 			num(P.x, 2.4, P.z, "身法！", "t")
 			S.qi = mini(S.mqi, S.qi + 18)
+			for ck in P.cd:
+				P.cd[ck] = float(P.cd[ck]) - 1.0     # a clean dodge takes a second off every art
 			burst(P.x, 1, P.z, 24, 0x9fe8ff, 6, {"life": 0.5, "gr": 0})
 		return
 	if fight and fight.get("spar"):
@@ -1607,6 +1720,7 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 	if P.buf:
 		dmg = maxf(1, round(dmg * (1.0 - P.buf.def)))
 	if P.shield > 0:
+		P.bellAbs = float(P.bellAbs) + dmg * 0.7
 		dmg = maxf(1, round(dmg * 0.3))
 		S.hp -= int(dmg)
 		P.inv = 0.3
@@ -1618,6 +1732,17 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 		if S.hp <= 0:
 			S.hp = 1
 		return
+	if float(P.ward) > 0:
+		# 护体真气 takes the blow first
+		var soak: float = minf(P.ward, dmg)
+		P.ward -= soak
+		dmg -= soak
+		shock(P.x, P.z, 1.6, 0x8affc8, 0.25)
+		if dmg < 1:
+			P.inv = 0.3
+			num(P.x, 2.1, P.z, "护", "t")
+			sfx("bell")
+			return
 	S.hp -= int(dmg)
 	P.inv = 0.55
 	num(P.x, 2.1, P.z, int(dmg), "p")
@@ -1635,6 +1760,7 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 	P.combo = 0
 	P.atk = -1
 	P.cast = null
+	P.charge = null
 	if S.hp <= 0:
 		if fight and fight.get("spar"):
 			S.hp = maxi(1, int(round(S.mhp * 0.3)))
@@ -1676,28 +1802,54 @@ func use_salve() -> void:
 	G.save_soon()
 
 # ---- the 25 arts -------------------------------------------------------------------
-func use_skill(i: int) -> void:
+func use_skill(i: int, pw := -1.0) -> void:
 	var S: Dictionary = G.S
-	if i >= S.sk.size():
+	if i < 0 or i >= S.sk.size():
 		return
 	var k: String = S.sk[i]
+	# a second press of an art that is waiting for one
+	if P.st2 != null and P.st2.k == k and now < P.st2.until and not P.dead and P.exe == null:
+		if stage2(k):
+			return
+	# keeping time with a string of blows
+	if P.cast != null and P.cast.k == k and k in Arts.BEAT:
+		var ct: float = P.cast.t
+		P.cast.bt = -9.0 if ct - float(P.cast.get("bp", -9.0)) < 0.14 else ct    # hammering the button is not keeping time
+		P.cast.bp = ct
+		return
 	if busy():
 		return
 	if P.cd.get(k, 0.0) > 0:
 		return
-	if S.qi < G.sk_q(k):
+	var again: bool = k == "hanfeng" and P.multi != null and now < P.multi.until
+	var cost: float = G.sk_q(k) * (0.5 if again else 1.0)
+	if S.qi < cost:
 		toast("内力不足", 1)
 		return
+	if pw < 0.0 and k in Arts.CHARGE and sk_held(i):
+		# gather strength for as long as the button stays down
+		P.charge = {"k": k, "i": i, "t": 0.0, "tk": 0.0}
+		P.atk = -1
+		auto_face()
+		return
 	var L := G.slv(k)
-	S.qi -= G.sk_q(k)
+	S.qi -= cost
 	P.cd[k] = G.sk_cd(k)
+	if k == "hanfeng":
+		# three sweeps before it has to rest
+		var nsw: int = (int(P.multi.n) + 1) if again else 1
+		if nsw < 3:
+			P.multi = {"n": nsw, "until": now + 3.0, "rest": now + G.sk_cd(k)}
+			P.cd[k] = 0.55
+		else:
+			P.multi = null
 	P.atk = -1
 	auto_face()
 	var m := move_vec()
 	sfx("skill")
 	var sect := str(D.SECT.get(k, ""))
 	var ao := ao_ready(k) > 0
-	var c := {"k": k, "L": L, "t": 0.0, "d": 0.5, "f": false, "n": 0}
+	var c := {"k": k, "L": L, "t": 0.0, "d": 0.5, "f": false, "n": 0, "i": i, "pw": maxf(1.0, pw), "ext": 0.0}
 	match k:
 		"dash":
 			var dx := sin(P.face)
@@ -1708,6 +1860,8 @@ func use_skill(i: int) -> void:
 				P.face = atan2(dx, dz)
 			P.dash = {"t": 0.28 if L >= 10 else 0.21, "dx": dx, "dz": dz, "hit": {}, "L": L}
 			P.inv = 0.42 if L >= 10 else 0.3
+			P.st2 = {"k": k, "until": now + 2.2, "fx": P.x, "fz": P.z}
+			P.lastDash = now
 			c = {}
 		"arc": c.d = 0.46
 		"palm":
@@ -1770,6 +1924,7 @@ func use_skill(i: int) -> void:
 		"luoyan": c.d = 1.05
 		"lianhua":
 			c.d = 1.15 if L >= 5 else 0.9
+			c.d0 = c.d
 			c.f0 = P.face
 		"pofeng":
 			c.d = 1.1
@@ -1780,6 +1935,9 @@ func use_skill(i: int) -> void:
 		"binghe": c.d = 0.8
 	if not c.is_empty():
 		P.cast = c
+		if k in ["star", "tide", "xiegou"]:
+			P.st2 = {"k": k, "until": now + float(c.d)}
+	P.emp = {"sect": Arts.sect(k), "until": now + float(c.get("d", 0.3)) + Arts.EMP_T}
 	sk_aura(k, L)
 	if sect != "":
 		# the window for the next art of the sect opens as this one gets going
@@ -1788,6 +1946,166 @@ func use_skill(i: int) -> void:
 			start_ao(k, sect, float(c.get("d", 0.3)))
 		else:
 			_ao_tip(k, sect)
+
+## 合拍: a press just before a blow of the art makes that blow land harder
+func _beat(C: Dictionary) -> float:
+	var since: float = C.t - float(C.get("bt", -9.0))
+	if since < 0.0 or since > 0.17:
+		return 1.0
+	C.bt = -9.0
+	num(P.x, 2.7, P.z, "合拍", "t")
+	flash(0.08)
+	return 1.5
+
+## The second press of an art. Returns false when there is nothing for it to do.
+func stage2(k: String) -> bool:
+	var S: Dictionary = G.S
+	var s2: Dictionary = P.st2
+	var L := G.slv(k)
+	var mm: float = G.sk_mul(k)
+	var C = P.cast
+	var mid: bool = C != null and C.k == k        # pressed while the art itself is still going
+	match k:
+		"star":
+			# turn at once; turning in the middle of the feint is the true 回马枪
+			if not mid or C.f or C.t / C.d >= 0.74:
+				return false
+			var pr: float = C.t / C.d
+			if pr > 0.5 and pr < 0.7:
+				C.pw = 1.8
+				num(P.x, 2.8, P.z, "回马", "t")
+				slowmo(0.25, 0.3)
+			C.t = C.d * 0.76
+			C.n = 3
+		"tide":
+			if not mid or C.f or C.t / C.d < 0.16:
+				return false
+			C.early = true
+			C.t = C.d * 0.56
+		"xiegou":
+			if not mid or not C.f or C.get("f2") or C.tg.is_empty() or C.get("fly") != null:
+				return false
+			var tgt: Dictionary = C.tg[0]
+			if tgt.dead:
+				return false
+			C.fly = tgt
+			C.fx0 = P.x
+			C.fz0 = P.z
+			for e in C.tg:
+				e.hk = null
+			C.tg = [tgt]
+			P.inv = maxf(P.inv, 0.4)
+			num(P.x, 2.6, P.z, "扑", "t")
+		_:
+			if busy():
+				return false
+			match k:
+				"dash":
+					var dx: float = s2.fx - P.x
+					var dz: float = s2.fz - P.z
+					var d := hyp(dx, dz)
+					if d < 0.8:
+						return false
+					P.face = atan2(dx, dz)
+					P.dash = {"t": minf(0.32, d / 34.0), "dx": dx / d, "dz": dz / d, "hit": {}, "L": L}
+					P.inv = maxf(P.inv, 0.3)
+					sfx("skill")
+				"liuyun":
+					var O = P.orb
+					if O == null:
+						return false
+					var foes: Array = EN.filter(func(e): return not e.dead and not (e.spar and fight == null) and hyp(e.x - P.x, e.z - P.z) < 13)
+					for i in O.n:
+						var a: float = O.a + float(i) / O.n * TAU
+						var ox: float = P.x + cos(a) * 1.9
+						var oz: float = P.z + sin(a) * 1.9
+						var ax := cos(a)
+						var az := sin(a)
+						if foes.size():
+							var e: Dictionary = foes[i % foes.size()]
+							var dd := maxf(hyp(e.x - ox, e.z - oz), 0.001)
+							ax = (e.x - ox) / dd
+							az = (e.z - oz) / dd
+						proj({"x": ox, "z": oz, "dx": ax, "dz": az, "sp": 26.0, "l": 0.7, "r": 0.9, "own": "p", "dmg": G.ATK() * 1.1 * mm, "col": 0xbff6ff, "sk": k, "home": true, "once": true, "vis": {"t": "blade"}})
+					P.orb = null
+					sfx("thrust"); shock(P.x, P.z, 3.0, 0xbff6ff, 0.35)
+				"bell":
+					if P.shield <= 0:
+						return false
+					var soak := clampf(float(P.bellAbs) / maxf(1.0, S.mhp), 0.0, 0.6)
+					P.shield = 0.0
+					sfx("bell"); sfx("boom"); shake(0.9); flash(0.25); impact(0.6)
+					shock(P.x, P.z, 6.0, 0xffd060, 0.5); shock(P.x, P.z, 4.0, 0xffffff, 0.35)
+					burst(P.x, 1.2, P.z, 44, 0xffd060, 12, {"life": 0.6, "gr": 0})
+					num(P.x, 3.0, P.z, "震", "t")
+					_ring_hit(P.x, P.z, 6.0, (1.5 + soak * 5.0) * mm, 18, true, {"col": 0xffd060, "hs": 0.1, "sk": k})
+				"guajian":
+					var bx: float = s2.fx - P.x
+					var bz: float = s2.fz - P.z
+					if hyp(bx, bz) < 1.5:
+						return false
+					P.face = atan2(bx, bz)
+					P.cast = {"k": k, "L": L, "t": 0.0, "d": 0.55, "f": false, "n": 0, "i": -1, "pw": 1.0, "ext": 0.0, "ox": P.x, "oz": P.z, "s2": true, "ln": hyp(bx, bz)}
+					P.inv = maxf(P.inv, 0.5)
+					sfx("skill")
+				"lian":
+					if P.buf == null:
+						return false
+					var left := clampf(float(P.buf.t) / 8.0, 0.2, 1.2)
+					P.buf = null
+					sfx("bell"); sfx("boom"); shake(0.7); flash(0.2)
+					var lx: float = P.x
+					var lz: float = P.z
+					for i in 3:
+						later(i * 0.1, func(): shock(lx, lz, 3.0 + i * 1.6, 0xffd860 if i % 2 == 0 else 0xffffff, 0.45))
+					burst(P.x, 0.5, P.z, 40, 0xffd860, 10, {"life": 0.8, "gr": 2, "flat": true})
+					num(P.x, 3.0, P.z, "莲绽", "t")
+					_ring_hit(P.x, P.z, 6.2, (1.4 + left) * mm, 20, true, {"col": 0xffd860, "hs": 0.08, "sk": k})
+				"xingyu":
+					P.cast = {"k": k, "L": L, "t": 0.0, "d": 0.45, "f": false, "n": 0, "i": -1, "pw": 1.0, "ext": 0.0, "s2": true}
+					P.inv = maxf(P.inv, 0.3)
+					burst(P.x, 0.3, P.z, 8, 0xd8c8a8, 3, {"life": 0.4, "gr": 1, "flat": true})
+					sfx("dodge")
+				"jili":
+					if not s2.tok.live:
+						return false
+					s2.tok.live = false
+					s2.hz.l = 0.0
+					var cx: float = s2.x
+					var cz: float = s2.z
+					var R: float = s2.R
+					sfx("boom"); shake(0.6); flash(0.15)
+					shock(cx, cz, R + 1.4, 0xffffff, 0.4)
+					burst(cx, 0.3, cz, 36, 0xb8b8cc, 11, {"life": 0.6, "gr": -6, "up": 5})
+					for e in EN.duplicate():
+						if e.dead or (e.spar and fight == null) or hyp(e.x - cx, e.z - cz) > R + 1.2 + e.rad: continue
+						var dd2 := maxf(hyp(e.x - cx, e.z - cz), 0.001)
+						hit_e(e, G.ATK() * 2.0 * mm, 10, (e.x - cx) / dd2, (e.z - cz) / dd2, true, {"col": 0x9e9eb3, "hs": 0.08, "sk": k})
+						if not e.dead:
+							afflict(e, "bleed", 4.0, G.ATK() * 0.3)
+				"duwu":
+					var cl = null
+					for c in CLOUDS:
+						if c.t > 0 and hyp(c.x - s2.x, c.z - s2.z) < 1.0:
+							cl = c
+					if cl == null:
+						return false
+					cl.t = 0.0
+					cl.l = 0.0
+					var R2: float = float(cl.r) + 0.8
+					sfx("boom"); shake(0.6); flash(0.15)
+					shock(cl.x, cl.z, R2, 0x9aff5a, 0.45)
+					burst(cl.x, 0.6, cl.z, 40, 0x8aff4a, 10, {"life": 0.7, "gr": 1})
+					num(cl.x, 2.6, cl.z, "毒爆", "t")
+					for e in EN.duplicate():
+						if e.dead or (e.spar and fight == null) or hyp(e.x - cl.x, e.z - cl.z) > R2 + e.rad: continue
+						var dd3 := maxf(hyp(e.x - cl.x, e.z - cl.z), 0.001)
+						hit_e(e, G.ATK() * (2.8 if e.fx.has("poison") else 1.6) * mm, 8, (e.x - cl.x) / dd3, (e.z - cl.z) / dd3, true, {"col": 0x9aff5a, "hs": 0.06, "sk": k})
+				_:
+					return false
+	P.st2 = null
+	P.emp = {"sect": Arts.sect(k), "until": now + Arts.EMP_T}
+	return true
 
 func sk_aura(k: String, L: int) -> void:
 	if L < 4:
@@ -1896,12 +2214,28 @@ func upd_cast(dt: float, m: Array) -> void:
 	var fx := sin(P.face)
 	var fz := cos(P.face)
 	var L: int = C.L
+	var pw: float = C.get("pw", 1.0)
+	var pwr := 1.0 + (pw - 1.0) * 0.6       # a charged art hits this much harder
+	var wid := 1.0 + (pw - 1.0) * 0.3       # and reaches this much farther
+	if Arts.HOLD.has(C.k) and sk_held(int(C.get("i", -1))) and float(C.ext) < float(Arts.HOLD[C.k]) and G.S.qi > Arts.HOLD_QI * dt:
+		# 按住: the art goes on for as long as the button is down
+		C.d += dt
+		C.ext += dt
+		G.S.qi -= Arts.HOLD_QI * dt
+		if C.k == "gui" and P.regen:
+			P.regen.t += dt
 	match C.k:
 		"arc":
 			if not C.f and C.t > 0.21:
 				C.f = true
 				var big := L >= 10
-				for da in ([0.0, -0.3, 0.3] if L >= 5 else [0.0]):
+				var link: bool = now - float(P.lastDash) < 1.3       # straight out of 燕回步
+				if link:
+					num(P.x, 2.7, P.z, "燕月", "t")
+				var das: Array = [0.0, -0.3, 0.3] if (L >= 5 or link) else [0.0]
+				if L >= 5 and link:
+					das = [0.0, -0.3, 0.3, -0.6, 0.6]
+				for da in das:
 					var fa: float = P.face + da
 					var ax := sin(fa)
 					var az := cos(fa)
@@ -1915,7 +2249,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				if P.ghT <= 0:
 					P.ghT = 0.09
 					ghost(0x9fdcff)
-				var R := 7.0 if L >= 5 else 6.0
+				var R := (7.0 if L >= 5 else 6.0) * wid
 				for e in EN:
 					if e.dead: continue
 					var dx: float = P.x - e.x
@@ -1950,8 +2284,8 @@ func upd_cast(dt: float, m: Array) -> void:
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
 					var front := (dx * fx + dz * fz) / maxf(d, 0.001)
-					if d < (7.2 if L >= 5 else 6.0) + e.rad:
-						hit_e(e, G.ATK() * (2.8 if front > 0.2 else 2.0) * G.sk_mul("palm"), 24 if front > 0.2 else 16, dx / maxf(d, 0.001), dz / maxf(d, 0.001), true, {"col": 0xbfe8ff, "hs": 0.12, "sk": "palm"})
+					if d < (7.2 if L >= 5 else 6.0) * wid + e.rad:
+						hit_e(e, G.ATK() * (2.8 if front > 0.2 else 2.0) * pwr * G.sk_mul("palm"), 24 if front > 0.2 else 16, dx / maxf(d, 0.001), dz / maxf(d, 0.001), true, {"col": 0xbfe8ff, "hs": 0.12, "sk": "palm"})
 						if e.d.get("armor", 0):
 							e.poise = e.d.poise
 			if L >= 10 and C.f and not C.get("f2") and pr > 0.86:
@@ -1968,12 +2302,21 @@ func upd_cast(dt: float, m: Array) -> void:
 				var oz: float = P.z
 				var n := 7 if L >= 5 else 5
 				var col := 0xffa040
-				shock(ox + fx * 1.6, oz + fz * 1.6, 3.4, col, 0.4); crack(ox + fx * 1.6, oz + fz * 1.6, 2.6)
-				flash(0.25); shake(0.8); punch(0.9); impact(0.7); sfx("boom"); buzz(60); hitstop(0.08)
-				for e in EN.duplicate():
-					if e.dead: continue
-					if hyp(e.x - ox - fx * 1.6, e.z - oz - fz * 1.6) < 2.6 + e.rad:
-						hit_e(e, G.ATK() * 2.4 * G.sk_mul("tide"), 12, fx, fz, true, {"col": col, "hs": 0.1, "sk": "tide"})
+				if C.get("early"):
+					# 二段: slam straight down where you stand
+					num(ox, 2.8, oz, "砸", "t")
+					shock(ox, oz, 4.2, col, 0.45); shock(ox, oz, 2.4, 0xffffff, 0.3); crack(ox, oz, 3.0)
+					burst(ox, 0.3, oz, 30, 0xc8a070, 9, {"life": 0.6, "gr": -8, "up": 6})
+					flash(0.25); shake(0.9); punch(0.9); impact(0.7); sfx("boom"); buzz(60); hitstop(0.08)
+					_ring_hit(ox, oz, 4.0, 2.9 * G.sk_mul("tide"), 14, true, {"col": col, "hs": 0.1, "sk": "tide", "pb": 1.4})
+					n = 0
+				else:
+					shock(ox + fx * 1.6, oz + fz * 1.6, 3.4, col, 0.4); crack(ox + fx * 1.6, oz + fz * 1.6, 2.6)
+					flash(0.25); shake(0.8); punch(0.9); impact(0.7); sfx("boom"); buzz(60); hitstop(0.08)
+					for e in EN.duplicate():
+						if e.dead: continue
+						if hyp(e.x - ox - fx * 1.6, e.z - oz - fz * 1.6) < 2.6 + e.rad:
+							hit_e(e, G.ATK() * 2.4 * G.sk_mul("tide"), 12, fx, fz, true, {"col": col, "hs": 0.1, "sk": "tide"})
 				for i in range(1, n + 1):
 					later(i * 0.075, func():
 						var x: float = ox + fx * (2.2 + i * 1.5)
@@ -2018,12 +2361,14 @@ func upd_cast(dt: float, m: Array) -> void:
 				sfx("thrust"); sfx("boom"); flash(0.2); shake(0.6); punch(0.8); impact(0.5); buzz(50); hitstop(0.06)
 				slash(P.x, P.z, P.face, 0.4, 7, 0.3, 0xffc08a, 1.15, 0.2, 0)
 				burst(P.x + fx * 2, 1.1, P.z + fz * 2, 40, 0xff8a5a, 12, {"life": 0.4, "gr": 0, "dx": fx * 14, "dz": fz * 14})
-				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 30.0, "l": 0.5 if L >= 5 else 0.38, "r": 1.3, "own": "p", "dmg": G.ATK() * 2.6 * G.sk_mul("star"), "col": 0xffa070, "sk": "star", "vis": {"t": "sector", "r0": 0.2, "r1": 3.2, "ang": 0.35}})
+				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 30.0, "l": 0.5 if L >= 5 else 0.38, "r": 1.3, "own": "p", "dmg": G.ATK() * 2.6 * pw * G.sk_mul("star"), "col": 0xffa070, "sk": "star", "vis": {"t": "sector", "r0": 0.2, "r1": 3.2, "ang": 0.35}})
 		"bell":
 			if not C.f and pr >= 0.5:
 				C.f = true
 				P.shield = 6.0 if L >= 5 else 4.0
 				P.bellT = 0.0
+				P.bellAbs = 0.0
+				P.st2 = {"k": "bell", "until": now + float(P.shield)}
 				sfx("bell"); flash(0.25); shake(0.6); impact(0.4)
 				shock(P.x, P.z, 5, 0xffd060, 0.5); shock(P.x, P.z, 3, 0xffffff, 0.3)
 				burst(P.x, 1.2, P.z, 50, 0xffd060, 9, {"life": 0.6, "gr": 0})
@@ -2057,7 +2402,8 @@ func upd_cast(dt: float, m: Array) -> void:
 					tot += hit_e(e, G.ATK() * 0.95 * G.sk_mul("claw"), 4, dx / maxf(d, 0.001), dz / maxf(d, 0.001), C.n == nh, {"col": 0xff4a6a, "hs": 0.05, "sk": "claw"})
 				slash(P.x, P.z, P.face + al * 0.3, 0.8, 2.6, 1.6, 0xff3a5a, 1.1, 0.14, al * 0.8)
 				if tot > 0:
-					var h := int(round(tot * (0.4 if L >= 10 else 0.25)))
+					# 嗜血: the lower your own blood, the more it drinks
+					var h := int(round(tot * (0.4 if L >= 10 else 0.25) * (1.0 + 0.8 * (1.0 - float(G.S.hp) / maxf(1.0, G.S.mhp)))))
 					G.S.hp = mini(G.S.mhp, G.S.hp + h)
 					num(P.x, 2.2, P.z, "+" + str(h), "h")
 					burst(P.x, 1, P.z, 6, 0xff4a6a, 2, {"life": 0.4, "gr": 2})
@@ -2066,12 +2412,12 @@ func upd_cast(dt: float, m: Array) -> void:
 				player_ch.lift = sin(pr / 0.55 * PI) * 0.9
 			if not C.f and pr >= 0.55:
 				C.f = true
-				var R := 5.2 if L >= 5 else 4.4
+				var R := (5.2 if L >= 5 else 4.4) * wid
 				var col := 0xffb870
 				shock(P.x, P.z, R, col, 0.5); shock(P.x, P.z, R * 0.55, 0xffffff, 0.3); crack(P.x, P.z, 2.8)
 				burst(P.x, 0.3, P.z, 40, 0xb89a70, 10, {"life": 0.8, "gr": -12, "up": 7}); burst(P.x, 0.6, P.z, 24, col, 7, {"life": 0.4, "gr": 0})
 				flash(0.25); shake(0.85); punch(0.9); impact(0.6); sfx("boom"); buzz(60); hitstop(0.08)
-				_ring_hit(P.x, P.z, R, 2.2 * G.sk_mul("lie"), 14, true, {"col": col, "hs": 0.1, "sk": "lie"})
+				_ring_hit(P.x, P.z, R, 2.2 * pwr * G.sk_mul("lie"), 14, true, {"col": col, "hs": 0.1, "sk": "lie"})
 				if L >= 10:
 					var ox: float = P.x
 					var oz: float = P.z
@@ -2128,10 +2474,16 @@ func upd_cast(dt: float, m: Array) -> void:
 		"chun":
 			if not C.f and pr >= 0.45:
 				C.f = true
-				var pct := 0.4 if L >= 10 else (0.3 if L >= 5 else 0.25)
+				var pct := (0.4 if L >= 10 else (0.3 if L >= 5 else 0.25)) * pwr
 				var h := int(round(G.S.mhp * pct))
+				var over: int = int(G.S.hp) + h - int(G.S.mhp)
 				G.S.hp = mini(G.S.mhp, G.S.hp + h)
 				num(P.x, 2.6, P.z, "+" + str(h), "h")
+				if over > 0:
+					# healing past full becomes 护体真气
+					P.ward = maxf(P.ward, over)
+					P.wardT = 8.0
+					num(P.x, 3.1, P.z, "护体 %d" % over, "t")
 				if L >= 10:
 					P.regen = {"t": 2.0, "per": G.S.mhp * 0.05, "half": false}
 					P.regT = 0.0
@@ -2144,6 +2496,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				sfx("bell"); shock_base(P.x, P.z, 3.4, 0xffd860, 0.6); shock_base(P.x, P.z, 2, 0xffffff, 0.35)
 				burst(P.x, 0.2, P.z, 40, 0xffd860, 5, {"life": 0.9, "gr": 2, "up": 2, "flat": true}); flash(0.12)
 				toast("金莲护法：攻击提升，受伤减少", 1.6)
+				P.st2 = {"k": "lian", "until": now + float(P.buf.t)}
 		"dupalm":
 			if not C.f and pr >= 0.4:
 				C.f = true
@@ -2164,19 +2517,27 @@ func upd_cast(dt: float, m: Array) -> void:
 					if absf(da) > Aa and d > 1.2: continue
 					hit_e(e, G.ATK() * 1.3 * G.sk_mul("dupalm"), 7, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": 0x8aff4a, "hs": 0.05, "sk": "dupalm"})
 					if not e.dead:
-						poison_e(e, dps, 5, L >= 10)
+						var old = e.fx.get("poison")
+						if old != null:
+							# 叠毒: every palm deepens it
+							poison_e(e, minf(dps * 3.0, float(old.dps) + dps * 0.6), 5, L >= 10)
+							num(e.x, 2.6 * sc_of(e), e.z, "毒深", "t")
+						else:
+							poison_e(e, dps, 5, L >= 10)
 		"duwu":
 			if not C.f and pr >= 0.45:
 				C.f = true
 				sfx("thrust")
 				burst(P.x + fx, 1.3, P.z + fz, 24, 0x9aff5a, 8, {"life": 0.4, "gr": 0, "dx": fx * 8, "dz": fz * 8})
 				add_cloud(P.x + fx * 3.2, P.z + fz * 3.2, 3.8 if L >= 5 else 3.0, 6.0 if L >= 10 else 4.0, G.ATK() * (0.8 if L >= 10 else 0.4) * G.sk_mul("duwu"))
+				P.st2 = {"k": "duwu", "until": now + (6.0 if L >= 10 else 4.0), "x": P.x + fx * 3.2, "z": P.z + fz * 3.2}
 		"liuyun":
 			if not C.f and pr >= 0.66:
 				C.f = true
 				sfx("swing"); sfx("bell"); shock(P.x, P.z, 2.6, 0xbff6ff, 0.4)
 				burst(P.x, 1.2, P.z, 30, 0xbff6ff, 6, {"life": 0.5, "gr": 0})
 				start_orbs(L)
+				P.st2 = {"k": "liuyun", "until": now + float(P.orb.t)}
 		"chunyang":
 			if pr < 0.5 and randf() < 0.7:
 				var a := rand(0, TAU)
@@ -2184,9 +2545,9 @@ func upd_cast(dt: float, m: Array) -> void:
 				burst(P.x + cos(a) * r, rand(0.5, 2), P.z + sin(a) * r, 1, 0xfff0b0, 2, {"life": 0.35, "gr": 0, "dx": -cos(a) * 7, "dz": -sin(a) * 7})
 			if not C.f and pr >= 0.55:
 				C.f = true
-				fire_beam(L, 1)
+				fire_beam(L, pwr, wid)
 				if L >= 10:
-					later(0.3, func(): fire_beam(L, 0.8))
+					later(0.3, func(): fire_beam(L, 0.8 * pwr, wid))
 		"fuhu":
 			if pr < 0.5:
 				P.x += fx * 2.2 * dt
@@ -2195,6 +2556,7 @@ func upd_cast(dt: float, m: Array) -> void:
 			if C.n < 3 and pr >= hs[C.n]:
 				C.n += 1
 				var R := 2.9 if L >= 5 else 2.5
+				var bm := _beat(C)
 				sfx("swing")
 				slash(P.x, P.z, P.face + (0.25 if C.n % 2 else -0.25), 0.5, R, 0.9, 0xffc060, 1.25, 0.1, 0)
 				burst(P.x + fx * 1.4, 1.25, P.z + fz * 1.4, 10, 0xffc060, 6, {"life": 0.3, "gr": 0, "dx": fx * 7, "dz": fz * 7})
@@ -2205,10 +2567,11 @@ func upd_cast(dt: float, m: Array) -> void:
 					var d := hyp(dx, dz)
 					if d > R + e.rad: continue
 					if d > 0.6 and (dx * fx + dz * fz) / d < 0.45: continue
-					hit_e(e, G.ATK() * (1.0 if L >= 5 else 0.85) * G.sk_mul("fuhu"), 4, fx, fz, false, {"col": 0xffc060, "hs": 0.04, "sk": "fuhu"})
+					hit_e(e, G.ATK() * (1.0 if L >= 5 else 0.85) * bm * G.sk_mul("fuhu"), 4, fx, fz, bm > 1.0, {"col": 0xffc060, "hs": 0.04, "sk": "fuhu"})
 			if not C.f and pr >= 0.76:
 				C.f = true
 				var R := 3.6 if L >= 5 else 3.1
+				var bm := _beat(C)
 				sfx("boom"); flash(0.18); shake(0.6); punch(0.8); impact(0.5); buzz(40); hitstop(0.07)
 				shock(P.x + fx * 1.5, P.z + fz * 1.5, 2.6, 0xffc060, 0.4)
 				slash(P.x, P.z, P.face, 0.5, R + 0.6, 1.3, 0xffe0a0, 1.2, 0.2, 0)
@@ -2220,7 +2583,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					var d := hyp(dx, dz)
 					if d > R + e.rad: continue
 					if d > 0.6 and (dx * fx + dz * fz) / d < 0.3: continue
-					hit_e(e, G.ATK() * 2.2 * G.sk_mul("fuhu"), 18, fx, fz, true, {"col": 0xffc060, "hs": 0.09, "sk": "fuhu"})
+					hit_e(e, G.ATK() * 2.2 * bm * G.sk_mul("fuhu"), 18, fx, fz, true, {"col": 0xffc060, "hs": 0.09, "sk": "fuhu"})
 				if L >= 10:
 					var ox: float = P.x + fx * 2
 					var oz: float = P.z + fz * 2
@@ -2233,8 +2596,8 @@ func upd_cast(dt: float, m: Array) -> void:
 				burst(P.x, 1.6, P.z, 2, 0xffd860, 1.5, {"life": 0.4, "gr": -1, "up": 1})
 			if not C.f and pr >= 0.48:
 				C.f = true
-				var R := 7.5 if L >= 10 else 6.0
-				var st := 3.0 if L >= 10 else (2.2 if L >= 5 else 1.6)
+				var R := (7.5 if L >= 10 else 6.0) * wid
+				var st := (3.0 if L >= 10 else (2.2 if L >= 5 else 1.6)) * (1.0 + (pw - 1.0) * 0.5)
 				var ox: float = P.x
 				var oz: float = P.z
 				sfx("bell"); sfx("boom"); flash(0.2); shake(0.7); impact(0.5); buzz(60)
@@ -2308,7 +2671,18 @@ func upd_cast(dt: float, m: Array) -> void:
 					hook_line(e.x, e.z)
 					e.hk = {"x": e.x, "z": e.z}
 					burst(e.x, 1.2, e.z, 10, 0xff3a5a, 5, {"life": 0.35, "gr": 0})
-			if C.f and pr > 0.42 and pr < 0.62:
+			if C.get("fly") != null and pr > 0.42 and pr < 0.62:
+				# 二段: go to the hooked foe along the line
+				var k3 := (pr - 0.42) / 0.2
+				var ft: Dictionary = C.fly
+				var ud := maxf(hyp(ft.x - C.fx0, ft.z - C.fz0), 0.001)
+				var stop: float = maxf(0.0, ud - 1.3 - ft.rad)
+				P.x = C.fx0 + (ft.x - C.fx0) / ud * stop * k3
+				P.z = C.fz0 + (ft.z - C.fz0) / ud * stop * k3
+				P.ghT -= dt
+				if P.ghT <= 0:
+					P.ghT = 0.03; ghost(0xff4a6a)
+			elif C.f and pr > 0.42 and pr < 0.62:
 				var k2 := (pr - 0.42) / 0.2
 				for e in C.tg:
 					if e.dead or e.get("hk") == null or e.d.get("boss", 0): continue
@@ -2323,7 +2697,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				for e in C.tg:
 					if e.dead: continue
 					e.hk = null
-					hit_e(e, G.ATK() * 1.2 * G.sk_mul("xiegou"), 2, fx, fz, false, {"col": 0xff3a5a, "hs": 0.05, "sk": "xiegou"})
+					hit_e(e, G.ATK() * (2.0 if C.get("fly") != null else 1.2) * G.sk_mul("xiegou"), 2, fx, fz, C.get("fly") != null, {"col": 0xff3a5a, "hs": 0.05, "sk": "xiegou"})
 					if e.dead: continue
 					afflict(e, "stun", 1.0)
 					burst(e.x, 1.2, e.z, 12, 0xff3a5a, 5, {"life": 0.4, "gr": 0})
@@ -2348,6 +2722,10 @@ func upd_cast(dt: float, m: Array) -> void:
 				_ring_hit(P.x, P.z, R, 1.15 * G.sk_mul("juanchao"), 11, true, {"col": 0x6ac8ff, "hs": 0.04, "sk": "juanchao", "pb": 1.4})
 			if C.t >= C.d:
 				P.face = C.f0
+				if float(C.ext) > 0.3 and L < 10:
+					# let go: the spin throws one wave ahead
+					sfx("boom")
+					proj({"x": P.x + sin(C.f0), "z": P.z + cos(C.f0), "dx": sin(C.f0), "dz": cos(C.f0), "sp": 16.0, "l": 0.6, "r": 1.6, "own": "p", "dmg": G.ATK() * 1.3 * G.sk_mul("juanchao"), "col": 0x6ac8ff, "sk": "juanchao", "y": 0.6, "vis": {"t": "sector", "r0": 1.0, "r1": 1.8, "ang": 1.4}})
 				if L >= 10:
 					sfx("boom")
 					for i in 8:
@@ -2387,6 +2765,8 @@ func upd_cast(dt: float, m: Array) -> void:
 		# ---- 华山
 		"guajian":
 			var ln := 10.5 if L >= 5 else 8.5
+			if C.get("s2"):
+				ln = clampf(float(C.ln), 3.0, ln)       # 二段: back along the line to where it began
 			var col := 0xb8dcff
 			if pr > 0.18 and pr < 0.6:
 				var sp: float = ln / (0.42 * C.d)
@@ -2400,6 +2780,8 @@ func upd_cast(dt: float, m: Array) -> void:
 				sfx("thrust"); shake(0.35); punch(0.5)
 				fx_hi.add({"k": "beam", "x": C.ox, "z": C.oz, "face": P.face, "len": ln + 1.0, "w": 0.45, "col": D.col(col), "l": 0.3})
 				_line_hit(C.ox, C.oz, P.face, ln + 1.2, 1.5, 2.3 * G.sk_mul("guajian"), 6, {"col": col, "hs": 0.07, "sk": "guajian"})
+				if not C.get("s2"):
+					P.st2 = {"k": "guajian", "until": now + 2.6, "fx": C.ox, "fz": C.oz}
 			if L >= 10 and not C.get("f2") and pr >= 0.82:
 				C.f2 = true
 				sfx("swing")
@@ -2414,10 +2796,11 @@ func upd_cast(dt: float, m: Array) -> void:
 				var i: int = C.n
 				C.n += 1
 				var last := i == 2
+				var bm := _beat(C)
 				sfx("swing_heavy" if last else "swing")
 				var R: float = (3.0 + i * 0.7) * big
 				slash(P.x, P.z, P.face, 0.6, R, 2.2 + i * 0.5, col, 1.2, 0.22, 1.2 if i % 2 == 0 else -1.2)
-				_cone_hit(R, 1.2 + i * 0.15, (1.0 + i * 0.6) * G.sk_mul("luoyan"), 4.0 + i * 5.0, last, {"col": col, "hs": 0.05 + i * 0.03, "sk": "luoyan"})
+				_cone_hit(R, 1.2 + i * 0.15, (1.0 + i * 0.6) * bm * G.sk_mul("luoyan"), 4.0 + i * 5.0, last, {"col": col, "hs": 0.05 + i * 0.03, "sk": "luoyan"})
 				if last:
 					shake(0.7); sfx("boom"); punch(0.8); impact(0.5); buzz(45)
 					shock(P.x + fx * 1.8, P.z + fz * 1.8, R, col, 0.4); crack(P.x + fx * 1.8, P.z + fz * 1.8, R * 0.7)
@@ -2426,15 +2809,15 @@ func upd_cast(dt: float, m: Array) -> void:
 						_ring_hit(P.x, P.z, R + 1.2, 1.0 * G.sk_mul("luoyan"), 9, false, {"col": col, "hs": 0.03, "sk": "luoyan"})
 		# ---- 丐帮
 		"lianhua":
-			var turns := 4 if L >= 5 else 3
 			var col := 0xdbb86b
-			P.face = C.f0 + pr * TAU * turns
+			var per: float = float(C.d0) / (4 if L >= 5 else 3)       # one sweep takes this long
+			P.face = C.f0 + C.t / per * TAU
 			if m[2] > 0.2:
 				P.x += m[0] / m[2] * 3 * dt
 				P.z += m[1] / m[2] * 3 * dt
-			if C.n < turns and pr >= (float(C.n) + 0.5) / turns:
+			if C.t >= (float(C.n) + 0.5) * per:
 				C.n += 1
-				var last: bool = C.n == turns
+				var last: bool = (float(C.n) + 0.5) * per > C.d
 				sfx("swing_heavy" if last else "swing")
 				slash(P.x, P.z, P.face, 0.8, 3.8, TAU * 0.95, col, 0.9, 0.22, 1.4)
 				for e in EN.duplicate():
@@ -2455,12 +2838,13 @@ func upd_cast(dt: float, m: Array) -> void:
 				P.face = C.f0
 		"pofeng":
 			var col := 0xebbd66
+			var tm: float = 1.0 + 0.07 * int(C.get("tap", 0))      # every tap of 攻 adds to it
 			if C.n < C.nn and pr >= 0.08 + 0.6 * float(C.n) / C.nn:
 				C.n += 1
 				sfx("swing")
 				var a: float = P.face + rand(-0.35, 0.35)
 				slash(P.x, P.z, a, 0.5, 3.6, 0.3, col, 1.15, 0.1, 0)
-				_cone_hit(3.6, 1.1, 0.42 * G.sk_mul("pofeng"), 1.5, false, {"col": col, "hs": 0.02, "sk": "pofeng"})
+				_cone_hit(3.6, 1.1, 0.42 * tm * G.sk_mul("pofeng"), 1.5, false, {"col": col, "hs": 0.02, "sk": "pofeng"})
 			if not C.f and pr >= 0.82:
 				C.f = true
 				var cx: float = P.x + fx * 2.0
@@ -2468,13 +2852,20 @@ func upd_cast(dt: float, m: Array) -> void:
 				sfx("boom"); sfx("thump"); shake(0.8); punch(0.8); impact(0.5); buzz(50); hitstop(0.06)
 				shock(cx, cz, 3.4, col, 0.45); crack(cx, cz, 2.6)
 				burst(cx, 0.3, cz, 20, 0xc8a070, 8, {"life": 0.6, "gr": -8, "up": 6})
-				_ring_hit(cx, cz, 3.0, 2.0 * G.sk_mul("pofeng"), 11, true, {"col": col, "hs": 0.1, "sk": "pofeng"})
+				_ring_hit(cx, cz, 3.0, 2.0 * tm * tm * G.sk_mul("pofeng"), 11, true, {"col": col, "hs": 0.1, "sk": "pofeng"})
 				if L >= 10:
 					proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 18.0, "l": 0.5, "r": 1.6, "own": "p", "dmg": G.ATK() * 1.2 * G.sk_mul("pofeng"), "col": col, "sk": "pofeng", "y": 0.6, "vis": {"t": "sector", "r0": 1.0, "r1": 1.8, "ang": 1.4}})
 		# ---- 唐门
 		"xingyu":
+			if C.get("s2") and pr < 0.36:
+				# 二段: a leap back before the second fan
+				P.x -= fx * 20 * dt
+				P.z -= fz * 20 * dt
+				player_ch.lift = sin(pr / 0.36 * PI) * 0.8
 			if not C.f and pr >= 0.4:
 				C.f = true
+				if not C.get("s2"):
+					P.st2 = {"k": "xingyu", "until": now + 1.8}
 				sfx("thrust"); sfx("swing")
 				var nd := 9 if L >= 5 else 7
 				for i in nd:
@@ -2495,10 +2886,13 @@ func upd_cast(dt: float, m: Array) -> void:
 				var mm: float = G.sk_mul("jili")
 				sfx("thrust")
 				shock(cx, cz, R6, col, 0.4)
-				fx_lo.add({"k": "haz", "x": cx, "z": cz, "r": R6, "col": D.col(0x8a7aa8), "l": 4.2})
+				var hz := {"k": "haz", "x": cx, "z": cz, "r": R6, "col": D.col(0x8a7aa8), "l": 4.2}
+				fx_lo.add(hz)
+				var tok := {"live": true}
+				P.st2 = {"k": "jili", "until": now + 4.2, "x": cx, "z": cz, "R": R6, "tok": tok, "hz": hz}
 				for i in 7:
 					later(0.15 + i * 0.6, func():
-						if P.dead:
+						if P.dead or not tok.live:
 							return
 						burst(cx + rand(-R6, R6) * 0.6, 0.2, cz + rand(-R6, R6) * 0.6, 8, col, 3, {"life": 0.35, "gr": -4, "up": 3})
 						for e in EN.duplicate():
@@ -2524,7 +2918,7 @@ func upd_cast(dt: float, m: Array) -> void:
 		"binghe":
 			if not C.f and pr >= 0.5:
 				C.f = true
-				var n3 := 7 if L >= 5 else 5
+				var n3 := (7 if L >= 5 else 5) + int(round((pw - 1.0) * 3.0))
 				var col := 0xa8e0ff
 				var ox: float = P.x
 				var oz: float = P.z
@@ -2595,6 +2989,15 @@ func upd_player(dt: float) -> void:
 	for k in P.cd:
 		P.cd[k] -= dt
 	S.qi = minf(S.mqi, S.qi + 6 * dt)
+	P.wardT -= dt
+	if P.wardT <= 0:
+		P.ward = 0.0
+	if P.st2 != null and now >= P.st2.until:
+		P.st2 = null
+	if P.multi != null and now >= P.multi.until:
+		# the sweeps not used are lost, and the art rests from its first one
+		P.cd["hanfeng"] = maxf(float(P.cd.get("hanfeng", 0.0)), float(P.multi.rest) - now)
+		P.multi = null
 	P.ct -= dt
 	if P.ct <= 0:
 		P.combo = 0
@@ -2642,6 +3045,7 @@ func upd_player(dt: float) -> void:
 		if P.rcd <= 0 and P.dash == null:
 			P.atk = -1
 			P.cast = null
+			P.charge = null
 			ch.lift = 0.0
 			var dx := sin(P.face)
 			var dz := cos(P.face)
@@ -2657,6 +3061,24 @@ func upd_player(dt: float) -> void:
 			P.perf = false
 			sfx("dodge")
 			burst(P.x, 0.3, P.z, 8, 0xd8c8a8, 3, {"life": 0.4, "gr": 1, "flat": true})
+	if P.charge != null:
+		# 蓄力: gathering an art while its button stays down
+		var Cg: Dictionary = P.charge
+		Cg.t += dt
+		Cg.tk -= dt
+		IN.atkP = false
+		IN.skP = -1
+		var full: bool = Cg.t >= Arts.CHARGE_T
+		if Cg.tk <= 0:
+			Cg.tk = 0.22
+			shock_base(P.x, P.z, 2.4 - 1.6 * clampf(Cg.t / Arts.CHARGE_T, 0.0, 1.0), 0xffd27a if full else 0xcfe6ff, 0.22)
+			burst(P.x, 0.4, P.z, 4, 0xffe6a0, 2, {"life": 0.4, "gr": 2, "up": 2})
+		if not sk_held(int(Cg.i)) or Cg.t >= Arts.CHARGE_T + 0.6:
+			var pw: float = 1.0 + clampf((Cg.t - 0.18) / (Arts.CHARGE_T - 0.18), 0.0, 1.0)
+			P.charge = null
+			if pw >= 1.99:
+				num(P.x, 2.9, P.z, "蓄满", "t")
+			use_skill(int(Cg.i), pw)
 	if IN.skP >= 0:
 		use_skill(IN.skP)
 		IN.skP = -1
@@ -2697,6 +3119,8 @@ func upd_player(dt: float) -> void:
 		P.x += P.rdx * sp * dt
 		P.z += P.rdz * sp * dt
 		ch.roll = clampf(pr, 0, 1)
+	elif P.charge != null:
+		ch.act = art_pose(P.charge.k, 0.08 + 0.04 * sin(now * 14.0), {})
 	elif P.cast != null:
 		var k: String = P.cast.k
 		ch.act = art_pose(k, clampf(P.cast.t / P.cast.d, 0, 1), P.cast)
@@ -2891,6 +3315,7 @@ func _sync_e(e: Dictionary) -> void:
 	ch.fx = e.fx
 	ch.sg = (e.sg / e.sgm) if (e.sgm > 0 and not e.dead and e.hpshow) else 0.0
 	ch.daze = e.daze > 0 and not e.dead
+	ch.mark = int(e.get("mark", 0))
 
 func tele(e: Dictionary, a: Dictionary) -> void:
 	TELE.append({"e": e, "a": a, "x": e.x, "z": e.z, "tx": e.tx, "tz": e.tz})
@@ -3230,6 +3655,8 @@ func upd_proj(dt: float) -> void:
 				if hyp(e.x - q.x, e.z - q.z) < q.r + e.rad:
 					q.hit[e.id] = true
 					hit_e(e, q.dmg, 3 if q.get("once") else 9, q.dx, q.dz, false, {"col": q.col, "hs": 0.02 if q.get("once") else 0.05, "sk": q.get("sk")})
+					if q.get("emp") == "唐门" and not e.dead:
+						poison_e(e, G.ATK() * 0.4, 4)
 					if q.get("once"):
 						q.l = 0
 						burst(q.x, 1.2, q.z, 8, q.col, 4, {"life": 0.3, "gr": 0})

@@ -1226,6 +1226,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 				return
 			if a is int:
 				IN.skP = a
+				IN.skHeld[a] = true
 			elif a == "atk":
 				IN.atkP = true
 				IN.atkHeld = true
@@ -1239,6 +1240,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 				G.U.cycle_wep()
 		elif not ev.pressed and KEYMAP.get(k) == "atk":
 			IN.atkHeld = false
+		elif not ev.pressed and KEYMAP.get(k) is int:
+			IN.skHeld.erase(KEYMAP.get(k))
 
 # ---- game flow -----------------------------------------------------------------------------
 func new_game() -> void:

@@ -1454,7 +1454,13 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				Fx.burst(W, p + f * 1.6 + Vector3(0, 1.1, 0), 20, Color(0.54, 1.0, 0.29), 7.0, 0.6)
 				for r in _cone_hit(R5, cos(Aang), 1.3 * m, 7.0, false, k, Color(0.54, 1.0, 0.29), true, 0.05):
 					if r[0] is Enemy and not r[0].dead:
-						r[0].poison(dps, 5.0, L >= 10)
+						var old: Dictionary = r[0].fx.get("poison", {})
+						if old.is_empty():
+							r[0].poison(dps, 5.0, L >= 10)
+						else:
+							# 叠毒: every palm deepens it
+							r[0].poison(minf(dps * 3.0, float(old["dps"]) + dps * 0.6), 5.0, L >= 10)
+							Fx.number(W, r[0].global_position + Vector3(0, 2.6, 0), "毒深", Color(0.6, 1.0, 0.35), 64)
 		"duwu":
 			if not C["f"] and pr >= 0.45:
 				C["f"] = true

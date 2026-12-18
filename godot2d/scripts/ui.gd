@@ -87,6 +87,10 @@ var map_c: Control
 var map_cells: Array = []
 var bCont: Button
 var endT: Label
+var lessonV: VBoxContainer
+var lessons: Array = []       # arts waiting for their lesson card
+var lessons_on := true
+var lesson_gap := 0.0
 var endX: Label
 var endR: RichTextLabel
 var topfx: Control
@@ -106,6 +110,8 @@ func _ready() -> void:
 		fs_ok = not OS.has_feature("mobile")
 	for i in 28:
 		NUMS.append({"l": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "vx": 0.0, "t": "", "c": ""})
+	var cs := get_tree().current_scene
+	lessons_on = cs == null or not str(cs.scene_file_path).begins_with("res://tests/")
 	theme = _make_theme()
 	_build_dlg()
 	_build_overlays()
@@ -316,6 +322,7 @@ func open_dlg(k: String) -> void:
 		c.queue_free()
 	dlg_box.show()
 	W.IN.atkHeld = false
+	W.IN.skHeld.clear()
 	W.IN.jx = 0.0
 	W.IN.jy = 0.0
 	_end_touches()
@@ -450,6 +457,8 @@ func _build_overlays() -> void:
 	_btns(v, [bCont, _btn("新的江湖", func(): _start(false), "big")])
 	var h := _lbl("手机：左侧拖动移动 · 攻 连击 · 闪 翻滚 · 药 回血 · 靠近人物点 谈\n电脑：WASD 移动 · J 攻 · K 或空格 闪 · U I O L 武学 · H 用药 · E 交谈 · M 地图", 13, Color(1, 1, 1, 0.78))
 	v.add_child(h)
+	# a newly learned art
+	lessonV = _ov("lesson", 600, true)
 	# defeat
 	v = _ov("dead", 560)
 	v.add_child(_h1("胜败乃兵家常事", 64))
@@ -531,6 +540,7 @@ func show_ov(id: String) -> void:
 		"menu": state = "menu"
 		"wmap": state = "map"
 		"title": state = "title"
+		"lesson": state = "lesson"
 		_: state = "play"
 	_end_touches()
 	_layout_ov()
@@ -539,6 +549,48 @@ func hide_ov() -> void:
 	for k in OV:
 		OV[k].root.hide()
 	state = "play"
+
+## A newly learned art: its role, how to press it, its 借势 and its 奥义, on one card.
+func show_lesson(k: String) -> void:
+	for c in lessonV.get_children():
+		lessonV.remove_child(c)
+		c.queue_free()
+	var Ar = W.Arts
+	var head := "新武学 · " + G.sk_cat(k)
+	if Ar.role(k) != "":
+		head += " · " + Ar.role(k)
+	if Ar.input_tag(k) != "":
+		head += " · " + Ar.input_tag(k)
+	lessonV.add_child(_lbl(head, 14, Color("#f3dfb2")))
+	lessonV.add_child(_h1(str(D.SK[k].n), 46))
+	var bb := ""
+	for ln in Ar.lesson(k):
+		if bb != "":
+			bb += "\n\n"
+		bb += "[color=#%06x]%s[/color]" % [int(ln[0]), esc(ln[1])]
+	lessonV.add_child(_rt(bb, 15))
+	var i: int = G.S.sk.find(k)
+	var where := "招式栏已满，可在「志 → 武学」中替换。"
+	if i >= 0:
+		where = "已放在招式栏第 %d 格。" % (i + 1) if coarse else "已放在招式栏第 %d 格，按 %s 施展。" % [i + 1, SLOT_KEYS[i]]
+	lessonV.add_child(_lbl(where, 13, Color(1, 1, 1, 0.78)))
+	_btns(lessonV, [_btn("明白了", close_lesson, "big")])
+	show_ov("lesson")
+
+func close_lesson() -> void:
+	if state != "lesson":
+		return
+	A.sfx("ui")
+	hide_ov()
+	lesson_gap = 0.4
+
+func _lesson_tick(dt: float) -> void:
+	lesson_gap -= dt
+	if lessons.is_empty() or not lessons_on or lesson_gap > 0 or state != "play" or dl != null:
+		return
+	if W == null or W.transit or W.fight != null or W.P.is_empty() or W.P.dead or W.CINE != null or cut != null or W.pending_dlg != null:
+		return
+	show_lesson(lessons.pop_front())
 
 func show_end(title: String, text: String, fresh_t: Array = []) -> void:
 	endT.text = title
@@ -569,6 +621,7 @@ func open_menu() -> void:
 		return
 	show_ov("menu")
 	W.IN.atkHeld = false
+	W.IN.skHeld.clear()
 	render_menu()
 
 func close_menu() -> void:
@@ -725,6 +778,13 @@ func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> C
 	var m := str(D.SKM.get(k, ""))
 	if m != "":
 		parts.append(hint(esc(m)))
+	if D.SK.has(k) and W:
+		var rl: String = W.Arts.role(k)
+		var how := str(W.Arts.HOW.get(k, ""))
+		if how != "":
+			parts.append("[font_size=12][color=#ffe6b8]◆ " + (("[color=#%06x]【%s】[/color]" % [int(W.Arts.ROLE_COL[rl]), rl]) if rl != "" else "") + esc(how) + "[/color][/font_size]")
+		var em: Array = W.Arts.EMP[W.Arts.sect(k)]
+		parts.append("[font_size=12][color=#b8d8ff]◆ 借势·%s · 用完这一招的三秒内，下一记普通攻击%s[/color][/font_size]" % [em[0], em[1]])
 	var fk: String = W.fx_of(k) if W else ""
 	if fk != "":
 		var fc: String = "#%06x" % int(W.FXK_[fk][1])
@@ -854,6 +914,7 @@ func render_menu() -> void:
 					for i in arts.size():
 						L.append(esc(D.SK[arts[i]].n) if G.has(arts[i]) else "修为" + str(lv[i]) + "后向" + esc(D.SECT_WHO[s]) + "请教")
 					add.call(_li([hint(gold(esc(s)) + "　" + " · ".join(L))]))
+			add.call(_rt(hint("武学不止按一下：有的可以按住蓄力，有的按住不放能一直打下去，有的能再按一次打出第二段，有的要合着节拍按——每门武学下面都写着它的用法。用完任何一门武学，三秒内的下一记普通攻击会「借势」带上那一派的劲道；击杀敌人，刚用的武学调息缩短三成；闪躲得恰到好处，所有武学的调息各减一秒。")))
 			add.call(_rt(hint("武学靠「秘籍残页」精进：小怪有 " + str(int(round(D.PAGE_RATE * 100))) + "% 机会掉落残页，精英必掉 2 张，首领必掉 3 张；残页多半落在招式栏里的武学和手上兵器的武学上。每突破一重威力更强、内力消耗更少，招式光效也越发华丽：第四重起身绕气旋，第七重真气冲霄，第十重「化境」金光大作；第五重与第十重还会领悟新变化。")))
 			add.call(_rt(hint("江湖秘籍不分门派，人人可学：首领有 " + str(int(round(D.BOOK_BOSS * 100))) + "% 机会掉落，精英有 " + str(int(round(D.BOOK_ELITE * 100))) + "%。精英带金色血条，偶尔混在敌群里出现。门派绝学则要靠各派的机缘：武当太极、少林金钟罩、峨眉飞针、杨家回马枪、春秋刀法力劈华山……")))
 		"e":
@@ -1089,6 +1150,7 @@ func open_map() -> void:
 	if state != "play" or dl != null or W.transit:
 		return
 	W.IN.atkHeld = false
+	W.IN.skHeld.clear()
 	W.IN.jx = 0.0
 	W.IN.jy = 0.0
 	show_ov("wmap")
@@ -1293,7 +1355,10 @@ func key(k: int) -> bool:
 			pick(dl.os[0])
 		return true
 	if state != "play":
-		if k == KEY_ESCAPE and state == "menu":
+		if state == "lesson":
+			if k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE, KEY_E, KEY_J]:
+				close_lesson()
+		elif k == KEY_ESCAPE and state == "menu":
 			close_menu()
 		elif state == "map" and (k == KEY_ESCAPE or k == KEY_M):
 			close_map()
@@ -1477,6 +1542,7 @@ func _touch_down(i: int, p: Vector2) -> void:
 				W.use_salve()
 			_:
 				W.IN.skP = int(hitb.substr(2))
+				W.IN.skHeld[int(hitb.substr(2))] = true
 		return
 	if joy.id < 0 and p.x < size.x * 0.6:
 		joy.id = i
@@ -1511,6 +1577,8 @@ func _touch_up(i: int) -> void:
 		pressed.erase(b)
 		if b == "atk":
 			W.IN.atkHeld = false
+		elif b.begins_with("sk"):
+			W.IN.skHeld.erase(int(b.substr(2)))
 
 func _end_touches() -> void:
 	for i in touch_of.keys():
@@ -1520,6 +1588,7 @@ func _end_touches() -> void:
 
 # ---- per frame ------------------------------------------------------------------------------------------
 func _process(delta: float) -> void:
+	_lesson_tick(delta)
 	_swipe_glide(delta)
 	var rdt := minf(0.05, delta)
 	t_now += rdt
@@ -2205,6 +2274,11 @@ func _draw_controls(a: float) -> void:
 		for i in 4:
 			_diamond(b.c + Vector2.RIGHT.rotated(PI * 0.25 + i * PI * 0.5) * (b.r + 10), 3.5, Color(GOLD, 0.9 * a))
 		_tm(FC, "攻", b.c, int(42 * sm), Color(Color("#fbe9c2"), a), 6, Color(0.9, 0.75, 0.48, 0.2 * a))
+		var en: Array = W.Arts.emp_now(W)
+		if en.size():
+			# 借势: the next blow carries the last art's sect
+			draw_arc(b.c, b.r + 5, -PI * 0.5, -PI * 0.5 + TAU * float(en[1]), 64, Color(0.72, 0.85, 1.0, a), 4, true)
+			_tm(FC, "借势·" + str(en[0]), b.c - Vector2(0, b.r + 20), int(15 * sm), Color(0.78, 0.9, 1.0, a), 4)
 		var wl := G.slv(G.wc_cur())
 		if wl > 1:
 			_badge(b.c + Vector2(b.r * 0.78, -b.r * 0.78), D.CN[wl], a)
@@ -2227,6 +2301,13 @@ func _draw_controls(a: float) -> void:
 		var low: bool = float(S.qi) < G.sk_q(k)
 		var cd := maxf(0.0, float(W.P.cd.get(k, 0.0)))
 		var on := pressed.has("sk" + str(i))
+		# 二段 / 蓄力 / 连段: the button says what a press will do now
+		var bs: Dictionary = W.Arts.btn(W, k)
+		var gl: String = D.SK[k].g
+		if bs.g != "":
+			gl = bs.g
+			cd = 0.0
+			low = false
 		# each art wears its own colour
 		var kc: Color = D.col(D.SKCOL[k]) if D.SKCOL.has(k) else Color("#c9a35a")
 		_cb(sb.c, sb.r, kc.lerp(Color("#c9a35a"), 0.25), kc.darkened(0.6), Color("#07060a"), on, a)
@@ -2242,7 +2323,14 @@ func _draw_controls(a: float) -> void:
 			draw_arc(sb.c, sb.r + 6, -PI * 0.5, -PI * 0.5 + TAU * ar / W.AO_GAP, 48, Color(ac, a), 4, true)
 			_tm(FC, "奥义", sb.c - Vector2(0, sb.r + 16), int(15 * sm), Color(ac, a), 4)
 		var gc := Color("#6e6a78") if low else Color("#fbe9c2")
-		_tm(FC, D.SK[k].g, sb.c, int(26 * sm), Color(gc, a), 0 if low else 5, Color(0.9, 0.75, 0.48, 0.25 * a))
+		_tm(FC, gl, sb.c, int(26 * sm), Color(gc, a), 0 if low else 5, Color(0.9, 0.75, 0.48, 0.25 * a))
+		if bs.pulse:
+			draw_arc(sb.c, sb.r + 4, 0, TAU, 48, Color(1, 1, 1, (0.55 + 0.45 * sin(t_now * 14.0)) * a), 3, true)
+		if float(bs.ring) >= 0.0:
+			var fr: float = bs.ring
+			draw_arc(sb.c, sb.r + 7, -PI * 0.5, -PI * 0.5 + TAU * fr, 48, Color(Color("#fff2a0") if fr >= 1.0 else Color("#ffbf4d"), a), 5, true)
+		if bs.tag != "":
+			_badge(sb.c + Vector2(-sb.r * 0.78, -sb.r * 0.78), str(bs.tag), a)
 		if cd > 0:
 			_fan(sb.c, sb.r - 1, cd / G.sk_cd(k), Color(0, 0, 0, 0.8 * a))
 			_tm(FB, sb.cd, sb.c, 20, Color(1, 1, 1, a), 4)
