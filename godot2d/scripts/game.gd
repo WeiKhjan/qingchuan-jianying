@@ -81,6 +81,8 @@ func load_save() -> void:
 		has_save = true
 
 func save() -> void:
+	if Coop.on:
+		return             # 同道共战 leaves the saved game alone
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(S))

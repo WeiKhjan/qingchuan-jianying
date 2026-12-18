@@ -39,6 +39,7 @@ var glow_layer: CanvasLayer
 var glow: Node2D
 var modul: CanvasModulate
 var ui: Control
+var coop: Coop            # 同道共战: the room and the fight with friends
 
 const MODUL := {"town": Color(1.03, 1.0, 0.95), "bamboo": Color(0.97, 1.02, 0.95), "mountain": Color(1.0, 1.0, 1.02), "marsh": Color(0.76, 0.72, 0.9),
 	"valley": Color(0.98, 0.8, 0.82), "dock": Color(0.98, 1.0, 1.03), "temple": Color(1.04, 1.0, 0.93), "firefly": Color(0.5, 0.6, 0.86),
@@ -92,6 +93,9 @@ func _ready() -> void:
 	cam.ignore_rotation = false   # the view tilts a little in a 处决
 	vp.add_child(cam)
 	cam.make_current()
+	coop = Coop.new()
+	coop.W = self
+	add_child(coop)
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
@@ -857,7 +861,11 @@ func unload() -> void:
 		G.U.boss_bar(null)
 
 func load_area(id: String, from = null, peek := false) -> void:
-	G.S.f["v_" + id] = 1
+	var co := Coop.on          # 同道共战: the place is only a battlefield
+	if co:
+		peek = true
+	else:
+		G.S.f["v_" + id] = 1
 	if G.U:
 		G.U.upd_wbtn()
 	unload()
@@ -870,19 +878,20 @@ func load_area(id: String, from = null, peek := false) -> void:
 	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99, 110, 121, 132, 143, 154][D.AREA_ORDER.find(id)])
 	call("build_" + id, r)
 	for ex in A.exits:
-		gate(ex)
+		if not co:
+			gate(ex)
 	_make_ground(A)
 	glow.set_area(id, A)
-	for d in A.get("npcs", []):
+	for d in ([] if co else A.get("npcs", [])):
 		var key: String = id + ".npc." + d.id + ".cond"
 		if D.cond(key):
 			npc(d)
-	for t in A.get("trig", []):
+	for t in ([] if co else A.get("trig", [])):
 		var o: Dictionary = t.duplicate()
 		o.armed = true
 		TRIG.append(o)
 	var si := 0
-	for s in A.get("spawns", []):
+	for s in ([] if co else A.get("spawns", [])):
 		var o: Dictionary = s.duplicate()
 		o.done = false
 		o.ck = D.spawn_key(id, si)
@@ -1245,6 +1254,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 
 # ---- game flow -----------------------------------------------------------------------------
 func new_game() -> void:
+	if Coop.on:
+		return
 	var snd: bool = G.S.snd
 	var mus: bool = G.S.mus
 	var vib: bool = G.S.vib
@@ -1280,6 +1291,35 @@ func revive() -> void:
 	load_area("town", "inn")
 	toast("钱掌柜：客官命大，好好歇着吧。", 3)
 
+## 同道共战: into the arena, healed, with every art ready.
+func coop_play(map: String) -> void:
+	G.U.hide_ov()
+	G.U.close_dlg()
+	G.heal_full()
+	P.cd = {}
+	P.dead = false
+	P.exe = null
+	G.U.build_skills()
+	load_area(map)
+	coop.arena_ready()
+	G.U.banner(str(D.AREAS[map].name), "同道共战 · 共 %d 波" % Coop.WAVES)
+
+## 同道共战 is over: the saved game comes back just as it was.
+func coop_exit() -> void:
+	G.U.hide_ov()
+	reset_player()
+	if FileAccess.file_exists(G.SAVE_PATH):
+		G.load_save()
+	else:
+		G.S = G.fresh()
+		G.recalc()
+	G.U.build_skills()
+	if G.has_save:
+		load_area("town" if (G.S.area == "valley" and not G.S.f.get("vboss")) else G.S.area)
+	else:
+		load_area("town", null, true)
+		G.U.show_title()
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED \
 			or what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -1311,7 +1351,14 @@ func _process(delta: float) -> void:
 	salve_cd -= rdt
 	var st: String = G.U.state if G.U else "title"
 	var run: bool = st == "play" and G.U.dl == null and not transit
-	if st == "title":
+	if Coop.on and not transit and st != "title":
+		run = true                  # 同道共战: the fight goes on behind a menu
+		if st != "play":
+			IN.jx = 0.0
+			IN.jy = 0.0
+			IN.atkHeld = false
+			IN.skHeld = {}
+	if st == "title" or (st == "coop" and not Coop.on):
 		_title_cam(rdt)
 		upd_world_idle(rdt)
 		fx_lo.step(rdt)
@@ -1343,9 +1390,9 @@ func _process(delta: float) -> void:
 			fx_sp.step(dt)
 			upd_ghosts(dt)
 		impact_v = maxf(0, impact_v - rdt * 5)
-		if P.dead and P.dt > 1.3 and st == "play":
+		if P.dead and P.dt > 1.3 and st == "play" and not Coop.on:
 			G.U.show_ov("dead")
-		if run:
+		if run and not Coop.on:
 			if Saga.tick(rdt):
 				flash(0.3)
 			_sky_t -= rdt
