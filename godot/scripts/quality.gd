@@ -13,6 +13,7 @@ var level := 2
 var is_mobile := false
 var forward_plus := true
 var auto_adjust := true
+var ink := true          # 水墨描边 (ink outlines and colour grade, PC)
 var fps := 60.0
 var p95_ms := 0.0
 var _pacing := PackedFloat32Array()
@@ -39,6 +40,7 @@ func _ready() -> void:
 	if cfg.load(SAVE) == OK:
 		level = clampi(int(cfg.get_value("gfx", "level", level)), 0, 2)
 		auto_adjust = bool(cfg.get_value("gfx", "auto", true))
+		ink = bool(cfg.get_value("gfx", "ink", true))
 	if is_mobile:
 		Engine.max_fps = 60
 
@@ -59,6 +61,7 @@ func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("gfx", "level", level)
 	cfg.set_value("gfx", "auto", auto_adjust)
+	cfg.set_value("gfx", "ink", ink)
 	cfg.save(SAVE)
 
 func _process(dt: float) -> void:
@@ -99,6 +102,15 @@ func density() -> float:
 func fine_detail() -> bool:
 	return level >= 1 and not (is_mobile and level < 2)
 
+## Ink outlines are drawn on PCs (Forward+) from 均衡 up, when 水墨 is on.
+func ink_lines() -> bool:
+	return ink and forward_plus and not is_mobile and level >= 1 and OS.get_environment("QC_NO_INK") == ""
+
+func set_ink(on: bool) -> void:
+	ink = on
+	_save()
+	changed.emit(level)
+
 func _fxaa_supported() -> bool:
 	return RenderingServer.get_current_rendering_method() != "gl_compatibility"
 
@@ -120,6 +132,11 @@ func apply_viewport(vp: Viewport) -> void:
 	else:
 		vp.msaa_3d = Viewport.MSAA_2X if level >= 1 else Viewport.MSAA_DISABLED
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if level >= 1 and _fxaa_supported() else Viewport.SCREEN_SPACE_AA_DISABLED
+	if ink_lines():
+		# The ink lines read the depth and normal buffers, which MSAA keeps from them;
+		# the lines and SMAA smooth the edges instead.
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	vp.use_taa = false   # MSAA + FXAA already smooth the edges; a third pass only blurred the picture
 	# Distant and small meshes switch to their lighter versions sooner on phones.
 	vp.mesh_lod_threshold = ([6.0, 4.0, 2.0] if is_mobile else [3.0, 1.5, 1.0])[level]
@@ -133,11 +150,13 @@ func apply_viewport(vp: Viewport) -> void:
 func apply_env(env: Environment) -> void:
 	var hi := level == 2
 	var mid := level >= 1
-	# Real-time global illumination and screen-space bounce light are left off: on a real
-	# graphics card they lit every upward face with raw sky light and washed the town out.
+	# SDFGI stays off: with its sky light it washed the town out on real graphics cards,
+	# and without it the shaded sides of people and walls went nearly black.
+	# PC 精美 gets a gentle screen-space bounce instead: sunlit ground and walls tint
+	# what stands next to them, on top of the usual sky light.
 	env.sdfgi_enabled = false
 	env.ssao_enabled = forward_plus and mid and not is_mobile
-	env.ssil_enabled = false
+	env.ssil_enabled = forward_plus and hi and not is_mobile and OS.get_environment("QC_NO_GI") == ""
 	env.ssr_enabled = false
 	env.volumetric_fog_enabled = forward_plus and mid and not is_mobile
 	env.glow_enabled = mid or not is_mobile

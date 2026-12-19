@@ -31,6 +31,8 @@ var shots_dir := ""
 var lessons_off := false
 var moving := false
 var had_save := false      # was there a saved game when the app started?
+var ink: MeshInstance3D    # the ink-wash outline pass (PC)
+var grade_lut: ImageTexture3D
 var coop: Coop             # 同道共战: the room and the fight with friends
 
 
@@ -338,13 +340,9 @@ func _environment() -> void:
 	env.ssao_radius = 1.4
 	env.ssao_intensity = 1.48
 	env.ssao_power = 1.6
-	env.ssil_radius = 4.0
-	env.ssil_intensity = 0.8
-	env.sdfgi_use_occlusion = true
-	env.sdfgi_cascades = 4
-	env.sdfgi_min_cell_size = 0.15
-	env.sdfgi_energy = 1.0
-	env.sdfgi_read_sky_light = true
+	env.ssil_radius = 3.0
+	env.ssil_intensity = 0.45
+	env.ssil_sharpness = 0.98
 	env.fog_light_color = Color(0.74, 0.74, 0.72)
 	env.fog_density = 0.0032
 	env.fog_aerial_perspective = 0.55
@@ -370,6 +368,59 @@ func _environment() -> void:
 	sun.shadow_normal_bias = 0.92
 	add_child(sun)
 	_clouds()
+	_ink_pass()
+
+## The ink-wash look: brush outlines and a painted colour grade over the whole picture.
+## PC only (it reads the depth and normal buffers of the Forward+ renderer).
+func _ink_pass() -> void:
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1, 1)
+	ink = MeshInstance3D.new()
+	ink.name = "InkPass"
+	ink.mesh = qm
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/ink_post.gdshader")
+	m.render_priority = Material.RENDER_PRIORITY_MAX
+	ink.material_override = m
+	ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ink.extra_cull_margin = 16384.0
+	ink.custom_aabb = AABB(Vector3(-8000, -8000, -8000), Vector3(16000, 16000, 16000))
+	add_child(ink)
+	_ink_visible()
+
+func _ink_visible() -> void:
+	if ink:
+		ink.visible = Q.ink_lines()
+	# The painted colour grade works everywhere (it is one lookup in the tonemap pass).
+	var grade := Q.ink and OS.get_environment("QC_NO_INK") == ""
+	if grade and grade_lut == null:
+		grade_lut = _grade_lut()
+	env.adjustment_color_correction = grade_lut if grade else null
+
+## A 3D lookup table for the ink-wash grade: the darks lose a little colour and lean
+## cool like ink, the lights lean toward warm paper, the middle keeps its colour.
+func _grade_lut() -> ImageTexture3D:
+	const N := 17
+	var paper := Vector3(1.0, 0.955, 0.87)
+	var shade := Vector3(0.86, 0.92, 1.0)
+	var imgs: Array[Image] = []
+	for b in N:
+		var img := Image.create(N, N, false, Image.FORMAT_RGB8)
+		for g in N:
+			for r in N:
+				var c := Vector3(r, g, b) / float(N - 1)
+				var l := c.dot(Vector3(0.299, 0.587, 0.114))
+				var sat := lerpf(0.8, 1.0, smoothstep(0.04, 0.45, l)) - 0.08 * smoothstep(0.7, 1.0, l)
+				var o := Vector3(l, l, l).lerp(c, sat)
+				o = o.lerp(o * paper, smoothstep(0.35, 1.0, l) * 0.4)
+				o = o.lerp(o * shade, (1.0 - smoothstep(0.0, 0.4, l)) * 0.6)
+				# A soft toe: the deepest darks lift a touch, like ink on paper.
+				o = o * 0.97 + Vector3(0.022, 0.02, 0.018)
+				img.set_pixel(r, g, Color(clampf(o.x, 0, 1), clampf(o.y, 0, 1), clampf(o.z, 0, 1)))
+		imgs.append(img)
+	var t := ImageTexture3D.new()
+	t.create(Image.FORMAT_RGB8, N, N, N, false, imgs)
+	return t
 
 ## A dome of soft drifting cloud above the town, so the sky is not a bare gradient.
 func _clouds() -> void:
@@ -416,6 +467,7 @@ void fragment() {
 	add_child(mi)
 
 func _apply_quality(_l: int) -> void:
+	_ink_visible()
 	Q.apply_viewport(get_viewport())
 	Q.apply_env(env)
 	Q.apply_sun(sun)

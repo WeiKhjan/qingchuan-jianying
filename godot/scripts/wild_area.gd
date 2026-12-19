@@ -146,16 +146,54 @@ func _cones(n: int, rmin: float, rmax: float, leaf: String, bare := false) -> vo
 				var an := rng.randf_range(0, TAU)
 				_stick(b, "deadwood", at, at + Vector3(cos(an), rng.randf_range(0.4, 0.9), sin(an)) * rng.randf_range(0.9, 1.8), 0.09, 0.02)
 		else:
-			b.cyl("bark", p, 0.2, h * 0.4, 6)
-			for k in 3:
-				var y := h * (0.25 + k * 0.22)
-				var r := h * (0.3 - k * 0.07)
-				b.lathe(leaf, p + Vector3(0, y, 0), [Vector2(r, 0), Vector2(0.02, h * 0.36)], 7)
-				b.lathe(leaf, p + Vector3(0, y, 0), [Vector2(0.02, 0), Vector2(r, 0)], 7)
+			_pine(b, p, h, leaf, rmin >= radius)
 		if Vector2(x, z).length() < radius + 2.0:
 			Kit.solid_cyl(self, p, 0.3, 2.5)
 		_avoid.append([x, z, 1.2]), 1.0)
 	_done(b, "Conifers")
+
+## A pine as Chinese landscape painters draw it: a crooked trunk with a few limbs
+## reaching sideways, each ending in a flat, layered pad of needles.
+func _pine(b: Kit.Batch, p: Vector3, h: float, leaf: String, far: bool) -> void:
+	var snow := leaf == "snow_pine"
+	var needles := "pine" if snow else leaf
+	var lean := Vector3(rng.randf_range(-0.25, 0.25), 1, rng.randf_range(-0.25, 0.25)).normalized()
+	var kink := lean + Vector3(rng.randf_range(-0.3, 0.3), 0.2, rng.randf_range(-0.3, 0.3))
+	var mid := p + lean * h * 0.45
+	var top := mid + kink.normalized() * h * 0.5
+	_stick(b, "bark", p, mid, 0.26, 0.17, 6)
+	_stick(b, "bark", mid - lean * 0.1, top, 0.18, 0.05, 6)
+	var pads := [[top + Vector3(0, 0.15, 0), rng.randf_range(1.0, 1.4)]]
+	var limbs := 2 if far else rng.randi_range(3, 4)
+	var ang := rng.randf_range(0, TAU)
+	for k in limbs:
+		ang += TAU / limbs + rng.randf_range(-0.5, 0.5)
+		var t := lerpf(0.45, 0.85, float(k) / maxf(1, limbs - 1)) + rng.randf_range(-0.05, 0.05)
+		var at := p.lerp(mid, minf(t * 2.0, 1.0)) if t < 0.5 else mid.lerp(top, (t - 0.5) * 2.0)
+		var reach := h * rng.randf_range(0.22, 0.34) * (1.15 - t * 0.5)
+		var end := at + Vector3(cos(ang) * reach, rng.randf_range(0.2, 0.7), sin(ang) * reach)
+		if not far:
+			_stick(b, "bark", at, end, 0.09, 0.035, 4)
+		pads.append([end, reach * rng.randf_range(0.75, 1.0) + 0.5])
+	var old := b.xf
+	for pd in pads:
+		var c: Vector3 = pd[0]
+		var r: float = pd[1]
+		var th := r * rng.randf_range(0.34, 0.44)
+		# Each pad is a clump of two or three soft lumps, flattened, turned and tipped a
+		# little, so it reads as a cloud of needles and not as a plate.
+		var lumps := 1 if far else (3 if r > 1.3 else 2)
+		var spin := rng.randf_range(0, TAU)
+		for j in lumps:
+			var rr := r * (0.78 if j == 0 else rng.randf_range(0.5, 0.62))
+			var tt := th * (1.0 if j == 0 else 0.8)
+			var off := Vector3.ZERO if j == 0 else Vector3(cos(spin + j * 2.3), 0, sin(spin + j * 2.3)) * r * 0.5 + Vector3(0, rng.randf_range(-0.12, 0.2) * th, 0)
+			var basis := Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12)) * Basis.from_scale(Vector3(1.0, 1.0, rng.randf_range(0.65, 0.85)))
+			b.xf = old * Transform3D(basis, c + off - Vector3(0, tt * 0.35, 0))
+			b.lathe(needles, Vector3.ZERO, [Vector2(0.02, 0), Vector2(rr * 0.8, 0.02), Vector2(rr, tt * 0.3), Vector2(rr * 0.72, tt * 0.78), Vector2(rr * 0.28, tt), Vector2(0.02, tt * 1.02)], 6 if far else 7)
+			if snow:
+				b.lathe("snow_pine", Vector3(0, tt * 0.66, 0), [Vector2(rr * 0.8, 0), Vector2(rr * 0.45, tt * 0.4), Vector2(0.02, tt * 0.48)], 6 if far else 7)
+	b.xf = old
 
 func _stick(b: Kit.Batch, key: String, a: Vector3, c: Vector3, r0: float, r1: float, seg := 5) -> void:
 	var dir := c - a

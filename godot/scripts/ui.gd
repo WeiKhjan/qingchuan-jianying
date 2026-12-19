@@ -1838,6 +1838,9 @@ func _render_menu() -> void:
 			h2.add_child(button("画质：" + Q.NAMES[Q.level], func():
 				Q.cycle()
 				_render_menu(), 26, Vector2(190, 64)))
+			h2.add_child(button("水墨风格：" + ("开" if Q.ink else "关"), func():
+				Q.set_ink(not Q.ink)
+				_render_menu(), 26, Vector2(190, 64)))
 			h2.add_child(button("显示帧率：" + ("开" if show_fps else "关"), func():
 				toggle_fps()
 				_render_menu(), 26, Vector2(190, 64)))
