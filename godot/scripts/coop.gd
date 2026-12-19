@@ -3,6 +3,10 @@ extends Node
 ## 同道共战: two to four players fight waves together, through a small relay on
 ## Cloudflare (see coop/ at the top of the repository).
 ##
+## Everyone starts as a new hero with the starting gear. After each wave every hero
+## gains a level and picks one reward: armour, a weapon, a new art, or two stages
+## on an art already known.
+##
 ## The first player in a room is the host. The host's game runs every enemy; the
 ## other games hold copies of them that follow what the host says. Each game judges
 ## only the blows that land on its own hero, so a dodge feels just as it does alone,
@@ -14,6 +18,7 @@ const URL := "wss://qingchuan-coop.chanweikhjan.workers.dev"
 const SEND_HZ := 12.0
 const SNAP_HZ := 10.0
 const WAVES := 12
+const REST := 15.0              # seconds between waves: time to choose a reward
 const MAPS := ["mountain", "temple", "kunlun"]
 const MAP_NAMES := {"mountain": "武当山", "temple": "少林寺", "kunlun": "昆仑雪岭"}
 const T1 := ["bandit", "pirate", "cultist", "scorpion", "gaidi", "tangdi"]
@@ -30,6 +35,7 @@ static var depth := 0           # inside a status that sets off another: send on
 
 signal changed                  # who is in the room, or what the room is doing
 signal said(text: String)
+signal offered                  # rewards to choose from after a wave (see offer)
 
 var main                        # main.gd
 var ws: WebSocketPeer
@@ -58,6 +64,7 @@ var _tg_t := 0.0
 var _next_e := 1
 var _arena := false             # the arena is built and the heroes are in it
 var _queue: Array = []
+var offer: Array = []           # this hero's choices after the last wave
 
 func _init() -> void:
 	I = self
@@ -309,7 +316,7 @@ func _play_msg(t: String, from: int, o: Dictionary) -> void:
 			if not host:
 				wave = int(o["n"])
 				live = false
-				rest_t = float(o.get("t2", 6.0))
+				rest_t = float(o.get("t2", REST))
 				_cleared()
 		"over":
 			if not host:
@@ -363,6 +370,8 @@ func _start_play() -> void:
 	_next_e = 1
 	_arena = false
 	_queue.clear()
+	offer.clear()
+	offered.emit()
 	changed.emit()
 	if main:
 		main.coop_play(map)
@@ -475,7 +484,7 @@ func _host_tick(dt: float) -> void:
 		if wave >= WAVES:
 			_finish(true)
 			return
-		rest_t = 6.0
+		rest_t = REST
 		send({"t": "rest", "n": wave, "t2": rest_t})
 		_cleared()
 	elif not live:
@@ -616,6 +625,8 @@ func _crowd() -> Vector3:
 	return c / n if n > 0 else W.area.entry_point("")
 
 func _announce_wave() -> void:
+	if not offer.is_empty():
+		pick(0)                 # no choice made in time: take the first
 	var boss := wave % 3 == 0
 	if main and main.ui:
 		main.ui.banner(Lang.t("第 %d 波") % wave, Lang.t("强敌来袭") if boss else Lang.t("共 %d 波") % WAVES)
@@ -628,8 +639,115 @@ func _cleared() -> void:
 	if W and W.hero.dead:
 		_revive_me()
 	if main and main.ui and wave < WAVES:
-		main.ui.banner(Lang.t("第 %d 波 · 击退") % wave, Lang.t("稍作喘息，下一波马上就到"))
+		main.ui.banner(Lang.t("第 %d 波 · 击退") % wave, Lang.t("修为精进，择一奖赏"))
+		_reward()
 	changed.emit()
+
+# ---------------------------------------------------------------- rewards between waves
+## Each wave beaten: a level for this hero, and a choice of rewards.
+func _reward() -> void:
+	var st := Game.state
+	st["lv"] = int(st["lv"]) + 1
+	st["bhp"] = int(st["bhp"]) + 15
+	st["atk"] = int(st["atk"]) + 2
+	Game.recalc()
+	st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + 15.0)
+	Game.state_changed.emit()
+	Sfx.play("lvl")
+	offer = options(wave)
+	offered.emit()
+	if _arena:
+		_send_me(-1)
+
+## Up to four rewards after wave w: armour, a weapon, a new art, two stages on a known
+## art. Better gear comes later in the fight.
+static func options(w: int, rng: RandomNumberGenerator = null) -> Array:
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	var tier := clampi(1 + w / 3, 1, 4)
+	var out := []
+	for slots in [["body", "head", "acc"], ["wep"]]:
+		var id := _gear_pick(slots, tier, rng)
+		if id != "":
+			out.append({"kind": "gear", "id": id})
+	var new_arts: Array = Game.skills.keys().filter(func(k): return not Game.has(k))
+	if not new_arts.is_empty():
+		out.append({"kind": "art", "id": new_arts[rng.randi() % new_arts.size()]})
+	var ups: Array = (Game.state["known"] as Array).filter(func(k): return Game.skills.has(k) and Game.slv(k) < 10)
+	if Game.slv(Game.wc_cur()) < 10:
+		ups.append(Game.wc_cur())
+	if not ups.is_empty():
+		out.append({"kind": "up", "id": ups[rng.randi() % ups.size()]})
+	return out
+
+## How good a piece of gear is, 1 to 4 (its rarity, or judged from its numbers).
+static func gear_tier(it: Dictionary) -> int:
+	if it.has("r"):
+		return int(it["r"])
+	var p := float(it.get("atk", 0)) + float(it.get("def", 0)) * 1.4 + float(it.get("hp", 0)) / 5.0 + float(it.get("qi", 0)) / 6.0 + float(it.get("crit", 0)) * 100.0
+	return clampi(ceili(p / 6.0), 1, 4)
+
+static func _gear_pick(slots: Array, tier: int, rng: RandomNumberGenerator) -> String:
+	var starter: Array = Game.fresh()["inv"]
+	var best := []
+	var near := []
+	for id in Game.gear:
+		var it: Dictionary = Game.gear[id]
+		if not (str(it["s"]) in slots) or id in starter or id in Game.state["inv"]:
+			continue
+		var r := gear_tier(it)
+		if r == tier:
+			best.append(id)
+		elif r < tier and r >= tier - 1:
+			near.append(id)
+	var pool := best if not best.is_empty() else near
+	return str(pool[rng.randi() % pool.size()]) if not pool.is_empty() else ""
+
+## The player chose reward i.
+func pick(i: int) -> void:
+	if i < 0 or i >= offer.size():
+		return
+	var o: Dictionary = offer[i]
+	offer.clear()
+	offered.emit()
+	var id := str(o["id"])
+	match str(o["kind"]):
+		"gear":
+			if not (id in Game.state["inv"]):
+				Game.state["inv"].append(id)
+			Game.equip(id)
+			Game.leveled.emit("换上 " + str(Game.gear[id]["n"]))
+			if _arena:
+				_send_me(-1)
+		"art":
+			Game.learn(id)
+		"up":
+			if not Game.state["sl"].has(id):
+				Game.state["sl"][id] = {"lv": 1, "xp": 0}
+			var sl: Dictionary = Game.state["sl"][id]
+			sl["lv"] = mini(10, int(sl["lv"]) + 2)
+			sl["xp"] = 0
+			Game.leveled.emit("%s 第%s重" % [Game.sk_name(id), Game.CN[int(sl["lv"])]])
+			Game.skills_changed.emit()
+	Sfx.play("lvl")
+
+## How a reward reads on its button, in the player's language: [name, what it gives].
+static func describe(o: Dictionary) -> Array:
+	var id := str(o["id"])
+	match str(o["kind"]):
+		"gear":
+			var it: Dictionary = Game.gear[id]
+			var slot: String = {"wep": "兵器", "body": "衣甲", "head": "头饰", "acc": "佩饰"}[str(it["s"])]
+			return [Lang.t(str(it["n"])), Lang.t(slot) + " · " + Lang.t(Game.stat_txt(it))]
+		"art":
+			return [Lang.t(str(Game.skills[id]["n"])), Lang.t("新武学") + " · " + Lang.t(Game.sk_cat(id))]
+		_:
+			var lv := Game.slv(id)
+			var to := mini(10, lv + 2)
+			if Lang.en:
+				return [Lang.t(Game.sk_name(id)), "Art training · Stage %d → Stage %d" % [lv, to]]
+			return [Game.sk_name(id), "武学精进 · 第%s重 → 第%s重" % [Game.CN[lv], Game.CN[to]]]
 
 func _revive_me() -> void:
 	var st := Game.state

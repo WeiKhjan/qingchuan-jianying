@@ -223,7 +223,7 @@ func coop_play(map_id: String) -> void:
 		ui.close_menu()
 	if ui.dlg.visible:
 		ui.close_dialogue()
-	Game.heal_full()
+	Game.coop_fresh()
 	hero.revive()
 	hero.cds = {}
 	while moving:
@@ -373,6 +373,8 @@ func _environment() -> void:
 ## The ink-wash look: brush outlines and a painted colour grade over the whole picture.
 ## PC only (it reads the depth and normal buffers of the Forward+ renderer).
 func _ink_pass() -> void:
+	if not Q.forward_plus:
+		return          # the shader reads a buffer only Forward+ has; even loading it fails elsewhere
 	var qm := QuadMesh.new()
 	qm.size = Vector2(1, 1)
 	ink = MeshInstance3D.new()
@@ -581,6 +583,8 @@ func _take_shots() -> void:
 		views.append(["ui_zhao", Vector3(14.7, 0.05, -8.02), atan2(10.0, -6.0), Vector3.ZERO, Vector3.ZERO])
 	if "ui_options" in only.split(","):
 		views.append(["ui_options", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	if "ui_reward" in only.split(","):
+		views.append(["ui_reward", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	if "ui_duel" in only.split(","):
 		views.append(["ui_duel", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	if only != "":
@@ -662,6 +666,13 @@ func _take_shots() -> void:
 					ui.open_menu("c")
 				"ui_quest":
 					ui.open_menu("q")
+				"ui_reward":
+					# 同道共战: the choice after a wave (shown without a room).
+					coop.wave = 4
+					coop.offer = Coop.options(4)
+					Coop.on = true
+					coop.offered.emit()
+					Coop.on = false
 				"ui_options":
 					ui._show_keys = true
 					ui.open_menu("o")

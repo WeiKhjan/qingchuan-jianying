@@ -152,7 +152,9 @@ func _ready() -> void:
 	Game.toast.connect(toast)
 	Game.leveled.connect(func(t): banner(t, ""))
 	Game.ended.connect(show_ending)
-	Game.learned.connect(func(k): lessons.append(k))
+	Game.learned.connect(func(k):
+		if not Coop.on:         # between co-op waves there is no time for the lesson card
+			lessons.append(k))
 	Game.skills_changed.connect(func(): overlay.queue_redraw())
 	get_viewport().size_changed.connect(layout)
 	# Hints follow the device in hand: gamepad buttons, or keys once a key is pressed.

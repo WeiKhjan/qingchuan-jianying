@@ -8,6 +8,7 @@ var ui                      # ui.gd
 var co: Coop
 var lobby: ColorRect
 var result: ColorRect
+var reward: ColorRect           # the choice of a reward between waves
 var party: PanelContainer
 var down_l: Label
 var _box: VBoxContainer
@@ -44,6 +45,8 @@ func setup(u, c: Coop) -> void:
 	add_child(down_l)
 	lobby = _screen(0.95)
 	result = _screen(0.72)
+	reward = _screen(0.5)
+	co.offered.connect(_build_reward)
 	co.changed.connect(refresh)
 	co.said.connect(func(t):
 		_msg = t
@@ -65,7 +68,7 @@ func _screen(alpha: float) -> ColorRect:
 
 ## Anything here that should keep the hero still and the pointer free.
 func blocks() -> bool:
-	return lobby.visible or result.visible
+	return lobby.visible or result.visible or reward.visible
 
 ## From the title screen.
 func open() -> void:
@@ -309,3 +312,34 @@ func _build_result() -> void:
 	_res_box.add_child(out)
 	result.visible = true
 	(first if first else out).grab_focus.call_deferred()
+
+# ---------------------------------------------------------------- a reward between waves
+func _build_reward() -> void:
+	for c in reward.get_children():
+		c.queue_free()
+	if co.offer.is_empty() or not Coop.on:
+		reward.visible = false
+		return
+	var v: VBoxContainer = ui.centre_box(reward, 14)
+	var t: Label = ui.label(Lang.t("第 %d 波 · 击退") % co.wave, 44, ui.GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var s: Label = ui.label(Lang.t("修为升至 %d 级 · 择一奖赏") % int(Game.state["lv"]), 26)
+	s.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(s)
+	var w := minf(620.0, get_viewport().get_visible_rect().size.x - 40.0)
+	var first: Button
+	for i in co.offer.size():
+		var d: Array = Coop.describe(co.offer[i])
+		var b: Button = ui.button(str(d[0]) + "\n" + str(d[1]), func(): co.pick(i), 24, Vector2(w, 84))
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		v.add_child(b)
+		if first == null:
+			first = b
+	var n: Label = ui.label("下一波开始前未选，自动取第一项。", 20, ui.DIM)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(n)
+	reward.visible = true
+	first.grab_focus.call_deferred()

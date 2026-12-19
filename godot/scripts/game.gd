@@ -130,13 +130,29 @@ func save_game() -> bool:
 	has_save = true
 	return true
 
+## Settings that belong to the player, not to a hero: kept on a new game and in 同道共战.
+const PREFS := ["snd", "snd_v", "mus", "mus_v", "vib", "ctl", "diff", "camd", "shake", "flashes", "blood", "cine", "invy", "sens", "touch_layout", "large_text"]
+
+## 同道共战: everyone starts as a new hero with the starting gear (the save is read
+## back on leaving). Nothing here is ever saved.
+func coop_fresh() -> void:
+	var previous := state
+	state = fresh()
+	for k in PREFS + ["tips"]:
+		if previous.has(k):
+			state[k] = previous[k]
+	recalc()
+	heal_full()
+	look_changed.emit()
+	skills_changed.emit()
+
 func new_game() -> bool:
 	if needs_recovery():
 		return false
 	# Preserve preferences before the first save and before listeners rebuild.
 	var previous := state
 	state = fresh()
-	for k in ["snd", "snd_v", "mus", "mus_v", "vib", "ctl", "diff", "camd", "shake", "flashes", "blood", "cine", "invy", "sens", "touch_layout", "large_text"]:
+	for k in PREFS:
 		if previous.has(k):
 			state[k] = previous[k]
 	Saga.roll()
