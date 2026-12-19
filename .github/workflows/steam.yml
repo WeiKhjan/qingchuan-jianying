@@ -105,7 +105,8 @@ jobs:
           D=$(mktemp -d)
           XDG_DATA_HOME="$D" timeout 300 build/steam/linux/QingchuanJianying.x86_64 --headless --quit-after 600 2>&1 | tee "$D/log" || true
           grep -q 'Steam did not start' "$D/log"
-          if grep -E 'SCRIPT ERROR|^ERROR:' "$D/log"; then exit 1; fi
+          # Quitting by frame count leaves two resources behind with or without Steam; anything else fails.
+          if grep -E 'SCRIPT ERROR|^ERROR:' "$D/log" | grep -v 'resources still in use at exit'; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: qingchuan-steam-builds
