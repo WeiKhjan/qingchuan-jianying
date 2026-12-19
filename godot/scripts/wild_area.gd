@@ -650,8 +650,9 @@ func _build_valley() -> void:
 		Kit.solid_cyl(self, Vector3(x, 0, z), 0.7, 2.0)
 		_avoid.append([x, z, 1.5]), 1.5)
 	_done(b, "Ground")
-	# The stele speaks once on the first visit, then stays silent until both halves of the jade are in hand.
-	_tr(0, 9, 7, "jian", func(): return not Game.flag("vboss") and (not Game.flag("stele") or str(F().get("hall", "")) == "done"))
+	# The stele speaks once on the first visit, then stays silent until both halves of the jade are in hand,
+	# or until sunset, when the seal weakens and 剑魄 comes out to meet the hero anyway.
+	_tr(0, 9, 7, "jian", func(): return not Game.flag("vboss") and (not Game.flag("stele") or str(F().get("hall", "")) == "done" or Saga.dusk()))
 	var seal := func(): return not Game.flag("vboss")
 	_sp(-10, -8, ["shade", "shade"], seal)
 	_sp(10, -2, ["shade", "shade", "shade"], seal)
