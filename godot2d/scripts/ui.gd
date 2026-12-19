@@ -1526,7 +1526,9 @@ func layout() -> void:
 		if sa.size.x > 0 and ws.x > 0:
 			var kk := size.x / ws.x
 			safe = {"l": maxf(0, sa.position.x * kk), "t": maxf(0, sa.position.y * kk), "r": maxf(0, (ws.x - sa.end.x) * kk), "b": maxf(0, (ws.y - sa.end.y) * kk)}
-	sm = 0.9 if minf(size.x, size.y) < 340 else 1.0
+	# A squarer screen (a folding phone opened, a tablet) is held in both hands
+	# with more room around the thumbs: the cluster grows a little there.
+	sm = 0.9 if minf(size.x, size.y) < 340 else (1.12 if size.x < size.y * 1.4 else 1.0)
 	var preset := int(G.S.get("layout", 0))
 	var edge := 16.0 if preset == 1 else 0.0
 	var rise := 32.0 if preset == 2 and size.y > 420 else 0.0
