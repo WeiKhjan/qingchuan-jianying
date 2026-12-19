@@ -56,6 +56,7 @@ jobs:
       - name: Get the GodotSteam extension
         env:
           URL: ${{ inputs.godotsteam }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 godot/tools/get_godotsteam.py "$URL"
       - name: Put the App ID in the game
         run: |
