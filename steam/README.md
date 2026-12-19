@@ -32,11 +32,11 @@ on Steam.
 ## Your steps, in order
 
 ### 1. Before anything is sold
-- **Make the GitHub repository private** (Settings → General → Danger Zone → Change
-  visibility). While it is public, anyone can download the whole game for free. The web
-  versions deploy to Cloudflare from GitHub Actions and keep working when the repository is
-  private. Private repositories get 2,000 free Actions minutes a month, and each 3D build
-  takes about 25 minutes.
+- **The repository stays public (decided December 2026).** Anyone can still download the
+  whole game for free here, and the free web versions stay up. Steam buyers pay for the
+  convenience, achievements and updates. To change this later: Settings → General → Danger
+  Zone → Change visibility. A private repository gets 2,000 free Actions minutes a month,
+  and each 3D build takes about 25 minutes.
 
 ### 2. Steamworks account (about a week, then a 30-day wait)
 1. Sign up at <https://partner.steamgames.com> and pay the Steam Direct fee: US$100 per game,
