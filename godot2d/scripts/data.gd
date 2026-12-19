@@ -21,15 +21,15 @@ const PAGE_XP = GEN.PAGE_XP
 const BOOK_BOSS = GEN.BOOK_BOSS
 const BOOK_ELITE = GEN.BOOK_ELITE
 const ELITE_RATE = GEN.ELITE_RATE
-const WC = GEN.WC
+var WC: Dictionary = GEN.WC.duplicate(true)
 const CN = GEN.CN
 const SKT = GEN.SKT
-const SKM = GEN.SKM
-const EQ = GEN.EQ
+var SKM: Dictionary = GEN.SKM.duplicate(true)
+var EQ: Dictionary = GEN.EQ.duplicate(true)
 const RAR = GEN.RAR
-const DROPS = GEN.DROPS
+var DROPS: Dictionary = GEN.DROPS.duplicate(true)
 const SLOTS = GEN.SLOTS
-const MOVES = GEN.MOVES
+var MOVES: Dictionary = GEN.MOVES.duplicate(true)
 const LOOK = GEN.LOOK
 const ED = GEN.ED
 const AREAS = GEN.AREAS
@@ -38,7 +38,7 @@ const RAYS = GEN.RAYS
 const MIST = GEN.MIST
 const TINT = GEN.TINT
 const ENDS = GEN.ENDS
-const COMBOS = GEN.COMBOS
+var COMBOS: Dictionary = GEN.COMBOS.duplicate(true)
 const SKCOL = GEN.SKCOL
 const WPOS = GEN.WPOS
 
@@ -55,6 +55,31 @@ static func col(v, a := 1.0) -> Color:
 # ---- conditions: area.kind.id[.mark|.cond] -> Callable -------------------
 func _f(k: String):
 	return G.S.f.get(k)
+
+## The paired claws use the 3D equipment IDs. Keep these additions out of
+## data_gen.gd so a Classic data refresh cannot remove the seventh family.
+func _init() -> void:
+	WC.talon = {"n": "爪", "art": "血蝎爪法", "col": 0xff6a5a, "trail": 0xff9a8a,
+		"tx": "双爪贴身快攻五式，左右交击，收势双爪撕裂。"}
+	SKM.talon = "第五重：收势撕裂身前敌人并吸取气血　第十重：会心率 +10%"
+	EQ.w15 = {"s": "wep", "n": "精铁爪", "atk": 7, "crit": 0.05, "price": 120, "r": 2,
+		"tx": "三刃套在手背，贴身连击。", "look": {"wep": "talon", "blade": 0xd0e5f6, "guard": 0x513129}}
+	EQ.w16 = {"s": "wep", "n": "血蝎爪", "atk": 17, "crit": 0.1, "hp": 20, "r": 4,
+		"tx": "血蝎教的赤铜爪，爪尖淬成暗红。", "look": {"wep": "talon", "blade": 0xf3704c, "guard": 0x302337, "glow": 0xff454a}}
+	DROPS.assassin.append("w15")
+	COMBOS.talon = [
+		{"d": 0.26, "h": 0.10, "dm": 0.65, "kb": 3, "ang": 130, "r": 2.3},
+		{"d": 0.26, "h": 0.10, "dm": 0.65, "kb": 3, "ang": 130, "r": 2.3},
+		{"d": 0.30, "h": 0.12, "dm": 0.80, "kb": 4, "ang": 130, "r": 2.4},
+		{"d": 0.34, "h": 0.13, "dm": 0.90, "kb": 5, "ang": 150, "r": 2.4},
+		{"d": 0.56, "h": 0.28, "dm": 2.00, "kb": 12, "ang": 100, "r": 3.0, "hv": 1, "fin": 1}]
+	for i in COMBOS.talon.size():
+		var step: Dictionary = COMBOS.talon[i]
+		step.mv = "talon" + str(i)
+		step.fx = "rake"
+		var contact := float(step.h) / float(step.d)
+		MOVES[step.mv] = {"hits": [contact], "tr": [contact - 0.14, contact + 0.1],
+			"mv": [0.12, contact, 7.5 if i == 4 else 5.0], "heavy": i == 4}
 
 var COND := {}
 

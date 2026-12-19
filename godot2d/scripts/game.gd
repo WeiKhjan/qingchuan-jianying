@@ -4,7 +4,10 @@ extends Node
 ## endings, saving). Function names follow the original so the two can be
 ## read side by side.
 
-const SAVE_PATH := "user://qcjy_save_v1.json"
+const Store := preload("res://scripts/save_file.gd")
+const SAVE_PATH := Store.PATH
+var save_issue := Store.FileState.MISSING
+var save_failed := false
 
 var S: Dictionary = {}
 var has_save := false
@@ -14,8 +17,61 @@ var save_t := 0.0
 var SHOPOF := {}
 var BOOK_PEND := {}
 
+# Saved per device so a new adventure keeps the player's keyboard layout.
+const KEY_LABELS := {KEY_W:"上", KEY_A:"左", KEY_S:"下", KEY_D:"右", KEY_J:"攻击", KEY_K:"闪避",
+	KEY_H:"用药", KEY_R:"锁定", KEY_Q:"换兵器", KEY_E:"交谈", KEY_M:"地图",
+	KEY_U:"武学一", KEY_I:"武学二", KEY_O:"武学三", KEY_L:"武学四"}
+const KEY_PATH := "user://keys.cfg"
+var bindings := {}
+
 func _init() -> void:
 	S = fresh()
+	load_keys()
+
+func load_keys() -> void:
+	var cfg := ConfigFile.new()
+	var loaded := {}
+	if cfg.load(KEY_PATH) == OK:
+		for action in KEY_LABELS:
+			var code = cfg.get_value("keys", str(action), action)
+			if not code is int or not valid_key(code) or loaded.values().has(code):
+				loaded.clear()
+				break
+			loaded[action] = code
+	bindings = loaded
+
+func valid_key(code: int) -> bool:
+	return code >= KEY_A and code <= KEY_Z and code != KEY_F
+
+func logical(code: int) -> int:
+	if bindings.is_empty():
+		return code
+	var action = bindings.find_key(code)
+	if action != null:
+		return action
+	return KEY_NONE if KEY_LABELS.has(code) else code
+
+func key_name(action: int) -> String:
+	return OS.get_keycode_string(bindings.get(action, action))
+
+func bind_key(action: int = KEY_NONE, code: int = KEY_NONE) -> bool:
+	var next := {}
+	for key in KEY_LABELS:
+		next[key] = key if action == KEY_NONE else bindings.get(key, key)
+	if action != KEY_NONE:
+		if not next.has(action) or not valid_key(code):
+			return false
+		var other = next.find_key(code)
+		if other != null:
+			next[other] = next[action]
+		next[action] = code
+	var cfg := ConfigFile.new()
+	for key in next:
+		cfg.set_value("keys", str(key), next[key])
+	if cfg.save(KEY_PATH) != OK:
+		return false
+	bindings = next
+	return true
 
 func fresh() -> Dictionary:
 	return {"v": 1, "area": "town", "hp": 130, "mhp": 130, "bhp": 120, "qi": 100, "mqi": 100, "bqi": 100, "lv": 1, "xp": 0, "atk": 10,
@@ -68,25 +124,31 @@ func migrate(o: Dictionary) -> void:
 	recalc()
 
 func load_save() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	var data := {}
+	has_save = false
+	save_t = 0.0
+	save_issue = Store.inspect(SAVE_PATH, data)
+	if save_issue == Store.FileState.MISSING and Store.inspect(Store.BACKUP, {}) == Store.FileState.OK:
+		save_issue = Store.FileState.DAMAGED
+	if save_issue != Store.FileState.OK:
 		return
-	var t := FileAccess.get_file_as_string(SAVE_PATH)
-	var o = JSON.parse_string(t)
-	if o is Dictionary and int(o.get("v", 0)) == 1:
-		o = _ints(o)
-		S = fresh()
-		for k in o:
-			S[k] = o[k]
-		migrate(o)
-		has_save = true
+	var parsed: Dictionary = _ints(data)
+	S = fresh()
+	S.merge(parsed, true)
+	migrate(parsed)
+	has_save = true
 
-func save() -> void:
-	if Coop.on:
-		return             # 同道共战 leaves the saved game alone
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(S))
-		f.close()
+func save() -> bool:
+	if Coop.on or (U and U.state == "title") or save_issue not in [Store.FileState.OK, Store.FileState.MISSING]:
+		return false
+	save_failed = not Store.commit(S)
+	if save_failed:
+		toast("存档失败，请检查可用空间")
+		return false
+	save_t = 0.0
+	save_issue = Store.FileState.OK
+	has_save = true
+	return true
 
 func save_soon() -> void:
 	if save_t <= 0:
@@ -213,6 +275,29 @@ func wc_of(id) -> String:
 	if it and it.has("look") and it.look.has("wep"):
 		return it.look.wep
 	return "sword"
+
+const DRILLS := {"post": "在青川镇铁铺南面的木桩上打出收势", "clash": "迎击金色招式，完成拼招", "roll": "在中招前一瞬翻滚，完成身法"}
+
+func practiced(task: String) -> bool:
+	return S.f.has("practice_" + wc_cur() + "_" + task)
+
+func practice(task: String) -> void:
+	if not DRILLS.has(task) or practiced(task):
+		return
+	var wc := wc_cur()
+	S.f["practice_" + wc + "_" + task] = 1
+	var count := 0
+	for k in DRILLS:
+		if practiced(k):
+			count += 1
+	if count == DRILLS.size():
+		S.pot += 1
+		sk_xp(wc, 8)
+		toast("试招完成，获得金创药和八点兵器心得", 3)
+		A.sfx("lvl")
+	else:
+		toast("%s试招  %d / 3" % [D.WC[wc].art, count])
+	save()
 
 func wc_cur() -> String:
 	return wc_of(S.eq.wep)

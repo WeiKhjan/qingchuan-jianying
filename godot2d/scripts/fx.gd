@@ -233,6 +233,39 @@ func _draw_ground() -> void:
 				var s := 1.0 - k * 0.15
 				disc(it.x, it.z, it.r * s, Color(0.68, 0.89, 1.0, k * 0.35))
 
+## Hatch the exact danger footprint. Each line is clipped analytically to
+## its disc, rectangle or cone so the safe ground outside stays legible.
+func _danger(center: Vector2, radius: float, col: Color) -> void:
+	var r := radius * U
+	var axis := Vector2(0.7071, 0.7071)
+	var d := -r + 3.0
+	while d < r:
+		var half := axis * sqrt(maxf(0.0, r * r - d * d))
+		var p := center + axis.orthogonal() * d
+		draw_line(p - half, p + half, Color(col.lightened(0.36), 0.52), 1.15, true)
+		d += 8.0
+	draw_arc(center, r, 0, TAU, 48, Color(col, 0.95), 1.3, true)
+
+func _lane(t: Dictionary, length: float, width: float, clash: bool, col: Color) -> void:
+	var f := Vector2(sin(t.e.face), cos(t.e.face))
+	var s := f.orthogonal()
+	var origin := P(t.x, t.z)
+	var w := width * U * 0.5
+	var length_px := length * U
+	for side in [-1, 1]:
+		var p: Vector2 = origin + s * side * w
+		draw_line(p, p + f * length_px, Color(col, 0.88), 1.3, true)
+		if clash:
+			p -= s * side * 3.2
+			draw_line(p, p + f * length_px, Color("#fff2bf"), 0.85, true)
+	if not clash:
+		var d := -w * 2.0
+		while d < length_px:
+			var l := maxf(0.0, d)
+			var r := minf(length_px, d + 2.0 * w)
+			draw_line(origin + f * l + s * (l - d - w), origin + f * r + s * (r - d - w), Color(col.lightened(0.3), 0.58), 1.2, true)
+			d += 9.0
+
 func _tele(t: Dictionary) -> void:
 	var a: Dictionary = t.a
 	var e: Dictionary = t.e
@@ -275,6 +308,29 @@ func _tele(t: Dictionary) -> void:
 		"charge", "wave":
 			rect_line(t.x, t.z, e.face, a.get("len", 9.0), a.get("wd", 1.2), cb)
 			rect_line(t.x, t.z, e.face, a.get("len", 9.0) * pr, a.get("wd", 1.2), cf)
+
+	match a.ty:
+		"arc":
+			var h := deg_to_rad(float(a.a)) * 0.5
+			var angle: float = PI * 0.5 - e.face
+			for offset in [0.0, 3.4]:
+				draw_arc(P(t.x, t.z), a.r * U - offset, angle - h, angle + h, 32, Color("#ffdc77" if offset == 0.0 else "#fff6db"), 1.35, true)
+		"charge", "wave":
+			_lane(t, a.get("len", 9.0), a.get("wd", 1.2), a.ty == "charge", col)
+		"slam", "nova":
+			_danger(P(t.x, t.z), a.r, col)
+		"blast":
+			_danger(P(t.tx, t.tz), a.r, col)
+		"spirit":
+			if a.sh == "spot":
+				_danger(P(t.tx, t.tz), a.r, col)
+			elif a.sh == "line":
+				_lane(t, a.len, a.wd, false, col)
+			elif a.sh == "cone":
+				var angle: float = PI * 0.5 - e.face
+				var half := deg_to_rad(float(a.a)) * 0.5
+				for i in range(7, int(a.r * U), 8):
+					draw_arc(P(t.x, t.z), i, angle - half, angle + half, 20, Color(col, 0.65), 1.1, true)
 
 func _yinyang(it: Dictionary, k: float) -> void:
 	var a := 1.0 - k

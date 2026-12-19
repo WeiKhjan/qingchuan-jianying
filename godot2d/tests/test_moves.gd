@@ -60,6 +60,10 @@ func use(i: int) -> void:
 	M.use_skill(i)
 
 func _ready() -> void:
+	if FileAccess.file_exists(G.SAVE_PATH) or FileAccess.file_exists(G.Store.BACKUP):
+		push_error("Use an empty user data directory for the arts tour")
+		get_tree().quit(1)
+		return
 	var a := OS.get_cmdline_user_args()
 	if a.size():
 		out = a[0]
@@ -142,8 +146,11 @@ func _ready() -> void:
 		await idle()
 		await gt(0.6)
 	ok(n == 3 and float(M.P.cd.get("hanfeng", 0)) > 2.0, "寒锋 sweeps three times then rests (%d)" % n)
-	# 梅花印
+	# 梅花印. Aim down the bamboo road. The volley knocks the foe
+	# about two metres beyond its spawn, behind a tree on the south lane.
 	await clear()
+	M.P.z = -1.0
+	M.P.face = atan2(16.0, -6.0)
 	e = foe(3.0)
 	use(2)
 	await idle()
@@ -152,6 +159,7 @@ func _ready() -> void:
 	if out != "":
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out + "/moves_mark.png")
+	ok(M.in_view(e), "marked foe stays in the open after knockback")
 	var hp0: float = e.hp
 	use(3)
 	await idle()
@@ -247,5 +255,6 @@ func _ready() -> void:
 	if out != "":
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out + "/moves_menu.png")
+	await A.drain()
 	print("DONE fails=" + str(fails))
 	get_tree().quit()

@@ -42,7 +42,7 @@ the scripts in `scripts/`; there are no image files besides the icon.
 
 ## Animation
 
-The spear and staff thrusts and the lunge (`scripts/poses_gen.gd`) are baked
+The five paired-claw moves, spear and staff thrusts and the lunge (`scripts/poses_gen.gd`) are baked
 from the 3D game's clips by `godot/tools/bake_poses2d.gd`. The thrusts were
-captured from reference video with our own pose-tracking tool; the file also
-holds poses from Quaternius' Universal Animation Library 2 (CC0).
+captured from reference video with our pose-tracking tool. The claw poses
+use Quaternius' Universal Animation Library 2 (CC0).

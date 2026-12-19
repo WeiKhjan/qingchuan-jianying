@@ -87,6 +87,7 @@ func hitstop(t: float) -> void:
 	stopT = maxf(stopT, t)
 
 func shake(v: float) -> void:
+	if not G.S.get("shake", true): return
 	trauma = minf(1.0, trauma + v)
 
 func slowmo(t: float, s: float) -> void:
@@ -96,9 +97,11 @@ func slowmo(t: float, s: float) -> void:
 	slowS = s
 
 func punch(v: float) -> void:
+	if not G.S.get("shake", true): return
 	cam_punch = maxf(cam_punch, v)
 
 func impact(v: float, _ink := 0.0) -> void:
+	if not G.S.get("flashes", true): return
 	impact_v = maxf(impact_v, v)
 
 func flash(v: float) -> void:
@@ -224,6 +227,45 @@ func move_vec() -> Array:
 		z /= l
 	return [x, z, minf(1.0, l)]
 
+var locked = null
+var post = null
+
+## The world is a flat x/z plane. Test the entire segment, including both
+## endpoints, so fast projectiles cannot skip thin walls between frames.
+func blocked(x: float, z: float, tx: float, tz: float) -> bool:
+	var a := Vector2(x, z)
+	var b := Vector2(tx, tz)
+	var half := (b - a) * 0.5
+	var mid := (a + b) * 0.5
+	var h := half.abs()
+	for c in COL:
+		if c.get("actor", false):
+			continue
+		var dx: float = c.x - mid.x
+		var dz: float = c.z - mid.y
+		if c.get("b", false):
+			# Separating axes of a rectangle and a segment.
+			if absf(dx) > h.x + c.hw or absf(dz) > h.y + c.hd:
+				continue
+			if absf(half.x * dz - half.y * dx) <= h.x * c.hd + h.y * c.hw:
+				return true
+		elif absf(dx) <= h.x + c.r and absf(dz) <= h.y + c.r:
+			var center := Vector2(c.x, c.z)
+			if center.distance_squared_to(Geometry2D.get_closest_point_to_segment(center, a, b)) <= c.r * c.r:
+				return true
+	return false
+
+func in_view(e: Dictionary) -> bool:
+	return not blocked(P.x, P.z, e.x, e.z)
+
+func toggle_lock() -> void:
+	if locked != null:
+		locked = null
+	else:
+		locked = nearest_enemy(12.0)
+		if locked == null:
+			toast("附近没有可锁定的敌人", 1.2)
+
 func nearest_enemy(r: float):
 	var b = null
 	var bd := r
@@ -231,15 +273,18 @@ func nearest_enemy(r: float):
 		if e.dead:
 			continue
 		var d: float = hyp(e.x - P.x, e.z - P.z) - e.rad
-		if d < bd:
+		if d < bd and in_view(e):
 			bd = d
 			b = e
 	return b
 
 func auto_face() -> void:
-	var e = nearest_enemy(5.5)
+	var e = locked if locked != null and not locked.dead and in_view(locked) else nearest_enemy(5.5)
 	if e:
 		P.face = atan2(e.x - P.x, e.z - P.z)
+		return
+	if post and hyp(P.x - post.x, P.z - post.z) < 3.7 and in_view(post):
+		P.face = atan2(post.x - P.x, post.z - P.z)
 		return
 	var m := move_vec()
 	if m[2] > 0.2:
@@ -326,13 +371,23 @@ func do_melee(C: Dictionary) -> int:
 				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 18.0, "l": 0.45, "r": 1.6, "own": "p", "dmg": G.ATK() * 1.1 * wm, "col": ecol, "sk": wc, "y": 0.6, "vis": {"t": "sector", "r0": 1.0, "r1": 1.8, "ang": 1.4}})
 	var tot := 0
 	var got := []
+	if post and in_view(post):
+		var to_post := Vector2(post.x - P.x, post.z - P.z)
+		if to_post.length() <= C.r + 0.53 and to_post.normalized().dot(Vector2(fx, fz)) >= cos(half):
+			sparks(post.x, 1.3, post.z, 9, 0xffe5a3, 7, -fx, -fz)
+			sfx("thud")
+			if post.get("node"):
+				post.node.struck(fx, C.get("fin", 0) == 1)
+			num(post.x, 1.9, post.z, int(G.ATK() * C.dm * wm * dmul), "c")
+			if P.atk == cur_combo().size() - 1:
+				G.practice("post")
 	for e in EN.duplicate():
 		if e.dead:
 			continue
 		var dx: float = e.x - P.x
 		var dz: float = e.z - P.z
 		var d := hyp(dx, dz)
-		if d > C.r + e.rad:
+		if d > C.r + e.rad or not in_view(e):
 			continue
 		if d > 0.6:
 			var c := (dx * fx + dz * fz) / d
@@ -376,6 +431,10 @@ func do_melee(C: Dictionary) -> int:
 
 ## a flying slash or other projectile
 func proj(o: Dictionary) -> void:
+	var ox: float = P.x if o.own == "p" else o.x - o.dx
+	var oz: float = P.z if o.own == "p" else o.z - o.dz
+	if blocked(ox, oz, o.x, o.z):
+		return
 	if not o.has("hit"):
 		o.hit = {}
 	o.colc = D.col(o.get("col", 0xffffff))
@@ -396,6 +455,13 @@ func strike_fx2(C: Dictionary, Mv: Dictionary, hi: int) -> void:
 	var L := G.slv(wc)
 	var tilt: float = C.get("tilt", Mv.get("tilt", 0.0))
 	match C.fx:
+		"rake":
+			var side := -1 if P.atk % 2 else 1
+			for i in [-1, 0, 1]:
+				slash(P.x, P.z, P.face, 1.0, C.r, deg_to_rad(C.ang) * 0.84, col, 1.05 + i * 0.17, 0.14, side, 0.55 * side)
+			if C.get("fin"):
+				shake(0.32)
+				punch(0.45)
 		"slash":
 			slash(P.x, P.z, P.face, 1.0, C.r + 0.15, C.ang * PI / 180.0 * 0.9, col, 1.05, 0.24 if wc == "glaive" else 0.17, C.get("sw", -1 if tilt else 1), tilt)
 			if wc == "glaive":
@@ -458,10 +524,11 @@ func finisher(wc: String) -> void:
 				later(i * 0.07, func():
 					var x: float = P.x + fx * (1.8 + i * 1.3)
 					var z: float = P.z + fz * (1.8 + i * 1.3)
+					if blocked(P.x, P.z, x, z): return
 					shock(x, z, 1.8, col, 0.3); crack(x, z, 1.4); burst(x, 0.3, z, 10, 0xb8a890, 6, {"life": 0.5, "gr": -6, "up": 4})
 					for e in EN.duplicate():
 						if e.dead: continue
-						if hyp(e.x - x, e.z - z) < 1.6 + e.rad:
+						if hyp(e.x - x, e.z - z) < 1.6 + e.rad and not blocked(x, z, e.x, e.z):
 							hit_e(e, G.ATK() * 0.8 * m, 6, fx, fz, false, {"col": col, "hs": 0.03, "sk": wc, "pb": 1.6})
 					shake(0.2))
 		"spear":
@@ -473,8 +540,22 @@ func finisher(wc: String) -> void:
 				var dx: float = e.x - P.x
 				var dz: float = e.z - P.z
 				var d := hyp(dx, dz)
-				if d < 6 + e.rad:
+				if d < 6 + e.rad and in_view(e):
 					hit_e(e, G.ATK() * 0.9 * m, 16, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.04, "sk": wc})
+		"talon":
+			var n := 0
+			for e in EN.duplicate():
+				if e.dead or not in_view(e):
+					continue
+				var v := Vector2(e.x - P.x, e.z - P.z)
+				if v.length() < 3.2 + e.rad and v.normalized().dot(Vector2(fx, fz)) >= 0.2:
+					if hit_e(e, 0.9 * m * G.ATK(), 7, fx, fz, false, {"sk": wc, "col": col}) > 0:
+						n += 1
+			if n > 0:
+				var healed := mini(int(G.S.mhp * 0.03 * mini(3, n)), int(G.S.mhp - G.S.hp))
+				if healed > 0:
+					G.S.hp += healed
+					num(P.x, 2.0, P.z, "+" + str(healed), "h")
 		"twin":
 			for da in [-0.35, 0.0, 0.35]:
 				wave.call(0.5, 0.9, 0.7, 20.0, 0.55, 0.8, 0.7, da)
@@ -603,7 +684,7 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	P.combo += 1
 	P.ct = 2.2
 	G.S.qi = mini(G.S.mqi, G.S.qi + 3)
-	A.hit(heavy or crit)
+	A.hit(heavy or crit, str(o.get("sk", "")))
 	if Coop.on:
 		Coop.I.struck(e, di, kb0, nx, nz, heavy, float(o.get("pb", 1.0) if o.get("pb") != null else 1.0), skn, crit, G.truthy(o.get("exe", false)))
 	if e.hp > 0:
@@ -815,7 +896,7 @@ func _wall_slam(e: Dictionary) -> void:
 
 ## 拼招: a swing thrown as the foe's blow lands knocks it aside
 func try_clash(e: Dictionary) -> bool:
-	if P.dead or P.roll > 0 or now - P.swT > 0.26:
+	if P.dead or P.roll > 0 or now - P.swT > 0.26 or not in_view(e):
 		return false
 	var dx: float = e.x - P.x
 	var dz: float = e.z - P.z
@@ -823,6 +904,7 @@ func try_clash(e: Dictionary) -> bool:
 	if (dx * sin(P.face) + dz * cos(P.face)) / d < 0.1:
 		return false          # it came from behind
 	P.swT = -9.0
+	G.practice("clash")
 	var mx: float = (P.x + e.x) * 0.5
 	var mz: float = (P.z + e.z) * 0.5
 	sparks(mx, 1.2, mz, 30, 0xfff0a0, 18, -dx / d, -dz / d)
@@ -861,7 +943,7 @@ func try_exec() -> bool:
 	var best = null
 	var bd := 3.4
 	for e in EN:
-		if e.dead or e.daze <= 0 or not can_exe(e):
+		if e.dead or e.daze <= 0 or not can_exe(e) or not in_view(e):
 			continue
 		var d: float = hyp(e.x - P.x, e.z - P.z) - e.rad
 		if d < bd:
@@ -1177,7 +1259,7 @@ func _line_hit(x: float, z: float, face: float, ln: float, hw: float, mul: float
 		var dz: float = e.z - z
 		var along := dx * fx_ + dz * fz
 		var side := absf(dx * fz - dz * fx_)
-		if along > -0.5 and along < ln + e.rad and side < hw + e.rad:
+		if along > -0.5 and along < ln + e.rad and side < hw + e.rad and not blocked(x, z, e.x, e.z):
 			hit_e(e, G.ATK() * mul, kb, fx_, fz, true, o)
 			if each.is_valid() and not e.dead:
 				each.call(e)
@@ -1193,7 +1275,7 @@ func _cone_hit(R: float, half: float, mul: float, kb: float, heavy: bool, o: Dic
 		var dx: float = e.x - P.x
 		var dz: float = e.z - P.z
 		var d := hyp(dx, dz)
-		if d > R + e.rad:
+		if d > R + e.rad or not in_view(e):
 			continue
 		if d > 1.2 and absf(ang_d(P.face, atan2(dx, dz))) > half:
 			continue
@@ -1209,7 +1291,7 @@ func _area_hit(x: float, z: float, R: float, mul: float, kb: float, o: Dictionar
 		var dx: float = e.x - x
 		var dz: float = e.z - z
 		var d := hyp(dx, dz)
-		if d >= R + e.rad:
+		if d >= R + e.rad or blocked(x, z, e.x, e.z):
 			continue
 		if cone > 0 and d > 1.2 and absf(ang_d(atan2(dx, dz), face)) > cone:
 			continue
@@ -1594,7 +1676,7 @@ func upd_orbs(dt: float) -> void:
 		if d < R - 0.9 - e.rad or d > R + 0.7 + e.rad:
 			continue
 		var tk: float = O.hit.get(e.id, 0.0)
-		if now < tk:
+		if now < tk or not in_view(e):
 			continue
 		O.hit[e.id] = now + 0.35
 		hit_e(e, G.ATK() * (0.6 if O.L >= 5 else 0.5) * G.sk_mul("liuyun"), 3, (e.x - P.x) / maxf(d, 0.001), (e.z - P.z) / maxf(d, 0.001), false, {"col": 0xbff6ff, "hs": 0.02, "sk": "liuyun"})
@@ -1621,7 +1703,7 @@ func fire_beam(L: int, mul: float, big := 1.0) -> void:
 		var dz: float = e.z - oz
 		var along := dx * fx + dz * fz
 		var side := absf(dx * fz - dz * fx)
-		if along < -0.5 or along > ln + 0.4 + e.rad or side > w / 2 + e.rad:
+		if along < -0.5 or along > ln + 0.4 + e.rad or side > w / 2 + e.rad or blocked(ox, oz, e.x, e.z):
 			continue
 		hit_e(e, G.ATK() * 3.0 * mul * G.sk_mul("chunyang"), 14, fx, fz, true, {"col": 0xfff0b0, "hs": 0.08, "sk": "chunyang"})
 
@@ -1638,7 +1720,7 @@ func frost_ring(x: float, z: float, R: float, st: float, mul: float) -> void:
 		var dx: float = e.x - x
 		var dz: float = e.z - z
 		var d := hyp(dx, dz)
-		if d > R + e.rad:
+		if d > R + e.rad or blocked(x, z, e.x, e.z):
 			continue
 		hit_e(e, G.ATK() * 1.3 * mul * G.sk_mul("hanyue"), 3, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.05, "sk": "hanyue"})
 		if not e.dead:
@@ -1756,6 +1838,7 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 	if P.inv > 0:
 		if P.roll > 0 and not P.perf:
 			P.perf = true
+			G.practice("roll")
 			slowmo(0.6, 0.25)
 			sfx("parry")
 			num(P.x, 2.4, P.z, "身法！", "t")
@@ -1952,7 +2035,7 @@ func use_skill(i: int, pw := -1.0) -> void:
 			P.inv = 0.55
 		"qingying":
 			var n := 5 if L >= 10 else (4 if L >= 5 else 3)
-			var tg: Array = EN.filter(func(e): return not e.dead and not (e.spar and fight == null) and hyp(e.x - P.x, e.z - P.z) < 9)
+			var tg: Array = EN.filter(func(e): return not e.dead and not (e.spar and fight == null) and hyp(e.x - P.x, e.z - P.z) < 9 and in_view(e))
 			tg.sort_custom(func(a, b): return hyp(a.x - P.x, a.z - P.z) < hyp(b.x - P.x, b.z - P.z))
 			c.tg = tg.slice(0, n)
 			c.d = 0.22 + maxi(1, c.tg.size()) * 0.17
@@ -2189,7 +2272,7 @@ func _ring_hit(x: float, z: float, R: float, mul: float, kb: float, heavy: bool,
 		var dx: float = e.x - x
 		var dz: float = e.z - z
 		var d := hyp(dx, dz)
-		if d < R + e.rad:
+		if d < R + e.rad and not blocked(x, z, e.x, e.z):
 			hit_e(e, G.ATK() * mul, kb, dx / maxf(d, 0.001), dz / maxf(d, 0.001), heavy, o)
 
 ## the pose the figure shows for an art, as a chara act type
@@ -2306,7 +2389,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					ghost(0x9fdcff)
 				var R := (7.0 if L >= 5 else 6.0) * wid
 				for e in EN:
-					if e.dead: continue
+					if e.dead or not in_view(e): continue
 					var dx: float = P.x - e.x
 					var dz: float = P.z - e.z
 					var d := hyp(dx, dz)
@@ -2334,7 +2417,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				crack(P.x + fx * 1.4, P.z + fz * 1.4, 3.2)
 				flash(0.3); shake(0.9); punch(1); impact(0.8); sfx("boom"); buzz(60); hitstop(0.09)
 				for e in EN.duplicate():
-					if e.dead: continue
+					if e.dead or not in_view(e): continue
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
@@ -2370,17 +2453,18 @@ func upd_cast(dt: float, m: Array) -> void:
 					flash(0.25); shake(0.8); punch(0.9); impact(0.7); sfx("boom"); buzz(60); hitstop(0.08)
 					for e in EN.duplicate():
 						if e.dead: continue
-						if hyp(e.x - ox - fx * 1.6, e.z - oz - fz * 1.6) < 2.6 + e.rad:
+						if hyp(e.x - ox - fx * 1.6, e.z - oz - fz * 1.6) < 2.6 + e.rad and not blocked(ox, oz, e.x, e.z):
 							hit_e(e, G.ATK() * 2.4 * G.sk_mul("tide"), 12, fx, fz, true, {"col": col, "hs": 0.1, "sk": "tide"})
 				for i in range(1, n + 1):
 					later(i * 0.075, func():
 						var x: float = ox + fx * (2.2 + i * 1.5)
 						var z: float = oz + fz * (2.2 + i * 1.5)
+						if blocked(ox, oz, x, z): return
 						shock(x, z, 2.2, col, 0.35); crack(x, z, 1.7)
 						burst(x, 0.3, z, 16, 0xc8a070, 8, {"life": 0.6, "gr": -8, "up": 6}); burst(x, 0.6, z, 8, col, 5, {"life": 0.4, "gr": 0})
 						for e in EN.duplicate():
 							if e.dead: continue
-							if hyp(e.x - x, e.z - z) < 2 + e.rad:
+							if hyp(e.x - x, e.z - z) < 2 + e.rad and not blocked(x, z, e.x, e.z):
 								hit_e(e, G.ATK() * 1.1 * G.sk_mul("tide"), 8, fx, fz, i == n, {"col": col, "hs": 0.03, "sk": "tide", "pb": 1.4})
 						shake(0.25)
 						if i % 2:
@@ -2404,7 +2488,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				sfx("thrust")
 				slash(P.x, P.z, P.face, 0.5, 3.8, 0.35, 0xff8a5a, 1.15, 0.12, 0)
 				for e in EN.duplicate():
-					if e.dead: continue
+					if e.dead or not in_view(e): continue
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
@@ -2452,7 +2536,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
-					if d > 2.8 + e.rad: continue
+					if d > 2.8 + e.rad or not in_view(e): continue
 					if d > 0.6 and (dx * fx + dz * fz) / d < 0.3: continue
 					tot += hit_e(e, G.ATK() * 0.95 * G.sk_mul("claw"), 4, dx / maxf(d, 0.001), dz / maxf(d, 0.001), C.n == nh, {"col": 0xff4a6a, "hs": 0.05, "sk": "claw"})
 				slash(P.x, P.z, P.face + al * 0.3, 0.8, 2.6, 1.6, 0xff3a5a, 1.1, 0.14, al * 0.8)
@@ -2483,7 +2567,7 @@ func upd_cast(dt: float, m: Array) -> void:
 							var dx: float = e.x - ox
 							var dz: float = e.z - oz
 							var d := hyp(dx, dz)
-							if d < R + 2.2 + e.rad:
+							if d < R + 2.2 + e.rad and not blocked(ox, oz, e.x, e.z):
 								hit_e(e, G.ATK() * 1.0 * G.sk_mul("lie"), 8, dx / maxf(d, 0.001), dz / maxf(d, 0.001), false, {"col": col, "hs": 0.04, "sk": "lie"})
 								if not e.dead:
 									afflict(e, "stun", 1.0))
@@ -2563,7 +2647,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				burst(P.x + fx * 1.6, 1.1, P.z + fz * 1.6, 30, 0x8aff4a, 7, {"life": 0.6, "gr": 1, "dx": fx * 6, "dz": fz * 6})
 				shake(0.2)
 				for e in EN.duplicate():
-					if e.dead: continue
+					if e.dead or not in_view(e): continue
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
@@ -2616,7 +2700,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				slash(P.x, P.z, P.face + (0.25 if C.n % 2 else -0.25), 0.5, R, 0.9, 0xffc060, 1.25, 0.1, 0)
 				burst(P.x + fx * 1.4, 1.25, P.z + fz * 1.4, 10, 0xffc060, 6, {"life": 0.3, "gr": 0, "dx": fx * 7, "dz": fz * 7})
 				for e in EN.duplicate():
-					if e.dead: continue
+					if e.dead or not in_view(e): continue
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
@@ -2632,7 +2716,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				slash(P.x, P.z, P.face, 0.5, R + 0.6, 1.3, 0xffe0a0, 1.2, 0.2, 0)
 				burst(P.x + fx * 1.8, 1.2, P.z + fz * 1.8, 40, 0xffc060, 12, {"life": 0.45, "gr": 0, "dx": fx * 12, "dz": fz * 12})
 				for e in EN.duplicate():
-					if e.dead: continue
+					if e.dead or not in_view(e): continue
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
@@ -2677,7 +2761,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				C.n += 1
 				ghost(0x9affd0)
 				sfx("swing")
-				if e and not e.dead:
+				if e and not e.dead and in_view(e):
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := maxf(hyp(dx, dz), 0.001)
@@ -2691,7 +2775,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					slash(P.x, P.z, P.face, 0.4, 2.4, 1.2, 0x9affd0, 1.1, 0.14, (1 if C.n % 2 else -1) * 0.7)
 					burst(e.x, 1.2, e.z, 16, 0xe8fff4, 6, {"life": 0.35, "gr": 0})
 					hit_e(e, G.ATK() * (1.9 if L >= 10 else 1.5) * G.sk_mul("qingying"), 6, ux, uz, C.n == C.tg.size(), {"col": 0x9affd0, "hs": 0.05, "sk": "qingying"})
-				else:
+				elif not blocked(P.x, P.z, P.x + sin(P.face) * 4, P.z + cos(P.face) * 4):
 					P.x += sin(P.face) * 4
 					P.z += cos(P.face) * 4
 					slash(P.x, P.z, P.face, 0.4, 2.4, 1.2, 0x9affd0, 1.1, 0.14, 0.7)
@@ -2712,7 +2796,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				var Aa := 0.8 if L >= 5 else 0.55
 				var n := 5 if L >= 5 else 3
 				var tg: Array = EN.filter(func(e):
-					if e.dead or (e.spar and fight == null): return false
+					if e.dead or (e.spar and fight == null) or not in_view(e): return false
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
@@ -2752,6 +2836,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				for e in C.tg:
 					if e.dead: continue
 					e.hk = null
+					if not in_view(e): continue
 					hit_e(e, G.ATK() * (2.0 if C.get("fly") != null else 1.2) * G.sk_mul("xiegou"), 2, fx, fz, C.get("fly") != null, {"col": 0xff3a5a, "hs": 0.05, "sk": "xiegou"})
 					if e.dead: continue
 					afflict(e, "stun", 1.0)
@@ -2811,7 +2896,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := hyp(dx, dz)
-					if d > R + e.rad: continue
+					if d > R + e.rad or not in_view(e): continue
 					if d > 0.6 and (dx * ax + dz * az) / d < (0.75 if last else 0.82): continue
 					hit_e(e, G.ATK() * ((2.2 if L >= 10 else 1.6) if last else 0.42) * G.sk_mul("qianxing"), 14 if last else 1.5, ax, az, last, {"col": 0xff8a5a, "hs": 0.08 if last else 0.02, "sk": "qianxing"})
 				if last:
@@ -2876,7 +2961,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				sfx("swing_heavy" if last else "swing")
 				slash(P.x, P.z, P.face, 0.8, 3.8, TAU * 0.95, col, 0.9, 0.22, 1.4)
 				for e in EN.duplicate():
-					if e.dead or hyp(e.x - P.x, e.z - P.z) > 3.8 + e.rad: continue
+					if e.dead or hyp(e.x - P.x, e.z - P.z) > 3.8 + e.rad or not in_view(e): continue
 					var dx: float = e.x - P.x
 					var dz: float = e.z - P.z
 					var d := maxf(hyp(dx, dz), 0.001)
@@ -2951,7 +3036,7 @@ func upd_cast(dt: float, m: Array) -> void:
 							return
 						burst(cx + rand(-R6, R6) * 0.6, 0.2, cz + rand(-R6, R6) * 0.6, 8, col, 3, {"life": 0.35, "gr": -4, "up": 3})
 						for e in EN.duplicate():
-							if e.dead or (e.spar and fight == null) or hyp(e.x - cx, e.z - cz) > R6 + e.rad: continue
+							if e.dead or (e.spar and fight == null) or hyp(e.x - cx, e.z - cz) > R6 + e.rad or blocked(cx, cz, e.x, e.z): continue
 							hit_e(e, G.ATK() * 0.4 * mm, 0, 0, 0, false, {"col": col, "hs": 0.0, "sk": "jili"})
 							if not e.dead:
 								afflict(e, "chill", 2.0)
@@ -2984,12 +3069,13 @@ func upd_cast(dt: float, m: Array) -> void:
 					later(i * 0.09, func():
 						var x: float = ox + fx * (1.0 + i * 1.6)
 						var z: float = oz + fz * (1.0 + i * 1.6)
+						if blocked(ox, oz, x, z): return
 						shock(x, z, 1.9, col, 0.35)
 						fx_hi.add({"k": "spike", "x": x, "z": z, "h": rand(1.6, 2.4), "col": D.col(0xd8f4ff), "l": 0.7})
 						burst(x, 0.4, z, 12, col, 6, {"life": 0.5, "gr": -6, "up": 5})
 						sfx("hit"); shake(0.2)
 						for e in EN.duplicate():
-							if e.dead or hyp(e.x - x, e.z - z) > (1.9 if L < 10 else 2.6) + e.rad: continue
+							if e.dead or hyp(e.x - x, e.z - z) > (1.9 if L < 10 else 2.6) + e.rad or blocked(x, z, e.x, e.z): continue
 							hit_e(e, G.ATK() * 0.9 * mm, 2, fx, fz, i == n3, {"col": col, "hs": 0.02, "sk": "binghe"})
 							if not e.dead:
 								afflict(e, "freeze", 1.6))
@@ -3004,7 +3090,8 @@ func upd_cast(dt: float, m: Array) -> void:
 ## Combo steps that play a move baked from the 3D game's clips (the spear strikes
 ## were captured from video); the rest keep their drawn poses, which read better
 ## flat on screen.
-const CLIP_COMBO := {"spear": {0: "Spear_Thrust_A", 1: "Spear_Thrust_B", 3: "Spear_Lunge"}, "staff": {0: "Spear_Thrust_A"}}
+const CLIP_COMBO := {"talon": {0: "Melee_Hook", 1: "Punch_Jab", 2: "Melee_Knee", 3: "Melee_Uppercut", 4: "Melee_Combo"},
+	"spear": {0: "Spear_Thrust_A", 1: "Spear_Thrust_B", 3: "Spear_Lunge"}, "staff": {0: "Spear_Thrust_A"}}
 const THRUSTS := ["Spear_Thrust_A", "Spear_Thrust_B"]
 
 func combo_pose(C: Dictionary, i: int) -> Dictionary:
@@ -3027,6 +3114,11 @@ func combo_pose(C: Dictionary, i: int) -> Dictionary:
 	return {"ty": ty, "dir": dir, "left": D.MOVES.get(mv, {}).get("left", false)}
 
 func upd_player(dt: float) -> void:
+	if locked != null:
+		if locked.dead or P.dead or hyp(locked.x - P.x, locked.z - P.z) > 15.0 or not in_view(locked):
+			locked = null
+		elif P.atk < 0 and not busy():
+			P.face = atan2(locked.x - P.x, locked.z - P.z)
 	var S: Dictionary = G.S
 	if P.cast != null:
 		FXK = (P.cast.L - 1) / 9.0
@@ -3156,7 +3248,7 @@ func upd_player(dt: float) -> void:
 			ghost(0x9fe8ff)
 		burst(P.x, 1, P.z, 2, 0x9fe8ff, 1, {"life": 0.35, "gr": 0, "sx": 0.3})
 		for e in EN.duplicate():
-			if e.dead or Dd.hit.has(e.id):
+			if e.dead or Dd.hit.has(e.id) or not in_view(e):
 				continue
 			if hyp(e.x - P.x, e.z - P.z) < 1.7 + e.rad:
 				Dd.hit[e.id] = true
@@ -3219,7 +3311,8 @@ func upd_player(dt: float) -> void:
 				P.atk = -1
 				P.gw = 1.0
 	elif m[2] > 0.05:
-		P.face = P.face + ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 18))
+		if locked == null:
+			P.face += ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 18))
 		var wsp := 6.6 * (0.5 if float(P.get("slowT", 0.0)) > 0 else 1.0)
 		P.x += m[0] * wsp * dt
 		P.z += m[1] * wsp * dt
@@ -3335,6 +3428,10 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	e.sgT = 0.0
 	e.daze = 0.0
 	e.wallcd = 0.0
+	e.flank = 1.0 if eid % 2 else -1.0
+	e.circle = 0.0
+	e.retreated = false
+	e.retreat = 0.0
 	e.stage = 1          # bosses: 1, then 2 at 60% health and 3 at 30%
 	e.spk = 1.0          # speed and attack-pace factors (stages, traits)
 	e.cdk = 1.0
@@ -3536,7 +3633,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		e.x += Dd.dx * Dd.sp * dt
 		e.z += Dd.dz * Dd.sp * dt
 		ch.act = {"ty": "thrust", "p": 0.6, "dir": 1}
-		if not Dd.hit and hyp(P.x - e.x, P.z - e.z) < 1.1 + e.rad:
+		if not Dd.hit and hyp(P.x - e.x, P.z - e.z) < 1.1 + e.rad and in_view(e):
 			Dd.hit = true
 			if try_clash(e):
 				e.dash = null
@@ -3557,10 +3654,25 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		"chase":
 			e.cd -= dt
 			e.face = turn(e.face, want, dt * (5.0 if boss else 7.0))
+			var agile: bool = not boss and not e.spar and not e.d.get("armor") and not ch.scorp
+			e.retreat = maxf(0, e.retreat - dt)
+			e.circle = maxf(0, e.circle - dt)
+			if agile and not e.retreated and e.hp < e.mhp * 0.35 and d < 2.4:
+				e.retreated = true
+				e.retreat = 0.38
+				e.cd = maxf(e.cd, 0.65)
 			var a = pick_atk(e, d) if e.cd <= 0 else null
-			if a and not boss and a.ty != "summon" and _attackers(e) >= 2:
-				a = null          # two are already striking: wait for a turn
-				e.cd = rand(0.3, 0.6)
+			if a and a.ty != "summon":
+				var wait_turn := not in_view(e) or (not boss and _attackers(e) >= (1 if fight else 2))
+				if agile and not wait_turn:
+					for other in EN:
+						if other.st == "wind" and not other.dead and other.tw - other.t < 0.24:
+							wait_turn = true
+							break
+				if wait_turn:
+					a = null
+					e.circle = 0.42
+					e.cd = 0.44
 			if a:
 				var ex := []
 				if a.ty == "blast" or a.get("sh") == "spot":
@@ -3571,7 +3683,14 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				begin_wind(e, a, want, F.x, F.z, ex)
 			else:
 				var pref := 2.4 * sc if boss else 1.7
-				if d > pref:
+				if d > 0.02 and (e.retreat > 0 or (e.circle > 0 and d < 6.5)):
+					var dir := Vector2(dx, dz).normalized()
+					var motion := dir.orthogonal() * float(e.flank) * 2.4
+					motion += dir * (-2.1 if e.retreat > 0 else clampf(d - 2.8, -1.1, 1.1))
+					e.x += motion.x * dt
+					e.z += motion.y * dt
+					ch.mv = 0.53
+				elif d > pref:
 					var sp: float = e.d.sp * e.spk * (0.85 if near > 3 and not boss else 1.0)
 					e.x += sin(e.face) * sp * dt
 					e.z += cos(e.face) * sp * dt
@@ -3626,7 +3745,7 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 			var dz: float = P.z - e.z
 			var d := hyp(dx, dz)
 			var met := false
-			if d < a.r + 0.45 and (d < 0.5 or (dx * fx + dz * fz) / d >= cos(a.a * PI / 360.0)):
+			if d < a.r + 0.45 and in_view(e) and (d < 0.5 or (dx * fx + dz * fz) / d >= cos(a.a * PI / 360.0)):
 				met = try_clash(e)
 				if not met:
 					hurt_p(a.d, e.x, e.z)
@@ -3666,7 +3785,7 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 					burst(e.tx, 0.5, e.tz, 30, col, 9, {"life": 0.5, "gr": -8})
 			shake(0.7)
 			sfx("boom")
-			if got:
+			if got and (not blocked(e.tx, e.tz, P.x, P.z) if a.sh == "spot" else in_view(e)):
 				hurt_p(a.d, e.tx if a.sh == "spot" else e.x, e.tz if a.sh == "spot" else e.z)
 		"nova":
 			e.spCd = 6.0
@@ -3686,7 +3805,7 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 			shock(e.x, e.z, a.r, 0xffa060, 0.4)
 			burst(e.x, 0.3, e.z, 30, 0xc8a878, 8, {"life": 0.5, "flat": true, "gr": -4})
 			shake(0.6 if boss else 0.35)
-			if hyp(P.x - e.x, P.z - e.z) < a.r + 0.4:
+			if hyp(P.x - e.x, P.z - e.z) < a.r + 0.4 and in_view(e):
 				hurt_p(a.d, e.x, e.z)
 		"charge":
 			e.dash = {"t": 0.3, "dx": fx, "dz": fz, "sp": a.get("len", 8) / 0.3, "dmg": a.d, "hit": false}
@@ -3700,7 +3819,7 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 				var z: float = p[1]
 				shock(x, z, a.r, a.get("col", 0xff6a3a), 0.4)
 				burst(x, 0.4, z, 22, a.get("col", 0xff8a4a), 7, {"life": 0.5, "gr": -6})
-				if hyp(P.x - x, P.z - z) < a.r + 0.3:
+				if hyp(P.x - x, P.z - z) < a.r + 0.3 and not blocked(x, z, P.x, P.z):
 					hurt_p(a.d, x, z)
 			shake(0.35)
 			A.hit(true)
@@ -3739,7 +3858,7 @@ func upd_proj(dt: float) -> void:
 				if d < bd:
 					bd = d
 					b = e
-			if b:
+			if b and bd > 0.001:
 				var tx: float = (b.x - q.x) / bd
 				var tz: float = (b.z - q.z) / bd
 				var k := minf(1.0, 9 * dt)
@@ -3749,13 +3868,18 @@ func upd_proj(dt: float) -> void:
 				q.dx /= n
 				q.dz /= n
 			q.sp = minf(30, q.sp + 30 * dt)
-		q.x += q.dx * q.sp * dt
-		q.z += q.dz * q.sp * dt
+		var nx: float = q.x + q.dx * q.sp * dt
+		var nz: float = q.z + q.dz * q.sp * dt
+		if blocked(q.x, q.z, nx, nz):
+			PROJ.remove_at(i)
+			continue
+		q.x = nx
+		q.z = nz
 		if q.own == "p":
 			for e in EN.duplicate():
 				if e.dead or q.hit.has(e.id):
 					continue
-				if hyp(e.x - q.x, e.z - q.z) < q.r + e.rad:
+				if hyp(e.x - q.x, e.z - q.z) < q.r + e.rad and not blocked(q.x, q.z, e.x, e.z):
 					q.hit[e.id] = true
 					hit_e(e, q.dmg, 3 if q.get("once") else 9, q.dx, q.dz, false, {"col": q.col, "hs": 0.02 if q.get("once") else 0.05, "sk": q.get("sk")})
 					if q.get("emp") == "唐门" and not e.dead:
@@ -3766,7 +3890,7 @@ func upd_proj(dt: float) -> void:
 						break
 			if randf() < 0.6:
 				burst(q.x, 1, q.z, 1, q.col, 1, {"life": 0.3, "gr": 0, "sx": 0.8})
-		elif hyp(P.x - q.x, P.z - q.z) < q.r + 0.4:
+		elif hyp(P.x - q.x, P.z - q.z) < q.r + 0.4 and not blocked(q.x, q.z, P.x, P.z):
 			hurt_p(q.dmg, q.x - q.dx, q.z - q.dz)
 			q.l = 0
 		if q.l <= 0:
