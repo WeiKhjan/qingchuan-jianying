@@ -3,6 +3,8 @@ extends Actor
 ## One foe: closes in, shows where it will strike, strikes, recovers.
 ## Numbers (health, speed, attacks) come from data/enemies.json.
 
+const Volley := preload("res://scripts/blade_volley.gd")
+const Trail := preload("res://scripts/weapon_trail.gd")
 const WARN := Color(1.0, 0.32, 0.18)
 
 var kind := ""
@@ -35,6 +37,11 @@ var _fx_labels: Array[Label3D] = []
 var _fxn := {}              # kind -> what shows it (ice block, stars, flames...)
 var sum_cd := 0.0
 var tele: Array[MeshInstance3D] = []
+var volley: Volley
+var echo_left := 0.0
+var trail: Trail
+var weapon := ""
+var _last_cut := ""
 var blast_pts: Array = []
 var dt_dead := 0.0
 var hook := {}              # being dragged by 蝎尾钩
@@ -143,6 +150,7 @@ func _ready() -> void:
 	if scorp:
 		body = Looks.scorpion(1.0)
 	else:
+		weapon = str(Game.enemy_looks.get(kind, {}).get("wep", ""))
 		body = Looks.body(Game.enemy_looks.get(kind, {}))
 		anim = body.find_child("AnimationPlayer", true, false)
 		react = body.find_child("HitReact", true, false)
@@ -151,6 +159,10 @@ func _ready() -> void:
 		life.get_parent().add_child(footwork)
 	body.scale = Vector3.ONE * sc
 	add_child(body)
+	if (d.has("boss") or elite) and anim and not weapon.is_empty():
+		trail = Trail.new()
+		trail.configure(life.get_parent(), "talon" if weapon == "claw" else weapon, Brawl.YELLOW)
+		add_child(trail)
 	if not d.has("boss"):
 		_bar()
 	_play("Sword_Idle")
@@ -280,8 +292,11 @@ func _follow(dt: float) -> Vector3:
 	return v.limit_length(12.0)
 
 func clear_tele() -> void:
+	volley = null
+	echo_left = 0.0
 	for n in tele:
 		if is_instance_valid(n):
+			n.hide()
 			n.queue_free()
 	tele.clear()
 
@@ -312,7 +327,7 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0, o := {}) -
 			Sfx.play("clang")
 	else:
 		stun = maxf(stun, 0.55 if heavy else 0.32)
-		if st == "wind":
+		if st in ["wind", "dash"] or echo_left > 0.0:
 			_interrupt()
 			cd = maxf(cd, 0.35)
 		dash = {}
@@ -378,6 +393,9 @@ func _flinch(dir: Vector3, heavy: bool) -> void:
 	_lean.tween_property(body, "rotation", Vector3.ZERO, 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 
 func _interrupt() -> void:
+	if trail:
+		trail.follow(false)
+	blast_pts.clear()
 	st = "chase"
 	a = {}
 	dash = {}
@@ -669,6 +687,8 @@ func _fx_refresh() -> void:
 			l.position.y = y0 + i * 0.18
 
 func die() -> void:
+	if trail:
+		trail.follow(false)
 	if footwork:
 		footwork.influence = 0.0
 	dead = true
@@ -704,10 +724,10 @@ func _pick(dist: float) -> Dictionary:
 			"summon": good = W.alive() < 5 and hp < max_hp * 0.65 and sum_cd <= 0.0
 		if good:
 			ok.append(at)
-	if kind == "zhao" and not ok.is_empty():
+	if d.has("boss") and not ok.is_empty():
 		# Introduce the new move once it is in range. Between introductions,
 		# alternate threats when possible without bypassing range or cooldown.
-		var first: String = ["", "arc", "chain", "nova"][stage]
+		var first: String = _opener()
 		var choices := []
 		for attack in ok:
 			var pattern := _pattern(attack)
@@ -722,16 +742,66 @@ func _pick(dist: float) -> Dictionary:
 func _pattern(attack: Dictionary) -> String:
 	return "chain" if attack.has("ch") else str(attack["ty"])
 
+func _opener() -> String:
+	if stage == 3:
+		return "nova"
+	if stage == 2:
+		return "spirit" if Brawl.BOSS_SPIRIT.has(kind) else "chain"
+	return "arc"
+
+func cue_progress() -> float:
+	if echo_left > 0.0:
+		return 1.0 - echo_left / Volley.SECOND_DELAY
+	return clampf(1.0 - t / tw, 0.0, 1.0) if st == "wind" else 0.0
+
 func boss_cue() -> String:
-	if st != "wind" or kind != "zhao" or dead or dazed > 0.0:
+	if not d.has("boss") or dead or dazed > 0.0 or a.is_empty():
+		return ""
+	if echo_left > 0.0:
+		return Lang.t("剑气再起 · 换位")
+	if st != "wind":
 		return ""
 	match _pattern(a):
-		"arc": return "横斩 · 迎击"
-		"chain": return "连斩 · 迎击"
-		"slam": return "震地 · 闪避"
-		"charge": return "突进 · 迎击"
-		"nova": return "剑气 · 穿隙"
+		"arc": return Lang.t("横斩 · 迎击")
+		"chain": return Lang.t("连斩 · 迎击") + "  %d/3" % (3 - int(a.ch))
+		"slam": return Lang.t("震地 · 闪避")
+		"charge": return Lang.t("突进 · 迎击")
+		"nova": return Lang.t("剑气 · 穿隙") + "  1/2"
+		"wave": return Lang.t("剑浪 · 侧闪")
+		"blast": return Lang.t("落击 · 离圈")
+		"summon": return Lang.t("召援 · 戒备")
+		"spirit":
+			var spirit := Lang.t(str(Brawl.AO[a.sect][0]))
+			match a.sh:
+				"spot": return spirit + Lang.t(" · 离圈")
+				"line": return spirit + Lang.t(" · 侧闪")
+				"cone": return spirit + Lang.t(" · 绕后")
 	return ""
+
+func _warn_volley(second := false) -> void:
+	var radial: bool = a.ty == "nova"
+	volley = Volley.new(radial, int(a.get("n", 1)))
+	add_child(volley)
+	tele.append(volley)
+	if second:
+		echo_left = Volley.SECOND_DELAY
+	_aim_volley()
+
+func _aim_volley() -> void:
+	var angle := rotation.y - (volley.count - 1) * volley.spacing * 0.5
+	if a.ty == "nova":
+		angle = Volley.STEP * 0.5 if echo_left > 0.0 else 0.0
+	volley.aim(Game.world, global_position, angle)
+
+func _fire_volley() -> void:
+	var radial: bool = a.ty == "nova"
+	var col := Color(0.48, 0.9, 1.0) if d.has("ghost") or kind in ["shade", "jianpo"] else Color(1.0, 0.48, 0.35)
+	if radial:
+		col = WARN
+		Fx.ring(Game.world, volley.origin, 3.0, col, 0.35)
+	volley.release(Game.world, float(a.d), col)
+	Sfx.play("swing")
+	clear_tele()
 
 func _physics_process(dt: float) -> void:
 	var W = Game.world
@@ -787,6 +857,18 @@ func _physics_process(dt: float) -> void:
 		life.amount = 0.0 if dazed > 0.0 else 1.0
 	if Brawl.tick(self, dt):
 		return
+	if trail:
+		var strike: bool = st == "wind" and a.ty in ["arc", "charge", "slam", "wave", "nova"] and t < minf(0.17, tw * 0.42)
+		var follow: bool = st == "rec" and a.has("rec") and float(a.rec) - t < 0.08 and a.ty in ["arc", "slam", "wave", "nova"]
+		trail.follow(strike or follow or st == "dash")
+	# Keep the second volley on the world clock. Interrupts and death remove
+	# the marker and the pending strike together, including on co-op copies.
+	if echo_left > 0.0:
+		echo_left -= real_dt
+		if echo_left <= 0.0:
+			_fire_volley()
+		else:
+			volley.ink.set_shader_parameter("progress", cue_progress())
 	if d.has("float"):
 		body.position.y = 0.35 + sin(W.now * 2.0) * 0.12
 	if scorp:
@@ -856,7 +938,7 @@ func _physics_process(dt: float) -> void:
 		retreat_time = maxf(0.0, retreat_time - dt)
 		var at := _pick(dist) if cd <= 0.0 else {}
 		if not at.is_empty() and at.ty != "summon":
-			var behind_cover: bool = not W._clear_sight(self)
+			var behind_cover: bool = W._blocked(_mid(), hero.global_position + Vector3.UP * 1.3)
 			var pressure := Brawl.attackers(self) if not boss else 0
 			var limit := (1 if Game.diff() == 0 or not W.fight.is_empty() else 2) + (Coop.I.count() - 1 if Coop.on else 0)
 			if behind_cover or pressure >= limit:
@@ -892,6 +974,8 @@ func _physics_process(dt: float) -> void:
 		var ty: String = a["ty"]
 		if pr < 0.55 and ty in ["arc", "charge", "wave"]:
 			rotation.y = rotate_toward(rotation.y, want, dt * (2.4 if d.has("boss") else 2.0))
+		if volley:
+			_aim_volley()
 		for n in tele:
 			if is_instance_valid(n):
 				var mat := n.material_override as ShaderMaterial
@@ -937,15 +1021,17 @@ func _physics_process(dt: float) -> void:
 
 func _wind(at: Dictionary, want: float, target: Vector3, pts := []) -> void:
 	var W = Game.world
+	clear_tele()
+	blast_pts = []
 	a = at
 	st = "wind"
 	t = float(at["w"])
 	tw = t
 	rotation.y = want
 	var ty: String = at["ty"]
-	if kind == "zhao":
+	if d.has("boss"):
 		last_pattern = _pattern(at)
-		if last_pattern == ["", "arc", "chain", "nova"][stage]:
+		if last_pattern == _opener():
 			opened_stage = stage
 	var col := Game.col(int(at["col"])) if at.has("col") else WARN
 	if ty in ["arc", "charge"]:
@@ -953,8 +1039,8 @@ func _wind(at: Dictionary, want: float, target: Vector3, pts := []) -> void:
 	match ty:
 		"arc":
 			tele.append(Fx.warn_arc(self, float(at["r"]), float(at["a"]), col, true))
-		"nova":
-			tele.append(Fx.warn_circle(self, float(at["r"]), col))
+		"nova", "wave":
+			_warn_volley()
 		"spirit":
 			# the beast rises as the warning shows, and lands as it ends
 			blast_pts = pts.duplicate() if not pts.is_empty() else [Vector3(target.x, 0, target.z)]
@@ -969,13 +1055,7 @@ func _wind(at: Dictionary, want: float, target: Vector3, pts := []) -> void:
 		"slam":
 			tele.append(Fx.warn_circle(self, float(at["r"]), col))
 		"charge":
-			tele.append(Fx.warn_lane(self, float(at.get("len", 8)), float(at.get("wd", 1.2)), col, true))
-		"wave":
-			var n := int(at.get("n", 1))
-			for i in n:
-				var lane := Fx.warn_lane(self, float(at.get("len", 10)), float(at.get("wd", 1.2)) * 1.6, col)
-				lane.rotation.y = (i - (n - 1) / 2.0) * 0.35
-				tele.append(lane)
+			tele.append(Fx.warn_lane(self, float(at.get("len", 8)), 2.0 * (1.1 + hit_radius), col, true))
 		"blast":
 			blast_pts = [Vector3(target.x, 0, target.z)]
 			for i in range(1, int(at.get("n", 1))):
@@ -993,44 +1073,46 @@ func _wind(at: Dictionary, want: float, target: Vector3, pts := []) -> void:
 	if d.has("boss"):
 		Sfx.play("warn")
 	cur_anim = ""
-	if kind == "zhao":
-		# The pose is also a cue. Alternate the cutting arm through the chain.
-		var clip := "Sword_Heavy_A"
-		match ty:
-			"arc":
-				if at.has("ch"):
-					clip = ["Sword_Heavy_C", "Sword_Regular_B", "Sword_Regular_A"][int(at["ch"])]
-			"charge": clip = "Sword_Dash"
-			"slam": clip = "Sword_GroundPound"
-			"nova": clip = "Sword_Regular_C"
-		_replay(clip, minf(0.09, tw * 0.25), float(WuxiaBody.IMPACT[clip]) / tw)
-	elif ty in ["blast", "summon", "spirit", "nova"]:
-		_play("Spell_Simple_Shoot", 0.1, 0.9 / maxf(0.2, tw))
-	elif ty == "charge":
-		_play("Sword_Idle", 0.1)
-	elif anim and ty == "wave" and anim.has_animation("Sword_GroundPound"):
-		_play("Sword_GroundPound", 0.1, clampf(0.45 / maxf(0.2, tw), 0.3, 2.5))
-	elif anim and anim.has_animation("Sword_Attack"):
-		# Time the clip so the blow lands as the warning fills.
+	if anim:
 		var clip := _attack_clip()
-		if WuxiaBody.IMPACT.has(clip):
-			_play(clip, 0.1, clampf(float(WuxiaBody.IMPACT[clip]) / maxf(0.2, tw), 0.3, 2.5))
-		else:
-			var L := anim.get_animation("Sword_Attack").length
-			_play("Sword_Attack", 0.1, L * 0.38 / maxf(0.2, tw))
+		var contact := float(WuxiaBody.IMPACT.get(clip, 0.9))
+		_replay(clip, minf(0.09, tw * 0.25), contact / maxf(0.01, tw))
 
-## A strike that suits the weapon in hand, varied from blow to blow.
+## Use a distinct preparation for each threat. A three-cut sequence always
+## changes hand or stroke, even when the same enemy attacks twice in a row.
 func _attack_clip() -> String:
-	var wep := str(Game.enemy_looks.get(kind, {}).get("wep", ""))
-	var opts: Array = WuxiaBody.FOE_ATTACKS.get(wep, WuxiaBody.FOE_ATTACKS["sword"])
-	opts = opts.filter(func(c): return anim.has_animation(c))
-	if opts.is_empty():
-		return "Sword_Attack"
-	return opts[randi() % opts.size()]
+	match a.ty:
+		"charge":
+			if weapon in ["spear", "staff"]:
+				return "Spear_Lunge"
+			return "Melee_Uppercut" if weapon == "claw" else "Sword_Dash"
+		"slam": return "Sword_GroundPound"
+		"wave": return "Sword_Heavy_C" if weapon in ["glaive", "big"] else "Sword_GroundPound"
+		"nova": return "Sword_Regular_C"
+		"blast": return "OverhandThrow"
+		"spirit", "summon": return "Spell_Simple_Shoot"
+	if a.has("ch"):
+		var seq := ["Sword_Regular_A", "Sword_Regular_B", "Sword_Heavy_C"]
+		if weapon == "twin":
+			seq = ["Sword_Light_A", "Sword_Light_B", "Sword_Light_C"]
+		elif weapon == "big":
+			seq = ["Sword_Heavy_A", "Sword_Heavy_B", "Sword_Heavy_C"]
+		return seq[clampi(2 - int(a.ch), 0, 2)]
+	if kind == "zhao":
+		return "Sword_Heavy_A"
+	var opts: Array = WuxiaBody.FOE_ATTACKS.get(weapon, WuxiaBody.FOE_ATTACKS.sword)
+	if weapon == "spear":
+		opts = ["Spear_Thrust_A", "Spear_Thrust_B"]
+	if weapon == "claw":
+		opts = ["Melee_Hook", "Melee_Uppercut"]
+	var available := opts.filter(func(c): return c != _last_cut and anim.has_animation(c))
+	_last_cut = available.pick_random() if not available.is_empty() else "Sword_Regular_A"
+	return _last_cut
 
 func _exec() -> void:
 	var W = Game.world
-	clear_tele()
+	if volley == null:
+		clear_tele()
 	var hero: Actor = W.hero
 	var f := fwd()
 	var to := hero.global_position - global_position
@@ -1086,20 +1168,13 @@ func _exec() -> void:
 			blast_pts = []
 			W.shake(0.7)
 			Sfx.play("boom")
-			if got:
+			if got and not W._blocked(src + Vector3.UP, hero.global_position + Vector3.UP):
 				W.hurt_hero(dmg, src)
 		"nova":
 			sp_cd = 6.0
 			W.shake(0.5)
-			for v in 2:
-				W.delay(v * 0.42, func():
-					if dead:
-						return
-					Fx.ring(W, global_position, 3.0, Color(1.0, 0.35, 0.23), 0.35)
-					Sfx.play("swing")
-					for i in 10:
-						var an3: float = TAU * (i + v * 0.5) / 10.0
-						W.add_proj({"pos": global_position + Vector3(sin(an3), 1.0, cos(an3)), "dir": Vector3(sin(an3), 0, cos(an3)), "sp": 9.5, "l": 1.5, "r": 0.9, "own": "e", "dmg": dmg, "col": Color(1.0, 0.35, 0.23)}))
+			_fire_volley()
+			_warn_volley(true)
 		"slam":
 			Fx.ring(W, global_position, float(a["r"]), Color(1.0, 0.63, 0.38), 0.4)
 			Fx.burst(W, global_position + Vector3(0, 0.3, 0), 20, Color(0.8, 0.66, 0.47), 7.0, 0.5)
@@ -1117,17 +1192,13 @@ func _exec() -> void:
 				Fx.burst(W, p + Vector3(0, 0.4, 0), 16, col, 7.0, 0.5)
 				var hd: Vector3 = hero.global_position - p
 				hd.y = 0.0
-				if hd.length() < float(a["r"]) + 0.3:
+				if hd.length() < float(a["r"]) + 0.3 and not W._blocked(p + Vector3.UP, hero.global_position + Vector3.UP):
 					W.hurt_hero(dmg, p)
 			W.shake(0.35)
 			Sfx.play("boom")
 			blast_pts = []
 		"wave":
-			var n := int(a.get("n", 1))
-			for i in n:
-				var an := rotation.y + (i - (n - 1) / 2.0) * 0.35
-				W.add_proj({"pos": global_position + Vector3(sin(an), 1.0, cos(an)), "dir": Vector3(sin(an), 0, cos(an)), "sp": 12.0, "l": 1.3, "r": 1.1, "own": "e", "dmg": dmg, "col": Color(0.48, 0.9, 1.0) if d.has("ghost") or kind in ["shade", "jianpo"] else Color(1.0, 0.48, 0.35), "w": 1.6, "len": 1.5})
-			Sfx.play("swing")
+			_fire_volley()
 		"summon":
 			sum_cd = 8.0
 			if remote:

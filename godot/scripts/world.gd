@@ -543,8 +543,8 @@ func _hazards_tick(dt: float) -> void:
 			Game.state_changed.emit()
 
 ## Horizontal distance from the caster to the first solid at hand height.
-func clear_distance(origin: Vector3, direction: Vector3, reach: float) -> float:
-	var start := origin + Vector3.UP * 1.15
+func clear_distance(origin: Vector3, direction: Vector3, reach: float, height := 1.15) -> float:
+	var start := origin + Vector3.UP * height
 	var ray := PhysicsRayQueryParameters3D.create(start, start + direction * reach, Game.L_WORLD)
 	ray.hit_from_inside = true
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
@@ -565,6 +565,8 @@ func _blocked(start: Vector3, end: Vector3) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(start, end, Game.L_WORLD)
 	ray.hit_from_inside = true
 	return not get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+const PROJECTILE_MARGIN := 0.4
 
 func add_proj(q: Dictionary) -> void:
 	var dir: Vector3 = q["dir"]
@@ -822,7 +824,7 @@ func _projs_tick(dt: float) -> void:
 					if q.get("once", false):
 						q["l"] = 0.0
 						break
-		elif _d2(hero.global_position, pos) < float(q["r"]) + 0.4 and not _blocked(pos, hero.global_position + Vector3.UP):
+		elif _d2(hero.global_position, pos) < float(q["r"]) + PROJECTILE_MARGIN and not _blocked(pos, hero.global_position + Vector3.UP):
 			hurt_hero(float(q["dmg"]), pos - dir)
 			q["l"] = 0.0
 		if q["l"] <= 0.0:

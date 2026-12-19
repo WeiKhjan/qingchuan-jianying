@@ -52,6 +52,7 @@ const MATS := {
 	"dirt_dark": ["forrest_ground_01", 2.2, Color(0.42, 0.42, 0.36), -1.0],
 	"rock": ["stone_wall", 2.0, Color(0.62, 0.62, 0.64), -1.0],
 	"rock_dark": ["stone_wall", 2.0, Color(0.32, 0.32, 0.36), -1.0],
+	"valley_slate": ["damaged_plaster", 3.0, Color(0.41, 0.47, 0.56), 0.74],
 	"stele": ["stone_wall", 2.4, Color(0.6, 0.58, 0.68), -1.0],
 	"water": ["", 1.0, Color(0.08, 0.2, 0.25), 0.04],
 	"water_dark": ["", 1.0, Color(0.05, 0.1, 0.12), 0.04],

@@ -39,6 +39,7 @@ var boss_box: Control
 var boss_name: Label
 var boss_bar: HudBar
 var boss_cue: Label
+var boss_meter: ColorRect
 var cut := {}               # a cinematic title on screen: {t, d, title, sub, col}
 var banner_l: Label
 var banner_sub: Label
@@ -311,6 +312,12 @@ func _build_hud() -> void:
 	boss_cue.add_theme_stylebox_override("normal", box_style(Color("101a1de3"), Color("cca164"), 1, 5, 4))
 	boss_cue.visible = false
 	boss_box.add_child(boss_cue)
+	boss_meter = ColorRect.new()
+	boss_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_meter.color = Color.WHITE
+	boss_cue.add_child(boss_meter)
+	boss_meter.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	boss_meter.offset_top = -4.0
 	banner_l = label("", 64, GOLD)
 	banner_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_l.modulate.a = 0.0
@@ -714,6 +721,10 @@ func _process(dt: float) -> void:
 				boss_cue.text = cue
 				var counter: bool = boss.a["ty"] in ["arc", "charge"]
 				boss_cue.modulate = Color("ffe697") if counter else Color("ffb099")
+				# A timing bar stays visible when the floor is hidden.
+				var fraction: float = boss.cue_progress()
+				boss_meter.anchor_left = (1.0 - fraction) * 0.5
+				boss_meter.anchor_right = (1.0 + fraction) * 0.5
 		var n: Npc = W.talk_target if W.fight.is_empty() and not W.focused() and not blocking() and not main.hero.busy() else null
 		touch.talk_mode = n != null
 		prompt_l.visible = n != null and not touch.visible

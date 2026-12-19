@@ -1,6 +1,8 @@
 extends "res://scripts/town.gd"
 ## Country beyond the town. main.gd sets area_id before calling build().
 
+const FrostSeal := preload("res://scripts/frost_seal.gd")
+var _seal: FrostSeal
 const BambooCamp := preload("res://scripts/bamboo_camp.gd")
 
 var _avoid: Array = []          # [x, z, radius]: keep scattered things out of here
@@ -27,6 +29,8 @@ func build() -> void:
 	_hills()
 
 func tick(_dt: float, now: float) -> void:
+	if _seal:
+		_seal.tick(_dt, now)
 	for b in _boats:
 		var n: Node3D = b[0]
 		n.position.y = 0.1 + sin(now * 1.3 + b[1]) * 0.06
@@ -638,12 +642,9 @@ func _build_valley() -> void:
 	var b := _floor("g_valley")
 	_avoid.append([0, 12, 9])
 	_roads.append([Vector3(0, 0, -32), Vector3(0, 0, 8), 3.0])
-	# The great stele with the frost blade sealed in it.
-	b.box("stele", Vector3(0, 3.4, 15), Vector3(3.2, 7.0, 1.1))
-	b.box("iron", Vector3(0, 6.7, 15), Vector3(1.0, 0.2, 0.8))
-	b.box("glow_blue", Vector3(0, 8.2, 15), Vector3(0.22, 3.4, 0.5))
-	_lamp(Vector3(0, 7.5, 14), Color(0.6, 0.95, 1.0), 2.6, 12.0)
-	Kit.solid(self, Vector3(0, 3.0, 15), Vector3(3.4, 6.0, 1.4))
+	_avoid.append([0, 7, 8.4])
+	_seal = FrostSeal.new()
+	_seal.build(self)
 	_scatter(26, 6, 30, func(x, z):
 		var h := rng.randf_range(1.2, 3.6)
 		b.box("stele", Vector3(x, h * 0.5 - 0.1, z), Vector3(1.4, h, 0.45), Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis(Vector3.FORWARD, rng.randf_range(-0.25, 0.25)))

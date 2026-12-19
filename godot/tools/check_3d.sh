@@ -28,6 +28,7 @@ run_scene duel3d '^DUEL DONE: [1-9][0-9]* checks, 0 failures$'
 run_scene weapons3d '^WEAPONS DONE: [1-9][0-9]* checks, 0 failures$'
 run_scene areas3d '^AREAS DONE: [1-9][0-9]*$'
 run_scene bamboo3d '^BAMBOO DONE: [1-9][0-9]* checks, 0 failures$'
+QC_DISPOSABLE_TEST=1 run_scene boss3d '^BOSS DONE: [1-9][0-9]* checks, 0 failures$'
 run_scene combat3d '^SMOKE DONE$'
 
 # The martial arts walkthrough uses the live game's input and lesson flow.

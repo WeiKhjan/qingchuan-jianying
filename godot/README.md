@@ -63,6 +63,15 @@ XDG_DATA_HOME="$out/data" QC_GUIDE_SHOTS="$out" godot --path godot --fixed-fps 6
 echo "$out"
 ```
 
+Bosses show their next move and a timing bar under their health. Yellow attacks allow a clash. Watch for a second set of red lanes between the first ten blades in the last stage. The boss scene checks all sixteen bosses, impact timing, the Broken Stele Valley sunset encounter, cover and interrupted volleys. To capture the seal, fan and both radial waves, run
+
+```bash
+out=$(mktemp -d)
+XDG_DATA_HOME="$out/data" QC_BOSS_FRAMES="$out" godot --path godot --fixed-fps 30 \
+  --resolution 1280x720 -- --area=valley --quality=2 --run=res://tests/boss_review.gd
+echo "$out"
+```
+
 The protection scene writes malformed data and verifies that the title, pause and area loading paths leave it intact. Run it only through the isolated runner. The reach scene checks the first strike of all seven families and both claw sets at the training post, including the edges of the hit range, a doorway and a pillar. It also exercises the desktop close handler during audio playback. The runner rejects script errors, leaked objects and missing completion markers.
 
 `scripts/save_file.gd` stages and verifies writes in the user data directory. A changed save rotates the previous verified data into `save.json.bak`. Explicit recovery archives damaged bytes before replacing the file. Keep separate backups of important saves, especially before testing a reset or an upgrade.
