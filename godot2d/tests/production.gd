@@ -100,6 +100,16 @@ func _ready() -> void:
 	m.frost_ring(0, 0, 5, 2, 1)
 	m.fire_beam(5, 1)
 	check(foe.hp == foe.mhp and not foe.fx.has("freeze"), "Cover blocks frost and beam")
+	var equipped: Array = G.S.sk
+	G.S.sk = ["qingying"]
+	foe.mark = 3
+	m.use_skill(0)
+	check(m.P.cast != null and m.P.cast.tg.is_empty(), "Marks cannot target through cover")
+	m.P.cast = null
+	m.P.emp = null
+	m.P.inv = 0
+	foe.mark = 0
+	G.S.sk = equipped
 	var hp := int(G.S.hp)
 	m.exec_atk(foe, {"ty": "arc", "a": 140, "r": 3.2, "d": 42, "rec": 0.5})
 	check(G.S.hp == hp, "Enemy cut respects wall")
@@ -171,8 +181,19 @@ func _ready() -> void:
 	ui.capture_key(KEY_Z)
 	G.load_keys()
 	check(G.logical(KEY_Z) == KEY_R and G.logical(KEY_R) == KEY_NONE, "Persisted mapping")
+	ui.binding = KEY_U
+	ui.capture_key(KEY_X)
+	check(ui.slot_keys[0] == "X", "Remapped art prompt")
 	ui.close_menu()
 	var ev := InputEventKey.new()
+	ev.keycode = KEY_X
+	ev.pressed = true
+	m._unhandled_input(ev)
+	check(m.sk_held(0) and m.IN.skP == 0, "Remapped art can be held")
+	ev.pressed = false
+	m._unhandled_input(ev)
+	check(not m.sk_held(0), "Remapped art can be released")
+	m.IN.skP = -1
 	ev.pressed = true
 	ev.keycode = KEY_Z
 	m._unhandled_input(ev)

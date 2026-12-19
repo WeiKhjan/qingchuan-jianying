@@ -49,6 +49,9 @@ var _flash_t := 0.0
 var _lean: Tween
 var react: HitReact
 var life: BodyLife
+var mark := 0               # 梅花印 left by 梅花飞针 (up to 3)
+var mark_t := 0.0
+var mark_lbl: Label3D
 var down := 0.0             # seconds left of a knockdown (falling, lying, getting up)
 var _rising := false
 var _air := 0.0             # seconds since being launched off the feet

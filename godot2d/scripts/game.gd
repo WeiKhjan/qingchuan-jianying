@@ -433,6 +433,7 @@ func learn(k: String) -> void:
 	if U:
 		U.build_skills()
 		U.flash(0.5)
+		U.lessons.append(k)
 	A.sfx("lvl")
 	toast("习得武学「" + D.SK[k].n + "」", 3)
 	if W:

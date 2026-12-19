@@ -1246,8 +1246,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 		IN.keys[k] = ev.pressed
-		if not ev.pressed and k == KEY_J:
-			IN.atkHeld = false
+		if not ev.pressed:
+			if k == KEY_J:
+				IN.atkHeld = false
+			elif KEYMAP.get(k) is int:
+				IN.skHeld.erase(KEYMAP[k])
 		if not G.U or G.U.state != "play" or G.U.dl != null:
 			return
 		if ev.pressed and not ev.echo:
@@ -1256,6 +1259,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 				return
 			if a is int:
 				IN.skP = a
+				IN.skHeld[a] = true
 			elif a == "atk":
 				IN.atkP = true
 				IN.atkHeld = true

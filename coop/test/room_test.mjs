@@ -1,0 +1,42 @@
+// node test/room_test.mjs [base]  - checks the room against a running server (wrangler dev)
+const base = process.argv[2] || "ws://127.0.0.1:8787";
+let fails = 0;
+const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function join(room, name) {
+  const ws = new WebSocket(`${base}/room/${room}?name=${encodeURIComponent(name)}`);
+  ws.got = [];
+  ws.onmessage = (e) => ws.got.push(JSON.parse(e.data));
+  return new Promise((res) => { ws.onopen = () => res(ws); ws.onerror = () => res(ws); });
+}
+const room = "3d-T" + Math.random().toString(36).slice(2, 5).toUpperCase().replace(/[^A-Z0-9]/g, "X");
+const a = await join(room, "甲"); await sleep(200);
+ok(a.got[0]?.t === "hello" && a.got[0].id === 0 && a.got[0].host === 0, "first in is the host");
+const b = await join(room, "乙"); await sleep(200);
+ok(b.got[0]?.t === "hello" && b.got[0].id === 1 && b.got[0].peers[0].name === "甲", "second sees the first");
+ok(a.got.some((m) => m.t === "join" && m.id === 1 && m.name === "乙"), "host hears the join");
+b.send(JSON.stringify({ t: "me", x: 1 })); await sleep(150);
+ok(a.got.some((m) => m.t === "me" && m.from === 1), "messages pass with from");
+const c = await join(room, ""); await sleep(200);
+ok(c.got[0]?.id === 2 && c.got[0]?.peers.length === 2, "third joins");
+a.send(JSON.stringify({ t: "snap", to: 2 })); await sleep(150);
+ok(c.got.some((m) => m.t === "snap") && !b.got.some((m) => m.t === "snap"), "to sends to one");
+c.send(JSON.stringify({ t: "ping", c: 5 })); await sleep(150);
+ok(c.got.some((m) => m.t === "pong" && m.c === 5), "ping answered");
+a.send(JSON.stringify({ t: "start" })); await sleep(150);
+const d = await join(room, "丁"); await sleep(200);
+ok(d.got[0]?.t === "started", "started room turns new players away");
+a.close(); await sleep(300);
+ok(b.got.some((m) => m.t === "leave" && m.id === 0 && m.host === 1), "host leaves: next one is host");
+b.close(); c.close(); await sleep(300);
+const e = await join(room, "戊"); await sleep(200);
+ok(e.got[0]?.t === "hello" && e.got[0].host === e.got[0].id, "empty room starts fresh");
+const many = [];
+for (let i = 0; i < 4; i++) many.push(await join(room + "", "x" + i));
+await sleep(300);
+ok(many[3].got[0]?.t === "full", "a fifth player is turned away");
+for (const w of [e, ...many]) w.close();
+const bad = await fetch(base.replace("ws", "http") + "/room/zz-1");
+ok(bad.status === 400, "bad room name refused");
+console.log("DONE fails=" + fails);
+process.exit(fails ? 1 : 0);

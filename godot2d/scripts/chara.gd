@@ -29,6 +29,7 @@ var bob := 0.0                  # floating bosses
 var still := false              # statues
 var sg := 0.0                   # 气绝 bar, 0..1
 var daze := false               # reeling: open to a 处决
+var mark := 0                   # 梅花印 on it, 0..3
 var fx: Dictionary = {}         # 属性异常 the world puts on it: kind -> state
 var _ft := 0.0                  # clock for the status drawings (runs while frozen)
 
@@ -66,7 +67,7 @@ func _process(dt: float) -> void:
 	if not vr.has_point(sp):
 		_sig = []
 		return
-	var busy := mv > 0.05 or act != null or roll > 0 or flash > 0 or stun > 0 or (dead > 0 and dead < 1) or aura.a > 0 or bob != 0.0 or not fx.is_empty() or daze or sg > 0
+	var busy := mv > 0.05 or act != null or roll > 0 or flash > 0 or stun > 0 or (dead > 0 and dead < 1) or aura.a > 0 or bob != 0.0 or not fx.is_empty() or daze or sg > 0 or mark > 0
 	var sig := [face, hp, alpha, lift, dead, o.get("wep"), scale.x]
 	if busy or sig != _sig:
 		_sig = sig
@@ -390,6 +391,13 @@ func _stun_hp(lo: float) -> void:
 			var a := t * 5.0 + i * TAU / 3.0
 			var p := Vector2(cos(a) * 7.0, top + 2 + sin(a) * 2.5)
 			draw_rect(Rect2(p - Vector2(1, 1), Vector2(2, 2)), Color(1.0, 0.9, 0.3))
+	if mark > 0 and dead <= 0:
+		# 梅花印: one pink blossom for each mark
+		for i in mark:
+			var c := Vector2((i - (mark - 1) * 0.5) * 6.0, top - 8.0 + sin(_ft * 4.0 + i) * 0.6)
+			for j in 5:
+				draw_circle(c + Vector2.UP.rotated(j * TAU / 5.0 + _ft * 0.8) * 1.5, 1.1, Color(1.0, 0.6, 0.85))
+			draw_circle(c, 0.8, Color(1.0, 0.95, 0.7))
 	if hp >= 0 and dead <= 0:
 		var w := 18.0 / scale.x
 		var y := top - 3.0
