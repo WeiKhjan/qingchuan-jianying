@@ -1,0 +1,550 @@
+[
+ {
+  "id": "FIRST_BLOOD",
+  "zh": "初出茅庐",
+  "en": "First Steps",
+  "dzh": "击败第一名敌人。",
+  "den": "Defeat your first enemy.",
+  "rule": {
+   "stat": "kills",
+   "n": 1
+  },
+  "hidden": false,
+  "icon": "初"
+ },
+ {
+  "id": "PERFECT_DODGE",
+  "zh": "间不容发",
+  "en": "Hair's Breadth",
+  "dzh": "完成一次完美闪避。",
+  "den": "Pull off a perfect dodge.",
+  "rule": {
+   "stat": "perf",
+   "n": 1
+  },
+  "hidden": false,
+  "icon": "闪"
+ },
+ {
+  "id": "COMBO_30",
+  "zh": "连绵不绝",
+  "en": "Unbroken",
+  "dzh": "打出三十连击。",
+  "den": "Land a 30-hit combo.",
+  "rule": {
+   "stat": "combo",
+   "n": 30
+  },
+  "hidden": false,
+  "icon": "连"
+ },
+ {
+  "id": "ART_FIRST",
+  "zh": "另学一门",
+  "en": "A New Art",
+  "dzh": "学会一门新武学。",
+  "den": "Learn a new martial art.",
+  "rule": {
+   "known": 2
+  },
+  "hidden": false,
+  "icon": "学"
+ },
+ {
+  "id": "ARTS_10",
+  "zh": "博采众长",
+  "en": "Many Teachers",
+  "dzh": "学会十门武学。",
+  "den": "Know 10 martial arts.",
+  "rule": {
+   "known": 10
+  },
+  "hidden": false,
+  "icon": "博"
+ },
+ {
+  "id": "ARTS_ALL",
+  "zh": "武学大全",
+  "en": "Every Art",
+  "dzh": "学会全部三十三门武学。",
+  "den": "Know all 33 martial arts.",
+  "rule": {
+   "known": 33
+  },
+  "hidden": false,
+  "icon": "全"
+ },
+ {
+  "id": "ART_PEAK",
+  "zh": "出神入化",
+  "en": "Transcendent",
+  "dzh": "将一门武学练到第十重。",
+  "den": "Raise one art to its tenth stage.",
+  "rule": {
+   "sl": 10
+  },
+  "hidden": false,
+  "icon": "神"
+ },
+ {
+  "id": "LEVEL_10",
+  "zh": "小有名气",
+  "en": "Making a Name",
+  "dzh": "主角升到十级。",
+  "den": "Reach level 10.",
+  "rule": {
+   "lv": 10
+  },
+  "hidden": false,
+  "icon": "名"
+ },
+ {
+  "id": "LEVEL_20",
+  "zh": "名动江湖",
+  "en": "Known to All",
+  "dzh": "主角升到二十级。",
+  "den": "Reach level 20.",
+  "rule": {
+   "lv": 20
+  },
+  "hidden": false,
+  "icon": "扬"
+ },
+ {
+  "id": "BOSS_ZHAO",
+  "zh": "竹海除狼",
+  "en": "The Wolf Falls",
+  "dzh": "击败铁背狼赵铁背。",
+  "den": "Defeat Zhao, the Ironback Wolf.",
+  "rule": {
+   "kc": [
+    "zhao"
+   ]
+  },
+  "hidden": false,
+  "icon": "狼"
+ },
+ {
+  "id": "BOSS_LIU",
+  "zh": "蝎尾折断",
+  "en": "Scorpion's Sting",
+  "dzh": "击败血蝎教护法柳青萝。",
+  "den": "Defeat Liu Qingluo, Blood Scorpion Guardian.",
+  "rule": {
+   "kc": [
+    "liu"
+   ]
+  },
+  "hidden": false,
+  "icon": "蝎"
+ },
+ {
+  "id": "BOSS_HE",
+  "zh": "真武之争",
+  "en": "The Zhenwu Token",
+  "dzh": "击败武当派长老鹤松真人。",
+  "den": "Defeat Master Hesong, Wudang Elder.",
+  "rule": {
+   "kc": [
+    "he"
+   ]
+  },
+  "hidden": false,
+  "icon": "武"
+ },
+ {
+  "id": "BOSS_GUIMIAN",
+  "zh": "撕下鬼面",
+  "en": "Unmasked",
+  "dzh": "击败无面堂香主鬼面。",
+  "den": "Defeat Ghostface, Faceless Hall Lieutenant.",
+  "rule": {
+   "kc": [
+    "guimian"
+   ]
+  },
+  "hidden": false,
+  "icon": "面"
+ },
+ {
+  "id": "BOSS_HUO",
+  "zh": "怒涛平息",
+  "en": "Calm Waters",
+  "dzh": "击败怒涛刀堂堂主霍沉舟。",
+  "den": "Defeat Huo Chenzhou, Master of Raging Tide Hall.",
+  "rule": {
+   "kc": [
+    "huo"
+   ]
+  },
+  "hidden": false,
+  "icon": "涛"
+ },
+ {
+  "id": "BOSS_YANG",
+  "zh": "红缨落地",
+  "en": "The Red Tassel",
+  "dzh": "击败杨家枪传人杨红缨。",
+  "den": "Defeat Yang Hongying, Heir of the Yang Family Spear.",
+  "rule": {
+   "kc": [
+    "yang"
+   ]
+  },
+  "hidden": false,
+  "icon": "枪"
+ },
+ {
+  "id": "BOSS_LIAOCHEN",
+  "zh": "禅院一战",
+  "en": "Before the Abbot",
+  "dzh": "击败少林方丈了尘。",
+  "den": "Defeat Abbot Liaochen.",
+  "rule": {
+   "kc": [
+    "liaochen"
+   ]
+  },
+  "hidden": false,
+  "icon": "禅"
+ },
+ {
+  "id": "BOSS_JIANCHI",
+  "zh": "洞中论剑",
+  "en": "Cave of the Sword",
+  "dzh": "击败洞中剑痴独孤残。",
+  "den": "Defeat Dugu Can, Sword Fanatic of the Cave.",
+  "rule": {
+   "kc": [
+    "jianchi"
+   ]
+  },
+  "hidden": false,
+  "icon": "痴"
+ },
+ {
+  "id": "BOSS_SHEN",
+  "zh": "同门之剑",
+  "en": "Brother's Blade",
+  "dzh": "击败大师兄沈断云。",
+  "den": "Defeat Senior Brother Shen Duanyun.",
+  "rule": {
+   "kc": [
+    "shen"
+   ]
+  },
+  "hidden": false,
+  "icon": "兄"
+ },
+ {
+  "id": "BOSS_ZUOSHI",
+  "zh": "左使伏诛",
+  "en": "The Left Envoy",
+  "dzh": "击败无面堂左使阴九。",
+  "den": "Defeat Yin Jiu, Left Envoy of the Faceless Hall.",
+  "rule": {
+   "kc": [
+    "zuoshi"
+   ]
+  },
+  "hidden": false,
+  "icon": "使"
+ },
+ {
+  "id": "BOSS_WUXIANG",
+  "zh": "无相之死",
+  "en": "No Face Left",
+  "dzh": "击败无面堂主阎无相。",
+  "den": "Defeat Yan Wuxiang, Hall Master of the Faceless Hall.",
+  "rule": {
+   "kc": [
+    "wuxiang"
+   ]
+  },
+  "hidden": false,
+  "icon": "相"
+ },
+ {
+  "id": "BOSS_JIANPO",
+  "zh": "碑前剑魄",
+  "en": "Keeper of the Stele",
+  "dzh": "击败断碑谷守碑人剑魄。",
+  "den": "Defeat the Sword Spirit, Keeper of the Stele.",
+  "rule": {
+   "kc": [
+    "jianpo"
+   ]
+  },
+  "hidden": false,
+  "icon": "魄"
+ },
+ {
+  "id": "BOSS_MASTERS",
+  "zh": "四派论剑",
+  "en": "Four Masters",
+  "dzh": "击败华山、丐帮、唐门、昆仑四位掌门。",
+  "den": "Defeat the heads of Huashan, the Beggar Clan, the Tang Clan and Kunlun.",
+  "rule": {
+   "kc": [
+    "gu",
+    "ge",
+    "tangqi",
+    "nie"
+   ]
+  },
+  "hidden": false,
+  "icon": "掌"
+ },
+ {
+  "id": "END_HERO",
+  "zh": "青川大侠",
+  "en": "Hero of Qingchuan",
+  "dzh": "走到结局「青川大侠」。",
+  "den": "Reach the ending “Hero of Qingchuan”.",
+  "rule": {
+   "end": "hero"
+  },
+  "hidden": true,
+  "icon": "义"
+ },
+ {
+  "id": "END_TURN",
+  "zh": "回头是岸",
+  "en": "Turning Back",
+  "dzh": "走到结局「回头是岸」。",
+  "den": "Reach the ending “Turning Back”.",
+  "rule": {
+   "end": "turn"
+  },
+  "hidden": true,
+  "icon": "岸"
+ },
+ {
+  "id": "END_REUNION",
+  "zh": "师门重圆",
+  "en": "The School Reunited",
+  "dzh": "走到结局「师门重圆」。",
+  "den": "Reach the ending “The School Reunited”.",
+  "rule": {
+   "end": "reunion"
+  },
+  "hidden": true,
+  "icon": "圆"
+ },
+ {
+  "id": "END_WANDER",
+  "zh": "江湖浪子",
+  "en": "Wanderer",
+  "dzh": "走到结局「江湖浪子」。",
+  "den": "Reach the ending “Wanderer”.",
+  "rule": {
+   "end": "wander"
+  },
+  "hidden": true,
+  "icon": "浪"
+ },
+ {
+  "id": "END_LOST",
+  "zh": "刀下亡魂",
+  "en": "Claimed by the Blade",
+  "dzh": "走到结局「刀下亡魂」。",
+  "den": "Reach the ending “Claimed by the Blade”.",
+  "rule": {
+   "end": "lost"
+  },
+  "hidden": true,
+  "icon": "魂"
+ },
+ {
+  "id": "END_DEMON",
+  "zh": "一代魔头",
+  "en": "A Devil of the Age",
+  "dzh": "走到结局「一代魔头」。",
+  "den": "Reach the ending “A Devil of the Age”.",
+  "rule": {
+   "end": "demon"
+  },
+  "hidden": true,
+  "icon": "魔"
+ },
+ {
+  "id": "END_BANDIT",
+  "zh": "绿林霸主",
+  "en": "Lord of the Greenwood",
+  "dzh": "走到结局「绿林霸主」。",
+  "den": "Reach the ending “Lord of the Greenwood”.",
+  "rule": {
+   "end": "bandit"
+  },
+  "hidden": true,
+  "icon": "霸"
+ },
+ {
+  "id": "END_CULT",
+  "zh": "血蝎魔尊",
+  "en": "Blood Scorpion Overlord",
+  "dzh": "走到结局「血蝎魔尊」。",
+  "den": "Reach the ending “Blood Scorpion Overlord”.",
+  "rule": {
+   "end": "cult"
+  },
+  "hidden": true,
+  "icon": "尊"
+ },
+ {
+  "id": "END_FACELESS",
+  "zh": "无面之主",
+  "en": "Master of the Faceless",
+  "dzh": "走到结局「无面之主」。",
+  "den": "Reach the ending “Master of the Faceless”.",
+  "rule": {
+   "end": "faceless"
+  },
+  "hidden": true,
+  "icon": "无"
+ },
+ {
+  "id": "TITLE_SUNSET",
+  "zh": "追日",
+  "en": "Sun Chaser",
+  "dzh": "日落之前了结断霜。",
+  "den": "Settle Frostbreaker before sunset.",
+  "rule": {
+   "title": "sunset"
+  },
+  "hidden": false,
+  "icon": "日"
+ },
+ {
+  "id": "TITLE_NODEATH",
+  "zh": "不败",
+  "en": "Unbeaten",
+  "dzh": "一次也没有倒下就走到结局。",
+  "den": "Reach an ending without falling once.",
+  "rule": {
+   "title": "nodeath"
+  },
+  "hidden": false,
+  "icon": "不"
+ },
+ {
+  "id": "TITLE_KILLS",
+  "zh": "百人斩",
+  "en": "Hundred Blades",
+  "dzh": "一路击败一百名敌人。",
+  "den": "Defeat 100 enemies in one journey.",
+  "rule": {
+   "title": "kills"
+  },
+  "hidden": false,
+  "icon": "斩"
+ },
+ {
+  "id": "TITLE_SAINT",
+  "zh": "万家生佛",
+  "en": "Living Saint",
+  "dzh": "以六十以上的侠义走到结局。",
+  "den": "Reach an ending with 60 or more chivalry.",
+  "rule": {
+   "title": "saint"
+  },
+  "hidden": false,
+  "icon": "佛"
+ },
+ {
+  "id": "TITLE_FIEND",
+  "zh": "混世魔王",
+  "en": "Lord of Misrule",
+  "dzh": "以六十以上的邪气走到结局。",
+  "den": "Reach an ending with 60 or more villainy.",
+  "rule": {
+   "title": "fiend"
+  },
+  "hidden": false,
+  "icon": "邪"
+ },
+ {
+  "id": "TITLE_SECTS",
+  "zh": "兼收并蓄",
+  "en": "All Schools",
+  "dzh": "一路学过五个门派的武学。",
+  "den": "Learn arts from five schools in one journey.",
+  "rule": {
+   "title": "sects"
+  },
+  "hidden": false,
+  "icon": "派"
+ },
+ {
+  "id": "TITLE_ROAM",
+  "zh": "四海为家",
+  "en": "At Home Everywhere",
+  "dzh": "一路走遍十四处地方。",
+  "den": "Visit all 14 places in one journey.",
+  "rule": {
+   "title": "roam"
+  },
+  "hidden": false,
+  "icon": "游"
+ },
+ {
+  "id": "TITLE_AO",
+  "zh": "奥义通神",
+  "en": "Secret Master",
+  "dzh": "一路使出二十次奥义。",
+  "den": "Unleash 20 secret arts in one journey.",
+  "rule": {
+   "title": "ao"
+  },
+  "hidden": false,
+  "icon": "奥"
+ },
+ {
+  "id": "TITLE_EXE",
+  "zh": "一击必杀",
+  "en": "One Stroke",
+  "dzh": "一路处决八名强敌。",
+  "den": "Execute 8 strong foes in one journey.",
+  "rule": {
+   "title": "exe"
+  },
+  "hidden": false,
+  "icon": "杀"
+ },
+ {
+  "id": "TITLE_QY",
+  "zh": "有缘人",
+  "en": "Favoured by Chance",
+  "dzh": "四桩奇遇一桩不落。",
+  "den": "Meet all four chance encounters in one journey.",
+  "rule": {
+   "title": "qy"
+  },
+  "hidden": false,
+  "icon": "缘"
+ },
+ {
+  "id": "TITLE_ORIGINS",
+  "zh": "五湖四海",
+  "en": "From Everywhere",
+  "dzh": "五种出身都走到过结局。",
+  "den": "Reach an ending with all five origins.",
+  "rule": {
+   "title": "origins"
+  },
+  "hidden": false,
+  "icon": "源"
+ },
+ {
+  "id": "TITLE_ENDS",
+  "zh": "阅尽江湖",
+  "en": "Seen It All",
+  "dzh": "见过全部九个结局。",
+  "den": "See all nine endings.",
+  "rule": {
+   "title": "ends"
+  },
+  "hidden": false,
+  "icon": "阅"
+ }
+]

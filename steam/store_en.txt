@@ -1,0 +1,56 @@
+NAME
+Qingchuan: Shadow of the Sword
+
+SHORT DESCRIPTION (Steam allows 300 characters)
+A wuxia action RPG. Leave a sunlit market town with a straw hat and a sword, learn 33 martial arts from twelve schools, read every wind-up, and decide what to do with a cursed blade. Fourteen places, sixteen bosses, nine endings, and online co-op for up to four.
+
+ABOUT THIS GAME (paste into "About This Game"; Steam's [h2] and [list] markup)
+[h2]A sword, a straw hat and a dead master's half jade pendant[/h2]
+Your master is dead, a blade called Frostbreaker is sealed in Broken Stele Valley, and every school in the martial world wants it. Walk out of Qingchuan town with a sword and decide who you will be by the time you reach the stele.
+
+[h2]Fight like a wuxia hero[/h2]
+[list]
+[*]Seven weapon families (sword, saber, glaive, spear, staff, twin blades and claws), each with its own combo chains, reach and finishers.
+[*]33 martial arts from twelve schools: Wudang's Taiji palm, Shaolin's Golden Bell, Emei's flying needles, the Blood Scorpion claw and more. Each grows through ten stages.
+[*]Read the fight: gold double lines mark a blow you can meet head-on, red hatching one you must slip past. Clash, perfect-dodge, lock on and execute.
+[*]Sixteen bosses, from Zhao the Ironback Wolf in the Bamboo Sea to the masters of Huashan, Kunlun, the Tang Clan and the Beggar Clan.
+[/list]
+
+[h2]A journey that is yours[/h2]
+[list]
+[*]Fourteen places: a lantern-lit market town, the Bamboo Sea, a river ferry, Shaolin, a poison marsh, a firefly grove, snowbound Kunlun and more.
+[*]Five origins, chivalry or villainy, allies made or betrayed, and nine endings.
+[*]A day that runs from dawn to sunset, chance encounters, and a boon to choose after every boss, so no two journeys play out the same.
+[*]Gear, shops, bounties, scattered manual pages and a journal that keeps track of it all.
+[/list]
+
+[h2]Fight together[/h2]
+Two to four friends, each bringing their own hero, hold off twelve waves of strong foes in online co-op.
+
+[h2]Made to be played your way[/h2]
+[list]
+[*]Keyboard and mouse or controller, with remappable keys.
+[*]Full Chinese and English text.
+[*]Three difficulties, large text, and separate switches for camera shake, combat flashes, close-ups and blood.
+[/list]
+
+TAGS (pick up to 20 in Steamworks; most important first)
+Action RPG, Martial Arts, Action, RPG, Hack and Slash, Fantasy, Story Rich, Multiple Endings, Choices Matter, Third Person, 3D, Stylized, Singleplayer, Online Co-Op, Co-op, Controller, Exploration, Indie, Atmospheric, Medieval
+
+GENRES
+Action, RPG, Indie
+
+SUPPORTED LANGUAGES
+Simplified Chinese: interface, subtitles
+English: interface, subtitles
+(no voice acting in either language)
+
+CONTROLLER SUPPORT
+Full controller support (Xbox and PlayStation layouts, Steam Deck). Re-check on a Steam Deck before ticking "Full".
+
+SYSTEM REQUIREMENTS (minimum, measured guesses until tested on real PCs)
+OS: Windows 10 64-bit / Ubuntu 22.04 / macOS 12
+Processor: 4-core 2.5 GHz
+Memory: 4 GB RAM
+Graphics: Vulkan 1.0 or OpenGL 3.3 GPU with 2 GB (GeForce GTX 750 / Radeon R7 260 / Intel UHD 620)
+Storage: 1 GB available space

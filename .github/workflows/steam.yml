@@ -1,0 +1,123 @@
+name: Steam - build and upload the 3D game
+# Builds the 3D game for Steam: the same game as godot-build.yml with the GodotSteam
+# extension packed in (achievements, the overlay, the player's Steam language).
+#
+# Run it by hand (Actions > this workflow > Run workflow). It always leaves the three
+# builds as a downloadable artifact. It also uploads them to Steam when these are set
+# under Settings > Secrets and variables > Actions:
+#   variable STEAM_APP_ID      the App ID Steamworks gave the game
+#   secret   STEAM_USERNAME    a Steam account with build-upload rights (a separate
+#                              builder account is best; it must have Steam Guard by email)
+#   secret   STEAM_CONFIG_VDF  that account's signed-in config.vdf, base64 (see steam/README.md)
+# The depots must be App ID + 1 (Windows), + 2 (Linux) and + 3 (macOS).
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Steam branch to set the upload live on (never the default branch; leave empty to only upload)"
+        default: "beta"
+      godotsteam:
+        description: "GodotSteam GDExtension plugin zip URL (empty: the newest Codeberg release)"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: steam-build
+  cancel-in-progress: false
+env:
+  GODOT_VERSION: "4.6.3"
+jobs:
+  steam:
+    runs-on: ubuntu-latest
+    env:
+      STEAM_APP_ID: ${{ vars.STEAM_APP_ID }}
+      HAS_LOGIN: ${{ secrets.STEAM_USERNAME != '' && secrets.STEAM_CONFIG_VDF != '' && 'yes' || 'no' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot
+        run: |
+          curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q g.zip && mv Godot_v*_linux.x86_64 /usr/local/bin/godot && chmod +x /usr/local/bin/godot
+      - name: Cache export templates
+        id: tcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-desktop-templates-${{ env.GODOT_VERSION }}
+      - name: Get export templates
+        if: steps.tcache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          D=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $D
+          unzip -q -j t.tpz "templates/version.txt" "templates/windows_release_x86_64.exe" "templates/windows_debug_x86_64.exe" \
+            "templates/linux_release.x86_64" "templates/linux_debug.x86_64" "templates/macos.zip" -d $D
+          rm t.tpz
+      - name: Get the GodotSteam extension
+        env:
+          URL: ${{ inputs.godotsteam }}
+        run: python3 godot/tools/get_godotsteam.py "$URL"
+      - name: Put the App ID in the game
+        run: |
+          if [ -n "$STEAM_APP_ID" ]; then
+            sed -i "s/^app_id=.*/app_id=$STEAM_APP_ID/" godot/project.godot
+          else
+            echo "::notice::No STEAM_APP_ID variable: the build uses the ID Steam starts it with."
+          fi
+          grep -A2 '^\[steam\]' godot/project.godot
+      - name: Import
+        run: timeout 1200 godot --headless --path godot --import
+      - name: Check the achievements
+        run: |
+          D=$(mktemp -d)
+          XDG_DATA_HOME="$D" timeout 300 godot --headless --path godot res://tests/steam3d.tscn 2>&1 | tee "$D/log"
+          grep -Eq '^STEAM DONE: [1-9][0-9]* checks, 0 failures$' "$D/log"
+      - name: Leave unused assets out
+        run: python3 godot/tools/set_export_filter.py
+      - name: Export
+        run: |
+          mkdir -p build/steam/windows build/steam/linux build/steam/macos
+          fail=0
+          one() { # name, output file, godot arguments...
+            local name="$1" out="$2"; shift 2
+            if godot --headless --path godot "$@" && [ -s "$out" ] && [ "$(stat -c %s "$out")" -gt 1000000 ]; then
+              echo "$name: ok ($(du -h "$out" | cut -f1))"
+            else
+              echo "::error::$name export failed"; fail=1
+            fi
+          }
+          one Windows build/steam/windows/QingchuanJianying.exe --export-release "Windows" ../build/steam/windows/QingchuanJianying.exe
+          one Linux build/steam/linux/QingchuanJianying.x86_64 --export-release "Linux" ../build/steam/linux/QingchuanJianying.x86_64
+          one macOS build/steam/macos/QingchuanJianying-mac.zip --export-release "macOS" ../build/steam/macos/QingchuanJianying-mac.zip
+          (cd build/steam/macos && unzip -q QingchuanJianying-mac.zip && rm QingchuanJianying-mac.zip)
+          ls -laR build/steam
+          exit $fail
+      - name: Check each build carries the Steam libraries
+        run: |
+          set -euo pipefail
+          ls build/steam/windows | grep -qi 'steam_api64.dll'
+          ls build/steam/linux | grep -qi 'libsteam_api.so'
+          find build/steam/macos -iname 'libsteam_api.dylib' | grep -q .
+          # The Linux build starts, finds the extension and, with no Steam client here, carries on without it.
+          D=$(mktemp -d)
+          XDG_DATA_HOME="$D" timeout 300 build/steam/linux/QingchuanJianying.x86_64 --headless res://tests/steam3d.tscn 2>&1 | tee "$D/log" || true
+          grep -Eq '^STEAM DONE: [1-9][0-9]* checks, 0 failures$' "$D/log"
+          grep -q 'Steam did not start' "$D/log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qingchuan-steam-builds
+          if-no-files-found: error
+          path: build/steam
+      - name: Upload to Steam
+        if: env.STEAM_APP_ID != '' && env.HAS_LOGIN == 'yes'
+        uses: game-ci/steam-deploy@v3
+        with:
+          username: ${{ secrets.STEAM_USERNAME }}
+          configVdf: ${{ secrets.STEAM_CONFIG_VDF }}
+          appId: ${{ vars.STEAM_APP_ID }}
+          buildDescription: ${{ github.sha }}
+          rootPath: build/steam
+          depot1Path: windows
+          depot2Path: linux
+          depot3Path: macos
+          releaseBranch: ${{ inputs.branch }}

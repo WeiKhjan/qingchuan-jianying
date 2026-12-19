@@ -30,12 +30,17 @@ lights_and_shadows/positional_shadow/soft_shadow_filter_quality=2
 environment/defaults/default_clear_color=Color(0.55, 0.62, 0.7, 1)
 rendering_device/fallback_to_opengl3=true
 
+[steam]
+
+app_id=0
+
 [autoload]
 Lang="*res://scripts/lang.gd"
 Controls="*res://scripts/controls.gd"
 Q="*res://scripts/quality.gd"
 Game="*res://scripts/game.gd"
 Sfx="*res://scripts/audio.gd"
+SteamBridge="*res://scripts/steam_bridge.gd"
 
 [layer_names]
 3d_physics/layer_1="world"

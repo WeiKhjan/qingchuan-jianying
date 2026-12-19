@@ -1,0 +1,44 @@
+﻿id,name_en,description_en,name_zh,description_zh,hidden,icon,icon_locked
+FIRST_BLOOD,First Steps,Defeat your first enemy.,初出茅庐,击败第一名敌人。,no,achievements/FIRST_BLOOD.png,achievements/FIRST_BLOOD_locked.png
+PERFECT_DODGE,Hair's Breadth,Pull off a perfect dodge.,间不容发,完成一次完美闪避。,no,achievements/PERFECT_DODGE.png,achievements/PERFECT_DODGE_locked.png
+COMBO_30,Unbroken,Land a 30-hit combo.,连绵不绝,打出三十连击。,no,achievements/COMBO_30.png,achievements/COMBO_30_locked.png
+ART_FIRST,A New Art,Learn a new martial art.,另学一门,学会一门新武学。,no,achievements/ART_FIRST.png,achievements/ART_FIRST_locked.png
+ARTS_10,Many Teachers,Know 10 martial arts.,博采众长,学会十门武学。,no,achievements/ARTS_10.png,achievements/ARTS_10_locked.png
+ARTS_ALL,Every Art,Know all 33 martial arts.,武学大全,学会全部三十三门武学。,no,achievements/ARTS_ALL.png,achievements/ARTS_ALL_locked.png
+ART_PEAK,Transcendent,Raise one art to its tenth stage.,出神入化,将一门武学练到第十重。,no,achievements/ART_PEAK.png,achievements/ART_PEAK_locked.png
+LEVEL_10,Making a Name,Reach level 10.,小有名气,主角升到十级。,no,achievements/LEVEL_10.png,achievements/LEVEL_10_locked.png
+LEVEL_20,Known to All,Reach level 20.,名动江湖,主角升到二十级。,no,achievements/LEVEL_20.png,achievements/LEVEL_20_locked.png
+BOSS_ZHAO,The Wolf Falls,"Defeat Zhao, the Ironback Wolf.",竹海除狼,击败铁背狼赵铁背。,no,achievements/BOSS_ZHAO.png,achievements/BOSS_ZHAO_locked.png
+BOSS_LIU,Scorpion's Sting,"Defeat Liu Qingluo, Blood Scorpion Guardian.",蝎尾折断,击败血蝎教护法柳青萝。,no,achievements/BOSS_LIU.png,achievements/BOSS_LIU_locked.png
+BOSS_HE,The Zhenwu Token,"Defeat Master Hesong, Wudang Elder.",真武之争,击败武当派长老鹤松真人。,no,achievements/BOSS_HE.png,achievements/BOSS_HE_locked.png
+BOSS_GUIMIAN,Unmasked,"Defeat Ghostface, Faceless Hall Lieutenant.",撕下鬼面,击败无面堂香主鬼面。,no,achievements/BOSS_GUIMIAN.png,achievements/BOSS_GUIMIAN_locked.png
+BOSS_HUO,Calm Waters,"Defeat Huo Chenzhou, Master of Raging Tide Hall.",怒涛平息,击败怒涛刀堂堂主霍沉舟。,no,achievements/BOSS_HUO.png,achievements/BOSS_HUO_locked.png
+BOSS_YANG,The Red Tassel,"Defeat Yang Hongying, Heir of the Yang Family Spear.",红缨落地,击败杨家枪传人杨红缨。,no,achievements/BOSS_YANG.png,achievements/BOSS_YANG_locked.png
+BOSS_LIAOCHEN,Before the Abbot,Defeat Abbot Liaochen.,禅院一战,击败少林方丈了尘。,no,achievements/BOSS_LIAOCHEN.png,achievements/BOSS_LIAOCHEN_locked.png
+BOSS_JIANCHI,Cave of the Sword,"Defeat Dugu Can, Sword Fanatic of the Cave.",洞中论剑,击败洞中剑痴独孤残。,no,achievements/BOSS_JIANCHI.png,achievements/BOSS_JIANCHI_locked.png
+BOSS_SHEN,Brother's Blade,Defeat Senior Brother Shen Duanyun.,同门之剑,击败大师兄沈断云。,no,achievements/BOSS_SHEN.png,achievements/BOSS_SHEN_locked.png
+BOSS_ZUOSHI,The Left Envoy,"Defeat Yin Jiu, Left Envoy of the Faceless Hall.",左使伏诛,击败无面堂左使阴九。,no,achievements/BOSS_ZUOSHI.png,achievements/BOSS_ZUOSHI_locked.png
+BOSS_WUXIANG,No Face Left,"Defeat Yan Wuxiang, Hall Master of the Faceless Hall.",无相之死,击败无面堂主阎无相。,no,achievements/BOSS_WUXIANG.png,achievements/BOSS_WUXIANG_locked.png
+BOSS_JIANPO,Keeper of the Stele,"Defeat the Sword Spirit, Keeper of the Stele.",碑前剑魄,击败断碑谷守碑人剑魄。,no,achievements/BOSS_JIANPO.png,achievements/BOSS_JIANPO_locked.png
+BOSS_MASTERS,Four Masters,"Defeat the heads of Huashan, the Beggar Clan, the Tang Clan and Kunlun.",四派论剑,击败华山、丐帮、唐门、昆仑四位掌门。,no,achievements/BOSS_MASTERS.png,achievements/BOSS_MASTERS_locked.png
+END_HERO,Hero of Qingchuan,Reach the ending “Hero of Qingchuan”.,青川大侠,走到结局「青川大侠」。,yes,achievements/END_HERO.png,achievements/END_HERO_locked.png
+END_TURN,Turning Back,Reach the ending “Turning Back”.,回头是岸,走到结局「回头是岸」。,yes,achievements/END_TURN.png,achievements/END_TURN_locked.png
+END_REUNION,The School Reunited,Reach the ending “The School Reunited”.,师门重圆,走到结局「师门重圆」。,yes,achievements/END_REUNION.png,achievements/END_REUNION_locked.png
+END_WANDER,Wanderer,Reach the ending “Wanderer”.,江湖浪子,走到结局「江湖浪子」。,yes,achievements/END_WANDER.png,achievements/END_WANDER_locked.png
+END_LOST,Claimed by the Blade,Reach the ending “Claimed by the Blade”.,刀下亡魂,走到结局「刀下亡魂」。,yes,achievements/END_LOST.png,achievements/END_LOST_locked.png
+END_DEMON,A Devil of the Age,Reach the ending “A Devil of the Age”.,一代魔头,走到结局「一代魔头」。,yes,achievements/END_DEMON.png,achievements/END_DEMON_locked.png
+END_BANDIT,Lord of the Greenwood,Reach the ending “Lord of the Greenwood”.,绿林霸主,走到结局「绿林霸主」。,yes,achievements/END_BANDIT.png,achievements/END_BANDIT_locked.png
+END_CULT,Blood Scorpion Overlord,Reach the ending “Blood Scorpion Overlord”.,血蝎魔尊,走到结局「血蝎魔尊」。,yes,achievements/END_CULT.png,achievements/END_CULT_locked.png
+END_FACELESS,Master of the Faceless,Reach the ending “Master of the Faceless”.,无面之主,走到结局「无面之主」。,yes,achievements/END_FACELESS.png,achievements/END_FACELESS_locked.png
+TITLE_SUNSET,Sun Chaser,Settle Frostbreaker before sunset.,追日,日落之前了结断霜。,no,achievements/TITLE_SUNSET.png,achievements/TITLE_SUNSET_locked.png
+TITLE_NODEATH,Unbeaten,Reach an ending without falling once.,不败,一次也没有倒下就走到结局。,no,achievements/TITLE_NODEATH.png,achievements/TITLE_NODEATH_locked.png
+TITLE_KILLS,Hundred Blades,Defeat 100 enemies in one journey.,百人斩,一路击败一百名敌人。,no,achievements/TITLE_KILLS.png,achievements/TITLE_KILLS_locked.png
+TITLE_SAINT,Living Saint,Reach an ending with 60 or more chivalry.,万家生佛,以六十以上的侠义走到结局。,no,achievements/TITLE_SAINT.png,achievements/TITLE_SAINT_locked.png
+TITLE_FIEND,Lord of Misrule,Reach an ending with 60 or more villainy.,混世魔王,以六十以上的邪气走到结局。,no,achievements/TITLE_FIEND.png,achievements/TITLE_FIEND_locked.png
+TITLE_SECTS,All Schools,Learn arts from five schools in one journey.,兼收并蓄,一路学过五个门派的武学。,no,achievements/TITLE_SECTS.png,achievements/TITLE_SECTS_locked.png
+TITLE_ROAM,At Home Everywhere,Visit all 14 places in one journey.,四海为家,一路走遍十四处地方。,no,achievements/TITLE_ROAM.png,achievements/TITLE_ROAM_locked.png
+TITLE_AO,Secret Master,Unleash 20 secret arts in one journey.,奥义通神,一路使出二十次奥义。,no,achievements/TITLE_AO.png,achievements/TITLE_AO_locked.png
+TITLE_EXE,One Stroke,Execute 8 strong foes in one journey.,一击必杀,一路处决八名强敌。,no,achievements/TITLE_EXE.png,achievements/TITLE_EXE_locked.png
+TITLE_QY,Favoured by Chance,Meet all four chance encounters in one journey.,有缘人,四桩奇遇一桩不落。,no,achievements/TITLE_QY.png,achievements/TITLE_QY_locked.png
+TITLE_ORIGINS,From Everywhere,Reach an ending with all five origins.,五湖四海,五种出身都走到过结局。,no,achievements/TITLE_ORIGINS.png,achievements/TITLE_ORIGINS_locked.png
+TITLE_ENDS,Seen It All,See all nine endings.,阅尽江湖,见过全部九个结局。,no,achievements/TITLE_ENDS.png,achievements/TITLE_ENDS_locked.png
