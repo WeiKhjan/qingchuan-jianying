@@ -3,7 +3,8 @@ extends Node
 ## 同道共战: two to four players fight waves together, through a small relay on
 ## Cloudflare (see coop/ at the top of the repository).
 ##
-## Everyone starts as a new hero with the starting gear. After each wave every hero
+## Everyone starts as a new hero with the starting gear and picks a sect, whose first
+## art they bring into the fight. After each wave every hero
 ## gains a level and picks one reward: armour, a weapon, a new art, or two stages
 ## on an art already known.
 ##
@@ -65,6 +66,8 @@ var _next_e := 1
 var _arena := false             # the arena is built and the heroes are in it
 var _queue: Array = []
 var offer: Array = []           # this hero's choices after the last wave
+var choosing_sect := false      # the fight has begun and this hero has not picked a sect
+var sect := ""
 
 func _init() -> void:
 	I = self
@@ -366,11 +369,13 @@ func _start_play() -> void:
 	won = false
 	why = ""
 	run_t = 0.0
-	rest_t = 4.0
+	rest_t = REST                   # time to pick a sect before the first wave
 	_next_e = 1
 	_arena = false
 	_queue.clear()
 	offer.clear()
+	sect = ""
+	choosing_sect = false
 	offered.emit()
 	changed.emit()
 	if main:
@@ -393,6 +398,9 @@ func arena_ready() -> void:
 	h.global_position = _start_spot(my_id)
 	_send_me(-1)
 	_arena = true
+	if sect == "":
+		choosing_sect = true
+		offered.emit()
 	var q := _queue.duplicate()
 	_queue.clear()
 	for o in q:
@@ -625,6 +633,8 @@ func _crowd() -> Vector3:
 	return c / n if n > 0 else W.area.entry_point("")
 
 func _announce_wave() -> void:
+	if choosing_sect:
+		pick_sect(sects()[0])   # no sect chosen in time: the first
 	if not offer.is_empty():
 		pick(0)                 # no choice made in time: take the first
 	var boss := wave % 3 == 0
@@ -641,6 +651,21 @@ func _cleared() -> void:
 	if main and main.ui and wave < WAVES:
 		main.ui.banner(Lang.t("第 %d 波 · 击退") % wave, Lang.t("修为精进，择一奖赏"))
 		_reward()
+	changed.emit()
+
+# ---------------------------------------------------------------- the sect, at the start
+## Sects a hero can start in (each has a first art).
+static func sects() -> Array:
+	return (Game.sects["arts"] as Dictionary).keys().filter(func(sec): return Game.skills.has(Game.sects["arts"][sec][0]))
+
+## The hero joins a sect and brings its first art into the fight.
+func pick_sect(sec: String) -> void:
+	if not choosing_sect or not sec in sects():
+		return
+	choosing_sect = false
+	sect = sec
+	Game.learn(str(Game.sects["arts"][sec][0]))
+	offered.emit()
 	changed.emit()
 
 # ---------------------------------------------------------------- rewards between waves
@@ -672,7 +697,13 @@ static func options(w: int, rng: RandomNumberGenerator = null) -> Array:
 		if id != "":
 			out.append({"kind": "gear", "id": id})
 	var new_arts: Array = Game.skills.keys().filter(func(k): return not Game.has(k))
-	if not new_arts.is_empty():
+	# Half the time the new art is the next one the hero's own sect teaches.
+	var own: Array = []
+	if I and I.sect != "":
+		own = (Game.sects["arts"][I.sect] as Array).filter(func(k): return Game.skills.has(k) and not Game.has(k))
+	if not own.is_empty() and rng.randf() < 0.5:
+		out.append({"kind": "art", "id": own[0]})
+	elif not new_arts.is_empty():
 		out.append({"kind": "art", "id": new_arts[rng.randi() % new_arts.size()]})
 	var ups: Array = (Game.state["known"] as Array).filter(func(k): return Game.skills.has(k) and Game.slv(k) < 10)
 	if Game.slv(Game.wc_cur()) < 10:

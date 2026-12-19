@@ -317,6 +317,9 @@ func _build_result() -> void:
 func _build_reward() -> void:
 	for c in reward.get_children():
 		c.queue_free()
+	if co.choosing_sect and Coop.on:
+		_build_sects()
+		return
 	if co.offer.is_empty() or not Coop.on:
 		reward.visible = false
 		return
@@ -339,6 +342,38 @@ func _build_reward() -> void:
 		if first == null:
 			first = b
 	var n: Label = ui.label("下一波开始前未选，自动取第一项。", 20, ui.DIM)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(n)
+	reward.visible = true
+	first.grab_focus.call_deferred()
+
+## At the start of a fight: which sect this hero comes from (its first art comes along).
+func _build_sects() -> void:
+	var v: VBoxContainer = ui.centre_box(reward, 12)
+	var t: Label = ui.label("选择门派", 44, ui.GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var s: Label = ui.label("带着该门派的入门武学上阵", 24)
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(s)
+	var vw := get_viewport().get_visible_rect().size.x
+	var cols := 4 if vw >= 1100 else 3 if vw >= 760 else 2
+	var bw := minf(270.0, (vw - 40.0 - 10.0 * (cols - 1)) / cols)
+	var g := GridContainer.new()
+	g.columns = cols
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(g)
+	var first: Button
+	for sec in Coop.sects():
+		var art := str(Game.sects["arts"][sec][0])
+		var b: Button = ui.button(Lang.t(sec) + "\n" + Lang.t(str(Game.skills[art]["n"])), func(): co.pick_sect(sec), 22, Vector2(bw, 78))
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		g.add_child(b)
+		if first == null:
+			first = b
+	var n: Label = ui.label("第一波开始前未选，自动加入武当。", 20, ui.DIM)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(n)
 	reward.visible = true

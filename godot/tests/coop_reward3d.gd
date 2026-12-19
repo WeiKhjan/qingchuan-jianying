@@ -30,6 +30,15 @@ func _ready() -> void:
 
 	var co := Coop.new()
 	add_child(co)
+	# The sect comes first: its first art joins the bar.
+	ok(Coop.sects().size() == 12, "twelve sects to choose from, got %d" % Coop.sects().size())
+	co.choosing_sect = true
+	co.pick_sect("峨眉")
+	ok(not co.choosing_sect and co.sect == "峨眉", "picked 峨眉")
+	ok(Game.has("fly") and "fly" in st["sk"], "峨眉's first art is on the bar")
+	co.pick_sect("少林")
+	ok(not Game.has("bell"), "a second pick does nothing")
+	var own_offered := false
 	var rng := RandomNumberGenerator.new()
 	for w in range(1, Coop.WAVES):
 		rng.seed = w * 7
@@ -39,6 +48,9 @@ func _ready() -> void:
 		ok(int(st["lv"]) == before_lv + 1, "wave %d gives a level" % w)
 		co.offer = Coop.options(w, rng)
 		var kinds: Array = co.offer.map(func(o): return o["kind"])
+		for o in co.offer:
+			if o["kind"] == "art" and o["id"] in ["qingying", "hanyue"]:
+				own_offered = true
 		ok(co.offer.size() >= 3, "wave %d offers at least three rewards, got %s" % [w, str(kinds)])
 		ok("up" in kinds, "wave %d offers a step on a known art" % w)
 		for o in co.offer:
@@ -71,6 +83,13 @@ func _ready() -> void:
 				ok(id in st["sk"] or st["sk"].size() == 4, "a new art goes on the bar when there is room")
 			"up":
 				ok(Game.slv(id) == mini(10, lv0 + 2), "%s went up two stages" % id)
+	ok(own_offered, "the sect's own arts are offered")
+	# No sect chosen: the first wave joins the first sect.
+	co.sect = ""
+	co.choosing_sect = true
+	co.wave = 1
+	co._announce_wave()
+	ok(co.sect == Coop.sects()[0], "no choice joins %s" % Coop.sects()[0])
 	# No choice made: the next wave takes the first for the player.
 	co.wave = 5
 	co.offer = Coop.options(5, rng)

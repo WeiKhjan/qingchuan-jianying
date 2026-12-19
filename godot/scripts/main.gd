@@ -583,6 +583,8 @@ func _take_shots() -> void:
 		views.append(["ui_zhao", Vector3(14.7, 0.05, -8.02), atan2(10.0, -6.0), Vector3.ZERO, Vector3.ZERO])
 	if "ui_options" in only.split(","):
 		views.append(["ui_options", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
+	if "ui_sect" in only.split(","):
+		views.append(["ui_sect", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	if "ui_reward" in only.split(","):
 		views.append(["ui_reward", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	if "ui_duel" in only.split(","):
@@ -670,6 +672,11 @@ func _take_shots() -> void:
 					# 同道共战: the choice after a wave (shown without a room).
 					coop.wave = 4
 					coop.offer = Coop.options(4)
+					Coop.on = true
+					coop.offered.emit()
+					Coop.on = false
+				"ui_sect":
+					coop.choosing_sect = true
 					Coop.on = true
 					coop.offered.emit()
 					Coop.on = false
