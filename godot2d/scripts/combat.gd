@@ -82,6 +82,8 @@ func sc_of(e: Dictionary) -> float:
 	return float(e.d.get("scale", 1.0))
 
 func hitstop(t: float) -> void:
+	if Coop.on:
+		t = minf(t, 0.05)      # 同道共战: the fight goes on in the other games
 	stopT = maxf(stopT, t)
 
 func shake(v: float) -> void:
@@ -89,6 +91,8 @@ func shake(v: float) -> void:
 	trauma = minf(1.0, trauma + v)
 
 func slowmo(t: float, s: float) -> void:
+	if Coop.on and Coop.host:
+		return                 # the host's game runs everyone's enemies: no slowing it
 	slowT = t
 	slowS = s
 
@@ -338,6 +342,8 @@ func do_melee(C: Dictionary) -> int:
 	var hit := 0
 	var wc := G.wc_cur()
 	var wm: float = G.sk_mul(wc)
+	if Coop.on:
+		Coop.I.swung(float(C.r), C.ang * PI / 180.0, G.truthy(C.get("hv", 0)))
 	# 借势: the first blow after an art carries that art's sect
 	var es := ""
 	if P.emp != null and P.ahit <= 1:
@@ -583,15 +589,19 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	if e.dead or e.get("iv", 0.0) > 0:
 		return 0
 	heavy = G.truthy(heavy)
+	var kb0 := kb
+	var net: bool = o.get("net", false)          # another player's blow, as their game counted it
 	var exact: bool = o.get("exact", false)      # a 处决 deals just what it means to
 	var skn: String = str(o.get("sk", "")) if o.get("sk") != null else ""
 	var art: bool = D.SK.has(skn)
 	var crit: bool = (randf() < G.CRIT() or G.truthy(o.get("crit", false))) and not exact
-	if art and skn != "zhi" and e.fx.has("seal"):
+	if art and skn != "zhi" and e.fx.has("seal") and not net:
 		crit = true                    # 穿云指: a sealed foe takes the next art full on
-	if crit:
+	if net:
+		crit = o.get("cr", false)
+	elif crit:
 		dmg *= 1.8
-	match skn:
+	match "" if net else skn:
 		"fly":
 			e.mark = mini(3, int(e.get("mark", 0)) + 1)
 			e.markT = 7.0
@@ -608,7 +618,7 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 			if e.fx.has("freeze"):
 				dmg *= 1.8
 				num(e.x, 2.7 * sc_of(e), e.z, "碎冰", "t")
-	if ao_live(str(o.get("sk", "")) if o.get("sk") != null else ""):
+	if not net and ao_live(str(o.get("sk", "")) if o.get("sk") != null else ""):
 		dmg *= AO_MUL + 0.2 * Saga.boon_n("tongming")
 	var di := maxi(1, int(round(dmg * (1.0 if exact else rand(0.9, 1.1)))))
 	var sc := sc_of(e)
@@ -616,7 +626,7 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		di = int(round(di * 1.3))
 	if e.get("shell", false) and not exact:
 		di = maxi(1, int(round(di * 0.4)))     # 甲: most of it glances off until the armour breaks
-	if e.fx.has("freeze") and heavy:
+	if e.fx.has("freeze") and heavy and not net:
 		di = _shatter(e, di)
 	e.hp -= di
 	e.flash = 0.11
@@ -653,34 +663,48 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		_stagger(e, di, str(o.get("sk", "")) if o.get("sk") != null else "", heavy)
 	var oc = o.get("col")
 	sparks(e.x, 1.15 * sc, e.z, 18 if heavy else 9, 0xffd27a if crit else (oc if oc != null else 0xfff0c8), 15 if heavy else 10, nx, nz)
-	if heavy:
+	if heavy and not net:
 		punch(0.45); impact(0.3)
-	if crit:
+	if crit and not net:
 		impact(0.22); punch(0.25)
 	# every blow lands with a pause; a heavy one holds longer
 	var hs: float = o.get("hs", 0.1 if heavy else 0.06)
-	hitstop(hs * 1.3)
-	shake(0.42 if heavy else 0.2)
-	if heavy:
-		buzz(18)
+	if not net:
+		hitstop(hs * 1.3)
+		shake(0.42 if heavy else 0.2)
+		if heavy:
+			buzz(18)
 	burst(e.x, 1.1 * sc, e.z, 18 if heavy else 10, oc if oc != null else (0xffe070 if crit else 0xfff2c0), 9 if heavy else 6, {"life": 0.32, "dx": nx * 4, "dz": nz * 4, "gr": -14})
 	blood(e, nx, nz, heavy)
+	e.hpshow = true
+	if net:
+		if e.hp <= 0:
+			kill_enemy(e)      # the host counts it; a copy waits to hear it fall
+		return di
 	P.combo += 1
 	P.ct = 2.2
 	G.S.qi = mini(G.S.mqi, G.S.qi + 3)
 	A.hit(heavy or crit, str(o.get("sk", "")))
-	e.hpshow = true
+	if Coop.on:
+		Coop.I.struck(e, di, kb0, nx, nz, heavy, float(o.get("pb", 1.0) if o.get("pb") != null else 1.0), skn, crit, G.truthy(o.get("exe", false)))
 	if e.hp > 0:
 		fx_from_hit(e, str(o.get("sk", "")) if o.get("sk") != null else "", heavy)
 	if e.hp <= 0:
 		kill_enemy(e)
-		if art:
+		if art and e.dead:
 			refund(skn)
 	return di
 
 func kill_enemy(e: Dictionary, quiet := false) -> void:
 	if e.dead:
 		return
+	if Coop.on:
+		if e.get("remote", false) and not Coop.fall:
+			e.hp = maxi(1, e.hp)     # a copy: it falls when the host's does
+			return
+		Coop.I.fell(e)
+		if G.U and is_same(G.U.boss_e, e):
+			G.U.boss_bar(null)
 	e.dead = true
 	e.dt = 0.0
 	e.a = null
@@ -692,7 +716,8 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 		check_fight()
 		return
 	var boss: bool = G.truthy(e.d.get("boss", 0))
-	if not e.spar:
+	var co := Coop.on           # 同道共战 gives nothing to keep
+	if not e.spar and not co:
 		Saga.count("kills")
 		if boss:
 			Saga.boss_down(e.k)
@@ -704,14 +729,14 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 		G.S.silver += s
 		num(e.x, 1.4, e.z, "+" + str(s) + "两", "g")
 		burst(e.x, 1, e.z, 6, 0xffd040, 5, {"life": 0.6, "gr": -12, "up": 4})
-	if not boss and not e.spar and randf() < 0.24:
+	if not boss and not e.spar and not co and randf() < 0.24:
 		spawn_orb(e.x, e.z)
-	if D.DROPS.has(e.k) and not e.spar and randf() < 0.25:
+	if D.DROPS.has(e.k) and not e.spar and not co and randf() < 0.25:
 		var pool: Array = D.DROPS[e.k].filter(func(id): return not G.S.inv.has(id))
 		if pool.size():
 			G.give_item(pool[ri(0, pool.size() - 1)])
 			num(e.x, 2.6, e.z, "掉落装备", "t")
-	if not e.spar:
+	if not e.spar and not co:
 		loot_books(e)
 	hitstop(0.2 if boss else 0.1)
 	shake(0.9 if boss else 0.45)
@@ -723,6 +748,8 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 		slowmo(1.6, 0.22); flash(0.5); impact(1, 0.85); punch(1); sfx("boom"); shock(e.x, e.z, 9, 0xffffff, 0.6)
 	else:
 		punch(0.3)
+	if co:
+		return
 	check_level()
 	check_fight()
 	G.save_soon()
@@ -731,6 +758,8 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 func poison_e(e: Dictionary, dps: float, t: float, bod := false) -> void:
 	if e.dead:
 		return
+	if Coop.on:
+		Coop.I.afflicted(e, "poison", t, dps, bod)
 	var o = e.fx.get("poison")
 	if o and o.dps > dps and o.t > t * 0.5:
 		o.t = maxf(o.t, t)
@@ -876,7 +905,6 @@ func try_clash(e: Dictionary) -> bool:
 		return false          # it came from behind
 	P.swT = -9.0
 	G.practice("clash")
-	var boss: bool = G.truthy(e.d.get("boss", 0))
 	var mx: float = (P.x + e.x) * 0.5
 	var mz: float = (P.z + e.z) * 0.5
 	sparks(mx, 1.2, mz, 30, 0xfff0a0, 18, -dx / d, -dz / d)
@@ -889,16 +917,24 @@ func try_clash(e: Dictionary) -> bool:
 		toast("拼招！黄色范围的招，都可以这样迎着出手顶回去；红色范围的只能闪开。", 5)
 	G.S.qi = mini(G.S.mqi, G.S.qi + 10)
 	P.inv = maxf(P.inv, 0.35)
+	clash_on(e, dx / d, dz / d)
+	if Coop.on:
+		Coop.I.clashed(e, dx / d, dz / d)
+	return true
+
+## the enemy's side of a 拼招: thrown back along (dx, dz), its 气绝 bar filling
+func clash_on(e: Dictionary, dx: float, dz: float) -> void:
+	var boss: bool = G.truthy(e.d.get("boss", 0))
 	e.st = "chase"; e.a = null
+	clear_tele(e)
 	e.cd = maxf(e.cd, 0.8)
 	e.stun = maxf(e.stun, 0.5 if boss else 0.9)
-	e.kx += dx / d * (3.0 if boss else 7.0)
-	e.kz += dz / d * (3.0 if boss else 7.0)
+	e.kx += dx * (3.0 if boss else 7.0)
+	e.kz += dz * (3.0 if boss else 7.0)
 	e.hpshow = true
 	e.sg += e.sgm * (0.25 if boss else 0.45)
 	if e.sg >= e.sgm and e.daze <= 0:
 		daze(e)
-	return true
 
 # ---- 处决 ------------------------------------------------------------------------------------
 func try_exec() -> bool:
@@ -925,6 +961,8 @@ func try_exec() -> bool:
 	P.inv = EXE_T + 0.5
 	e.daze = EXE_T + 0.6
 	e.stun = e.daze
+	if Coop.on:
+		Coop.I.held(e, EXE_T + 0.6)
 	sfx("skill")
 	Saga.count("exe")
 	cine(e.x, e.z, EXE_T + 0.25, "处决", D.col(D.WC[G.wc_cur()].col))
@@ -974,6 +1012,8 @@ func upd_exec(dt: float) -> void:
 			e.sg = 0.0
 			e.sgm *= 1.25          # harder to wind a second time
 			e.stun = 0.6
+			if Coop.on:
+				Coop.I.exe_done(e)
 			hit_e(e, dmg, 18 if not boss else 6, nx, nz, true, {"exe": true, "exact": true, "hs": 0.16, "sk": G.wc_cur()})
 			sfx("boom"); sfx("thump")
 			G.S.qi = mini(G.S.mqi, G.S.qi + 15)
@@ -1068,6 +1108,8 @@ func _boss_stage(e: Dictionary) -> void:
 	cine(e.x, e.z, 0.9, "真气暴涨" if n == 2 else "背水一战", D.col(col), nm, 1.6)
 	if tip != "":
 		toast(tip, 4.5)
+	if Coop.on:
+		Coop.I.staged(e)
 
 ## elite -> [mark, colour, what to expect]
 const TRAIT := {
@@ -1423,6 +1465,16 @@ func _fx_pop(e: Dictionary, k: String) -> void:
 func afflict(e: Dictionary, k: String, sec: float, dps := 0.0) -> void:
 	if e.dead or sec <= 0:
 		return
+	if k == "poison":
+		poison_e(e, dps, sec)
+		return
+	if Coop.on:
+		Coop.I.afflicted(e, k, sec, dps)
+	Coop.depth += 1          # what this status sets off follows from it in every game
+	_afflict(e, k, sec, dps)
+	Coop.depth -= 1
+
+func _afflict(e: Dictionary, k: String, sec: float, dps := 0.0) -> void:
 	var sc := sc_of(e)
 	if k == "bleed" and not bleeds(e):
 		return
@@ -1856,7 +1908,8 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 			return
 		S.hp = 0
 		P.dead = true
-		Saga.count("deaths")
+		if not Coop.on:
+			Saga.count("deaths")
 		P.dt = 0.0
 		slowmo(1.2, 0.3)
 		fight = null
@@ -2022,6 +2075,8 @@ func use_skill(i: int, pw := -1.0) -> void:
 			P.st2 = {"k": k, "until": now + float(c.d)}
 	P.emp = {"sect": Arts.sect(k), "until": now + float(c.get("d", 0.3)) + Arts.EMP_T}
 	sk_aura(k, L)
+	if Coop.on:
+		Coop.I.cast(k, L)
 	if sect != "":
 		# the window for the next art of the sect opens as this one gets going
 		P.chain = {"sect": sect, "k": k, "t": now + float(c.get("d", 0.3)) * 0.5}
@@ -3383,6 +3438,10 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	e.iv = 0.0
 	e.spCd = 0.0
 	e.trait = ""
+	e.nid = int(o.get("nid", 0))   # 同道共战: the enemy's number in every game
+	e.remote = e.nid != 0           # a copy of the host's enemy
+	e.tg = -1                       # the player it is after
+	e.dmm = float(o.get("dmg_mul", 1.0))
 	if e.elite:
 		_elite_trait(e, str(o.get("trait", "")))
 	if not d.get("boss"):
@@ -3397,7 +3456,65 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	burst(x, 1, z, 14, 0xaee6ff if e.spar else 0xb48cff, 4, {"life": 0.5, "gr": 2})
 	EN.append(e)
 	_sync_e(e)
+	if Coop.on:
+		Coop.I.spawned(e)
 	return e
+
+## the hero an enemy is after: P, or in 同道共战 perhaps another player's
+func foe_of(e: Dictionary) -> Dictionary:
+	if Coop.on:
+		return Coop.I.target_of(e)
+	return P
+
+## a copy of the host's enemy walks where the host's one is
+func _follow(e: Dictionary, dt: float) -> void:
+	if e.get("nx") == null:
+		return
+	var dx: float = e.nx - e.x
+	var dz: float = e.nz - e.z
+	var d := hyp(dx, dz)
+	if d > 5.0:
+		e.x = e.nx
+		e.z = e.nz
+	elif d > 0.05:
+		var step := minf(d, maxf(float(e.d.sp) * e.spk, d * 6.0) * dt)
+		e.x += dx / d * step
+		e.z += dz / d * step
+		e.ch.mv = minf(1.0, step / maxf(dt, 0.001) / 4.0)
+	e.face = turn(e.face, float(e.get("nface", e.face)), dt * 8.0)
+
+## an enemy starts winding up attack a, facing want, aimed at (tx, tz)
+func begin_wind(e: Dictionary, a: Dictionary, want: float, tx: float, tz: float, extra, chained := false) -> void:
+	var ch: Node2D = e.ch
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	e.a = a
+	e.st = "wind"
+	e.t = a.w
+	e.tw = a.w
+	if not chained:
+		e.clp = THRUSTS[randi() % 2] if str(ch.o.get("wep", "")) in ["spear", "staff"] else ""
+	if a.ty == "spirit":
+		# the beast rises as the warning shows, and lands as it ends
+		fx_sp.add({"k": "spirit", "kind": a.kind, "x": e.x, "z": e.z, "face": want, "tx": tx, "tz": tz, "col": D.col(AO[a.sect][2]), "l": a.w / 0.55})
+	if a.ty == "blast" or a.get("sh") == "spot":
+		e.tx = tx
+		e.tz = tz
+		e.extra = extra if extra != null else []
+	e.face = want
+	tele(e, a)
+	if e.extra and (a.ty == "blast" or a.get("sh") == "spot"):
+		var ox: float = e.tx
+		var oz: float = e.tz
+		for p in e.extra:
+			e.tx = p[0]
+			e.tz = p[1]
+			tele(e, a)
+		e.tx = ox
+		e.tz = oz
+	if boss and not chained:
+		sfx("warn")
+	if Coop.on:
+		Coop.I.wound(e, a, want)
 
 func _sync_e(e: Dictionary) -> void:
 	var ch: Node2D = e.ch
@@ -3491,13 +3608,15 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	var kd := exp(-dt * 7)
 	e.kx *= kd
 	e.kz *= kd
-	var dx: float = P.x - e.x
-	var dz: float = P.z - e.z
+	var F := foe_of(e)
+	var dx: float = F.x - e.x
+	var dz: float = F.z - e.z
 	var d := hyp(dx, dz)
 	var want := atan2(dx, dz)
 	var boss: bool = G.truthy(e.d.get("boss", 0))
+	var remote: bool = e.get("remote", false)
 	ch.bob = (-6.0 + sin(now * 2) * 2.0) if e.d.get("float") else 0.0
-	if boss and e.stage < 3 and P.exe == null and not P.dead and e.hp <= e.mhp * (0.6 if e.stage == 1 else 0.3):
+	if boss and e.stage < 3 and not remote and P.exe == null and not F.dead and e.hp <= e.mhp * (0.6 if e.stage == 1 else 0.3):
 		_boss_stage(e)
 		_sync_e(e)
 		return false
@@ -3505,7 +3624,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		e.stun -= dt
 		_sync_e(e)
 		return false
-	if P.dead:
+	if F.dead and not remote:
 		_sync_e(e)
 		return false
 	if e.dash != null:
@@ -3530,6 +3649,8 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		_sync_e(e)
 		return false
 	match e.st:
+		"chase" when remote:
+			_follow(e, dt)
 		"chase":
 			e.cd -= dt
 			e.face = turn(e.face, want, dt * (5.0 if boss else 7.0))
@@ -3553,35 +3674,13 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 					e.circle = 0.42
 					e.cd = 0.44
 			if a:
-				e.a = a
-				e.st = "wind"
-				e.t = a.w
-				e.tw = a.w
-				e.clp = THRUSTS[randi() % 2] if str(ch.o.get("wep", "")) in ["spear", "staff"] else ""
-				if a.ty == "spirit":
-					# the beast rises as the warning shows, and lands as it ends
-					fx_sp.add({"k": "spirit", "kind": a.kind, "x": e.x, "z": e.z, "face": want, "tx": P.x, "tz": P.z, "col": D.col(AO[a.sect][2]), "l": a.w / 0.55})
+				var ex := []
 				if a.ty == "blast" or a.get("sh") == "spot":
-					e.tx = P.x
-					e.tz = P.z
-					e.extra = []
 					for i in range(1, a.get("n", 1)):
 						var an := rand(0, TAU)
 						var rr := rand(2.5, 4.5)
-						e.extra.append([P.x + cos(an) * rr, P.z + sin(an) * rr])
-				e.face = want
-				tele(e, a)
-				if e.extra:
-					var ox: float = e.tx
-					var oz: float = e.tz
-					for p in e.extra:
-						e.tx = p[0]
-						e.tz = p[1]
-						tele(e, a)
-					e.tx = ox
-					e.tz = oz
-				if boss:
-					sfx("warn")
+						ex.append([F.x + cos(an) * rr, F.z + sin(an) * rr])
+				begin_wind(e, a, want, F.x, F.z, ex)
 			else:
 				var pref := 2.4 * sc if boss else 1.7
 				if d > 0.02 and (e.retreat > 0 or (e.circle > 0 and d < 6.5)):
@@ -3623,6 +3722,10 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.st = "chase"
 				e.cd = (rand(0.3, 0.9) if boss else rand(0.7, 1.6)) * e.cdk
 				e.a = null
+	if remote and e.st != "chase" and e.get("nx") != null:
+		var k := minf(1.0, dt * 1.5)     # drift back towards the host's copy
+		e.x += (e.nx - e.x) * k
+		e.z += (e.nz - e.z) * k
 	collide(e, e.rad)
 	_sync_e(e)
 	return false
@@ -3646,20 +3749,18 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 				met = try_clash(e)
 				if not met:
 					hurt_p(a.d, e.x, e.z)
-			if int(a.get("ch", 0)) > 0 and not met and not P.dead:
+			var F := foe_of(e)
+			if int(a.get("ch", 0)) > 0 and not met and not F.dead and not e.get("remote", false):
 				# 连斩: straight into the next cut, a step closer
 				var b: Dictionary = a.duplicate()
 				b.ch = int(a.ch) - 1
 				b.w = 0.34
-				e.face = atan2(dx, dz)
-				if d > a.r * 0.6:
-					e.x += sin(e.face) * 1.3
-					e.z += cos(e.face) * 1.3
-				e.a = b
-				e.st = "wind"
-				e.t = b.w
-				e.tw = b.w
-				tele(e, b)
+				b.ai = int(a.ai) if a.has("ai") else e.d.atks.find(a)
+				var f2 := atan2(F.x - e.x, F.z - e.z)
+				if hyp(F.x - e.x, F.z - e.z) > a.r * 0.6:
+					e.x += sin(f2) * 1.3
+					e.z += cos(f2) * 1.3
+				begin_wind(e, b, f2, e.tx, e.tz, null, true)
 		"spirit":
 			e.spCd = 7.0
 			var col = AO[a.sect][2]
@@ -3734,6 +3835,8 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 			sfx("swing")
 		"summon":
 			e.sumCd = 8.0
+			if e.get("remote", false):
+				return             # the host calls them, and every game hears of it
 			for i in 2:
 				var an := rand(0, TAU)
 				var mm := spawn_enemy(a.k, e.x + cos(an) * 3, e.z + sin(an) * 3)

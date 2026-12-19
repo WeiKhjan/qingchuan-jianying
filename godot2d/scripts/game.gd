@@ -139,7 +139,7 @@ func load_save() -> void:
 	has_save = true
 
 func save() -> bool:
-	if (U and U.state == "title") or save_issue not in [Store.FileState.OK, Store.FileState.MISSING]:
+	if Coop.on or (U and U.state == "title") or save_issue not in [Store.FileState.OK, Store.FileState.MISSING]:
 		return false
 	save_failed = not Store.commit(S)
 	if save_failed:

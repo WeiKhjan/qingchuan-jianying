@@ -1,0 +1,757 @@
+class_name Coop
+extends Node
+## 同道共战: two to four players fight waves together, through a small relay on
+## Cloudflare (see coop/ at the top of the repository).
+##
+## The first player in a room is the host. The host's game runs every enemy; the
+## other games hold copies of them that follow what the host says. Each game judges
+## only the blows that land on its own hero, so a dodge feels just as it does alone,
+## and each game says which enemies its hero struck and how hard. Nothing is saved:
+## each player brings their own hero, and the save is read back on leaving.
+
+## The relay. Set when the server is first deployed; --coop=ws://host:port overrides it.
+const URL := ""   # empty until the relay is live: the title hides 同道共战
+const SEND_HZ := 12.0
+const SNAP_HZ := 10.0
+const WAVES := 12
+const MAPS := ["mountain", "temple", "kunlun"]
+const MAP_NAMES := {"mountain": "武当山", "temple": "少林寺", "kunlun": "昆仑雪岭"}
+const T1 := ["bandit", "pirate", "cultist", "scorpion", "gaidi", "tangdi"]
+const T2 := ["disciple", "escort", "assassin", "monk", "hsdis", "shade", "kldi"]
+const T3 := ["brute", "saber", "bronze", "puppet"]
+const BOSSES := [["zhao", "yang", "ge", "liu"], ["huo", "gu", "tangqi", "nie"], ["he", "liaochen", "guimian"], ["shen", "zuoshi", "jianchi"]]
+const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+static var on := false          # a co-op fight is being played
+static var host := false        # this game runs the enemies
+static var I: Coop
+static var rx := false          # applying what came over the wire: do not send it back
+static var depth := 0           # inside a status that sets off another: send only the first
+
+signal changed                  # who is in the room, or what the room is doing
+signal said(text: String)
+
+var main                        # main.gd
+var ws: WebSocketPeer
+var url := URL
+var room := ""
+var my_id := -1
+var host_id := -1
+var my_name := ""
+var peers := {}                 # id -> {"name", "look", "lv", "ghost"}
+var phase := "off"              # off, connecting, lobby, play, over
+var map := "mountain"
+var ping_ms := -1
+var wave := 0
+var live := false               # a wave is being fought
+var rest_t := 0.0
+var run_t := 0.0
+var won := false
+var why := ""                   # how the last run ended
+var ents := {}                  # net id -> Enemy
+var _was_open := false
+var _wait := 0.0
+var _ping_t := 0.0
+var _send_t := 0.0
+var _snap_t := 0.0
+var _tg_t := 0.0
+var _next_e := 1
+var _arena := false             # the arena is built and the heroes are in it
+var _queue: Array = []
+
+func _init() -> void:
+	I = self
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--coop="):
+			url = a.substr(7)
+
+func _ready() -> void:
+	Game.look_changed.connect(func():
+		if phase in ["lobby", "play", "over"]:
+			_send_me(-1))
+
+func _exit_tree() -> void:
+	if I == self:
+		on = false
+		host = false
+
+# ---------------------------------------------------------------- the room
+static func new_code() -> String:
+	var s := ""
+	for i in 4:
+		s += CODE_CHARS[randi() % CODE_CHARS.length()]
+	return s
+
+func create(nm: String) -> void:
+	_open(new_code(), nm)
+
+func join(code: String, nm: String) -> void:
+	code = code.strip_edges().to_upper()
+	if code.length() != 4:
+		said.emit("房号是四个字母或数字")
+		return
+	_open(code, nm)
+
+func _open(code: String, nm: String) -> void:
+	close()
+	room = code
+	my_name = nm.strip_edges().left(12)
+	ws = WebSocketPeer.new()
+	ws.inbound_buffer_size = 1 << 18
+	ws.outbound_buffer_size = 1 << 18
+	var q := "?name=" + my_name.uri_encode() if my_name != "" else ""
+	var err := ws.connect_to_url("%s/room/3d-%s%s" % [url, room, q])
+	if err != OK:
+		ws = null
+		said.emit("连不上同道房间")
+		return
+	phase = "connecting"
+	_wait = 10.0
+	_was_open = false
+	changed.emit()
+
+## Leaves the room (and the fight, if one is on).
+func close() -> void:
+	if ws:
+		ws.close(1000, "bye")
+		ws.poll()
+	ws = null
+	for id in peers:
+		_drop_ghost(id)
+	peers.clear()
+	my_id = -1
+	host_id = -1
+	host = false
+	phase = "off"
+	ping_ms = -1
+	changed.emit()
+
+func count() -> int:
+	return peers.size() + 1
+
+func connected() -> bool:
+	return ws != null and ws.get_ready_state() == WebSocketPeer.STATE_OPEN
+
+func send(o: Dictionary) -> void:
+	if connected():
+		ws.send_text(JSON.stringify(o))
+
+func _process(dt: float) -> void:
+	if ws == null:
+		return
+	ws.poll()
+	var s := ws.get_ready_state()
+	if s == WebSocketPeer.STATE_OPEN:
+		_was_open = true
+		while ws.get_available_packet_count() > 0:
+			var txt := ws.get_packet().get_string_from_utf8()
+			var o = JSON.parse_string(txt)
+			if o is Dictionary:
+				_msg(o)
+		if ws == null:
+			return
+		_ping_t -= dt
+		if _ping_t <= 0.0:
+			_ping_t = 2.0
+			send({"t": "ping", "c": Time.get_ticks_msec()})
+		if phase in ["play", "over"]:
+			_tick(dt)
+	elif s == WebSocketPeer.STATE_CONNECTING:
+		_wait -= dt
+		if _wait <= 0.0:
+			said.emit("连不上同道房间，请检查网络")
+			_lost()
+	elif s == WebSocketPeer.STATE_CLOSED:
+		said.emit("与同道断开了" if _was_open else "连不上同道房间，请检查网络")
+		_lost()
+
+func _lost() -> void:
+	var playing := on
+	close()
+	if playing:
+		end_play()
+
+# ---------------------------------------------------------------- what comes in
+func _msg(o: Dictionary) -> void:
+	var t := str(o.get("t", ""))
+	var from := int(o.get("from", -1))
+	match t:
+		"hello":
+			my_id = int(o["id"])
+			host_id = int(o["host"])
+			host = my_id == host_id
+			for p in o.get("peers", []):
+				peers[int(p["id"])] = {"name": str(p["name"]), "look": {}, "lv": 1}
+			phase = "lobby"
+			_send_me(-1)
+			changed.emit()
+		"join":
+			var id := int(o["id"])
+			peers[id] = {"name": str(o["name"]), "look": {}, "lv": 1}
+			_send_me(id)
+			said.emit(Lang.t("%s 进了房间") % str(o["name"]))
+			changed.emit()
+		"leave":
+			var id2 := int(o["id"])
+			var who := str(peers.get(id2, {}).get("name", ""))
+			var was_host := id2 == host_id
+			_drop_ghost(id2)
+			peers.erase(id2)
+			host_id = int(o["host"])
+			host = my_id == host_id
+			said.emit(Lang.t("%s 离开了") % who)
+			if phase == "play" and was_host:
+				why = "房主离开了，这一局到此为止"
+				_over_local(false)
+			changed.emit()
+		"full", "started":
+			said.emit("房间已满（最多四人）" if t == "full" else "这个房间已经开打了")
+			close()
+		"pong":
+			ping_ms = Time.get_ticks_msec() - int(o.get("c", 0))
+			changed.emit()
+		"me":
+			if peers.has(from):
+				var p: Dictionary = peers[from]
+				p["look"] = o.get("look", {})
+				p["lv"] = int(o.get("lv", 1))
+				if p.get("ghost") and is_instance_valid(p["ghost"]):
+					p["ghost"].dress(p["look"])
+				changed.emit()
+		"start":
+			if from == host_id:
+				map = str(o.get("map", "mountain"))
+				_start_play()
+		"p":
+			var g := ghost(from)
+			if g:
+				g.state(o)
+		"sw":
+			_rx_swing(from, o)
+		"cast":
+			var g2 := ghost(from)
+			if g2 and Game.world:
+				SkillFx.cast(Game.world, g2, str(o["k"]), int(o["L"]), float(o["f"]), float(o["d"]))
+		_:
+			if phase == "play" and not _arena:
+				_queue.append(o)        # the arena is still being built
+			elif phase in ["play", "over"]:
+				_play_msg(t, from, o)
+
+func _play_msg(t: String, from: int, o: Dictionary) -> void:
+	var W = Game.world
+	if W == null:
+		return
+	var e: Enemy = ents.get(int(o.get("e", -1)))
+	if e != null and not is_instance_valid(e):
+		e = null
+	match t:
+		"sp":
+			if not host:
+				_rx_spawn(o)
+		"wd":
+			if e and not e.dead and e.remote:
+				e.target = who(int(o.get("tg", -1)))
+				e.stun = 0.0
+				e.down = 0.0
+				e.dash = {}
+				var pts := []
+				for p in o.get("pts", []):
+					pts.append(Vector3(float(p[0]), 0, float(p[1])))
+				e._wind(o["at"], float(o["w"]), Vector3(float(o["tx"]), 0, float(o["tz"])), pts)
+		"s":
+			if not host:
+				_rx_snap(o)
+		"die":
+			if e and not e.dead:
+				rx = true
+				W.kill_enemy(e)
+				rx = false
+			if int(o.get("by", -1)) == my_id and Game.skills.has(str(o.get("sk", ""))) and main and main.hero:
+				main.hero.refund(str(o["sk"]))
+			ents.erase(int(o.get("e", -1)))
+		"hit":
+			if e:
+				_rx_hit(e, from, o)
+		"af":
+			if e and not e.dead:
+				rx = true
+				if str(o["k"]) == "poison" and o.has("bd"):
+					e.poison(float(o["d"]), float(o["s"]), bool(o["bd"]))
+				else:
+					e.afflict(str(o["k"]), float(o["s"]), float(o.get("d", 0.0)))
+				rx = false
+		"cl":
+			if e and not e.dead:
+				Brawl.clash_on(e, Vector3(float(o["dx"]), 0, float(o["dz"])))
+		"hold":
+			if e and not e.dead:
+				e.dazed = maxf(e.dazed, float(o["s"]))
+				e.stun = maxf(e.stun, float(o["s"]))
+		"exd":
+			if e and not e.dead:
+				e.dazed = 0.0
+				e.sg = 0.0
+				e.sgm *= 1.25
+				e.stun = 0.6
+		"stg":
+			if e and not e.dead and e.remote:
+				rx = true
+				Brawl.boss_stage(e)
+				rx = false
+		"wave":
+			if not host:
+				wave = int(o["n"])
+				live = true
+				_announce_wave()
+		"rest":
+			if not host:
+				wave = int(o["n"])
+				live = false
+				rest_t = float(o.get("t2", 6.0))
+				_cleared()
+		"over":
+			if not host:
+				wave = int(o["n"])
+				won = bool(o.get("win", false))
+				run_t = float(o.get("rt", run_t))
+				why = "十二波尽数击退！" if won else "同道尽数倒下"
+				_over_local(won)
+
+## Who a player id means in this game: this hero, or another player's ghost.
+func who(id: int) -> Actor:
+	if id == my_id:
+		return Game.world.hero if Game.world else null
+	return ghost(id)
+
+func ghost(id: int) -> CoopGhost:
+	var p: Dictionary = peers.get(id, {})
+	var g = p.get("ghost")
+	return g if g != null and is_instance_valid(g) else null
+
+func _drop_ghost(id: int) -> void:
+	var g := ghost(id)
+	if g:
+		g.queue_free()
+	if peers.has(id):
+		peers[id].erase("ghost")
+
+func _send_me(to: int) -> void:
+	var o := {"t": "me", "look": Looks.hero_look(), "lv": int(Game.state.get("lv", 1))}
+	if to >= 0:
+		o["to"] = to
+	send(o)
+
+# ---------------------------------------------------------------- starting and ending a fight
+## The host starts the fight (or another one, after the last).
+func start() -> void:
+	if not host or not connected():
+		return
+	send({"t": "start", "map": map})
+	_start_play()
+
+func _start_play() -> void:
+	phase = "play"
+	on = true
+	wave = 0
+	live = false
+	won = false
+	why = ""
+	run_t = 0.0
+	rest_t = 4.0
+	_next_e = 1
+	_arena = false
+	_queue.clear()
+	changed.emit()
+	if main:
+		main.coop_play(map)
+
+## main.gd: the arena is built and the heroes can be placed.
+func arena_ready() -> void:
+	var W = Game.world
+	_clear_foes()
+	for id in peers:
+		_drop_ghost(id)
+		var g := CoopGhost.new()
+		g.setup(id, str(peers[id]["name"]))
+		W.add_child(g)
+		g.global_position = _start_spot(id)
+		if not (peers[id]["look"] as Dictionary).is_empty():
+			g.dress(peers[id]["look"])
+		peers[id]["ghost"] = g
+	var h: Actor = W.hero
+	h.global_position = _start_spot(my_id)
+	_send_me(-1)
+	_arena = true
+	var q := _queue.duplicate()
+	_queue.clear()
+	for o in q:
+		_play_msg(str(o.get("t", "")), int(o.get("from", -1)), o)
+	changed.emit()
+
+func _start_spot(id: int) -> Vector3:
+	var A = Game.world.area
+	var c: Vector3 = A.entry_point("")
+	var side := Vector3(cos(A.entry_yaw("")), 0, -sin(A.entry_yaw("")))
+	return c + side * (float(id) - 1.5) * 1.6
+
+func _clear_foes() -> void:
+	var W = Game.world
+	if W == null:
+		return
+	rx = true
+	for e in W.enemies.duplicate():
+		if is_instance_valid(e) and not e.dead:
+			W.kill_enemy(e, true)
+	rx = false
+	ents.clear()
+
+## Back to the saved game.
+func leave() -> void:
+	close()
+	end_play()
+
+func end_play() -> void:
+	if not on:
+		return
+	on = false
+	host = false
+	phase = "off" if ws == null else "lobby"
+	ents.clear()
+	_arena = false
+	_queue.clear()
+	changed.emit()
+	if main:
+		main.coop_exit()
+
+func _over_local(win: bool) -> void:
+	won = win
+	live = false
+	phase = "over"
+	changed.emit()
+
+## The host goes again with whoever is still in the room.
+func again() -> void:
+	if host and phase == "over":
+		_clear_foes()
+		start()
+
+# ---------------------------------------------------------------- every frame of a fight
+func _tick(dt: float) -> void:
+	var W = Game.world
+	if W == null or main == null or main.moving or W.area == null:
+		return
+	var h: Actor = W.hero
+	_send_t -= dt
+	if _send_t <= 0.0:
+		_send_t = 1.0 / SEND_HZ
+		_send_hero(h)
+	if phase != "play":
+		return
+	run_t += dt
+	if host and _arena:
+		_host_tick(dt)
+
+func _send_hero(h) -> void:
+	var st := Game.state
+	var o := {"t": "p", "x": snappedf(h.global_position.x, 0.01), "y": snappedf(h.global_position.y, 0.01), "z": snappedf(h.global_position.z, 0.01),
+		"f": snappedf(h.model.rotation.y if h.model else h.facing, 0.01), "a": h.cur_anim, "s": snappedf(h.anim.get_playing_speed() if h.anim else 1.0, 0.01),
+		"hp": int(ceil(float(st["hp"]))), "mh": int(st["mhp"]), "dd": h.dead}
+	send(o)
+
+func _host_tick(dt: float) -> void:
+	var W = Game.world
+	_snap_t -= dt
+	if _snap_t <= 0.0:
+		_snap_t = 1.0 / SNAP_HZ
+		_snapshot()
+	_tg_t -= dt
+	if _tg_t <= 0.0:
+		_tg_t = 0.4
+		_retarget()
+	if live and W.alive() == 0:
+		live = false
+		if wave >= WAVES:
+			_finish(true)
+			return
+		rest_t = 6.0
+		send({"t": "rest", "n": wave, "t2": rest_t})
+		_cleared()
+	elif not live:
+		rest_t -= dt
+		if rest_t <= 0.0:
+			_next_wave()
+	if live and _all_down():
+		_finish(false)
+
+func _all_down() -> bool:
+	if not Game.world.hero.dead:
+		return false
+	for id in peers:
+		var g := ghost(id)
+		if g and not g.dead:
+			return false
+	return true
+
+func _finish(win: bool) -> void:
+	why = "十二波尽数击退！" if win else "同道尽数倒下"
+	send({"t": "over", "n": wave, "win": win, "rt": run_t})
+	_over_local(win)
+
+## Each enemy goes after the nearest standing hero, and keeps to one it is close to.
+func _retarget() -> void:
+	var W = Game.world
+	var heroes: Array = [W.hero]
+	for id in peers:
+		var g := ghost(id)
+		if g:
+			heroes.append(g)
+	for e in W.enemies:
+		if not is_instance_valid(e) or e.dead or e.remote:
+			continue
+		var best: Actor = null
+		var bd := INF
+		for h in heroes:
+			if h.dead:
+				continue
+			var d := World._d2(h.global_position, e.global_position)
+			if h == e.target:
+				d -= 2.5
+			if d < bd:
+				bd = d
+				best = h
+		e.target = best if best != null else W.hero
+
+func _id_of(a) -> int:
+	if a == null or not is_instance_valid(a):
+		return my_id
+	if a is CoopGhost:
+		return a.pid
+	return my_id
+
+func _snapshot() -> void:
+	var W = Game.world
+	var es := []
+	for e in W.enemies:
+		if not is_instance_valid(e) or e.dead or e.nid == 0:
+			continue
+		es.append([e.nid, snappedf(e.global_position.x, 0.01), snappedf(e.global_position.z, 0.01), snappedf(e.rotation.y, 0.01),
+			e.hp, snappedf(e.sg, 0.1), snappedf(e.dazed, 0.05), 1 if e.st == "wind" else 0, _id_of(e.target), e.cur_anim])
+	send({"t": "s", "es": es})
+
+func _rx_snap(o: Dictionary) -> void:
+	for r in o.get("es", []):
+		var e: Enemy = ents.get(int(r[0]))
+		if e == null or not is_instance_valid(e) or e.dead:
+			continue
+		e.net_pos = Vector3(float(r[1]), e.global_position.y, float(r[2]))
+		e.net_ry = float(r[3])
+		e.hp = maxi(1, int(r[4]))
+		e.sg = float(r[5])
+		var dz := float(r[6])
+		if dz > 0.0 and e.dazed <= 0.0:
+			Brawl.wind_out(e)
+		if dz > 0.0 or e.dazed > 0.6:
+			e.dazed = dz
+		if int(r[7]) == 0 and e.st == "wind" and e.t > 0.12:
+			e._interrupt()           # the host's copy was stopped before it struck
+		e.target = who(int(r[8]))
+		e.net_anim = str(r[9])
+
+# ---------------------------------------------------------------- waves (the host)
+func _next_wave() -> void:
+	var W = Game.world
+	wave += 1
+	live = true
+	var n := count()
+	var boss := wave % 3 == 0
+	var ks := []
+	if boss:
+		var tier: Array = BOSSES[mini(wave / 3 - 1, BOSSES.size() - 1)]
+		ks.append(tier.pick_random())
+		for i in 1 + wave / 4 + (n - 1) / 2:
+			ks.append(_mob())
+	else:
+		for i in mini(8, 2 + wave / 2 + (n - 1)):
+			ks.append(_mob())
+	var hp_mul := (1.0 + 0.6 * (n - 1)) * (1.0 + 0.08 * (wave - 1))
+	var dmg_mul := 1.0 + 0.05 * (wave - 1)
+	var centre := _crowd()
+	var away := randf() * TAU
+	for i in ks.size():
+		var k: String = ks[i]
+		var row: Dictionary = Game.enemies[k]
+		var o := {"hp_mul": hp_mul * ((1.0 + 0.75 * (n - 1)) / (1.0 + 0.6 * (n - 1)) if row.has("boss") else 1.0), "dmg_mul": dmg_mul, "pages": 0.0}
+		o["elite"] = not boss and i == 0 and not row.has("scorp") and (wave >= 8 or (wave >= 4 and randf() < 0.5))
+		var an := away + (float(i) / ks.size() - 0.5) * 2.2
+		var dist := 10.0 if row.has("boss") else randf_range(8.0, 12.0)
+		var at: Vector3 = centre + Vector3(sin(an), 0, cos(an)) * dist
+		var tmp := Node3D.new()
+		W.add_child(tmp)
+		tmp.global_position = at
+		W.keep_inside(tmp)
+		at = tmp.global_position
+		tmp.queue_free()
+		W.spawn_enemy(k, at, o)
+	send({"t": "wave", "n": wave})
+	_announce_wave()
+
+func _mob() -> String:
+	if wave <= 2:
+		return T1.pick_random()
+	if wave <= 5:
+		return (T1 + T2).pick_random()
+	return T3.pick_random() if randf() < 0.3 else (T1 + T2).pick_random()
+
+## The middle of where the standing heroes are.
+func _crowd() -> Vector3:
+	var W = Game.world
+	var c := Vector3.ZERO
+	var n := 0
+	for a in [W.hero] + peers.keys().map(func(id): return ghost(id)):
+		if a != null and not a.dead:
+			c += a.global_position
+			n += 1
+	return c / n if n > 0 else W.area.entry_point("")
+
+func _announce_wave() -> void:
+	var boss := wave % 3 == 0
+	if main and main.ui:
+		main.ui.banner(Lang.t("第 %d 波") % wave, Lang.t("强敌来袭") if boss else Lang.t("共 %d 波") % WAVES)
+	Sfx.play("warn")
+	changed.emit()
+
+## A wave is beaten: the fallen stand back up with half their health.
+func _cleared() -> void:
+	var W = Game.world
+	if W and W.hero.dead:
+		_revive_me()
+	if main and main.ui and wave < WAVES:
+		main.ui.banner(Lang.t("第 %d 波 · 击退") % wave, Lang.t("稍作喘息，下一波马上就到"))
+	changed.emit()
+
+func _revive_me() -> void:
+	var st := Game.state
+	st["hp"] = maxf(1.0, round(float(st["mhp"]) * 0.5))
+	main.hero.revive()
+	Game.state_changed.emit()
+	Fx.ring(Game.world, main.hero.global_position, 2.4, Color(0.6, 1.0, 0.7), 0.5)
+
+# ---------------------------------------------------------------- enemies over the wire
+## world.gd: the host made an enemy. Clients make a copy with the same number.
+func spawned(e: Enemy) -> void:
+	if not on:
+		return
+	if e.nid == 0:
+		if not host:
+			return
+		e.nid = _next_e
+		_next_e += 1
+		send({"t": "sp", "e": e.nid, "k": e.kind, "x": snappedf(e.global_position.x, 0.01), "z": snappedf(e.global_position.z, 0.01),
+			"ry": snappedf(e.rotation.y, 0.01), "el": e.elite, "trt": e.trt, "mh": e.max_hp, "sgm": e.sgm})
+	ents[e.nid] = e
+
+func _rx_spawn(o: Dictionary) -> void:
+	var W = Game.world
+	var e: Enemy = W.spawn_enemy(str(o["k"]), Vector3(float(o["x"]), 0, float(o["z"])), {"elite": bool(o.get("el", false)), "trait": str(o.get("trt", "")), "nid": int(o["e"])})
+	e.max_hp = int(o["mh"])
+	e.hp = e.max_hp
+	e.sgm = float(o.get("sgm", e.sgm))
+	e.rotation.y = float(o.get("ry", e.rotation.y))
+	e.net_pos = e.global_position
+	e.net_ry = e.rotation.y
+
+## enemy.gd: the host's enemy winds up a blow. Every copy winds up the same one.
+func wound(e: Enemy, at: Dictionary, want: float, target: Vector3) -> void:
+	if not (on and host) or e.remote or e.nid == 0:
+		return
+	var pts := []
+	for p in e.blast_pts:
+		pts.append([snappedf(p.x, 0.01), snappedf(p.z, 0.01)])
+	send({"t": "wd", "e": e.nid, "at": at, "w": snappedf(want, 0.001), "tx": snappedf(target.x, 0.01), "tz": snappedf(target.z, 0.01), "pts": pts, "tg": _id_of(e.target)})
+
+## world.gd: this hero landed a blow. Everyone else shows it; the host counts it.
+func struck(e: Enemy, n: int, kb: float, dir: Vector3, heavy: bool, pb: float, sk: String, crit: bool, exe: bool) -> void:
+	if not on or rx or e.nid == 0:
+		return
+	e.last_by = my_id
+	e.last_sk = sk
+	send({"t": "hit", "e": e.nid, "n": n, "kb": snappedf(kb, 0.01), "dx": snappedf(dir.x, 0.01), "dz": snappedf(dir.z, 0.01), "hv": heavy, "pb": snappedf(pb, 0.01), "sk": sk, "cr": crit, "ex": exe})
+
+func _rx_hit(e: Enemy, from: int, o: Dictionary) -> void:
+	var W = Game.world
+	if e.dead:
+		return
+	var dir := Vector3(float(o["dx"]), 0, float(o["dz"]))
+	var heavy := bool(o.get("hv", false))
+	var crit := bool(o.get("cr", false))
+	rx = true
+	var n := e.hit(float(o["n"]), float(o["kb"]), dir, heavy, float(o.get("pb", 1.0)), {"exact": true, "net": true, "sk": str(o.get("sk", "")), "exe": bool(o.get("ex", false))})
+	rx = false
+	if n <= 0:
+		return
+	var top := e.global_position + Vector3(0, 1.9 * e.sc if not e.scorp else 1.0, 0)
+	Fx.number(W, top, str(n), Color(0.75, 0.92, 1.0) if not crit else Color(1.0, 0.82, 0.4), 80 if crit else 56)
+	var mid := e.global_position + Vector3(0, 1.15 * e.sc if not e.scorp else 0.4, 0) - dir * e.hit_radius * 0.6
+	Fx.impact(W, mid, dir, Color(0.85, 0.92, 1.0), heavy or crit)
+	if e.bleeds() and Brawl.blood_on() and heavy:
+		Fx.blood(W, mid, dir, false)
+	e.last_by = from
+	e.last_sk = str(o.get("sk", ""))
+	if e.hp <= 0:
+		if host:
+			W.kill_enemy(e)
+		else:
+			e.hp = 1
+
+## world.gd: an enemy falls in the host's game.
+func fell(e: Enemy) -> void:
+	if on and host and not e.remote and e.nid != 0:
+		send({"t": "die", "e": e.nid, "by": e.last_by, "sk": e.last_sk})
+		ents.erase(e.nid)
+
+## enemy.gd: a status taken hold on this side.
+func afflicted(e: Enemy, k: String, sec: float, dps: float, bd = null) -> void:
+	if not on or rx or depth > 0 or e.nid == 0:
+		return
+	var o := {"t": "af", "e": e.nid, "k": k, "s": snappedf(sec, 0.01), "d": snappedf(dps, 0.01)}
+	if bd != null:
+		o["bd"] = bd
+	send(o)
+
+## brawl.gd: this hero turned an enemy's blow (拼招).
+func clashed(e: Enemy, to: Vector3) -> void:
+	if on and not rx and e.nid != 0:
+		send({"t": "cl", "e": e.nid, "dx": snappedf(to.x, 0.01), "dz": snappedf(to.z, 0.01)})
+
+func held(e: Enemy, sec: float) -> void:
+	if on and e.nid != 0:
+		send({"t": "hold", "e": e.nid, "s": sec})
+
+func exe_done(e: Enemy) -> void:
+	if on and e.nid != 0:
+		send({"t": "exd", "e": e.nid})
+
+func staged(e: Enemy) -> void:
+	if on and host and not rx and not e.remote and e.nid != 0:
+		send({"t": "stg", "e": e.nid})
+
+# ---------------------------------------------------------------- the other heroes' moves
+func swung(c: Dictionary) -> void:
+	if on:
+		send({"t": "sw", "r": float(c.get("r", 2.4)), "ang": float(c.get("ang", 120)), "hv": bool(c.get("hv", false))})
+
+func cast(k: String, L: int, face: float, dur: float) -> void:
+	if on:
+		send({"t": "cast", "k": k, "L": L, "f": snappedf(face, 0.01), "d": snappedf(dur, 0.01)})
+
+func _rx_swing(from: int, o: Dictionary) -> void:
+	var g := ghost(from)
+	var W = Game.world
+	if g == null or W == null:
+		return
+	var col := Color(0.8, 0.94, 1.0)
+	Fx.slash(W, g.global_position, g.facing, float(o["r"]) + 0.15, deg_to_rad(float(o["ang"])) * 0.9, col, 0.2, 1.05, 0.42 if randf() < 0.5 else -0.42)
+	if W.hero and W.hero.global_position.distance_to(g.global_position) < 12.0:
+		Sfx.play("swing_heavy" if o.get("hv", false) else "swing")

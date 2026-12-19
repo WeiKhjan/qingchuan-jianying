@@ -475,6 +475,8 @@ func _melee(c: Dictionary) -> void:
 
 func _strike_fx(c: Dictionary) -> void:
 	var W = Game.world
+	if Coop.on:
+		Coop.I.swung(c)
 	var col := _wcol()
 	var f := fwd()
 	var p := global_position
@@ -901,6 +903,8 @@ func _use_skill(i: int, pw := -1.0) -> void:
 			_replay(clip, float(cast["d"]) * 1.15)
 	# Each art's own seal, emblem and name; it grows more complete with the art's level.
 	SkillFx.cast(W, self, k, L, facing, 0.3 if k == "dash" else float(cast.get("d", 0.6)))
+	if Coop.on:
+		Coop.I.cast(k, L, facing, 0.3 if k == "dash" else float(cast.get("d", 0.6)))
 	Brawl.on_cast(self, k, float(cast.get("d", 0.3)))
 	emp = {"sect": Arts.sect(k), "until": W.now + float(cast.get("d", 0.3)) + Arts.EMP_T}
 	if L >= 10 and randf() < 0.35:

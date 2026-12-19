@@ -76,6 +76,15 @@ var raged := false
 var hz_t := 1.0
 var bar_sg: Sprite3D
 var exe_lbl: Label3D
+# 同道共战 (see coop.gd)
+var nid := 0                # the number every game in the room knows this enemy by
+var remote := false         # a copy: the host's game runs this enemy, this one follows
+var target: Actor           # the hero it is after; none: this game's hero
+var net_pos := Vector3.INF  # where the host last said it stood
+var net_ry := 0.0
+var net_anim := ""
+var last_by := -1           # who struck it last
+var last_sk := ""
 const DOWN_T := 1.35
 const RISE_T := 0.5
 static var _flash_mat: StandardMaterial3D
@@ -249,6 +258,27 @@ func _process(_dt: float) -> void:
 func fwd() -> Vector3:
 	return Vector3(sin(rotation.y), 0, cos(rotation.y))
 
+## The hero this enemy is after: with friends, the one the host's game chose.
+func foe() -> Actor:
+	if target != null and is_instance_valid(target) and not target.is_queued_for_deletion():
+		return target
+	return Game.world.hero
+
+## A copy walks to where the host's game says the enemy is.
+func _follow(dt: float) -> Vector3:
+	if net_pos == Vector3.INF:
+		return Vector3.ZERO
+	var dv := net_pos - global_position
+	dv.y = 0.0
+	if dv.length() > 5.0:
+		global_position = Vector3(net_pos.x, global_position.y, net_pos.z)
+		return Vector3.ZERO
+	rotation.y = lerp_angle(rotation.y, net_ry, minf(1.0, dt * 10.0))
+	if net_anim != "" and stun <= 0.0:
+		_play(net_anim, 0.2)
+	var v := dv * 6.0
+	return v.limit_length(12.0)
+
 func clear_tele() -> void:
 	for n in tele:
 		if is_instance_valid(n):
@@ -265,7 +295,7 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0, o := {}) -
 		n = int(round(n * 1.3))
 	if shell and not exact:
 		n = maxi(1, int(round(n * 0.4)))      # 甲: most of it glances off until the armour breaks
-	if fx.has("freeze") and heavy:
+	if fx.has("freeze") and heavy and not o.get("net", false):
 		n = _shatter(n)
 	hp -= n
 	if d.has("armor"):
@@ -358,6 +388,13 @@ func daze(sec: float) -> void:
 	afflict("stun", sec)
 
 func poison(dps: float, sec: float, burst_on_death := false) -> void:
+	if Coop.on:
+		Coop.I.afflicted(self, "poison", sec, dps, burst_on_death)
+	Coop.depth += 1
+	_poison(dps, sec, burst_on_death)
+	Coop.depth -= 1
+
+func _poison(dps: float, sec: float, burst_on_death: bool) -> void:
 	if dead:
 		return
 	var p: Dictionary = fx.get("poison", {})
@@ -378,6 +415,17 @@ func _mid() -> Vector3:
 
 ## Puts a status on this foe (see status.gd). `dps` is for burning and bleeding.
 func afflict(k: String, sec: float, dps := 0.0) -> void:
+	if k == "poison":
+		if sec > 0.0:
+			poison(dps, sec)
+		return
+	if Coop.on:
+		Coop.I.afflicted(self, k, sec, dps)
+	Coop.depth += 1
+	_afflict(k, sec, dps)
+	Coop.depth -= 1
+
+func _afflict(k: String, sec: float, dps: float) -> void:
 	if dead or sec <= 0.0:
 		return
 	var W = Game.world
@@ -733,7 +781,7 @@ func _physics_process(dt: float) -> void:
 	sum_cd -= dt
 	if life and W.hero:
 		# eyes on the hero; heavy breathing once the fight is on
-		var hp3: Vector3 = W.hero.global_position
+		var hp3: Vector3 = foe().global_position
 		life.watch(hp3 + Vector3(0, 1.45, 0), dazed <= 0.0 and stun <= 0.0 and hp3.distance_squared_to(global_position) < 260.0)
 		life.breath = 1.8
 		life.amount = 0.0 if dazed > 0.0 else 1.0
@@ -745,7 +793,7 @@ func _physics_process(dt: float) -> void:
 		body.position.y = absf(sin(W.now * 9.0 + position.x)) * 0.04
 	var sidestep := false
 	var move := Vector3.ZERO
-	var hero: Actor = W.hero
+	var hero: Actor = foe()
 	var to := hero.global_position - global_position
 	to.y = 0.0
 	var dist := to.length()
@@ -773,13 +821,18 @@ func _physics_process(dt: float) -> void:
 		if stun <= 0.0:
 			down = 0.0
 			cur_anim = ""
+	elif remote and st == "chase" and dash.is_empty():
+		move = _follow(dt)
 	elif hero.dead:
 		_play("Sword_Idle")
 	elif not dash.is_empty():
 		dash["t"] -= dt
 		move = dash["dir"] * float(dash["sp"])
 		_play("Sprint", 0.05, 1.3)
-		if not dash["hit"] and dist < 1.1 + hit_radius and W._clear_sight(self):
+		# each game judges the charge against its own hero
+		var me: Actor = W.hero
+		var md := World._d2(me.global_position, global_position)
+		if not dash["hit"] and not me.dead and md < 1.1 + hit_radius and W._clear_sight(self):
 			dash["hit"] = true
 			if Brawl.try_clash(self):
 				dash = {}
@@ -805,7 +858,7 @@ func _physics_process(dt: float) -> void:
 		if not at.is_empty() and at.ty != "summon":
 			var behind_cover: bool = not W._clear_sight(self)
 			var pressure := Brawl.attackers(self) if not boss else 0
-			var limit := 1 if Game.diff() == 0 or not W.fight.is_empty() else 2
+			var limit := (1 if Game.diff() == 0 or not W.fight.is_empty() else 2) + (Coop.I.count() - 1 if Coop.on else 0)
 			if behind_cover or pressure >= limit:
 				at = {}
 				cd = 0.48
@@ -873,12 +926,16 @@ func _physics_process(dt: float) -> void:
 		for i in get_slide_collision_count():
 			if absf(get_slide_collision(i).get_normal().y) < 0.5:
 				hit_wall = true
+	if remote and net_pos != Vector3.INF and st != "chase":
+		var off := net_pos - global_position
+		off.y = 0.0
+		global_position += off * minf(1.0, dt * 2.5)
 	var before := global_position
 	W.keep_inside(self)
 	if thrown and (hit_wall or before.distance_to(global_position) > 0.02):
 		Brawl.wall_slam(self)
 
-func _wind(at: Dictionary, want: float, target: Vector3) -> void:
+func _wind(at: Dictionary, want: float, target: Vector3, pts := []) -> void:
 	var W = Game.world
 	a = at
 	st = "wind"
@@ -900,7 +957,7 @@ func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 			tele.append(Fx.warn_circle(self, float(at["r"]), col))
 		"spirit":
 			# the beast rises as the warning shows, and lands as it ends
-			blast_pts = [Vector3(target.x, 0, target.z)]
+			blast_pts = pts.duplicate() if not pts.is_empty() else [Vector3(target.x, 0, target.z)]
 			match str(at["sh"]):
 				"cone": tele.append(Fx.warn_arc(self, float(at["r"]), float(at["a"]), col))
 				"line": tele.append(Fx.warn_lane(self, float(at["len"]), float(at["wd"]), col))
@@ -925,10 +982,14 @@ func _wind(at: Dictionary, want: float, target: Vector3) -> void:
 				var an := randf_range(0, TAU)
 				var rr := randf_range(2.5, 4.5)
 				blast_pts.append(Vector3(target.x + cos(an) * rr, 0, target.z + sin(an) * rr))
+			if not pts.is_empty():
+				blast_pts = pts.duplicate()
 			for p in blast_pts:
 				var c := Fx.warn_circle(W, float(at["r"]), col)
 				c.global_position = p + Vector3.UP * c.position.y
 				tele.append(c)
+	if Coop.on:
+		Coop.I.wound(self, at, want, target)
 	if d.has("boss"):
 		Sfx.play("warn")
 	cur_anim = ""
@@ -989,14 +1050,17 @@ func _exec() -> void:
 					W.hurt_hero(dmg, global_position)
 			if met:
 				return
-			if int(a.get("ch", 0)) > 0 and not hero.dead:
+			var tg := foe()
+			if int(a.get("ch", 0)) > 0 and not tg.dead and not remote:
 				# 连斩: straight into the next cut, a step closer
 				var b: Dictionary = a.duplicate()
 				b["ch"] = int(a["ch"]) - 1
 				b["w"] = 0.34
-				if dist > float(a["r"]) * 0.6:
-					kvel += to.normalized() * 6.0
-				_wind(b, atan2(to.x, to.z), hero.global_position)
+				var tt := tg.global_position - global_position
+				tt.y = 0.0
+				if tt.length() > float(a["r"]) * 0.6:
+					kvel += tt.normalized() * 6.0
+				_wind(b, atan2(tt.x, tt.z), tg.global_position)
 		"spirit":
 			sp_cd = 7.0
 			var scol: Color = Brawl.AO[a["sect"]][2]
@@ -1066,6 +1130,8 @@ func _exec() -> void:
 			Sfx.play("swing")
 		"summon":
 			sum_cd = 8.0
+			if remote:
+				return          # the host's game brings the helpers
 			for i in 2:
 				var an2 := randf_range(0, TAU)
 				var m: Enemy = W.spawn_enemy(str(a["k"]), global_position + Vector3(cos(an2) * 3.0, 0, sin(an2) * 3.0))

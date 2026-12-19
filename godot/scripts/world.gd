@@ -51,6 +51,8 @@ var _save_t := 0.0
 func setup(a: GameArea, h: Actor) -> void:
 	area = a
 	hero = h
+	if Coop.on:
+		return              # 同道共战: the host's game brings the waves; no story, no exits
 	for s in a.spawn_defs:
 		var o: Dictionary = s.duplicate()
 		o["done"] = false
@@ -95,7 +97,8 @@ func _gate(e: Dictionary) -> void:
 	_gates.append(g)
 
 func frozen() -> bool:
-	return busy or transit or _stop_t > 0.0
+	# with friends the world never stops for one player's blow: the pause is in the bodies only
+	return busy or transit or (_stop_t > 0.0 and not Coop.on)
 
 func time_scale() -> float:
 	if _slow_t > 0.0:
@@ -103,11 +106,13 @@ func time_scale() -> float:
 	return 1.0
 
 func slowmo(sec: float, scale: float) -> void:
+	if Coop.on and Coop.host:
+		return              # the host's game keeps time for everyone
 	_slow_t = sec
 	_slow_s = scale
 
 func hitstop(sec: float) -> void:
-	_stop_t = maxf(_stop_t, sec)
+	_stop_t = maxf(_stop_t, minf(sec, 0.07) if Coop.on else sec)
 
 func shake(a: float) -> void:
 	shook.emit(a)
@@ -222,6 +227,9 @@ func keep_inside(a: Node3D) -> void:
 # ---------------------------------------------------------------- enemies and fights
 func spawn_enemy(k: String, at: Vector3, opts := {}) -> Enemy:
 	var e := Enemy.make(k, opts)
+	if opts.has("nid"):
+		e.nid = int(opts["nid"])
+		e.remote = true
 	add_child(e)
 	e.global_position = Vector3(at.x, 0.05, at.z)
 	var to := hero.global_position - e.global_position
@@ -232,6 +240,8 @@ func spawn_enemy(k: String, at: Vector3, opts := {}) -> Enemy:
 		Fx.ring(self, at, 2.6, Brawl.TRAIT[e.trt][1], 0.5)
 		Game.say(Lang.t("「%s」现身 · ") % Lang.t(str(e.d["n"])) + Lang.t(str(Brawl.TRAIT[e.trt][2])))
 	Fx.burst(self, at + Vector3(0, 1, 0), 10, Color(0.68, 0.9, 1.0) if e.spar else Color(0.7, 0.55, 1.0), 4.0, 0.5)
+	if Coop.on:
+		Coop.I.spawned(e)
 	return e
 
 func start_fight(o: Dictionary) -> void:
@@ -324,6 +334,8 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	var dealt := en.hit(dmg, kb * (1.0 if o.has("raw_kb") else 1.0), dir, heavy, float(o.get("pb", 1.0)), o)
 	if dealt <= 0:
 		return 0
+	if Coop.on:
+		Coop.I.struck(en, dealt, kb, dir, heavy, float(o.get("pb", 1.0)), sk, crit, o.get("exe", false))
 	var top := en.global_position + Vector3(0, 1.9 * en.sc if not en.scorp else 1.0, 0)
 	Fx.number(self, top, str(dealt), Color(1.0, 0.82, 0.4) if crit else Color(1, 0.96, 0.85), 96 if crit else 68)
 	var mid := en.global_position + Vector3(0, 1.15 * en.sc if not en.scorp else 0.4, 0) - dir * en.hit_radius * 0.6
@@ -349,6 +361,9 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	if en.hp > 0 and o.get("emp", "") == "唐门":
 		en.poison(Game.attack() * 0.4, 4.0)
 	if en.hp <= 0:
+		if en.remote:
+			en.hp = 1               # the host's game says when it falls
+			return dealt
 		if art and hero:
 			hero.refund(sk)
 		kill_enemy(en)
@@ -357,6 +372,11 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 func kill_enemy(e: Enemy, quiet := false) -> void:
 	if e.dead:
 		return
+	if e.remote and not Coop.rx:
+		e.hp = maxi(1, e.hp)        # a copy falls only when the host's game says so
+		return
+	if Coop.on:
+		Coop.I.fell(e)
 	var at := e.global_position
 	e.die()
 	if quiet:
@@ -365,7 +385,7 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 		return
 	var st := Game.state
 	var boss: bool = e.d.has("boss")
-	if not e.spar:
+	if not e.spar and not Coop.on:
 		# Kill counts feed the bounty board.
 		if not st.has("kc"):
 			st["kc"] = {}
@@ -401,7 +421,7 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 		slowmo(1.6, 0.22)
 		Sfx.play("boom")
 		Fx.ring(self, at, 9.0, Color.WHITE, 0.6)
-	if Game.check_level():
+	if not Coop.on and Game.check_level():
 		Fx.ring(self, hero.global_position, 5.0, Color(1.0, 0.88, 0.54), 0.6)
 		Fx.burst(self, hero.global_position + Vector3(0, 1, 0), 40, Color(1.0, 0.94, 0.63), 6.0, 1.0)
 	_check_fight()
@@ -593,7 +613,7 @@ func _process(rdt: float) -> void:
 		_save_t -= rdt
 		if _save_t <= 0.0:
 			Game.save_game()
-	if not busy and not transit and hero and not hero.dead:
+	if not busy and not transit and hero and not hero.dead and not Coop.on:
 		Game.stat("t", rdt)
 		Game.stat_max("combo", combo)
 		Saga.tick()

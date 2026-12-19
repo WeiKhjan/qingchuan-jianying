@@ -101,6 +101,8 @@ var lesson_gap := 0.0
 var endX: Label
 var endR: RichTextLabel
 var topfx: Control
+var coop_ui: Control          # 同道共战: the room, the party's health, the result
+var bCoop: Button
 var VIG_T: GradientTexture2D
 var OV_T: GradientTexture2D
 
@@ -123,6 +125,11 @@ func _ready() -> void:
 	theme = _make_theme()
 	_build_dlg()
 	_build_overlays()
+	if W.coop:
+		coop_ui = Control.new()
+		coop_ui.set_script(preload("res://scripts/coop_ui.gd"))
+		add_child(coop_ui)
+		coop_ui.setup(self)
 	topfx = Control.new()
 	topfx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	topfx.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -469,7 +476,8 @@ func _build_overlays() -> void:
 	cancel_btn = _btn("取消", show_title, "big")
 	start_note = _lbl("", 15, GOLD)
 	v.add_child(start_note)
-	_btns(v, [bCont, restore_btn, start_btn, cancel_btn])
+	bCoop = _btn("同道共战（联机）", func(): coop_ui.open(), "alt")
+	_btns(v, [bCont, restore_btn, start_btn, cancel_btn, bCoop])
 	title_help = _lbl("", 13, Color(1, 1, 1, 0.78))
 	v.add_child(title_help)
 	# a newly learned art
@@ -583,6 +591,7 @@ func show_title() -> void:
 		G.Store.FileState.DAMAGED: "存档受损，已暂停自动保存"
 	}.get(G.save_issue, "")
 	start_note.visible = not start_note.text.is_empty()
+	bCoop.visible = coop_ui != null and W.coop.url != ""
 	show_ov("title")
 
 func show_ov(id: String) -> void:
@@ -595,6 +604,9 @@ func show_ov(id: String) -> void:
 		"wmap": state = "map"
 		"title": state = "title"
 		"lesson": state = "lesson"
+		"coop": state = "coop"
+		"coopres": state = "coopres"
+		"coopm": state = "coopm"
 		_: state = "play"
 	_end_touches()
 	_layout_ov()
@@ -672,6 +684,11 @@ func _layout_ov() -> void:
 # ---- the menu ---------------------------------------------------------------------------------------
 func open_menu() -> void:
 	if state != "play":
+		return
+	if Coop.on:
+		show_ov("coopm")
+		W.IN.atkHeld = false
+		W.IN.skHeld.clear()
 		return
 	show_ov("menu")
 	W.IN.atkHeld = false
@@ -1253,7 +1270,7 @@ func _map_input(ev: InputEvent) -> void:
 			return
 
 func open_map() -> void:
-	if state != "play" or dl != null or W.transit:
+	if state != "play" or dl != null or W.transit or Coop.on:
 		return
 	W.IN.atkHeld = false
 	W.IN.skHeld.clear()
@@ -1475,6 +1492,10 @@ func key(k: int) -> bool:
 			close_menu()
 		elif state == "map" and (k == KEY_ESCAPE or k == KEY_M):
 			close_map()
+		elif state == "coopm" and k == KEY_ESCAPE:
+			hide_ov()
+		elif state == "coop" and k == KEY_ESCAPE and W.coop.phase == "off":
+			show_title()
 		return true
 	match k:
 		KEY_M:
@@ -1760,6 +1781,8 @@ func _process(delta: float) -> void:
 					q = x
 					break
 			var gtx: String = q.t if q != null else "江湖路远，随意闯荡"
+			if Coop.on:
+				gtx = ""
 			if gtx != goal_txt:
 				goal_txt = gtx
 				goal_dim = 8.0
@@ -1843,7 +1866,7 @@ func _draw() -> void:
 	if state in ["menu", "map"]:
 		return
 	_draw_world_text()
-	if state == "title":
+	if state == "title" or (state == "coop" and not Coop.on):
 		_draw_banner()
 		return
 	var vv := maxf(vig, (0.45 + sin(t_now * 6) * 0.15) if (float(G.S.hp) < float(G.S.mhp) * 0.25 and state == "play") else 0.0)
@@ -2345,6 +2368,11 @@ func _draw_world_text() -> void:
 			var pe: Vector2 = W.to_screen(e.x, 3.3 * W.sc_of(e) + sin(t_now * 6) * 0.1, e.z)
 			if view.has_point(pe):
 				_ctext(self, FC, "处决", pe.x, pe.y, 24, Color("#ffe27a"), 6, Color(0.25, 0.08, 0, 0.9))
+	if Coop.on:
+		for g in W.coop.ghosts():
+			var pg: Vector2 = W.to_screen(g.x, 2.6, g.z)
+			if view.has_point(pg):
+				_ctext(self, FB, g.name, pg.x, pg.y, 12, Color("#b8ffcf") if not g.dead else Color(1, 1, 1, 0.5), 4, Color(0.05, 0.08, 0.06, 0.9))
 	for n in W.NPCS:
 		var sc := float(n.look.get("scale", 1.0))
 		var p: Vector2 = W.to_screen(n.x, 2.55 * sc, n.z)
