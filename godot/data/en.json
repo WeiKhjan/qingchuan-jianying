@@ -75,6 +75,8 @@
 "WASD 移动 · Shift 疾跑 · J/左键 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志": "WASD Move · Shift Sprint · J/LMB Attack · Space Roll · U I O L Arts · H Salve · Q Swap weapon · E Talk · M Map · Esc Menu",
 "WASD 移动 · 方向键 视角 · R 锁定 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志": "WASD Move · Arrows Look · R Lock · J Attack · Space Roll · U I O L Arts · H Salve · Q Swap weapon · E Talk · M Map · Esc Menu",
 "WASD 移动 · 鼠标 视角 · R 锁定 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志": "WASD Move · Mouse Look · R Lock · LMB Attack · RMB Art · Wheel Select art · Space Roll · F Salve · Q Swap weapon · E Talk · M Map · Esc Menu",
+"左摇杆 移动 · 右摇杆 视角 · R3 锁定 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 换兵器 · A 交谈 · LB 疾跑 · View 地图 · Menu 志": "L stick Move · R stick Look · R3 Lock · X Attack · B Roll · Y/RB/Up/Right Arts · Down Salve · Left Swap · A Talk · LB Sprint · View Map · Menu Pause",
+"左摇杆": "Left stick",
 "[color=#8f8676]%s（未领悟）[/color]": "[color=#8f8676]%s (not yet grasped)[/color]",
 "[color=#b8ad98]与身上的相比[/color]": "[color=#b8ad98]Compared to equipped[/color]",
 "[color=#b8ad98]尚未学会。[/color]\n": "[color=#b8ad98]Not yet learned.[/color]\n",

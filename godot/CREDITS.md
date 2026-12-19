@@ -43,3 +43,10 @@ Bells, the level-up chime and the warning tone are generated in code.
 
 See `README.md` (Poly Haven models and textures, CC0; Ma Shan Zheng and
 Caladea fonts, SIL Open Font License).
+
+## Engine and Steam
+
+- Godot Engine 4.6 (MIT licence), godotengine.org.
+- The Steam build adds GodotSteam (MIT licence, codeberg.org/godotsteam/godotsteam) and
+  Valve's Steamworks libraries. Each Steam build carries `LICENSES.txt` with the full notices
+  (`steam/LICENSES.txt` plus GodotSteam's own licence).

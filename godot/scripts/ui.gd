@@ -155,6 +155,10 @@ func _ready() -> void:
 	Game.learned.connect(func(k): lessons.append(k))
 	Game.skills_changed.connect(func(): overlay.queue_redraw())
 	get_viewport().size_changed.connect(layout)
+	# Hints follow the device in hand: gamepad buttons, or keys once a key is pressed.
+	Controls.device_changed.connect(func():
+		_help_text()
+		overlay.queue_redraw())
 	layout()
 
 # ---------------------------------------------------------------- small builders
@@ -429,6 +433,9 @@ func toast(t: String) -> void:
 func _help_text() -> void:
 	if tip_t > 0.0 and TIPS.has(_tip_key):
 		tip_l.text = _tip_text(_tip_key)
+	if Controls.pad:
+		help_l.text = "左摇杆 移动 · 右摇杆 视角 · R3 锁定 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 换兵器 · A 交谈 · LB 疾跑 · View 地图 · Menu 志"
+		return
 	if Controls.EDITABLE.keys().any(func(a): return Controls.keys[a] != Controls.KEYS[a][0]):
 		var parts := PackedStringArray()
 		for action in ["attack","dodge","interact","focus_foe","swap_weapon","sprint","salve","map"]:
@@ -443,22 +450,25 @@ func _help_text() -> void:
 func _tip_text(key: String) -> String:
 	var v: Array = TIPS[key]
 	var mouse := Controls.mouse_mode()
-	var i := 2 if touch.visible else (1 if mouse else 0)
+	var i := 2 if touch.visible else (1 if mouse and not Controls.pad else 0)
 	var text := Lang.t(v[mini(i, v.size() - 1)])
 	if touch.visible:
 		return text
+	if Controls.pad:
+		text = text.replace("Esc", Controls.prompt("pause"))
 	match key:
 		"move":
 			var keys := [Controls.key_name("move_fwd"), Controls.key_name("move_left"), Controls.key_name("move_back"), Controls.key_name("move_right")]
 			var separator := " / " if keys.any(func(k): return k.length() > 1) else ""
-			return text % [separator.join(keys), Controls.key_name("sprint"), Controls.key_name("interact")]
-		"guide": return text % Controls.key_name("map")
+			var move := Lang.t("左摇杆") if Controls.pad else separator.join(keys)
+			return text % [move, Controls.prompt("sprint"), Controls.prompt("interact")]
+		"guide": return text % Controls.prompt("map")
 		"fight":
-			var args := [Controls.key_name("focus_foe"), Controls.key_name("dodge")]
-			if not mouse:
-				args.insert(1, Controls.key_name("attack"))
+			var args := [Controls.prompt("focus_foe"), Controls.prompt("dodge")]
+			if not mouse or Controls.pad:
+				args.insert(1, Controls.prompt("attack"))
 			return text % args
-		"skill": return text if mouse else text % " ".join(Controls.skill_keys())
+		"skill": return text if mouse and not Controls.pad else text % " ".join(Controls.skill_keys())
 		"salve": return text % Controls.hint("salve")
 		"weapon": return text % Controls.hint("swap_weapon")
 	return text
@@ -736,7 +746,7 @@ func _process(dt: float) -> void:
 		touch.talk_mode = n != null
 		prompt_l.visible = n != null and not touch.visible
 		if n:
-			prompt_l.text = "[%s] %s · %s" % [Controls.key_name("interact"), Lang.t("交谈"), Lang.t(n.display_name)]
+			prompt_l.text = "[%s] %s · %s" % [Controls.prompt("interact"), Lang.t("交谈"), Lang.t(n.display_name)]
 		for p in main.area.npcs:
 			if is_instance_valid(p):
 				p.set_highlight(p == n)

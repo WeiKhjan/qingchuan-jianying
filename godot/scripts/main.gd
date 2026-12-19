@@ -51,6 +51,9 @@ func _ready() -> void:
 		elif a == "--phone":
 			# Use the phone presets on a PC, for review shots and testing.
 			Q.is_mobile = true
+		elif a == "--pad":
+			# Gamepad hints, as a Steam Deck shows them, for review shots.
+			Controls.pad = true
 		elif a.begins_with("--area="):
 			start = a.substr(7)
 			skip_title = true

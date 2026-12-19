@@ -20,6 +20,25 @@ const PADS := {
 	"salve": JOY_BUTTON_DPAD_DOWN, "swap_weapon": JOY_BUTTON_DPAD_LEFT, "map": JOY_BUTTON_BACK,
 }
 
+## What each gamepad button is called in the on-screen hints (Xbox names, which the
+## Steam Deck shares apart from its menu buttons).
+const PAD_NAMES := {
+	JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y",
+	JOY_BUTTON_LEFT_SHOULDER: "LB", JOY_BUTTON_RIGHT_SHOULDER: "RB",
+	JOY_BUTTON_LEFT_STICK: "L3", JOY_BUTTON_RIGHT_STICK: "R3",
+	JOY_BUTTON_START: "Menu", JOY_BUTTON_BACK: "View",
+}
+## The d-pad, in words: the game's fonts have no arrows. [Chinese, English]
+const DPAD_NAMES := {
+	JOY_BUTTON_DPAD_UP: ["上", "Up"], JOY_BUTTON_DPAD_RIGHT: ["右", "Right"],
+	JOY_BUTTON_DPAD_DOWN: ["下", "Down"], JOY_BUTTON_DPAD_LEFT: ["左", "Left"],
+}
+
+## Whether the player last touched a gamepad. The hints then name its buttons, and
+## switch back as soon as a key or mouse button is pressed.
+var pad := false
+signal device_changed
+
 ## Two ways to play on a computer, chosen in the settings:
 ##   "kb"     keyboard only: the arrow keys turn the camera, J strikes, U I O L (or 1-4) use arts
 ##   "mouse"  keyboard and mouse: the mouse turns the camera without holding a button,
@@ -32,6 +51,9 @@ func mouse_mode() -> bool:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# A Steam Deck, or a PC with a controller plugged in, starts with gamepad hints.
+	pad = not OS.has_feature("mobile") and not OS.has_feature("web") and Input.get_connected_joypads().size() > 0
+	Input.joy_connection_changed.connect(func(_id, connected): _use_pad(connected))
 	for a in KEYS:
 		if not InputMap.has_action(a):
 			InputMap.add_action(a, 0.2)
@@ -89,8 +111,31 @@ func key_name(action: String) -> String:
 		code = DisplayServer.keyboard_get_keycode_from_physical(code)
 	return OS.get_keycode_string(code)
 
+func _input(e: InputEvent) -> void:
+	if e is InputEventJoypadButton and e.pressed or e is InputEventJoypadMotion and absf(e.axis_value) > 0.5:
+		_use_pad(true)
+	elif e is InputEventKey and e.pressed or e is InputEventMouseButton and e.pressed:
+		_use_pad(false)
+
+func _use_pad(on: bool) -> void:
+	if on != pad:
+		pad = on
+		device_changed.emit()
+
+## What to press for an action, as the hints should show it: the gamepad button while
+## a gamepad is in use, otherwise the (possibly remapped) key.
+func prompt(action: String) -> String:
+	if pad and PADS.has(action):
+		var b: int = PADS[action]
+		if DPAD_NAMES.has(b):
+			return DPAD_NAMES[b][1 if Lang.en else 0]
+		return PAD_NAMES.get(b, "?")
+	return key_name(action)
+
 ## Show the mouse preset's secondary key only while the primary is unchanged.
 func hint(action: String) -> String:
+	if pad and PADS.has(action):
+		return prompt(action)
 	if mouse_mode() and KEYS[action].size() > 1 and keys[action] == KEYS[action][0] and action != "dodge":
 		return OS.get_keycode_string(KEYS[action][1])
 	return key_name(action)
