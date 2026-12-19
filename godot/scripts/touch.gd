@@ -34,9 +34,16 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Game.skills_changed.connect(queue_redraw)
 
+## The size every control is measured in. On a phone held sideways this is the
+## screen's height; on a squarer screen (a folding phone opened, a tablet) it is
+## capped, so the buttons keep a thumb's size and stay in the corners instead of
+## growing into the middle of the view.
+func _unit() -> float:
+	return minf(minf(size.x, size.y), maxf(size.x, size.y) * 0.6)
+
 func _layout() -> void:
 	var s := size
-	var u := minf(s.x, s.y)
+	var u := _unit()
 	var r := s.x - safe.z
 	var b := s.y - safe.w
 	# Shift the entire cluster toward the edge without shrinking touch targets.
@@ -105,7 +112,7 @@ func _input(e: InputEvent) -> void:
 		queue_redraw()
 	elif e is InputEventScreenDrag:
 		if e.index == stick_id:
-			var r := minf(size.x, size.y) * 0.12
+			var r := _unit() * 0.12
 			var d: Vector2 = e.position - stick_origin
 			if d.length() > r:
 				stick_origin += d - d.normalized() * r   # the base follows the thumb
@@ -133,7 +140,7 @@ func _process(_dt: float) -> void:
 
 func _draw() -> void:
 	_layout()
-	var u := minf(size.x, size.y)
+	var u := _unit()
 	var now := Time.get_ticks_msec() * 0.001
 	var base := stick_origin if stick_id >= 0 else Vector2(safe.x + u * 0.24, size.y - safe.w - u * 0.24)
 	var knob := stick_pos if stick_id >= 0 else base
