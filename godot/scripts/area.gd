@@ -5,6 +5,7 @@ extends Node3D
 ## story triggers; world.gd runs them.
 ## New areas: add a definition in area_defs.gd (and scenery in wild_area.gd).
 
+var landmark: Node3D
 var area_id := ""
 var display_name := ""
 var subtitle := ""

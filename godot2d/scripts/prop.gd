@@ -27,12 +27,10 @@ func setup(kind: String, params: Dictionary) -> void:
 		"dead": tall = 3.6 * p.get("s", 1.0) * U * H
 		"spire": tall = p.get("h", 6.0) * U * H
 		"house": tall = 5.0 * U * H + p.d * U * 0.5
-		"pagoda": tall = 9.0 * U * H
 		"bellp": tall = 6.0 * U * H
 		"gate", "arch": tall = 4.0 * U * H
 		"maskgate": tall = 6.2 * U * H
 		"cage": tall = 3.0 * U * H
-		"bigstele": tall = 10.0 * U * H
 	set_process(animated or k in ["tree", "pine", "bamboo"])
 	queue_redraw()
 
@@ -159,13 +157,11 @@ func _draw() -> void:
 		"rack": _rack()
 		"stall": _stall()
 		"boat": _boat()
-		"bigstele": _bigstele()
 		"pillar": _pillar()
 		"torch": _torch()
 		"pedestal": _pedestal()
 		"incense": _incense()
 		"bellp": _bellp()
-		"pagoda": _pagoda()
 		"slantern": _slantern()
 		"post": _post()
 		"mush": _mush()
@@ -390,21 +386,6 @@ func _house() -> void:
 		cpoly(PackedVector2Array([Vector2(sx * w * 0.34, top - 3), Vector2(sx * (w * 0.34 + 6), top - 8), Vector2(sx * w * 0.34, top + 1)]), roof.darkened(0.15))
 		cpoly(PackedVector2Array([Vector2(sx * (w / 2 + ov), ry + 4), Vector2(sx * (w / 2 + ov + 4), ry - 3), Vector2(sx * (w / 2 + ov - 5), ry + 2)]), roof.darkened(0.1))
 
-func _pagoda() -> void:
-	shadow(30, 12)
-	var y := 0.0
-	for i in 5:
-		var kk := 1.0 - i * 0.14
-		var w := 3.3 * kk * U
-		var hh := 1.15 * U * H
-		orect(Rect2(-w / 2, y - hh, w, hh), C(0xe8dcc4))
-		draw_rect(Rect2(-5, y - hh + 3, 10, hh - 3), C(0x6a2a1e))
-		y -= hh
-		var rw := 2.9 * kk * U
-		opoly(PackedVector2Array([Vector2(-rw, y + 2), Vector2(rw, y + 2), Vector2(rw * 0.5, y - 8), Vector2(-rw * 0.5, y - 8)]), C(0x3a3434))
-		y -= 6
-	draw_line(Vector2(0, y), Vector2(0, y - 16), C(0xc89a3a), 2)
-
 func _bellp() -> void:
 	shadow(36, 14)
 	var b := C(0x8a3a2a)
@@ -475,20 +456,6 @@ func _stele() -> void:
 		cpoly(PackedVector2Array([Vector2(-10 + lean, -hh), Vector2(lean, -hh - 4), Vector2(10 + lean, -hh)]), c)
 	for i in int(hh / 8):
 		draw_line(Vector2(-6 + lean * (i * 8 + 4) / hh, -i * 8 - 4), Vector2(-1 + lean * (i * 8 + 4) / hh, -i * 8 - 4), c.darkened(0.35), 1)
-
-func _bigstele() -> void:
-	shadow(32, 12)
-	var c := C(0x8a8696)
-	var hh := 7.0 * U * H
-	opoly(PackedVector2Array([Vector2(-26, 0), Vector2(26, 0), Vector2(24, -hh), Vector2(-24, -hh)]), c)
-	draw_rect(Rect2(10, -hh, 14, hh), c.darkened(0.2))
-	for i in 9:
-		for j in 3:
-			draw_rect(Rect2(-18 + j * 9, -hh + 10 + i * 8, 5, 4), c.darkened(0.35))
-	orect(Rect2(-8, -hh - 4, 16, 3), C(0x2a3a5a))
-	var gl := C(0x9ff4ff)
-	draw_rect(Rect2(-2, -hh - 4 - 3.4 * U * H, 4, 3.4 * U * H), gl)
-	draw_rect(Rect2(-1, -hh - 4 - 3.4 * U * H, 1, 3.4 * U * H), Color(1, 1, 1))
 
 func _pillar() -> void:
 	var hh: float = p.get("h", 4.4) * U * H

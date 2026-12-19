@@ -15,6 +15,7 @@ var AREA_ID := ""
 var LIGHTS: Array = []
 var AV := {"c": [], "seg": []}
 var SHAPES: Array = []
+var landmark: Node2D
 var TALL: Array = []
 var gate_cd := 0.0
 var transit := false
@@ -484,7 +485,6 @@ func build_marsh(r: Callable) -> void:
 func build_valley(r: Callable) -> void:
 	AV.c.append([0, 12, 9])
 	AV.seg.append([0, -32, 0, 8, 3])
-	prop("bigstele", 0, 15.6)
 	col_b(0, 15, 1.7, 0.7)
 	light(0, 15.6, 8.2, 3.0, 0x9ff4ff, {"core": 0.0, "f": 2.0, "fa": 0.1})
 	FIRES.append({"x": 0, "z": 15.6, "y": 7.5, "c": 0x9ff4ff})
@@ -554,7 +554,6 @@ func build_temple(r: Callable) -> void:
 	FIRES.append({"x": 0, "z": -6, "y": 2.0, "c": 0xff7a2a})
 	prop("bellp", 14, -4)
 	col_b(14, -6, 2, 2)
-	prop("pagoda", -15, -9.4)
 	col_b(-15, -11, 1.8, 1.8)
 	for q in [[-5, -1.5], [5, -1.5], [-5, -12], [5, -12]]:
 		prop("slantern", q[0], q[1])
@@ -889,6 +888,10 @@ func load_area(id: String, from = null, peek := false) -> void:
 	modul.color = Saga.tint(MODUL.get(id, Color.WHITE), id)
 	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99, 110, 121, 132, 143, 154][D.AREA_ORDER.find(id)])
 	call("build_" + id, r)
+	landmark = preload("res://scripts/landmark.gd").new()
+	landmark.place(id)
+	ents.add_child(landmark)
+	TALL.append(landmark)
 	for ex in A.exits:
 		if not co:
 			gate(ex)

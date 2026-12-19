@@ -40,6 +40,24 @@ func _ready() -> void:
 	ui.hide_ov()
 	m.start_game(true)
 	m.set_process(false)
+	if not OS.get_environment("QC_LANDMARKS").is_empty():
+		ui.hide()
+		for id in D.AREA_ORDER:
+			m.load_area(id)
+			m.upd_cam(0.016)
+			await capture("entry_" + id)
+			var at: Vector2 = m.landmark.position / m.U
+			m.P.x = 0.0 if id == "dock" else at.x + 4.2
+			m.P.z = at.y + 1
+			m._sync_p()
+			m.cam_snap = true
+			m.upd_cam(0.016)
+			m.cam.position = m.landmark.position + Vector2.UP * m.landmark.tall * 0.44
+			await capture(id)
+		await A.drain()
+		print("REVIEW DONE")
+		get_tree().quit(1 if failed else 0)
+		return
 	G.S.sk = ["dash", "arc", "palm", "bell"]
 	G.give_item("w15", true)
 	G.equip("w15")

@@ -6,6 +6,12 @@ extends CanvasLayer
 const GOLD := Color(0.98, 0.9, 0.72)
 const TEXT := Color(1, 0.92, 0.78)
 const DIM := Color(0.8, 0.74, 0.62)
+const LANDMARK_NAMES := {
+	"town": "七星灯井", "bamboo": "狼首寨门", "mountain": "太极天门", "marsh": "金蝎钩月",
+	"valley": "断霜剑碑", "dock": "赤风舟", "temple": "五层宝塔", "firefly": "流萤莲台",
+	"cave": "紫玉峰", "cliff": "鬼面关", "huashan": "双剑门", "beggar": "酒仙宝瓶",
+	"tang": "千机盘", "kunlun": "六出雪花"
+}
 const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷", "cave": "试剑洞", "cliff": "鬼哭崖", "huashan": "华山", "beggar": "破庙", "tang": "唐家堡", "kunlun": "昆仑雪岭"}
 # Where each place sits on the world map (columns, rows).
 const WPOS := {"town": [0, 0], "bamboo": [1, 0], "dock": [2, 0], "mountain": [0, -1], "temple": [1, -1], "marsh": [-1, 0], "firefly": [-2, 0], "valley": [0, 1], "cave": [1, 1], "cliff": [-1, 1], "huashan": [2, -1], "beggar": [2, 1], "tang": [-2, -1], "kunlun": [-1, -1]}
@@ -986,6 +992,11 @@ class Overlay extends Control:
 		draw_arc(c, R, 0, TAU, 48, Color(0.9, 0.7, 0.35, 0.7), 2.0, true)
 		var at := func(p: Vector3) -> Vector2:
 			return c + (Vector2(p.x - mid.x, p.z - mid.z) * k).limit_length(R - 4.0)
+		if area.landmark:
+			var point: Vector2 = at.call(area.landmark.global_position)
+			var diamond := PackedVector2Array([point + Vector2.UP * 6, point + Vector2.RIGHT * 5, point + Vector2.DOWN * 6, point + Vector2.LEFT * 5, point + Vector2.UP * 6])
+			draw_polyline(diamond, Color("13272d"), 4.0, true)
+			draw_polyline(diamond, Color("77eadc"), 2.0, true)
 		for e in area.exits:
 			var q: Vector2 = at.call(e["pos"])
 			draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), Color(1.0, 0.82, 0.4))
@@ -1921,6 +1932,10 @@ func open_map() -> void:
 	var hint := label("身边有敌人时不能赶路" if in_fight else "点选去过的地方，即可前往", 22, DIM)
 	hint.position = Vector2(32, vp.y - 60)
 	map_ov.add_child(hint)
+	var where := label("◇  " + Lang.t(LANDMARK_NAMES[cur]), 22, Color("77eadc"))
+	where.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	map_ov.add_child(where)
+	where.position = Vector2(vp.x - 32 - where.get_minimum_size().x, vp.y - 60)
 	map_ov.visible = true
 	get_tree().paused = true
 	map_draw.queue_redraw()

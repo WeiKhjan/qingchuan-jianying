@@ -55,6 +55,7 @@ static func build(area) -> void:
 	var yaw := atan2(-10.0, 6.0)
 	var camp := Transform3D(Basis(Vector3.UP, yaw), CENTER)
 	var gate := camp.translated_local(Vector3.BACK * 8.4)
+	area.camp_gate = gate
 	# Soft light through the canopy. Keep a face and weapon highlight even
 	# when the main light is occluded by the roof above the entrance.
 	var skylight := SpotLight3D.new()

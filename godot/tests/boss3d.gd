@@ -35,6 +35,7 @@ func _ready() -> void:
 	Game.state.f.dusk = 0
 	await frames(5)
 	var seal = main.area._seal
+	check(main.area.landmark.global_position.is_equal_approx(Vector3(0, 0, 15)), "Map marks the stele")
 	check(seal.letters.size() == 8 and seal.blade.visible, "Eight characters guard the blade")
 	for i in 16:
 		var dir := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0)

@@ -85,6 +85,13 @@ var menu_tab := "q"
 var reset_arm := false
 var menu_body: VBoxContainer
 var menu_tabs := {}
+const LANDMARK_NAMES := {
+	"town": "七星灯井", "bamboo": "狼首寨门", "mountain": "太极天门", "marsh": "金蝎钩月",
+	"valley": "断霜剑碑", "dock": "赤风舟", "temple": "五层宝塔", "firefly": "流萤莲台",
+	"cave": "紫玉峰", "cliff": "鬼面关", "huashan": "双剑门", "beggar": "酒仙宝瓶",
+	"tang": "千机盘", "kunlun": "六出雪花"
+}
+var map_heading: Label
 var map_c: Control
 var map_cells: Array = []
 var bCont: Button
@@ -530,8 +537,8 @@ func _build_overlays() -> void:
 	# world map
 	v = _ov("wmap", 760, true)
 	OV.wmap.box.add_theme_stylebox_override("panel", _sb(Color(0.114, 0.082, 0.098, 0.97), Color(0.9, 0.75, 0.48, 0.67), 1, 3, Vector4(14, 12, 14, 12)))
-	var t := _lbl("江湖地图", 24, Color("#f6e2b6"), FC)
-	v.add_child(t)
+	map_heading = _lbl("江湖地图", 22, Color("#f6e2b6"), FC)
+	v.add_child(map_heading)
 	map_c = Control.new()
 	map_c.mouse_filter = Control.MOUSE_FILTER_STOP
 	map_c.draw.connect(_draw_map)
@@ -1276,6 +1283,7 @@ func open_map() -> void:
 	W.IN.skHeld.clear()
 	W.IN.jx = 0.0
 	W.IN.jy = 0.0
+	map_heading.text = "江湖地图  ·  ◇ " + LANDMARK_NAMES[W.AREA_ID]
 	show_ov("wmap")
 	_size_map()
 
@@ -2078,6 +2086,11 @@ func _draw_mini(a: float) -> void:
 			draw_rect(rr, Color(0.9, 0.75, 0.48, 0.53 * a), false, 1)
 		elif c.get("r", 0.0) > 0.7:
 			draw_circle(C + Vector2(c.x, c.z) * k, maxf(1.0, c.r * k), Color(0.118, 0.165, 0.11, 0.7 * a), true, -1, true)
+	if is_instance_valid(W.landmark):
+		var point: Vector2 = C + W.landmark.position / W.U * k
+		var diamond := PackedVector2Array([point + Vector2.UP * 6, point + Vector2.RIGHT * 5, point + Vector2.DOWN * 6, point + Vector2.LEFT * 5, point + Vector2.UP * 6])
+		draw_polyline(diamond, Color(Color("13272d"), a), 4.0, true)
+		draw_polyline(diamond, Color(Color("77eadc"), a), 2.0, true)
 	for gt in W.GATES:
 		var key: String = W.AREA_ID + ".exit." + gt.to
 		var ok := not D.has_cond(key) or D.cond(key)

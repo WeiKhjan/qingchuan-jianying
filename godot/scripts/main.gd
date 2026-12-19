@@ -157,6 +157,10 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	area.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(area)
 	area.build()
+	if area.landmark == null:
+		var ornament := preload("res://scripts/landmark.gd").new()
+		ornament.build(area)
+		area.landmark = ornament
 	if id in ["marsh", "dock", "kunlun", "bamboo", "temple"]:
 		var weather := preload("res://scripts/weather.gd").new()
 		area.add_child(weather)

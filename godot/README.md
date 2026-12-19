@@ -52,6 +52,15 @@
 
 Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The weapon scene checks the hand attachments, the direction of all seven families at contact, both claw sets, two-handed spear grips and every armed enemy. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The crowd scene stresses combat. A separate walkthrough casts all 33 arts and checks the lesson flow.
 
+All 14 areas share their landmark with the illustrated edition. Open the map to see the local name. A jade diamond on the minimap marks the landmark, including when the structure is outside the camera view. The area test checks each landmark and its map label. To capture each arrival and a closer look at each landmark in a fresh Linux profile, run
+
+```bash
+out=$(mktemp -d)
+XDG_DATA_HOME="$out/data" QC_LANDMARKS="$out" godot --path godot --fixed-fps 30 \
+  --resolution 960x540 --rendering-method gl_compatibility res://tests/areas3d.tscn
+echo "$out"
+```
+
 Hold a charging art and steer with movement or the camera. Release to cast along the last displayed direction. The jade rim marks first impact, the ice crystals mark individual eruptions, and the small lotus marks a self-heal. A chime signals full power. A shrinking bar or ring shows how long a second press remains available.
 
 The aim scene checks the six charged arts, steering, interrupted casts, repeat costs, follow-up timing, English and Chinese prompts, and five attacks in both open and blocked lanes. To capture the charge poses in English with keyboard hints and Chinese with touch controls, run the following from the repository root.

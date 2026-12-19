@@ -24,6 +24,9 @@ const MATS := {
 	"gold": ["", 1.0, Color(0.78, 0.6, 0.25), 0.35],
 	"iron": ["", 1.0, Color(0.12, 0.12, 0.13), 0.45],
 	"paper": ["", 1.0, Color(1.0, 0.82, 0.55), 0.8],
+	"porcelain": ["", 1.0, Color("ffecd2"), 0.29],
+	"lotus": ["", 1.0, Color("f578a8"), 0.46],
+	"gourd": ["", 1.0, Color("eba63b"), 0.33],
 	"paper_red": ["", 1.0, Color(0.95, 0.25, 0.12), 0.8],
 	"cloth": ["", 1.0, Color(0.86, 0.8, 0.66), 0.95],
 	"cloth_yellow": ["", 1.0, Color(0.84, 0.64, 0.25), 0.95],
@@ -128,6 +131,10 @@ static func mat(key: String) -> Material:
 			m.rim = 0.32
 		"iron":
 			m.metallic = 0.8
+		"porcelain", "lotus":
+			m.emission_enabled = true
+			m.emission = d[2]
+			m.emission_energy_multiplier = 0.22
 		"paper", "paper_red":
 			m.emission_enabled = true
 			m.emission = Color(1.0, 0.62, 0.3) if key == "paper" else Color(1.0, 0.3, 0.12)

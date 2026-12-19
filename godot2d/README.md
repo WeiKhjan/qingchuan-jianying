@@ -13,6 +13,19 @@
 - 存档位于 Godot 用户目录的 `qcjy_save_v1.json`。文件写入后校验，保留上一份有效存档为 `.bak`。
   标题页可恢复备份。恢复或重开前会另存损坏的原件。遇到更高版本或无法读取的存档时停止写入。
 
+## 江湖地标
+
+14 个地区各有一处地标。按 M 打开江湖地图可查看当地地标的名字，小地图上的青色菱形标出它的位置。比如在青川镇找七星灯井，在临江渡看赤风舟。断碑谷的碑文会在日落时逐字暗下。
+
+在 Linux 上用 Godot 4.4.1 导入项目后，可从仓库根目录运行以下命令，分别截取各地的入口和地标。
+
+```bash
+out=$(mktemp -d)
+XDG_DATA_HOME="$out/data" QC2D_DISPOSABLE=1 QC_LANDMARKS=1 QC2D_SHOTS="$out" \
+  godot --path godot2d --fixed-fps 60 --resolution 1280x720 res://tests/review2d.tscn
+echo "$out"
+```
+
 ## 试招
 
 1. 在青川镇找铁匠阿虎，花 120 两买精铁爪。刺客也可能掉落。柳青萝的两条剧情路线都能获得血蝎爪。

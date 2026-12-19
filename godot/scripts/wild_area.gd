@@ -7,6 +7,8 @@ const BambooCamp := preload("res://scripts/bamboo_camp.gd")
 
 var _avoid: Array = []          # [x, z, radius]: keep scattered things out of here
 var _roads: Array = []          # [a, b, width]
+var camp_gate: Transform3D
+var flagship: Node3D
 var _boats: Array = []
 var _bell: Node3D
 
@@ -35,6 +37,8 @@ func tick(_dt: float, now: float) -> void:
 		var n: Node3D = b[0]
 		n.position.y = 0.1 + sin(now * 1.3 + b[1]) * 0.06
 		n.rotation.z = sin(now * 0.9 + b[1]) * 0.04
+	if area_id == "tang" and landmark:
+		landmark.rotor.rotation.z = now * 0.29
 	if _bell:
 		_bell.rotation.z = sin(now * 0.8) * 0.03
 
@@ -427,7 +431,8 @@ func _build_cave() -> void:
 	for q in [[0, 4, 2.2], [-19, 8, 1.8], [19, 8, 1.8], [-20, -14, 2.0], [20, -14, 2.0], [0, -8, 1.6], [-6, 22, 1.4], [6, 22, 1.4]]:
 		var p2 := Vector3(q[0], 0, q[1])
 		var h2 := rng.randf_range(8.0, 12.0)
-		b.lathe("rock_dark", p2, [Vector2(0.02, -0.3), Vector2(q[2], 0.0), Vector2(q[2] * 0.6, h2 * 0.5), Vector2(q[2] * 0.9, h2)], 7)
+		if p2.z != 4: # The central pillar carries the crystal crown.
+			b.lathe("rock_dark", p2, [Vector2(0.02, -0.3), Vector2(q[2], 0.0), Vector2(q[2] * 0.6, h2 * 0.5), Vector2(q[2] * 0.9, h2)], 7)
 		Kit.solid_cyl(self, p2, q[2] * 0.9, 4.0)
 		_avoid.append([q[0], q[1], q[2] + 1.0])
 	# Glowing crystals mark each chamber: blue outside, green in the middle, purple at the heart.
@@ -528,7 +533,7 @@ func _build_cliff() -> void:
 	_lamp(Vector3(0, 4.0, 12), Color(1.0, 0.5, 0.35), 2.2, 13.0)
 	_lamp(Vector3(0, 4.0, -22), Color(1.0, 0.55, 0.4), 1.8, 12.0)
 	_done(b, "Ground")
-	_sign("无面堂", Vector3(0, 7.0, -13), PI, 120)
+	_sign("无面堂", Vector3(0, 5.83, -13.27), PI, 105)
 	# The left envoy holds the middle of the path, the master waits at the hall.
 	_who("zuoshi", "阴九", -4.5, 1.0, _look("zuoshi"), {"face": PI, "cond": func(): return not Game.flag("zuoshi")})
 	_tr(-4.5, 0, 5.5, "zuoshi", func(): return not Game.flag("zuoshi"))
@@ -645,6 +650,7 @@ func _build_valley() -> void:
 	_avoid.append([0, 7, 8.4])
 	_seal = FrostSeal.new()
 	_seal.build(self)
+	landmark = _seal
 	_scatter(26, 6, 30, func(x, z):
 		var h := rng.randf_range(1.2, 3.6)
 		b.box("stele", Vector3(x, h * 0.5 - 0.1, z), Vector3(1.4, h, 0.45), Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis(Vector3.FORWARD, rng.randf_range(-0.25, 0.25)))
@@ -741,6 +747,8 @@ func _build_dock() -> void:
 		bb.xf = old
 		_stick(bb, "bamboo", Vector3(1.6, 0.5, 0.3), Vector3(2.9, 3.2, 0.3), 0.04, 0.03)
 		bb.instance(g, "Boat")
+		if bt[0] == -10:
+			flagship = g
 		_boats.append([g, bt[0] * 0.7])
 	_hall(-16, -6, 9, 6, "plaster", "长缨镖局")
 	_hall(14, -6, 9, 6, "plaster_old", "怒涛刀堂")
@@ -800,13 +808,7 @@ func _build_temple() -> void:
 	b.box("wood", Vector3(bx, 4.45, bz), Vector3(4.6, 0.3, 4.6))
 	b.lathe("roof", Vector3(bx, 4.6, bz), [Vector2(3.6, 0), Vector2(0.05, 1.7)], 4)
 	b.box("wood", Vector3(bx, 3.05, bz), Vector3(0.1, 0.1, 2.8))
-	# Pagoda.
-	for i in 5:
-		var k := 1.0 - i * 0.14
-		var y := i * 1.45
-		b.box("plaster", Vector3(-15, y + 0.58, -11), Vector3(3.3 * k, 1.15, 3.3 * k))
-		b.lathe("roof", Vector3(-15, y + 1.15, -11), [Vector2(2.7 * k, 0), Vector2(0.9 * k, 0.5)], 4)
-	b.cyl("gold", Vector3(-15, 7.3, -11), 0.08, 1.4, 6)
+	# Footprint of the five-storey pagoda.
 	Kit.solid(self, Vector3(-15, 2.0, -11), Vector3(3.6, 4.0, 3.6))
 	# Practice posts.
 	for i in 6:

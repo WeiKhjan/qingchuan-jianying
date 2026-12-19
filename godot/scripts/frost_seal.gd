@@ -1,7 +1,7 @@
 extends Node3D
 ## Broken Stele Valley. The combat floor stays below the ground warnings.
-const COURT := Vector3(0, 0, 7)
-const STELE := Vector3(0, 0, 15)
+const ANCHOR := Vector3(0, 0, 15)
+const COURT := Vector3(0, 0, 7) - ANCHOR
 var blade: MeshInstance3D
 var sigil: MeshInstance3D
 var letters: Array[Label3D] = []
@@ -11,28 +11,29 @@ var _released := false
 
 func build(area) -> void:
 	name = "FrostSeal"
+	position = ANCHOR
 	area.add_child(self)
 	var b := Kit.Batch.new()
 	_court(b)
 	_monument(b)
 	# Keep the two approaches and the boss's spawn unobstructed.
 	for side in [-1.0, 1.0]:
-		var end := Vector3(side * 6.6, 0.0, 14.7)
+		var end := Vector3(side * 6.6, 0.0, -0.3)
 		_pillar(b, end)
-		_chain(b, STELE + Vector3(side * 1.6, 5.3, -0.26), end + Vector3(0, 3.4, 0))
+		_chain(b, Vector3(side * 1.6, 5.3, -0.26), end + Vector3(0, 3.4, 0))
 		Kit.solid_cyl(self, end, 0.78, 4.5)
-		area._avoid.append([end.x, end.z, 1.2])
+		area._avoid.append([end.x, end.z + ANCHOR.z, 1.2])
 		for xz in [Vector2(8.8, 5.2), Vector2(5.8, -0.2), Vector2(3.2, -4.6)]:
 			var p := Vector3(side * xz.x, 0, xz.y)
 			area._stone_lantern(p)
 			area._avoid.append([p.x, p.z, 0.9])
 	b.instance(self, "BronzeCourt")
-	Kit.solid(self, STELE + Vector3.UP * 3.45, Vector3(4.15, 6.9, 2.3))
+	Kit.solid(self, Vector3.UP * 3.45, Vector3(4.15, 6.9, 2.3))
 	_blade()
 	_inscription()
 	light = OmniLight3D.new()
 	light.name = "SealLight"
-	light.position = STELE + Vector3(0, 4.0, -2.8)
+	light.position = Vector3(0, 4.0, -2.8)
 	light.light_color = Color("89e3ff")
 	light.omni_range = 9.0
 	light.omni_attenuation = 1.18
@@ -92,7 +93,6 @@ func _court(b: Kit.Batch) -> void:
 			b.box("bronze", COURT + petal * Vector3(0, 0.034, 2.25), Vector3(0.054, 0.008, 1.99), petal)
 
 func _monument(b: Kit.Batch) -> void:
-	b.xf = Transform3D(Basis.IDENTITY, STELE)
 	b.box("stele", Vector3(0, 3.2, 0), Vector3(3.6, 6.4, 1.3))
 	b.box("rock_dark", Vector3(0, 3.44, -0.65), Vector3(3.17, 5.1, 0.09))
 	for side in [-1.0, 1.0]:
@@ -152,7 +152,7 @@ func _blade() -> void:
 	b.box("gold", Vector3(0, 6.3, -0.04), Vector3(0.8, 0.8, 0.47), Basis(Vector3.BACK, PI / 4))
 	b.box("glow_blue", Vector3(0, 6.3, -0.27), Vector3(0.39, 0.39, 0.08), Basis(Vector3.BACK, PI / 4))
 	blade = b.instance(self, "FrostBlade")
-	blade.position = STELE + Vector3.FORWARD * 1.17
+	blade.position = Vector3.FORWARD * 1.17
 	var dial := Kit.Batch.new()
 	dial.xf = Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3.ZERO)
 	for radius in [1.63, 2.17]:
@@ -163,7 +163,7 @@ func _blade() -> void:
 		var major := i % 4 == 0
 		dial.box("glow_blue" if major else "gold", rot.z * 1.9, Vector3(0.057, 0.076, 0.52 if major else 0.14), rot)
 	sigil = dial.instance(self, "JadeWheel")
-	sigil.position = STELE + Vector3(0, 6.3, -0.95)
+	sigil.position = Vector3(0, 6.3, -0.95)
 	sigil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _inscription() -> void:
@@ -176,7 +176,7 @@ func _inscription() -> void:
 		glyph.outline_modulate = Color("161922")
 		glyph.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		glyph.text = "双玉合璧方启碑心"[i]
-		glyph.position = STELE + Vector3(-0.98 if i < 4 else 0.98, 4.3 - (i % 4) * 0.78, -0.74)
+		glyph.position = Vector3(-0.98 if i < 4 else 0.98, 4.3 - (i % 4) * 0.78, -0.74)
 		glyph.rotation.y = PI
 		add_child(glyph)
 		letters.append(glyph)

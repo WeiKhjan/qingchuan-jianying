@@ -226,6 +226,18 @@ func _ready() -> void:
 	for id in D.AREA_ORDER:
 		m.load_area(id)
 		await frames(3)
+		var mark = m.landmark
+		check(is_instance_valid(mark) and mark.k == id and mark in m.TALL and mark.is_visible_in_tree(), "Landmark and fade " + id)
+		ui.open_map()
+		check(ui.LANDMARK_NAMES[id] in ui.map_heading.text, "Map identifies the local landmark " + id)
+		ui.close_map()
+		if id == "valley":
+			G.S.f.dusk = 1
+			mark._process(3.0)
+			check(mark.fade == 1.0 and not mark.released, "Seal fades before victory")
+			G.S.f.vboss = 1
+			mark._process(0.1)
+			check(mark.released, "Released blade disappears")
 		var data := {}
 		check(Store.inspect(G.SAVE_PATH, data) == Store.FileState.OK and data.area == id, "Save arrival " + id)
 	await A.drain()
