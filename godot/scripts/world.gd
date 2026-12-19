@@ -542,6 +542,25 @@ func _hazards_tick(dt: float) -> void:
 			Fx.burst(self, hero.global_position + Vector3(0, 0.6, 0), 6, Brawl.TRAIT[h["k"]][1], 3.0, 0.4)
 			Game.state_changed.emit()
 
+## Horizontal distance from the caster to the first solid at hand height.
+func clear_distance(origin: Vector3, direction: Vector3, reach: float) -> float:
+	var start := origin + Vector3.UP * 1.15
+	var ray := PhysicsRayQueryParameters3D.create(start, start + direction * reach, Game.L_WORLD)
+	ray.hit_from_inside = true
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return reach if hit.is_empty() else start.distance_to(hit.position)
+
+## Last spike whose centre is in open space. The caller also clips the edge of its splash.
+func ice_path(origin: Vector3, direction: Vector3, level: int, power: float) -> Vector2:
+	var n := Arts.ice_count(level, power)
+	var radius := Arts.ice_radius(level)
+	var end := Arts.ICE_FIRST + (n - 1) * Arts.ICE_STEP
+	var free := clear_distance(origin, direction, end + radius)
+	while n > 0 and end > free:
+		n -= 1
+		end -= Arts.ICE_STEP
+	return Vector2(n, minf(free, end + radius) if n else 0.0)
+
 func _blocked(start: Vector3, end: Vector3) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(start, end, Game.L_WORLD)
 	ray.hit_from_inside = true

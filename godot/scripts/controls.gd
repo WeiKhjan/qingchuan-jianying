@@ -89,6 +89,15 @@ func key_name(action: String) -> String:
 		code = DisplayServer.keyboard_get_keycode_from_physical(code)
 	return OS.get_keycode_string(code)
 
+## Show the mouse preset's secondary key only while the primary is unchanged.
+func hint(action: String) -> String:
+	if mouse_mode() and KEYS[action].size() > 1 and keys[action] == KEYS[action][0] and action != "dodge":
+		return OS.get_keycode_string(KEYS[action][1])
+	return key_name(action)
+
+func skill_keys() -> Array:
+	return [hint("skill_1"), hint("skill_2"), hint("skill_3"), hint("skill_4")]
+
 func _save_keys() -> bool:
 	var cfg := ConfigFile.new()
 	for a in EDITABLE:

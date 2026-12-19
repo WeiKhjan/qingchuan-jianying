@@ -113,19 +113,95 @@ static func input_tag(k: String) -> String:
 		return "连点"
 	return ""
 
+## Release and preview share the same tap threshold and level breakpoints.
+static func charge_power(seconds: float) -> float:
+	return 1.0 + clampf((seconds - 0.18) / (CHARGE_T - 0.18), 0.0, 1.0)
+
+static func reach_scale(power: float) -> float:
+	return 1.0 + (power - 1.0) * 0.45
+
+static func radius(k: String, level: int, power: float) -> float:
+	var scale := reach_scale(power)
+	match k:
+		"palm": return (7.2 if level >= 5 else 6.0) * scale
+		"lie": return (5.2 if level >= 5 else 4.4) * scale
+		"fanyin": return (7.5 if level >= 10 else 6.0) * scale
+	return 0.0
+
+static func beam_size(level: int, power: float) -> Vector2:
+	# The original beam started 0.4 m ahead of the caster. Include this in
+	# its total length so close cover is checked without shortening the strike.
+	var size := Vector2(1.7 if level >= 5 else 1.2, 13.0 if level >= 10 else 11.0)
+	return size * reach_scale(power) + Vector2(0, 0.4)
+
+const ICE_FIRST := 2.6
+const ICE_STEP := 1.6
+
+static func ice_count(level: int, power: float) -> int:
+	return (7 if level >= 5 else 5) + roundi((power - 1.0) * 4.0)
+
+static func ice_radius(level: int) -> float:
+	return 2.6 if level >= 10 else 1.9
+
+static func cost(hero: Node, k: String) -> float:
+	var repeat: bool = k == "hanfeng" and hero != null and not hero.multi.is_empty() and Game.world.now < hero.multi.until
+	return Game.sk_q(k) * (0.5 if repeat else 1.0)
+
+## These three counters are available during only part of their animation.
+## For the others, the second action waits until the first has recovered.
+static func follow_up(hero: Node, k: String, now: float) -> float:
+	var s: Dictionary = hero.st2
+	if s.is_empty() or s.k != k or now >= s.until or hero.dead or not hero.exe.is_empty():
+		return 0.0
+	if k in ["star", "tide", "xiegou"]:
+		var c: Dictionary = hero.cast
+		if c.is_empty() or c.k != k:
+			return 0.0
+		var progress: float = c.t / c.d
+		match k:
+			"star":
+				return clampf(1.0 - progress / 0.74, 0.0, 1.0)
+			"tide":
+				return clampf((0.495 - progress) / 0.31, 0.0, 1.0) if hero.model.position.y >= 0.2 else 0.0
+			"xiegou":
+				if not c.f or c.tg.is_empty() or c.has("fly") or not is_instance_valid(c.tg[0]) or c.tg[0].dead:
+					return 0.0
+				return clampf((0.62 - progress) / 0.34, 0.0, 1.0)
+	if hero.busy():
+		return 0.0
+	match k:
+		"dash", "guajian":
+			if World._d2(hero.global_position, s.from) < (0.8 if k == "dash" else 1.5):
+				return 0.0
+		"liuyun":
+			if hero.orb.is_empty():
+				return 0.0
+		"bell":
+			if hero.shield <= 0.0:
+				return 0.0
+		"lian":
+			if hero.buf.is_empty():
+				return 0.0
+		"jili":
+			if not s.tok.live:
+				return 0.0
+	return clampf((s.until - now) / maxf(0.01, s.until - s.start), 0.0, 1.0)
+
 ## What an art's button should show right now:
-## {"g": glyph to show instead, "ring": 0..1 charge, "pulse": bool, "tag": small corner text}
+## The ring fills with power. The window drains while another press is valid.
 static func btn(hero: Node, k: String) -> Dictionary:
-	var o := {"g": "", "ring": -1.0, "pulse": false, "tag": ""}
+	var o := {"g": "", "ring": -1.0, "window": 0.0, "pulse": false, "tag": ""}
 	if hero == null:
 		return o
 	var now: float = Game.world.now if Game.world else 0.0
-	if not hero.st2.is_empty() and hero.st2["k"] == k and now < float(hero.st2["until"]):
+	o.window = follow_up(hero, k, now)
+	if o.window > 0.0:
 		o["g"] = str(S2_NAME.get(k, ""))
 		o["pulse"] = true
 	if not hero.charge.is_empty() and hero.charge["k"] == k:
-		o["ring"] = clampf(float(hero.charge["t"]) / CHARGE_T, 0.0, 1.0)
+		o["ring"] = charge_power(float(hero.charge["t"])) - 1.0
 	if k == "hanfeng" and not hero.multi.is_empty() and now < float(hero.multi["until"]):
+		o.window = clampf((hero.multi.until - now) / 3.0, 0.0, 1.0)
 		o["tag"] = str(3 - int(hero.multi["n"]))
 		o["pulse"] = true
 	if not hero.cast.is_empty() and str(hero.cast.get("k", "")) == k and (HOLD.has(k) or k in BEAT):

@@ -142,6 +142,7 @@ func go(id: String, from: String) -> void:
 	moving = false
 
 func _enter(id: String, from: String, announce: bool) -> void:
+	hero.reset_art_windows()
 	if not AREAS.has(id):
 		id = "town"
 	if world:

@@ -50,7 +50,18 @@
 
 ## 3D development checks
 
-Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The weapon scene checks the hand attachments, the direction of all seven families at contact, both claw sets, two-handed spear grips and every armed enemy. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The last scene stresses combat in a crowd.
+Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The weapon scene checks the hand attachments, the direction of all seven families at contact, both claw sets, two-handed spear grips and every armed enemy. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The crowd scene stresses combat. A separate walkthrough casts all 33 arts and checks the lesson flow.
+
+Hold a charging art and steer with movement or the camera. Release to cast along the last displayed direction. The jade rim marks first impact, the ice crystals mark individual eruptions, and the small lotus marks a self-heal. A chime signals full power. A shrinking bar or ring shows how long a second press remains available.
+
+The aim scene checks the six charged arts, steering, interrupted casts, repeat costs, follow-up timing, English and Chinese prompts, and five attacks in both open and blocked lanes. To capture the charge poses in English with keyboard hints and Chinese with touch controls, run the following from the repository root.
+
+```bash
+out=$(mktemp -d)
+XDG_DATA_HOME="$out/data" QC_GUIDE_SHOTS="$out" godot --path godot --fixed-fps 60 \
+  --resolution 1280x720 -- --quality=2 --run=res://tests/aim_review.gd
+echo "$out"
+```
 
 The protection scene writes malformed data and verifies that the title, pause and area loading paths leave it intact. Run it only through the isolated runner. The reach scene checks the first strike of all seven families and both claw sets at the training post, including the edges of the hit range, a doorway and a pillar. It also exercises the desktop close handler during audio playback. The runner rejects script errors, leaked objects and missing completion markers.
 

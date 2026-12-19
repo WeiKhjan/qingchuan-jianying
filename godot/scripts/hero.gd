@@ -121,7 +121,8 @@ var _swing_n := 0
 var react: HitReact
 var life: BodyLife
 var emp := {}               # 借势: {sect, until} - the next plain blow carries the last art's sect
-var st2 := {}               # a second press waits: {k, until, ...}
+var st2 := {}               # a second press waits: {k, start, until, ...}
+var guide := preload("res://scripts/art_guide.gd").new()
 var charge := {}            # an art being gathered: {k, i, t}
 var ward := 0.0             # 护体真气 from healing past full: soaks this much damage
 var ward_t := 0.0
@@ -156,12 +157,14 @@ func _ready() -> void:
 	col.shape = cap
 	col.position.y = 0.9
 	add_child(col)
+	add_child(guide)
 	Fx.contact_shadow(self, 0.76)
 	rebuild()
 	Game.look_changed.connect(rebuild)
 
 ## Dresses the hero in whatever is worn now.
 func rebuild() -> void:
+	_interrupt_art()
 	if model:
 		model.queue_free()
 	if _trail:
@@ -185,7 +188,6 @@ func rebuild() -> void:
 	cur_anim = ""
 	atk = -1
 	last_i = -1
-	cast = {}
 	_play("Sword_Idle", 0.0)
 	# Gear can be changed while paused. Apply the pose before the next draw.
 	anim.advance(0.0)
@@ -211,7 +213,12 @@ func _life_tick(dt: float, mv: Vector3) -> void:
 	var sp := Vector2(mv.x, mv.z).length()
 	var free := atk < 0 and cast.is_empty() and roll <= 0.0 and dashing.is_empty()
 	var want := Vector3.ZERO
-	if free:
+	if not charge.is_empty():
+		# Settle into the guard, then drive out of it on release.
+		var load := Arts.charge_power(charge.t) - 1.0
+		want.x = -0.045 - 0.095 * load
+		want.z = -0.05 * load if charge.k in ["binghe", "chunyang"] else 0.0
+	elif free:
 		var turn := angle_difference(_pf, facing) / dt
 		# lean forward with speed and with a sudden start, back on a sudden stop; bank into a turn
 		want.x = clampf(sp * 0.02 + (sp - _ps) / dt * 0.0035, -0.3, 0.34)
@@ -240,7 +247,9 @@ func _life_tick(dt: float, mv: Vector3) -> void:
 	# half the lean is the whole body tipping about the feet, half the spine curving (BodyLife)
 	_tilt = Vector3(life.bend.x, 0.0, life.bend.z) * 0.4 if spin == 0.0 else Vector3.ZERO
 	var see: Node3D = W.focused()
-	if free and see == null:
+	if not charge.is_empty():
+		see = null
+	elif free and see == null:
 		var bd := 13.0
 		for e in W.enemies:
 			if is_instance_valid(e) and not e.dead:
@@ -344,7 +353,7 @@ func _cam_face() -> float:
 
 func _auto_face() -> void:
 	var foe: Enemy = Game.world.focused()
-	if foe:
+	if foe and Game.world._clear_sight(foe):
 		var to := foe.global_position - global_position
 		facing = atan2(to.x, to.z)
 		return
@@ -464,7 +473,7 @@ func _melee(c: Dictionary) -> void:
 			"峨眉":
 				var ee: Enemy = e2
 				W.delay(0.1, func():
-					if is_instance_valid(ee) and not ee.dead:
+					if is_instance_valid(ee) and not ee.dead and W._clear_sight(ee):
 						W.hit(ee, Game.attack() * float(c["dm"]) * Game.sk_mul(wc) * 0.7, 2.0, f, false, {"sk": wc, "col": _wcol(), "hs": 0.03}))
 	match es:
 		"武当": st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 8.0)
@@ -702,9 +711,8 @@ func hurt(dmg: float, src: Vector3) -> void:
 	away.y = 0.0
 	kvel += away.normalized() * 9.0
 	W.combo = 0
+	_interrupt_art()
 	atk = -1
-	cast = {}
-	spin = 0.0
 	dashing = {}
 	roll = 0.0
 	var big: bool = dmg > float(st.get("mhp", 100)) * 0.17
@@ -756,15 +764,38 @@ func _red_flash() -> void:
 			(m as MeshInstance3D).material_overlay = _hurt_mat
 	_flash_t = 0.1
 
-## Stands the hero back up (after a retry or a rest in town).
+func cancel_charge() -> void:
+	charge.clear()
+	guide.hide()
+
+func _interrupt_art() -> void:
+	cancel_charge()
+	# A hooked enemy skips its own AI until released. Dodging, taking a
+	# hit or changing equipment can end the move before its last tick.
+	if cast.get("k") == "xiegou":
+		for target in cast.tg:
+			if is_instance_valid(target):
+				target.hook.clear()
+	cast = {}
+	spin = 0.0
+	if model:
+		model.position.y = 0.0
+
+func reset_art_windows() -> void:
+	_interrupt_art()
+	st2.clear()
+	multi.clear()
+	emp.clear()
+
+## Stands the hero back up after a retry or a rest in town.
 func revive() -> void:
+	reset_art_windows()
 	down = 0.0
 	stagger = 0.0
 	model.position.y = 0.0
 	dead = false
 	invulnerable = 1.0
 	atk = -1
-	cast = {}
 	dashing = {}
 	roll = 0.0
 	kvel = Vector3.ZERO
@@ -814,7 +845,7 @@ func cycle_weapon() -> void:
 func _use_skill(i: int, pw := -1.0) -> void:
 	var st := Game.state
 	var W = Game.world
-	if i >= st["sk"].size():
+	if i < 0 or i >= st["sk"].size():
 		return
 	var k: String = st["sk"][i]
 	# a second press of an art that is waiting for one
@@ -832,13 +863,13 @@ func _use_skill(i: int, pw := -1.0) -> void:
 	if float(cds.get(k, 0.0)) > 0.0:
 		return
 	var again: bool = k == "hanfeng" and not multi.is_empty() and W.now < float(multi["until"])
-	var cost := Game.sk_q(k) * (0.5 if again else 1.0)
+	var cost := Arts.cost(self, k)
 	if float(st["qi"]) < cost:
 		Game.say("内力不足")
 		return
 	if pw < 0.0 and k in Arts.CHARGE and skill_held(i):
 		# gather strength for as long as the button stays down
-		charge = {"k": k, "i": i, "t": 0.0, "tk": 0.0}
+		charge = {"k": k, "i": i, "t": 0.0, "steered": false}
 		atk = -1
 		_auto_face()
 		return
@@ -854,14 +885,16 @@ func _use_skill(i: int, pw := -1.0) -> void:
 		else:
 			multi = {}
 	atk = -1
-	_auto_face()
+	# Release along the bearing the player just saw.
+	if pw < 0.0:
+		_auto_face()
 	Sfx.play("skill")
 	if k == "dash":
 		var w := _wish()
 		var dir := w.normalized() if w.length() > 0.2 else fwd()
 		facing = atan2(dir.x, dir.z)
 		dashing = {"t": 0.28 if L >= 10 else 0.21, "dir": dir, "hit": [], "L": L}
-		st2 = {"k": k, "until": W.now + 2.2, "from": global_position}
+		st2 = {"k": k, "start": W.now, "until": W.now + 2.2, "from": global_position}
 		last_dash = W.now
 		invulnerable = 0.42 if L >= 10 else 0.3
 		cur_anim = ""
@@ -875,7 +908,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 			"qianxing": dur = 0.25 + (16 if L >= 10 else 12 if L >= 5 else 8) * 0.07
 		cast = {"k": k, "L": L, "t": 0.0, "d": dur, "f": false, "n": 0, "tk": 0.05, "f0": facing, "i": i, "pw": maxf(1.0, pw)}
 		if k in ["star", "tide", "xiegou"]:
-			st2 = {"k": k, "until": W.now + dur}
+			st2 = {"k": k, "start": W.now, "until": W.now + dur}
 		match k:
 			"palm": invulnerable = 1.05
 			"bell": invulnerable = 0.6
@@ -886,7 +919,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 			"juanchao": cast["tk"] = 0.12
 			"qianxing": cast["nn"] = 16 if L >= 10 else 12 if L >= 5 else 8
 			"qingying":
-				var tg: Array = W.foes().filter(func(e): return World._d2(e.global_position, global_position) < 9.0)
+				var tg: Array = W.foes().filter(func(e): return World._d2(e.global_position, global_position) < 9.0 and W._clear_sight(e))
 				W.prioritize(tg)
 				tg = tg.slice(0, 5 if L >= 10 else 4 if L >= 5 else 3)
 				cast["tg"] = tg
@@ -942,7 +975,7 @@ func _stage2(k: String) -> bool:
 			if not mid or not cast["f"] or cast.has("f2") or (cast["tg"] as Array).is_empty() or cast.has("fly"):
 				return false
 			var tgt = cast["tg"][0]
-			if not is_instance_valid(tgt) or tgt.dead:
+			if not is_instance_valid(tgt) or tgt.dead or not W._clear_sight(tgt):
 				return false
 			cast["fly"] = tgt
 			cast["fly0"] = p
@@ -1056,7 +1089,7 @@ func _stage2(k: String) -> bool:
 					Fx.burst(W, c2 + Vector3(0, 0.6, 0), 40, Color(0.54, 1.0, 0.29), 10.0, 0.7, 1.5)
 					Fx.number(W, c2 + Vector3(0, 2.6, 0), "毒爆", Color(0.6, 1.0, 0.35), 100)
 					for e in W.targets():
-						if World._d2(e.global_position, c2) > R2 + e.hit_radius:
+						if World._d2(e.global_position, c2) > R2 + e.hit_radius or not W._clear_sight(e):
 							continue
 						var sick: bool = e is Enemy and e.fx.has("poison")
 						var dv2: Vector3 = e.global_position - c2
@@ -1099,7 +1132,6 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 	var A := float(Game.attack())
 	var m := Game.sk_mul(k)
 	var pw: float = C.get("pw", 1.0)
-	var pwr := 1.0 + (pw - 1.0) * 0.45         # a gathered art reaches further
 	m *= 1.0 + (pw - 1.0) * 0.5
 	if t - float(C.get("bt", -9.0)) < 0.24:
 		m *= 1.5                                # a blow pressed in time
@@ -1124,23 +1156,23 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					_proj(facing + da, 26.0 if big else 20.0, 0.75, 2.4 if big else 1.9, 2.1 * m * (0.7 if da != 0.0 else 1.0), Color(0.75, 0.96, 1.0), k, {"w": 2.4 if big else 1.9, "len": 2.0})
 				Sfx.play("swing")
 		"palm":
-			var R := (7.0 if L >= 5 else 6.0) * pwr
+			var R := (7.0 if L >= 5 else 6.0) * Arts.reach_scale(pw)
 			if pr > 0.12 and pr < 0.62:
 				for e in W.foes():
 					var dv: Vector3 = p - e.global_position
 					dv.y = 0.0
 					var dist := dv.length()
-					if dist < R + e.hit_radius and dist > 1.3:
+					if dist < R + e.hit_radius and dist > 1.3 and W._clear_sight(e):
 						var n := dv / dist
 						var tan := Vector3(-n.z, 0, n.x)
-						e.global_position += (n * 0.8 + tan * 0.6) * (2.2 if e.d.has("boss") else 5.5) * dt
+						e.move_and_collide((n * 0.8 + tan * 0.6) * (2.2 if e.d.has("boss") else 5.5) * dt)
 			if not C.has("w1") and pr > 0.3:
 				C["w1"] = true
 				Fx.ring(W, p, 3.0, Color(0.75, 0.91, 1.0), 0.5)
 				Fx.disc(W, p, R * 0.9, Color(0.62, 0.86, 1.0), 0.9, 0.18)
 			if not C["f"] and pr >= 0.72:
 				C["f"] = true
-				var R2 := (7.2 if L >= 5 else 6.0) * pwr
+				var R2 := Arts.radius(k, L, pw)
 				Fx.ring(W, p, R2 + 0.4, Color(0.62, 0.86, 1.0), 0.5)
 				Fx.slash(W, p, facing, 5.2, 1.4, Color(0.75, 0.91, 1.0), 0.3)
 				Fx.burst(W, p + f + Vector3(0, 1.1, 0), 40, Color(0.75, 0.91, 1.0), 13.0, 0.5)
@@ -1150,7 +1182,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					var dv2: Vector3 = e.global_position - p
 					dv2.y = 0.0
 					var d2 := dv2.length()
-					if d2 < R2 + e.hit_radius:
+					if d2 < R2 + e.hit_radius and W._clear_sight(e):
 						var front := dv2.normalized().dot(f) > 0.2
 						W.hit(e, A * (2.8 if front else 2.0) * m, 24.0 if front else 16.0, dv2.normalized() if d2 > 0.01 else f, true, {"col": Color(0.75, 0.91, 1.0), "hs": 0.1, "sk": k})
 						if e is Enemy and not e.dead and e.d.has("armor"):
@@ -1223,7 +1255,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				C["f"] = true
 				shield = 6.0 if L >= 5 else 4.0
 				bell_abs = 0.0
-				st2 = {"k": k, "until": W.now + shield}
+				st2 = {"k": k, "start": W.now, "until": W.now + shield}
 				Sfx.play("bell")
 				W.shake(0.6)
 				Fx.ring(W, p, 5.0, Color(1.0, 0.82, 0.38), 0.5)
@@ -1261,7 +1293,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			model.position.y = sin(pr / 0.55 * PI) * 0.9 if pr < 0.55 else 0.0
 			if not C["f"] and pr >= 0.55:
 				C["f"] = true
-				var R3 := (5.2 if L >= 5 else 4.4) * pwr
+				var R3 := Arts.radius(k, L, pw)
 				var col2 := Color(1.0, 0.72, 0.44)
 				Fx.ring(W, p, R3, col2, 0.5)
 				Fx.burst(W, p + Vector3(0, 0.3, 0), 30, Color(0.72, 0.6, 0.44), 10.0, 0.8, 2.0)
@@ -1327,7 +1359,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				C["f"] = true
 				buf = {"t": 12.0 if L >= 10 else 10.0 if L >= 5 else 8.0, "atk": 0.4 if L >= 10 else 0.3 if L >= 5 else 0.2, "def": 0.3 if L >= 10 else 0.25 if L >= 5 else 0.2, "heal": L >= 10, "tk": 0.0}
 				Game.hero_buff = float(buf["atk"])
-				st2 = {"k": k, "until": W.now + float(buf["t"])}
+				st2 = {"k": k, "start": W.now, "until": W.now + float(buf["t"])}
 				Sfx.play("bell")
 				Fx.ring(W, p, 3.4, Color(1.0, 0.85, 0.38), 0.6)
 				Game.say("金莲护法：攻击提升，受伤减少")
@@ -1346,7 +1378,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				W.shake(0.35)
 				_lane_hit(C["o"], f, ln + 1.2, 1.5, 2.3 * m, 6.0, true, k, col)
 				if not C.get("s2", false):
-					st2 = {"k": k, "until": W.now + 2.6, "from": C["o"]}
+					st2 = {"k": k, "start": W.now, "until": W.now + 2.6, "from": C["o"]}
 			if L >= 10 and not C.has("f2") and pr >= 0.82:
 				C["f2"] = true
 				Sfx.play("swing")
@@ -1427,7 +1459,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				var nd := 9 if L >= 5 else 7
 				var col := Color(0.72, 0.5, 1.0)
 				if not C.get("s2", false):
-					st2 = {"k": k, "until": W.now + 1.8}
+					st2 = {"k": k, "start": W.now, "until": W.now + 1.8}
 				Sfx.play("thrust")
 				for i in nd:
 					var da := (float(i) / (nd - 1) - 0.5) * 1.1
@@ -1439,7 +1471,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				var c := p + f * 3.4
 				var col := Color(0.62, 0.62, 0.7)
 				var tok := {"live": true}
-				st2 = {"k": k, "until": W.now + 4.2, "c": c, "R": R6, "tok": tok}
+				st2 = {"k": k, "start": W.now, "until": W.now + 4.2, "c": c, "R": R6, "tok": tok}
 				Sfx.play("thrust")
 				Fx.ring(W, c, R6, col, 0.4)
 				Fx.disc(W, c, R6, Color(0.5, 0.42, 0.62), 4.2, 0.2)
@@ -1470,7 +1502,8 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 		"binghe":
 			if not C["f"] and pr >= 0.5:
 				C["f"] = true
-				var n3 := (7 if L >= 5 else 5) + int(round((pw - 1.0) * 4.0))
+				var n3 := int(W.ice_path(p, f, L, pw).x)
+				var radius := Arts.ice_radius(L)
 				var col := Color(0.66, 0.88, 1.0)
 				var o := p
 				Sfx.play("boom")
@@ -1478,12 +1511,12 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				Fx.ring(W, o, 2.6, col, 0.4)
 				for i in range(1, n3 + 1):
 					W.delay(i * 0.09, func():
-						var x := o + f * (1.0 + i * 1.6)
-						Fx.ring(W, x, 1.9, col, 0.35)
+						var x := o + f * (Arts.ICE_FIRST + (i - 1) * Arts.ICE_STEP)
+						Fx.ring(W, x, radius, col, 0.35)
 						Fx.beam(W, x - Vector3(0, 1.0, 0), 0.0, 0.2, 0.9, Color(0.85, 0.96, 1.0), 0.5, 1.2)
 						Fx.burst(W, x + Vector3(0, 0.4, 0), 12, col, 6.0, 0.5, 2.5)
 						Sfx.play("hit")
-						for e in _ring_hit(x, 1.9 if L < 10 else 2.6, 0.9 * m, 2.0, i == n3, k, col, f, 0.02):
+						for e in _ring_hit(x, radius, 0.9 * m, 2.0, i == n3, k, col, f, 0.02):
 							if e is Enemy and not e.dead:
 								e.afflict("freeze", 1.6)
 						W.shake(0.2))
@@ -1510,7 +1543,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				C["f"] = true
 				Sfx.play("thrust")
 				W.add_cloud(p + f * 3.2, 3.8 if L >= 5 else 3.0, 6.0 if L >= 10 else 4.0, A * (0.8 if L >= 10 else 0.4) * m)
-				st2 = {"k": k, "until": W.now + (6.0 if L >= 10 else 4.0), "at": p + f * 3.2}
+				st2 = {"k": k, "start": W.now, "until": W.now + (6.0 if L >= 10 else 4.0), "at": p + f * 3.2}
 		"liuyun":
 			if not C["f"] and pr >= 0.66:
 				C["f"] = true
@@ -1521,9 +1554,9 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 		"chunyang":
 			if not C["f"] and pr >= 0.55:
 				C["f"] = true
-				_beam(L, 1.0 + (pw - 1.0) * 0.5, pwr)
+				_beam(L, 1.0 + (pw - 1.0) * 0.5, pw)
 				if L >= 10:
-					W.delay(0.3, func(): _beam(L, 0.8, pwr))
+					W.delay(0.3, func(): _beam(L, 0.8, pw))
 		"fuhu":
 			if pr < 0.5:
 				mv = f * 2.2
@@ -1554,7 +1587,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 		"fanyin":
 			if not C["f"] and pr >= 0.48:
 				C["f"] = true
-				var R8 := (7.5 if L >= 10 else 6.0) * pwr
+				var R8 := Arts.radius(k, L, pw)
 				var stt := (3.0 if L >= 10 else 2.2 if L >= 5 else 1.6) * (1.0 + (pw - 1.0) * 0.6)
 				Sfx.play("bell")
 				Sfx.play("boom")
@@ -1574,16 +1607,18 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				Sfx.play("swing")
 				_strike("Spear_Lunge", 0.06, 2.2)
 				Fx.burst(W, p + Vector3(0, 1, 0), 8, Color(0.6, 1.0, 0.82), 4.0, 0.4)
-				if e2 != null and is_instance_valid(e2) and not e2.dead:
+				if is_instance_valid(e2) and not e2.dead and W._clear_sight(e2):
 					var dv3: Vector3 = e2.global_position - p
 					dv3.y = 0.0
 					var u := dv3.normalized()
-					global_position = e2.global_position - u * (e2.hit_radius + 0.75)
+					move_and_collide(u * maxf(0.0, dv3.length() - e2.hit_radius - 0.75))
+					if World._d2(global_position, e2.global_position) > e2.hit_radius + 1.2:
+						return mv
 					facing = atan2(u.x, u.z)
 					Fx.slash(W, global_position, facing, 2.4, 1.2, Color(0.6, 1.0, 0.82), 0.16)
 					W.hit(e2, A * (1.9 if L >= 10 else 1.5) * m, 6.0, u, C["n"] == tg.size(), {"col": Color(0.6, 1.0, 0.82), "hs": 0.05, "sk": k})
-				else:
-					global_position += f * 4.0
+				elif tg.is_empty():
+					move_and_collide(f * 4.0)
 					Fx.slash(W, global_position, facing, 2.4, 1.2, Color(0.6, 1.0, 0.82), 0.16)
 		"hanyue":
 			if not C["f"] and pr >= 0.5:
@@ -1599,14 +1634,14 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				var tg2: Array = W.foes().filter(func(e):
 					var dv4: Vector3 = e.global_position - p
 					dv4.y = 0.0
-					if dv4.length() > 7.5 + e.hit_radius:
+					if dv4.length() > 7.5 + e.hit_radius or not W._clear_sight(e):
 						return false
 					return absf(angle_difference(facing, atan2(dv4.x, dv4.z))) < Aw or dv4.length() < 1.2)
 				W.prioritize(tg2)
 				tg2 = tg2.slice(0, 5 if L >= 5 else 3)
 				C["tg"] = tg2
 				if tg2.is_empty():
-					Fx.beam(W, p, facing, 7.0, 0.1, Color(1.0, 0.23, 0.35), 0.4, 1.2)
+					Fx.beam(W, p, facing, W.clear_distance(p, f, 7.0), 0.1, Color(1.0, 0.23, 0.35), 0.4, 1.2)
 				for e in tg2:
 					var dv5: Vector3 = e.global_position - p
 					Fx.beam(W, p, atan2(dv5.x, dv5.z), dv5.length(), 0.1, Color(1.0, 0.23, 0.35), 0.4, 1.2)
@@ -1614,19 +1649,20 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			if C.has("fly") and pr > 0.42 and pr < 0.62:
 				# down the chain to the foe instead of hauling them in
 				var ft = C["fly"]
-				if is_instance_valid(ft):
+				if is_instance_valid(ft) and not ft.dead and W._clear_sight(ft):
 					var to: Vector3 = ft.global_position - (C["fly0"] as Vector3)
 					to.y = 0.0
 					var stop: Vector3 = ft.global_position - to.normalized() * (1.2 + ft.hit_radius)
-					global_position = (C["fly0"] as Vector3).lerp(Vector3(stop.x, global_position.y, stop.z), (pr - 0.42) / 0.2)
+					var next := (C["fly0"] as Vector3).lerp(Vector3(stop.x, global_position.y, stop.z), (pr - 0.42) / 0.2)
+					move_and_collide(next - global_position)
 					facing = atan2(to.x, to.z)
 			elif C["f"] and pr > 0.42 and pr < 0.62:
 				var kk := (pr - 0.42) / 0.2
 				for e in C["tg"]:
-					if not is_instance_valid(e) or e.dead or e.hook.is_empty() or e.d.has("boss"):
+					if not is_instance_valid(e) or e.dead or e.hook.is_empty() or e.d.has("boss") or not W._clear_sight(e):
 						continue
 					var tp: Vector3 = p + f * (1.3 + e.hit_radius)
-					e.global_position = (e.hook["from"] as Vector3).lerp(tp, kk)
+					e.move_and_collide((e.hook["from"] as Vector3).lerp(tp, kk) - e.global_position)
 			if not C.has("f2") and pr >= 0.62:
 				C["f2"] = true
 				if C["tg"].size():
@@ -1636,6 +1672,8 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					if not is_instance_valid(e) or e.dead:
 						continue
 					e.hook = {}
+					if not W._clear_sight(e):
+						continue
 					W.hit(e, A * 1.2 * m, 2.0, f, false, {"col": Color(1.0, 0.23, 0.35), "hs": 0.05, "sk": k})
 					if e.dead:
 						continue
@@ -1688,14 +1726,17 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			_start_atk(0)
 	return mv
 
-func _beam(L: int, mul: float, reach := 1.0) -> void:
+func _beam(L: int, mul: float, power := 1.0) -> void:
 	var W = Game.world
 	var f := fwd()
-	var length := (13.0 if L >= 10 else 11.0) * reach
-	var wd := (1.7 if L >= 5 else 1.2) * reach
+	var size := Arts.beam_size(L, power)
+	var wd := size.x
 	var o := global_position
-	Fx.beam(W, o + f * 0.4, facing, length, wd, Color(1.0, 0.94, 0.69), 0.45, 1.15)
-	Fx.beam(W, o + f * 0.4, facing, length, wd * 0.35, Color.WHITE, 0.45, 1.17)
+	var length: float = W.clear_distance(o, f, size.y)
+	if length < 0.01:
+		return
+	Fx.beam(W, o, facing, length, wd, Color(1.0, 0.94, 0.69), 0.45, 1.15)
+	Fx.beam(W, o, facing, length, wd * 0.35, Color.WHITE, 0.45, 1.17)
 	Sfx.play("thrust")
 	Sfx.play("boom")
 	W.shake(0.6)
@@ -1704,7 +1745,7 @@ func _beam(L: int, mul: float, reach := 1.0) -> void:
 		dv.y = 0.0
 		var along := dv.dot(f)
 		var side := absf(dv.x * f.z - dv.z * f.x)
-		if along < -0.5 or along > length + 0.4 + e.hit_radius or side > wd * 0.5 + e.hit_radius:
+		if along < -0.5 or along > length + e.hit_radius or side > wd * 0.5 + e.hit_radius or not W._clear_sight(e):
 			continue
 		W.hit(e, Game.attack() * 3.0 * mul * Game.sk_mul("chunyang"), 14.0, f, true, {"col": Color(1.0, 0.94, 0.69), "hs": 0.08, "sk": "chunyang"})
 
@@ -1788,7 +1829,7 @@ func _orbs_tick(dt: float) -> void:
 		if d < R - 0.9 - e.hit_radius or d > R + 0.7 + e.hit_radius:
 			continue
 		var id: int = e.get_instance_id()
-		if W.now < float(O["hit"].get(id, 0.0)):
+		if W.now < float(O["hit"].get(id, 0.0)) or not W._clear_sight(e):
 			continue
 		O["hit"][id] = W.now + 0.35
 		W.hit(e, Game.attack() * (0.6 if int(O["L"]) >= 5 else 0.5) * Game.sk_mul("liuyun"), 3.0, dv.normalized(), false, {"col": Color(0.75, 0.96, 1.0), "hs": 0.0, "sk": "liuyun"})
@@ -1828,6 +1869,7 @@ func _physics_process(rdt: float) -> void:
 	# Preserve one press of each action during hit stop. Menus, death and
 	# transitions must never carry a strike into the next playable frame.
 	if W == null or W.busy or W.transit or not controls_on or dead:
+		cancel_charge()
 		want_attack = false
 		want_dodge = false
 		want_skill = -1
@@ -1905,25 +1947,21 @@ func _physics_process(rdt: float) -> void:
 		cds["hanfeng"] = maxf(float(cds.get("hanfeng", 0.0)), float(multi["rest"]) - W.now)
 		multi = {}
 	if not charge.is_empty():
-		if down > 0.0 or stagger > 0.0 or want_dodge:
-			charge = {}
+		var ci: int = charge.i
+		if down > 0.0 or stagger > 0.0 or want_dodge or ci >= st.sk.size() or st.sk[ci] != charge.k:
+			cancel_charge()
 		else:
-			charge["t"] += dt
-			charge["tk"] -= dt
 			want_attack = false
 			want_skill = -1
-			var ct: float = charge["t"]
-			if charge["tk"] <= 0.0:
-				charge["tk"] = 0.22
-				var full := ct >= Arts.CHARGE_T
-				Fx.ring(W, global_position, 2.4 - 1.6 * clampf(ct / Arts.CHARGE_T, 0.0, 1.0), GOLD if full else Color(0.8, 0.9, 1.0), 0.22)
-			if not skill_held(int(charge["i"])) or ct >= Arts.CHARGE_T + 0.6:
-				var ci: int = charge["i"]
-				var pw := 1.0 + clampf((ct - 0.18) / (Arts.CHARGE_T - 0.18), 0.0, 1.0)
-				charge = {}
-				if pw >= 1.99:
+			var ct: float = charge.t + dt
+			if charge.t < Arts.CHARGE_T and ct >= Arts.CHARGE_T:
+				Sfx.play("bell")
+			charge.t = ct
+			if not skill_held(ci) or ct >= Arts.CHARGE_T + 0.6:
+				cancel_charge()
+				if ct >= Arts.CHARGE_T:
 					Fx.number(W, global_position + Vector3(0, 2.9, 0), "蓄满", GOLD, 80)
-				_use_skill(ci, pw)
+				_use_skill(ci, Arts.charge_power(ct))
 	if down > 0.0 or stagger > 0.0:
 		# Reeling or on the ground: no blows, no walking. A roll breaks out of it.
 		want_attack = false
@@ -1964,9 +2002,7 @@ func _physics_process(rdt: float) -> void:
 		want_dodge = false
 		if rcd <= 0.0 and dashing.is_empty():
 			atk = -1
-			cast = {}
-			spin = 0.0
-			model.position.y = 0.0
+			_interrupt_art()
 			roll_dir = w.normalized() if w.length() > 0.2 else fwd()
 			facing = atan2(roll_dir.x, roll_dir.z)
 			roll = 0.36
@@ -2003,7 +2039,7 @@ func _physics_process(rdt: float) -> void:
 		for e in W.targets():
 			if e in D["hit"]:
 				continue
-			if World._d2(e.global_position, global_position) < 1.7 + e.hit_radius:
+			if World._d2(e.global_position, global_position) < 1.7 + e.hit_radius and W._clear_sight(e):
 				D["hit"].append(e)
 				W.hit(e, Game.attack() * 1.3 * Game.sk_mul("dash"), 7.0, D["dir"], false, {"col": Color(0.62, 0.91, 1.0), "hs": 0.03, "sk": "dash"})
 		if D["t"] <= 0.0:
@@ -2054,7 +2090,16 @@ func _physics_process(rdt: float) -> void:
 	elif not charge.is_empty():
 		_play("Sword_Block" if anim.has_animation("Sword_Block") else "Sword_Idle", 0.12)
 		if w.length() > 0.3:
-			facing = lerp_angle(facing, atan2(w.x, w.z), 1.0 - exp(-dt * 8.0))    # turn while gathering, but stay put
+			charge.steered = true
+			facing = lerp_angle(facing, atan2(w.x, w.z), 1.0 - exp(-dt * 8.0))
+		elif not charge.steered:
+			var lock: Enemy = W.focused()
+			if lock and W._clear_sight(lock):
+				var bearing := lock.global_position - global_position
+				facing = atan2(bearing.x, bearing.z)
+			elif Controls.mouse_mode():
+				facing = _cam_face()
+		guide.track(W, global_position, facing, charge.k, Game.slv(charge.k), charge.t)
 	elif w.length() > 0.05:
 		var focus: Enemy = W.focused()
 		var aim := _cam_face() if Controls.mouse_mode() else atan2(w.x, w.z)

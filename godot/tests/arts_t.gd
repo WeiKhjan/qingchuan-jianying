@@ -18,7 +18,7 @@ func clear() -> void:
 	for e in W.enemies.duplicate():
 		if is_instance_valid(e): e.queue_free()
 	W.enemies.clear()
-	hero.cds.clear(); hero.cast = {}; hero.st2 = {}; hero.charge = {}; hero.emp = {}; hero.multi = {}
+	hero.cds.clear(); hero.cast = {}; hero.st2 = {}; hero.cancel_charge(); hero.emp = {}; hero.multi = {}
 	st["qi"] = 999; st["hp"] = st["mhp"]
 	held = -1
 	await wait(0.3)
@@ -28,6 +28,10 @@ func idle() -> void:
 		n += 1
 		await get_tree().physics_frame
 func _ready() -> void:
+	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or get_parent().had_save:
+		push_error("Run in a fresh profile with check_3d.sh")
+		get_tree().quit(1)
+		return
 	await get_tree().create_timer(0.5).timeout
 	m = get_parent(); W = m.world; hero = m.hero; st = Game.state
 	m.ui.close_dialogue()
@@ -75,10 +79,8 @@ func _ready() -> void:
 	await wait(0.6)
 	ok(float(Arts.btn(hero, "lie")["ring"]) > 0.3, "the ring fills")
 	await wait(0.7)
-	print("pre ", hero.charge, " cast=", hero.cast)
 	held = -1
 	await wait(0.1)
-	print("post ", hero.charge, " cast=", hero.cast, " cds=", hero.cds, " dn=", hero.down, " stg=", hero.stagger)
 	ok(hero.charge.is_empty() and float(hero.cast.get("pw", 0)) > 1.5, "release casts it stronger (pw %.2f)" % float(hero.cast.get("pw", 0)))
 	await idle()
 	hero.cds.clear()
@@ -187,5 +189,6 @@ func _ready() -> void:
 	ok(m.ui.lesson_ov.visible and m.ui.blocking(), "the lesson card opens")
 	m.ui.close_lesson()
 	ok(not m.ui.lesson_ov.visible, "and closes")
+	await Sfx.finish_review()
 	print("DONE fails=%d" % fails)
-	get_tree().quit()
+	get_tree().quit(1 if fails else 0)

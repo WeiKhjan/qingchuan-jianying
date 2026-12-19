@@ -68,6 +68,7 @@ var menu_side_body: VBoxContainer
 var map_ov: Control
 var clock: Label
 var _clock_s := -1
+var _clock_lang := ""
 var map_draw: Control
 var title_ov: Control
 var dead_ov: Control
@@ -95,21 +96,21 @@ var _digits := RegEx.create_from_string("[0-9]+")
 var _hops := {}
 # One-time advice: key -> [keyboard, keyboard + mouse, touch] (one entry = the same for all).
 const TIPS := {
-	"move": ["WASD 移动，按住 Shift 疾跑。头顶有「！」的人有话要说，走近按 E 交谈。",
-		"WASD 移动，鼠标转动视角，按住 Shift 疾跑。头顶有「！」的人有话要说，走近按 E 交谈。",
+	"move": ["%s 移动，按住 %s 疾跑。头顶有「！」的人有话要说，走近按 %s 交谈。",
+		"%s 移动，鼠标转动视角，按住 %s 疾跑。头顶有「！」的人有话要说，走近按 %s 交谈。",
 		"左下摇杆移动，拖动画面转动视角，双指捏合拉远镜头。头顶有「！」的人有话要说，走近点「谈」。"],
-	"guide": ["左上角写着眼下要办的事，金色标记指着去路。按 M 看地图，Esc 翻开江湖志。",
-		"左上角写着眼下要办的事，金色标记指着去路。按 M 看地图，Esc 翻开江湖志。",
+	"guide": ["左上角写着眼下要办的事，金色标记指着去路。按 %s 看地图，Esc 翻开江湖志。",
+		"左上角写着眼下要办的事，金色标记指着去路。按 %s 看地图，Esc 翻开江湖志。",
 		"左上角写着眼下要办的事，金色标记指着去路。右上角可看地图和江湖志。"],
-	"fight": ["按 R 锁定或解除。连按 J 出招，金色双线可迎击，红色斜纹按空格闪避。",
-		"按 R 锁定或解除。连点左键出招，金色双线可迎击，红色斜纹按空格闪避。",
+	"fight": ["按 %s 锁定或解除。连按 %s 出招，金色双线可迎击，红色斜纹按%s闪避。",
+		"按 %s 锁定或解除。连点左键出招，金色双线可迎击，红色斜纹按%s闪避。",
 		"点「锁定」瞄准敌人。金色双线可点「攻」迎击，红色斜纹点「闪」躲开。"],
 	"dodge": ["贴着敌人出手的一瞬翻滚，会进入片刻慢动作——正是反击的好时机。"],
-	"skill": ["内力够了：按 U I O L 施展武学。武学越用越熟，层数越高威力越大。",
+	"skill": ["内力够了：按 %s 施展武学。武学越用越熟，层数越高威力越大。",
 		"内力够了：右键施展选中的武学，滚轮或 1 到 4 切换。武学越用越熟，层数越高威力越大。",
 		"内力够了：点右侧的武学按钮施展。武学越用越熟，层数越高威力越大。"],
-	"salve": ["气血不多了：按 H 服一剂金创药。", "气血不多了：按 F 服一剂金创药。", "气血不多了：点「药」服一剂金创药。"],
-	"weapon": ["你有了第二件兵器：按 Q 轮换，不同兵器招式不同。", "你有了第二件兵器：按 Q 轮换，不同兵器招式不同。", "你有了第二件兵器：点「换」轮换，不同兵器招式不同。"],
+	"salve": ["气血不多了：按 %s 服一剂金创药。", "气血不多了：按 %s 服一剂金创药。", "气血不多了：点「药」服一剂金创药。"],
+	"weapon": ["你有了第二件兵器：按 %s 轮换，不同兵器招式不同。", "你有了第二件兵器：按 %s 轮换，不同兵器招式不同。", "你有了第二件兵器：点「换」轮换，不同兵器招式不同。"],
 	"rage": ["首领有三重：气血到六成、三成各变一次，添新招，出手更快。黄圈可拼，红圈只能闪。"],
 	"status": ["敌人头上冒出「寒霜」「中毒」这类字，就是中了属性异常。冰冻时重击可以碎冰，中毒的敌人再被火烧会毒爆。每门武学带什么属性，翻开江湖志的武学页就能看到。"],
 }
@@ -412,6 +413,8 @@ func toast(t: String) -> void:
 
 ## The line of key hints at the foot of the screen, for the chosen way of playing.
 func _help_text() -> void:
+	if tip_t > 0.0 and TIPS.has(_tip_key):
+		tip_l.text = _tip_text(_tip_key)
 	if Controls.EDITABLE.keys().any(func(a): return Controls.keys[a] != Controls.KEYS[a][0]):
 		var parts := PackedStringArray()
 		for action in ["attack","dodge","interact","focus_foe","swap_weapon","sprint","salve","map"]:
@@ -422,6 +425,29 @@ func _help_text() -> void:
 		help_l.text = "WASD 移动 · 鼠标 视角 · R 锁定 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
 	else:
 		help_l.text = "WASD 移动 · 方向键 视角 · R 锁定 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
+
+func _tip_text(key: String) -> String:
+	var v: Array = TIPS[key]
+	var mouse := Controls.mouse_mode()
+	var i := 2 if touch.visible else (1 if mouse else 0)
+	var text := Lang.t(v[mini(i, v.size() - 1)])
+	if touch.visible:
+		return text
+	match key:
+		"move":
+			var keys := [Controls.key_name("move_fwd"), Controls.key_name("move_left"), Controls.key_name("move_back"), Controls.key_name("move_right")]
+			var separator := " / " if keys.any(func(k): return k.length() > 1) else ""
+			return text % [separator.join(keys), Controls.key_name("sprint"), Controls.key_name("interact")]
+		"guide": return text % Controls.key_name("map")
+		"fight":
+			var args := [Controls.key_name("focus_foe"), Controls.key_name("dodge")]
+			if not mouse:
+				args.insert(1, Controls.key_name("attack"))
+			return text % args
+		"skill": return text if mouse else text % " ".join(Controls.skill_keys())
+		"salve": return text % Controls.hint("salve")
+		"weapon": return text % Controls.hint("swap_weapon")
+	return text
 
 ## Shows a piece of advice once per save (and never while a screen is open).
 func tip(key: String) -> bool:
@@ -434,9 +460,7 @@ func tip(key: String) -> bool:
 		return false
 	st["tips"][key] = 1
 	_tip_key = key
-	var v: Array = TIPS[key]
-	var i := 2 if touch.visible else (1 if Controls.mouse_mode() else 0)
-	tip_l.text = v[mini(i, v.size() - 1)]
+	tip_l.text = _tip_text(key)
 	tip_l.size.y = 0
 	tip_t = 8.0
 	return true
@@ -607,12 +631,15 @@ func _process(dt: float) -> void:
 	if show_fps:
 		fps_label.text = "%d FPS  ·  P95 %.1f ms" % [roundi(Q.fps), Q.p95_ms]
 	var ct := Game.stat_get("t")
-	if ct != _clock_s:
+	if ct != _clock_s or _clock_lang != Lang.code():
+		_clock_lang = Lang.code()
 		_clock_s = ct
 		clock.text = "%s %s · %d:%02d" % ["☾" if Saga.dusk() else "☀", Lang.t(Saga.hour()), ct / 60, ct % 60]
 		clock.modulate = Color(0.72, 0.8, 1.0) if Saga.dusk() else (Color(1.0, 0.72, 0.5) if Saga.phase() > 0.8 else Color.WHITE)
 	banner_t -= dt
 	var ba := clampf(minf(banner_t / 1.2, (3.6 - banner_t) / 0.8), 0.0, 1.0)
+	if main.hero and not main.hero.charge.is_empty():
+		ba = 0.0
 	banner_l.modulate.a = ba
 	banner_sub.modulate.a = ba
 	toast_t -= dt
@@ -687,7 +714,7 @@ func _process(dt: float) -> void:
 				boss_cue.text = cue
 				var counter: bool = boss.a["ty"] in ["arc", "charge"]
 				boss_cue.modulate = Color("ffe697") if counter else Color("ffb099")
-		var n: Npc = W.talk_target if W.fight.is_empty() and not W.focused() and not blocking() else null
+		var n: Npc = W.talk_target if W.fight.is_empty() and not W.focused() and not blocking() and not main.hero.busy() else null
 		touch.talk_mode = n != null
 		prompt_l.visible = n != null and not touch.visible
 		if n:
@@ -784,19 +811,21 @@ class Overlay extends Control:
 					draw_string_outline(font, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, 10, Color(0, 0, 0, 0.75))
 					draw_string(font, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, gold)
 		_minimap(main, W, s, wp)
+		if not hero.charge.is_empty() and hero.charge.t >= 0.18 and not ui.blocking():
+			_charge_bar(font, hero, s)
 		if ui.touch.visible:
 			return
 		# Skill slots.
 		var mm: bool = Controls.mouse_mode()
 		var en := Arts.emp_now(hero)
-		if en.size():
+		if en.size() and hero.charge.is_empty():
 			# 借势: the next plain blow carries the last art's sect
 			var et := Lang.t("借势·%s") % Lang.t(str(en[0]))
 			var ew := font.get_string_size(et, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 			var ep := Vector2((size.x - ew) * 0.5, size.y - s.w - 76.0 - 44 - 22)
 			draw_string_outline(font, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 6, Color(0, 0, 0, 0.7))
 			draw_string(font, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(en[1], 0.5 + 0.5 * float(en[2])))
-		var keys := ["1", "2", "3", "4"] if mm else ["U", "I", "O", "L"]
+		var keys := Controls.skill_keys()
 		var n: int = st["sk"].size()
 		var pick := clampi(Game.sel_skill, 0, maxi(0, n - 1))
 		var slot := 76.0
@@ -811,6 +840,7 @@ class Overlay extends Control:
 			var cd := 0.0
 			var cdm := 1.0
 			var dim := false
+			var bs := {}
 			var col := Color(0.9, 0.7, 0.35)
 			if i < n:
 				var k: String = st["sk"][i]
@@ -818,16 +848,21 @@ class Overlay extends Control:
 				key = keys[i]
 				cd = float(hero.cds.get(k, 0.0))
 				cdm = Game.sk_cd(k)
-				dim = float(st["qi"]) < Game.sk_q(k)
+				bs = Arts.btn(hero, k)
+				dim = float(st["qi"]) < Arts.cost(hero, k)
+				if bs.g != "":
+					nm = bs.g
+					dim = false
+					cd = 0.0
 				col = Game.col(int(Game.SKCOL.get(k, 0xffe0a0)))
 			elif i == n:
 				nm = "药"
-				key = "F" if mm else "H"
+				key = Controls.hint("salve")
 				dim = int(st["pot"]) <= 0
 				col = Color(0.5, 1.0, 0.6)
 			else:
 				nm = "换"
-				key = "Q"
+				key = Controls.hint("swap_weapon")
 				dim = Game.owned_weapons().size() < 2
 			if mm and i < n and i == pick:
 				# The art the right mouse button will use: raised, with a gold frame.
@@ -848,19 +883,16 @@ class Overlay extends Control:
 					draw_string(font, r.position + Vector2(slot - 24, 20), "奥", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.9, 0.5))
 			if i < n:
 				# 二段 / 蓄力 / 连段: the slot says what a press will do now
-				var bs := Arts.btn(hero, str(st["sk"][i]))
-				if bs["g"] != "":
-					nm = str(bs["g"])
-					cd = 0.0
-				if bs["pulse"]:
+				if bs.window > 0.0:
+					draw_rect(Rect2(r.position.x, r.end.y + 6, slot, 5), Color(0.02, 0.06, 0.12, 0.8))
+					draw_rect(Rect2(r.position.x, r.end.y + 6, slot * bs.window, 5), Color("91f6df"))
+				elif bs["pulse"] and st.get("flashes", true):
 					var pz := 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.014)
 					draw_rect(r.grow(3.0), Color(1.0, 1.0, 1.0, pz), false, 3.0)
 				if bs["tag"] != "":
 					draw_string(font, r.position + Vector2(slot - 20, 20), str(bs["tag"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.7, 0.95, 1.0))
-				if float(bs["ring"]) >= 0.0:
-					var fr: float = bs["ring"]
-					draw_rect(Rect2(r.position.x, r.position.y - 12, slot * fr, 7), Color(1.0, 0.95, 0.6) if fr >= 1.0 else Color(1.0, 0.75, 0.3))
-					draw_rect(Rect2(r.position.x, r.position.y - 12, slot, 7), Color(1, 1, 1, 0.7), false, 1.0)
+				if bs.ring >= 0.0:
+					draw_rect(r.grow(3.0), Color("b5fff1") if bs.ring < 1.0 else Color("ffe09b"), false, 3.0)
 			nm = Lang.t(nm)
 			var fs2 := 34 if nm.length() < 2 else 24
 			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
@@ -868,7 +900,9 @@ class Overlay extends Control:
 				fs2 = maxi(12, int(fs2 * (slot - 10) / tw))
 				tw = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
 			draw_string(font, r.position + Vector2((slot - tw) * 0.5, slot * 0.64), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.94, 0.8, 0.4 if dim else 1.0))
-			draw_string(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.7))
+			var key_w := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+			var key_size := clampi(int(16 * (slot - 12) / maxf(1, key_w)), 9, 16)
+			draw_string(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, slot - 12, key_size, Color(1, 1, 1, 0.86))
 			if i == n:
 				draw_string(font, r.position + Vector2(slot - 20, slot - 8), str(int(st["pot"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
 			if cd > 0.0:
@@ -878,6 +912,27 @@ class Overlay extends Control:
 				draw_string(font, r.position + Vector2((slot - cw) * 0.5, slot - 8), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
 
 	## Letterbox bars and the name of the move during a close-up.
+	## The player can read the name and power without looking down at a held finger.
+	func _charge_bar(font: Font, hero: Node, safe: Vector4) -> void:
+		var k: String = hero.charge.k
+		var power := Arts.charge_power(hero.charge.t) - 1.0
+		var status := Lang.t("蓄满") if power >= 1.0 else "%d%%" % floori(power * 100.0)
+		var ink := Color("ffe3a6") if power >= 1.0 else Color("acf9ef")
+		if hero.guide.visible and hero.guide.reach < 0.01:
+			status = Lang.t("受阻")
+			ink = Color("ffb69e")
+		var label := Lang.t(Game.sk_name(k)) + "   ·   " + status
+		var fs := 25 if Game.state.get("large_text", false) else 21
+		var width := maxf(246, font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 58)
+		var x := (size.x + safe.x - safe.z - width) * 0.5
+		var y := size.y - safe.w - (102 if ui.touch.visible else 190)
+		var height := float(fs + 24)
+		draw_colored_polygon(HudBar.slab(x, y, width, height, 12), Color(0.025, 0.07, 0.09, 0.90))
+		draw_string(font, Vector2(x, y + fs + 5), label, HORIZONTAL_ALIGNMENT_CENTER, width, fs, ink)
+		draw_rect(Rect2(x + 12, y + height - 8, width - 24, 4), Color(0.21, 0.26, 0.29))
+		draw_rect(Rect2(x + 12, y + height - 8, (width - 24) * power, 4), ink)
+		HudBar.diamond(self, Vector2(x + 12 + (width - 24) * power, y + height - 6), 5.0, ink)
+
 	func _cine(font: Font) -> void:
 		var c: Dictionary = ui.cut
 		if c.is_empty():
@@ -1274,7 +1329,7 @@ func _drag_art(b: Control, k: String, slot: int) -> void:
 func _slot_keys() -> Array:
 	if touch.visible:
 		return ["一", "二", "三", "四"]
-	return ["1", "2", "3", "4"] if Controls.mouse_mode() else ["U", "I", "O", "L"]
+	return Controls.skill_keys()
 
 ## Fills the detail panel for the art picked in the 武学 tab.
 func _art_detail() -> void:

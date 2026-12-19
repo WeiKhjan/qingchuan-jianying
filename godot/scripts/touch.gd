@@ -180,7 +180,7 @@ func _draw() -> void:
 			rim = Game.col(int(Game.SKCOL.get(k, 0xffe0a0)))
 			c_in = rim.darkened(0.55)
 			c_out = Color(0.03, 0.04, 0.07)
-			dim = float(st["qi"]) < Game.sk_q(k)
+			dim = float(st["qi"]) < Arts.cost(hero, k)
 			if hero:
 				cd = float(hero.cds.get(k, 0.0))
 				cdm = Game.sk_cd(k)
@@ -209,7 +209,9 @@ func _draw() -> void:
 				c_in = c_in.lightened(0.35)
 		HudBar.orb(self, c, r, rim, c_in, c_out, on, a)
 		if not bs.is_empty():
-			if bs["pulse"]:
+			if bs.window > 0.0:
+				draw_arc(c, r * 1.1, -PI * 0.5, -PI * 0.5 + TAU * bs.window, 48, Color("91f6df"), 5.0, true)
+			elif bs["pulse"] and st.get("flashes", true):
 				draw_arc(c, r * 1.1, 0, TAU, 48, Color(1, 1, 1, 0.55 + 0.45 * sin(now * 14.0)), 3.5, true)
 			if float(bs["ring"]) >= 0.0:
 				# 蓄力: the ring fills as the art gathers

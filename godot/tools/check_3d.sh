@@ -23,8 +23,19 @@ run_scene() {
 
 QC_DISPOSABLE_TEST=1 run_scene protection3d '^PROTECTION DONE: [1-9][0-9]* checks, 0 failures$'
 QC_DISPOSABLE_TEST=1 run_scene reach3d '^REACH DONE: 32 checks, 0 failures$' tools
+QC_DISPOSABLE_TEST=1 run_scene aim3d '^AIM DONE: [1-9][0-9]* checks, 0 failures$'
 run_scene duel3d '^DUEL DONE: [1-9][0-9]* checks, 0 failures$'
 run_scene weapons3d '^WEAPONS DONE: [1-9][0-9]* checks, 0 failures$'
 run_scene areas3d '^AREAS DONE: [1-9][0-9]*$'
 run_scene bamboo3d '^BAMBOO DONE: [1-9][0-9]* checks, 0 failures$'
 run_scene combat3d '^SMOKE DONE$'
+
+# The martial arts walkthrough uses the live game's input and lesson flow.
+mkdir "$run_dir/arts"
+QC_DISPOSABLE_TEST=1 XDG_DATA_HOME="$run_dir/arts" "${GODOT:-godot}" --headless --fixed-fps 60 \
+    --quit-after 15000 --path . -- --quality=0 --run=res://tests/arts_t.gd 2>&1 | tee "$run_dir/arts.log"
+if grep -Eq 'ERROR:|ObjectDB instances leaked|^FAIL ' "$run_dir/arts.log" ||
+   ! grep -qx 'DONE fails=0' "$run_dir/arts.log"; then
+    echo "Failed martial arts walkthrough. Check $run_dir/arts.log" >&2
+    exit 1
+fi
