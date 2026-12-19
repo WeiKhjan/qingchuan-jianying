@@ -107,6 +107,22 @@ jobs:
           grep -q 'Steam did not start' "$D/log"
           # Quitting by frame count leaves two resources behind with or without Steam; anything else fails.
           if grep -E 'SCRIPT ERROR|^ERROR:' "$D/log" | grep -v 'resources still in use at exit'; then exit 1; fi
+      - name: Add the licence notices
+        run: |
+          set -euo pipefail
+          lic=$(find godot/addons/godotsteam -maxdepth 2 -iname 'license*' -print -quit)
+          for d in build/steam/windows build/steam/linux build/steam/macos; do
+            {
+              cat steam/LICENSES.txt
+              echo; echo "------------------------------------------------------------------------"
+              echo "GodotSteam (https://codeberg.org/godotsteam/godotsteam)"; echo
+              if [ -n "$lic" ]; then cat "$lic"; else echo "MIT licence, GP Garcia and contributors."; fi
+              echo; echo "------------------------------------------------------------------------"
+              echo "CREDITS"; echo
+              cat godot/CREDITS.md
+            } > "$d/LICENSES.txt"
+          done
+          head -5 build/steam/linux/LICENSES.txt
       - uses: actions/upload-artifact@v4
         with:
           name: qingchuan-steam-builds

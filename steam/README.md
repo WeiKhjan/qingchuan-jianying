@@ -22,6 +22,9 @@ on Steam.
   Steam (Simplified or Traditional Chinese gives Chinese, anything else English). The
   in-game setting still overrides it.
 - **The overlay** (Shift+Tab) works, because the game runs Steam's callbacks.
+- **Controller prompts.** As soon as a gamepad is touched, the skill bar, the help line
+  and the tips name its buttons (A, B, X, Y, LB, RB, the d-pad), and switch back when a key
+  is pressed. A Steam Deck starts with gamepad prompts. Checked at the Deck's 1280×800.
 - **The Steam build** is the normal game plus the GodotSteam extension (MIT licence; it
   carries Valve's Steamworks libraries). The workflow downloads GodotSteam while it builds,
   so Valve's files never enter this public repository.
@@ -130,7 +133,8 @@ AI. Review this draft and change anything that doesn't match how you made the ga
 | | Who | Notes |
 | --- | --- | --- |
 | Trailer, 30–90 s | Claude can record gameplay clips from the game; a person should cut the final edit | The store page converts much better with one |
-| Test on a real Windows PC and a Steam Deck | You | The builds have only been tested by the automated checks on Linux |
+| Test on a real Windows PC and a Steam Deck | You | The builds have only been tested by the automated checks on Linux. On the Deck, play through Bamboo Sea with the gamepad before ticking "Full controller support" |
+| Chinese screenshots | Claude | Steam can show different screenshots per language; the ones here are English |
 | macOS signing | You, if you want macOS at launch | Needs an Apple Developer account (US$99 a year) to notarise; otherwise leave macOS out at launch and add it later |
 | Version number | Claude | The export presets say 0.1; set 1.0 for launch |
 | Playtest length and difficulty | You and testers | Buyers expect 2–4 hours or more for a paid game |

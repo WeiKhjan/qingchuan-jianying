@@ -127,7 +127,7 @@ def main() -> None:
     portrait(748, 896, "vertical_capsule_748x896.png")
     portrait(600, 900, "library_capsule_600x900.png")
     # the library background has no text on it
-    cover(wide, 3840, 1240, 0.5, 0.42).save(os.path.join(OUT, "library_hero_3840x1240.jpg"), quality=92)
+    cover(wide, 3840, 1240, 0.55, 0.6).save(os.path.join(OUT, "library_hero_3840x1240.jpg"), quality=92)
     lg = logo(1280)
     canvas = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
     canvas.alpha_composite(lg, (0, (720 - lg.height) // 2))
