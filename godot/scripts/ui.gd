@@ -54,6 +54,9 @@ var toast_l: Label
 var combat_notice: Label
 var prompt_l: Label
 var help_l: Label
+## The key strip along the bottom fades out after this many seconds of play;
+## by then the keys are known, and the tips and the pause menu still show them.
+const HELP_SECS := 480.0
 var overlay: Control
 var red: ColorRect
 var cold: ColorRect
@@ -291,8 +294,8 @@ func _build_hud() -> void:
 	goal_l = label("", 20, Color(1.0, 0.9, 0.62))
 	goal_l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	goal_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	goal_l.add_theme_constant_override("outline_size", 6)
-	goal_l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+	goal_l.add_theme_constant_override("outline_size", 8)
+	goal_l.add_theme_color_override("font_outline_color", Color(0.04, 0.03, 0.02, 0.8))
 	stats.add_child(goal_l)
 	top_bar = HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
@@ -388,7 +391,10 @@ func layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var s := safe()
 	stats.position = Vector2(s.x + 16, s.y + 12)
-	stats.size = Vector2(clampf(vp.x * 0.3, 240, 380), 0)
+	stats.size = Vector2(clampf(vp.x * 0.3, 240, 380 if touch.visible else 430), 0)
+	# On a PC the quest line is read from further away: a size up.
+	var gfs := 20 if touch.visible else 24
+	goal_l.add_theme_font_size_override("font_size", roundi(gfs * (1.2 if Game.state.get("large_text", false) else 1.0)))
 	top_bar.reset_size()
 	top_bar.position = Vector2(vp.x - s.z - 14 - top_bar.size.x, s.y + 12)
 	boss_box.size = Vector2(minf(560, vp.x * 0.5), 0)
@@ -653,6 +659,7 @@ func _process(dt: float) -> void:
 	vit.qi = float(st["qi"])
 	vit.xp = float(st["xp"]) / maxf(1.0, Game.need_xp())
 	vit.lv = int(st["lv"])
+	help_l.modulate.a = clampf((HELP_SECS - float(Game.stat_get("t"))) / 20.0, 0.0, 1.0)
 	vit.line = Lang.t("银 %d　药 %d") % [int(st["silver"]), int(st["pot"])]
 	if show_fps:
 		fps_label.text = "%d FPS  ·  P95 %.1f ms" % [roundi(Q.fps), Q.p95_ms]
@@ -2206,6 +2213,7 @@ func fade(to: float, sec: float) -> void:
 # ---------------------------------------------------------------- keys
 func _text_scale() -> void:
 	var large: bool = Game.state.get("large_text",false)
+	goal_l.add_theme_font_size_override("font_size", roundi((20 if touch.visible else 24) * (1.2 if large else 1.0)))
 	for l in [tip_l, toast_l, combat_notice, boss_cue, prompt_l]:
 		if not l.has_meta("regular"):
 			l.set_meta("regular",l.get_theme_font_size("font_size"))

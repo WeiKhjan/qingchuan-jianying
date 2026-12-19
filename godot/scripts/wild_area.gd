@@ -7,6 +7,8 @@ const BambooCamp := preload("res://scripts/bamboo_camp.gd")
 
 var _avoid: Array = []          # [x, z, radius]: keep scattered things out of here
 var _roads: Array = []          # [a, b, width]
+var _ground_key := ""           # the area's ground material
+var _rects: Array = []          # paved floors (Rect2) that grass must not grow through
 var camp_gate: Transform3D
 var flagship: Node3D
 var _boats: Array = []
@@ -29,6 +31,7 @@ func build() -> void:
 	for e in exits:
 		_avoid.append([e["pos"].x, e["pos"].z, 5.0])
 	_hills()
+	Meadow.dress(self, _ground_key)
 
 func tick(_dt: float, now: float) -> void:
 	if _seal:
@@ -44,6 +47,7 @@ func tick(_dt: float, now: float) -> void:
 
 # ---------------------------------------------------------------- helpers
 func _floor(key: String) -> Kit.Batch:
+	_ground_key = key
 	var b := Kit.Batch.new()
 	_plane(b, key, Rect2(-90, -90, 180, 180), 0.0)
 	var sb := StaticBody3D.new()
@@ -52,6 +56,18 @@ func _floor(key: String) -> Kit.Batch:
 	sb.add_child(cs)
 	add_child(sb)
 	return b
+
+func _plane(b: Kit.Batch, key: String, r: Rect2, y: float) -> void:
+	super._plane(b, key, r, y)
+	if key != _ground_key:
+		_rects.append(r.grow(0.4))
+
+## Whether grass or flowers may grow at (x, z): clear of things, paths and paved floors.
+func _meadow_free(x: float, z: float, margin: float, _edge := false) -> bool:
+	for r in _rects:
+		if (r as Rect2).has_point(Vector2(x, z)):
+			return false
+	return _free(x, z, margin)
 
 func _done(b: Kit.Batch, nm: String, shadows := true) -> MeshInstance3D:
 	var mi := b.instance(self, nm)
@@ -146,7 +162,16 @@ func _cones(n: int, rmin: float, rmax: float, leaf: String, bare := false) -> vo
 				var an := rng.randf_range(0, TAU)
 				_stick(b, "deadwood", at, at + Vector3(cos(an), rng.randf_range(0.4, 0.9), sin(an)) * rng.randf_range(0.9, 1.8), 0.09, 0.02)
 		else:
-			_pine(b, p, h, leaf, rmin >= radius)
+			# Not every tree the same: umbrella pines, tall tiered pines, and the odd
+			# broadleaf near the paths (not on phones: each is its own mesh).
+			var far := rmin >= radius
+			var roll := rng.randf()
+			if not far and not Q.is_mobile and leaf == "pine" and roll < 0.14 and Vector2(x, z).length() < radius:
+				_tree(p, "broad")
+			elif roll < 0.5:
+				_tiered(b, p, h * rng.randf_range(1.05, 1.3), leaf, far)
+			else:
+				_pine(b, p, h, leaf, far)
 		if Vector2(x, z).length() < radius + 2.0:
 			Kit.solid_cyl(self, p, 0.3, 2.5)
 		_avoid.append([x, z, 1.2]), 1.0)
@@ -193,6 +218,28 @@ func _pine(b: Kit.Batch, p: Vector3, h: float, leaf: String, far: bool) -> void:
 			b.lathe(needles, Vector3.ZERO, [Vector2(0.02, 0), Vector2(rr * 0.8, 0.02), Vector2(rr, tt * 0.3), Vector2(rr * 0.72, tt * 0.78), Vector2(rr * 0.28, tt), Vector2(0.02, tt * 1.02)], 6 if far else 7)
 			if snow:
 				b.lathe("snow_pine", Vector3(0, tt * 0.66, 0), [Vector2(rr * 0.8, 0), Vector2(rr * 0.45, tt * 0.4), Vector2(0.02, tt * 0.48)], 6 if far else 7)
+	b.xf = old
+
+## A tall pine with tiers of needle pads, broad at the bottom and small at
+## the top, for a different silhouette from the umbrella pine.
+func _tiered(b: Kit.Batch, p: Vector3, h: float, leaf: String, far: bool) -> void:
+	var snow := leaf == "snow_pine"
+	var needles := "pine" if snow else leaf
+	var lean := Vector3(rng.randf_range(-0.08, 0.08), 1, rng.randf_range(-0.08, 0.08)).normalized()
+	var top := p + lean * h
+	_stick(b, "bark", p, top, 0.22, 0.04, 6)
+	var tiers := 3 if far else rng.randi_range(4, 5)
+	var old := b.xf
+	for k in tiers:
+		var f := 0.28 + 0.64 * k / float(tiers - 1)
+		var c := p.lerp(top, f)
+		var r := lerpf(2.3, 0.7, float(k) / (tiers - 1)) * rng.randf_range(0.85, 1.1) * h / 8.0
+		var th := r * 0.6
+		var off := Vector3(rng.randf_range(-0.15, 0.15), 0, rng.randf_range(-0.15, 0.15)) * r
+		b.xf = old * Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis.from_scale(Vector3(1.0, 1.0, rng.randf_range(0.8, 1.0))), c + off - Vector3(0, th * 0.4, 0))
+		b.lathe(needles, Vector3.ZERO, [Vector2(0.02, 0), Vector2(r * 0.85, 0.02), Vector2(r, th * 0.25), Vector2(r * 0.6, th * 0.7), Vector2(0.02, th)], 6 if far else 7)
+		if snow:
+			b.lathe("snow_pine", Vector3(0, th * 0.55, 0), [Vector2(r * 0.75, 0), Vector2(r * 0.4, th * 0.3), Vector2(0.02, th * 0.45)], 6 if far else 7)
 	b.xf = old
 
 func _stick(b: Kit.Batch, key: String, a: Vector3, c: Vector3, r0: float, r1: float, seg := 5) -> void:

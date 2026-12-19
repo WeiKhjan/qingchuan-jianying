@@ -116,32 +116,23 @@ static func _fabric_normal() -> Texture2D:
 	_noise_nrm = t
 	return t
 
-static var _cloth: StandardMaterial3D
+static var _cloth: ShaderMaterial
 
-static func _cloth_mat() -> StandardMaterial3D:
+## Dyed cloth (vertex colours, written as sRGB): weave, hem dust and soft cel light.
+static func _cloth_mat() -> ShaderMaterial:
 	if _cloth:
 		return _cloth
-	var m := StandardMaterial3D.new()
+	var m := ShaderMaterial.new()
 	_cloth = m
-	m.vertex_color_use_as_albedo = true
-	# Outfit colours are written as sRGB; without this Forward+ and Mobile wash them out.
-	m.vertex_color_is_srgb = true
-	m.roughness = 0.86
-	m.normal_enabled = true
-	m.normal_texture = _fabric_normal()
-	m.normal_scale = 0.3
-	m.uv1_scale = Vector3(6, 6, 6)
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.rim_enabled = true
-	m.rim = 0.18
-	m.rim_tint = 0.6
+	m.shader = preload("res://shaders/cloth.gdshader")
+	m.set_shader_parameter("fabric_nrm", _fabric_normal())
 	return m
 
 # A rising sun above two peaks, embroidered in the rest pose so the
 # thread bends with the spine. Transparent margins leave the robe dye intact.
-static var _mantle: StandardMaterial3D
+static var _mantle: ShaderMaterial
 
-static func _mantle_mat() -> StandardMaterial3D:
+static func _mantle_mat() -> ShaderMaterial:
 	if _mantle:
 		return _mantle
 	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
@@ -159,9 +150,8 @@ static func _mantle_mat() -> StandardMaterial3D:
 				img.set_pixel(x, y, Color("b7dfd6"))
 	img.generate_mipmaps()
 	_mantle = _cloth_mat().duplicate()
-	_mantle.detail_enabled = true
-	_mantle.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
-	_mantle.detail_albedo = ImageTexture.create_from_image(img)
+	_mantle.set_shader_parameter("use_detail", true)
+	_mantle.set_shader_parameter("detail_tex", ImageTexture.create_from_image(img))
 	return _mantle
 
 static func _bind_index(skin: Skin, skel: Skeleton3D, bone: String) -> int:

@@ -1,0 +1,55 @@
+shader_type spatial;
+// Robes, trousers, sashes and hats. The dye comes from vertex colours.
+// - a fine weave that fades out before it can shimmer at a distance
+// - road dust that settles toward the hem and the boots
+// - soft cel lighting: a wide but clear step from lit to shade, so folds read
+//   as painted shapes like the rest of the ink-wash look, and a thin rim of
+//   light on the side facing the sun
+// - optional embroidery (the traveller's mantle) on the second UV set
+render_mode cull_disabled;
+
+uniform sampler2D fabric_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float nrm_scale = 0.3;
+uniform float uv_scale = 6.0;
+uniform sampler2D detail_tex : source_color, hint_default_transparent, filter_linear_mipmap;
+uniform bool use_detail = false;
+uniform vec3 dust : source_color = vec3(0.55, 0.48, 0.38);
+
+varying float hgt;
+
+void vertex() {
+	hgt = VERTEX.y;
+}
+
+void fragment() {
+	vec3 c = COLOR.rgb;
+	if (!OUTPUT_IS_SRGB) {
+		c = mix(pow((c + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), c * (1.0 / 12.92), lessThan(c, vec3(0.04045)));
+	}
+	vec2 uv = UV * uv_scale;
+	float wv = sin(uv.x * 150.0) * sin(uv.y * 150.0);
+	float keep = clamp(1.0 - fwidth(uv.x * 24.0) * 2.0, 0.0, 1.0);
+	c *= 0.97 + 0.05 * wv * keep;
+	// Dust: strongest at the feet, gone by the knee.
+	float d = smoothstep(0.55, 0.05, hgt) * 0.3;
+	c = mix(c, dust * (0.6 + 0.4 * dot(c, vec3(0.33))), d);
+	if (use_detail) {
+		vec4 e = texture(detail_tex, UV2);
+		c = mix(c, e.rgb, e.a);
+	}
+	ALBEDO = c;
+	NORMAL_MAP = texture(fabric_nrm, uv).rgb;
+	NORMAL_MAP_DEPTH = nrm_scale;
+	ROUGHNESS = 0.86;
+	SPECULAR = 0.25;
+}
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	// Soft cel: most of the lit side is evenly lit, then a short slope into shade.
+	float band = smoothstep(-0.08, 0.32, ndl);
+	float lam = clamp(ndl, 0.0, 1.0);
+	DIFFUSE_LIGHT += mix(lam, band, 0.65) * ATTENUATION * LIGHT_COLOR / PI;
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0) * smoothstep(-0.1, 0.4, ndl);
+	SPECULAR_LIGHT += rim * 0.2 * ATTENUATION * LIGHT_COLOR / PI;
+}
