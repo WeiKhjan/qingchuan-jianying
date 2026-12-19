@@ -72,5 +72,16 @@ func _ready() -> void:
 	main.ui.touch.visible = true
 	main.ui.layout()
 	await shot("echo")
+	# Review the hotbar under a second-press cue and a running cooldown.
+	main.ui.touch.visible = false
+	main.ui.layout()
+	Lang.set_lang("en", false)
+	h.st2 = {"k": "dash", "from": h.global_position + Vector3.RIGHT * 3, "start": w.now, "until": w.now + 2.2}
+	h.cds.arc = 2.4
+	await shot("hotbar")
+	Game.state.known = Game.state.sk.duplicate()
+	main.ui.open_menu("s")
+	await shot("arts")
+	main.ui.close_menu()
 	await Sfx.finish_review()
 	get_tree().quit()

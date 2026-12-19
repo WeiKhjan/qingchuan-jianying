@@ -2,6 +2,8 @@ extends Control
 ## On-screen joystick, attack, dodge, the four martial-art buttons, salve and
 ## weapon swap, and drag-to-look for phones.
 
+const Icons := preload("res://scripts/combat_icons.gd")
+
 signal look(delta: Vector2)
 signal zoom(f: float)          # two fingers pinching the view: < 1 closer, > 1 farther
 signal attack
@@ -20,10 +22,10 @@ var looks := {}                # fingers on the view (not the stick or a button)
 var pinch_d := 0.0
 var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
-var buttons := {}   # name -> [centre, radius, label]
+var buttons := {}   # name -> [centre, radius, icon ID]
 var pressed_btn := {}
 var safe := Vector4.ZERO   # left, top, right, bottom insets (notch, home bar) in canvas units
-var talk_mode := false:    # the attack button reads 谈 when someone is in reach
+var talk_mode := false:    # the attack button shows a speech bubble when someone is in reach
 	set(v):
 		if v != talk_mode:
 			talk_mode = v
@@ -55,18 +57,17 @@ func _layout() -> void:
 		b -= 0.072 * u
 	var ac := Vector2(r - u * 0.2, b - u * 0.22)
 	buttons = {
-		"attack": [ac, u * 0.11, "谈" if talk_mode else "攻"],
-		"dodge": [Vector2(r - u * 0.42, b - u * 0.13), u * 0.08, "闪"],
-		"salve": [Vector2(minf(s.x - safe.z - u * 0.06, r - u * 0.08), b - u * 0.66), u * 0.045, "药"],
-		"swap": [Vector2(r - u * 0.2, b - u * 0.66), u * 0.045, "换"],
+		"attack": [ac, u * 0.11, "talk" if talk_mode else "attack"],
+		"dodge": [Vector2(r - u * 0.42, b - u * 0.13), u * 0.08, "dodge"],
+		"salve": [Vector2(minf(s.x - safe.z - u * 0.06, r - u * 0.08), b - u * 0.66), u * 0.045, "salve"],
+		"swap": [Vector2(r - u * 0.2, b - u * 0.66), u * 0.045, "swap"],
 	}
 	if Game.world and (Game.world.near > 0 or Game.world.focused()):
-		buttons["focus_foe"] = [Vector2(r - u * 0.32, b - u * 0.66), u * 0.045, "解锁" if Game.world.focused() else "锁定"]
+		buttons["focus_foe"] = [Vector2(r - u * 0.32, b - u * 0.66), u * 0.045, "unlock" if Game.world.focused() else "focus_foe"]
 	var sk: Array = Game.state.get("sk", [])
 	for i in sk.size():
 		var a := deg_to_rad(175.0 - i * 35.0)
-		var nm := str(Game.skills[sk[i]].get("g", str(Game.skills[sk[i]]["n"]).substr(0, 1)))
-		buttons["skill%d" % i] = [ac + Vector2(cos(a), -sin(a)) * u * 0.3, u * 0.058, nm]
+		buttons["skill%d" % i] = [ac + Vector2(cos(a), -sin(a)) * u * 0.3, u * 0.058, sk[i]]
 
 func _input(e: InputEvent) -> void:
 	if not visible:
@@ -167,13 +168,11 @@ func _draw() -> void:
 		var dim := false
 		var cd := 0.0
 		var cdm := 1.0
-		var text: String = bt[2]
-		var glyph := Color(1.0, 0.93, 0.78)
+		var icon: String = bt[2]
 		if nm == "attack":
 			if talk_mode:
 				c_in = Color(1.0, 0.86, 0.5)
 				c_out = Color(0.62, 0.42, 0.1)
-				glyph = Color(0.2, 0.1, 0.02)
 			# a thin outer ring with four studs sets the main button apart
 			draw_arc(c, r + u * 0.02, 0, TAU, 72, Color(gold, 0.5), 1.5, true)
 			for i in 4:
@@ -209,13 +208,15 @@ func _draw() -> void:
 		if nm.begins_with("skill") and hero:
 			bs = Arts.btn(hero, str(st["sk"][int(nm.substr(5))]))
 			if bs["g"] != "":
-				text = str(bs["g"])
 				cd = 0.0          # the second press is ready whatever the art's own rest
 				dim = false
 				a = 0.92
 				c_in = c_in.lightened(0.35)
 		HudBar.orb(self, c, r, rim, c_in, c_out, on, a)
+		Icons.paint(self, icon, c, r * 1.7, a, on)
 		if not bs.is_empty():
+			if bs.g != "":
+				Icons.followup(self, font, c, r, Lang.t(bs.g))
 			if bs.window > 0.0:
 				draw_arc(c, r * 1.1, -PI * 0.5, -PI * 0.5 + TAU * bs.window, 48, Color("91f6df"), 5.0, true)
 			elif bs["pulse"] and st.get("flashes", true):
@@ -249,17 +250,13 @@ func _draw() -> void:
 			if pts.size() >= 3:
 				draw_colored_polygon(pts, Color(0, 0, 0, 0.66))
 			draw_arc(c, r - 2.0, -PI * 0.5 - TAU * p, -PI * 0.5, 40, Color(1, 1, 1, 0.8), 2.5, true)
-		text = Lang.t(text)
-		var fs := int(r * (0.95 if text.length() < 2 else 0.62 if text.length() < 3 else 0.46))
-		var ta := 0.5 if dim or cd > 0.0 else 1.0
-		var tsz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-		var tp := c + Vector2(-tsz.x * 0.5, tsz.y * 0.3)
-		draw_string_outline(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(3, fs / 7), Color(0, 0, 0, 0.6 * ta))
-		draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(glyph, ta))
 		if cd > 0.6:
 			var ct := "%d" % ceili(cd)
-			var cs := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.5))
-			draw_string(font, c + Vector2(-cs.x * 0.5, r * 0.82), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, int(r * 0.5), Color(1, 1, 1, 0.95))
+			var fs := int(r * 0.58)
+			var cs := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+			var cp := c + Vector2(-cs.x * 0.5, r * 0.22)
+			draw_string_outline(font, cp, ct, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color("071020"))
+			draw_string(font, cp, ct, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 		if nm == "salve":
 			# how many are left, on a small plate at the corner
 			var bc := c + Vector2(r * 0.74, -r * 0.74)

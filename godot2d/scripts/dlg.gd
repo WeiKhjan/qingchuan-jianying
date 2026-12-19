@@ -62,7 +62,7 @@ func d_origin():
 	return {"n": "旁白", "t": "拜入师父门下之前，你是什么出身？（出身决定你起步会的武学，也决定各门各派怎么看你。）", "o": oo}
 
 func d_origin2(): return {"n": "旁白", "t": str(ORIGIN[str(S.get("origin", "无门无派"))][5]), "o": [{"t": "（往事如烟）", "go": "intro2"}]}
-func d_intro2(): return {"n": "旁白", "t": "如今你背剑下山，来到江湖人往来的青川镇。镇上的人，或许知道断碑谷的事。", "o": [{"t": "（踏入青川镇）", "f": func(): F.intro = 1; G.toast("靠近头顶有「！」的人物，点「谈」交谈", 3.5)}]}
+func d_intro2(): return {"n": "旁白", "t": "如今你背剑下山，来到江湖人往来的青川镇。镇上的人，或许知道断碑谷的事。", "o": [{"t": "（踏入青川镇）", "f": func(): F.intro = 1; G.toast("靠近头顶有「！」的人物，点对话气泡交谈", 3.5)}]}
 
 func d_lei():
 	if F.get("bandit") == "fought" and not t("reward"):
@@ -91,7 +91,7 @@ func d_salve():
 		S.silver -= 15
 		S.pot += 1
 		A.sfx("coin")
-		return {"n": "钱掌柜", "t": "上好的金创药，打架时按一下「药」，立时回一大口气血。（身上 " + str(S.pot) + "/5）", "o": [{"t": "再来一份", "c": func(): return S.pot < 5, "go": "salve"}, {"t": "够了"}]}
+		return {"n": "钱掌柜", "t": "上好的金创药，打架时用一剂，立时回一大口气血。（身上 " + str(S.pot) + "/5）", "o": [{"t": "再来一份", "c": func(): return S.pot < 5, "go": "salve"}, {"t": "够了"}]}
 	return {"n": "钱掌柜", "t": "哎哟，银子不够啊客官。"}
 
 func d_wine():

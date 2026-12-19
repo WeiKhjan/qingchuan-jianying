@@ -186,7 +186,7 @@ static func node(k: String) -> Dictionary:
 		"origin2":
 			return _n("旁白", str(ORIGIN[str(st.get("origin", "无门无派"))][5]), [_o("（往事如烟）", "intro2")])
 		"intro2":
-			return _n("旁白", "如今你背剑下山，来到江湖人往来的青川镇。镇上的人，或许知道断碑谷的事。", [_o("（踏入青川镇）", "", [["flag", "intro", 1], ["toast", "靠近头顶有「！」的人物，按「谈」交谈"]])])
+			return _n("旁白", "如今你背剑下山，来到江湖人往来的青川镇。镇上的人，或许知道断碑谷的事。", [_o("（踏入青川镇）", "", [["flag", "intro", 1], ["toast", "靠近头顶有「！」的人物即可交谈"]])])
 		"lei":
 			if f.get("bandit") == "fought" and not f.get("reward"):
 				return _n("雷捕头", "赵铁背的事已经传遍全镇了！这是官府的赏银，青川镇欠你一个人情。", [_o("举手之劳", "", [["flag", "reward", 1], ["gain", 50], ["align", 5]])])
@@ -216,7 +216,7 @@ static func node(k: String) -> Dictionary:
 				if int(st["pot"]) < 5:
 					os2.append(_o("再来一份", "salve"))
 				os2.append(_o("够了"))
-				return _n("钱掌柜", "上好的金创药，打架时按一下「药」，立时回一大口气血。（身上 %d/5）" % int(st["pot"]), os2)
+				return _n("钱掌柜", "上好的金创药，打架时用一剂，立时回一大口气血。（身上 %d/5）" % int(st["pot"]), os2)
 			return _n("钱掌柜", "哎哟，银子不够啊客官。")
 		"wine":
 			if silver >= 20:

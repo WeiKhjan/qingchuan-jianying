@@ -3,6 +3,7 @@ extends CanvasLayer
 ## bar, conversations, the menu (quests, martial arts, gear, status, settings),
 ## the world map, and the title, defeat and ending screens.
 
+const Icons := preload("res://scripts/combat_icons.gd")
 const GOLD := Color(0.98, 0.9, 0.72)
 const TEXT := Color(1, 0.92, 0.78)
 const DIM := Color(0.8, 0.74, 0.62)
@@ -105,19 +106,19 @@ var _hops := {}
 const TIPS := {
 	"move": ["%s 移动，按住 %s 疾跑。头顶有「！」的人有话要说，走近按 %s 交谈。",
 		"%s 移动，鼠标转动视角，按住 %s 疾跑。头顶有「！」的人有话要说，走近按 %s 交谈。",
-		"左下摇杆移动，拖动画面转动视角，双指捏合拉远镜头。头顶有「！」的人有话要说，走近点「谈」。"],
+		"左下摇杆移动，拖动画面转动视角，双指捏合拉远镜头。走近头顶有「！」的人，点对话气泡交谈。"],
 	"guide": ["左上角写着眼下要办的事，金色标记指着去路。按 %s 看地图，Esc 翻开江湖志。",
 		"左上角写着眼下要办的事，金色标记指着去路。按 %s 看地图，Esc 翻开江湖志。",
 		"左上角写着眼下要办的事，金色标记指着去路。右上角可看地图和江湖志。"],
 	"fight": ["按 %s 锁定或解除。连按 %s 出招，金色双线可迎击，红色斜纹按%s闪避。",
 		"按 %s 锁定或解除。连点左键出招，金色双线可迎击，红色斜纹按%s闪避。",
-		"点「锁定」瞄准敌人。金色双线可点「攻」迎击，红色斜纹点「闪」躲开。"],
+		"点准星锁定敌人。金色双线可点刀刃迎击，红色斜纹点奔跑小人躲开。"],
 	"dodge": ["贴着敌人出手的一瞬翻滚，会进入片刻慢动作——正是反击的好时机。"],
 	"skill": ["内力够了：按 %s 施展武学。武学越用越熟，层数越高威力越大。",
 		"内力够了：右键施展选中的武学，滚轮或 1 到 4 切换。武学越用越熟，层数越高威力越大。",
 		"内力够了：点右侧的武学按钮施展。武学越用越熟，层数越高威力越大。"],
-	"salve": ["气血不多了：按 %s 服一剂金创药。", "气血不多了：按 %s 服一剂金创药。", "气血不多了：点「药」服一剂金创药。"],
-	"weapon": ["你有了第二件兵器：按 %s 轮换，不同兵器招式不同。", "你有了第二件兵器：按 %s 轮换，不同兵器招式不同。", "你有了第二件兵器：点「换」轮换，不同兵器招式不同。"],
+	"salve": ["气血不多了：按 %s 服一剂金创药。", "气血不多了：按 %s 服一剂金创药。", "气血不多了，点绿色药瓶服一剂金创药。"],
+	"weapon": ["你有了第二件兵器：按 %s 轮换，不同兵器招式不同。", "你有了第二件兵器：按 %s 轮换，不同兵器招式不同。", "你有了第二件兵器，点双箭头切换。不同兵器招式不同。"],
 	"rage": ["首领有三重：气血到六成、三成各变一次，添新招，出手更快。黄圈可拼，红圈只能闪。"],
 	"status": ["敌人头上冒出「寒霜」「中毒」这类字，就是中了属性异常。冰冻时重击可以碎冰，中毒的敌人再被火烧会毒爆。每门武学带什么属性，翻开江湖志的武学页就能看到。"],
 }
@@ -852,7 +853,7 @@ class Overlay extends Control:
 		var y := size.y - s.w - slot - 44
 		for i in n + 2:
 			var r := Rect2(x + i * (slot + gap), y, slot, slot)
-			var nm := ""
+			var icon := ""
 			var key := ""
 			var cd := 0.0
 			var cdm := 1.0
@@ -861,24 +862,23 @@ class Overlay extends Control:
 			var col := Color(0.9, 0.7, 0.35)
 			if i < n:
 				var k: String = st["sk"][i]
-				nm = str(Game.skills[k].get("g", str(Game.skills[k]["n"]).substr(0, 1)))
+				icon = k
 				key = keys[i]
 				cd = float(hero.cds.get(k, 0.0))
 				cdm = Game.sk_cd(k)
 				bs = Arts.btn(hero, k)
 				dim = float(st["qi"]) < Arts.cost(hero, k)
 				if bs.g != "":
-					nm = bs.g
 					dim = false
 					cd = 0.0
 				col = Game.col(int(Game.SKCOL.get(k, 0xffe0a0)))
 			elif i == n:
-				nm = "药"
+				icon = "salve"
 				key = Controls.hint("salve")
 				dim = int(st["pot"]) <= 0
 				col = Color(0.5, 1.0, 0.6)
 			else:
-				nm = "换"
+				icon = "swap"
 				key = Controls.hint("swap_weapon")
 				dim = Game.owned_weapons().size() < 2
 			if mm and i < n and i == pick:
@@ -891,6 +891,7 @@ class Overlay extends Control:
 				Color(col, 0.1 if dim else 0.32), Color("14202a"), Color("080e18"))
 			draw_rect(r.grow(-4), Color(col, 0.23), false, 1.0)
 			HudBar.diamond(self, r.position + Vector2(slot * 0.5, slot + 1), 4.0, rim)
+			Icons.paint(self, icon, r.get_center() + Vector2(1, 1), slot * 0.9, 0.46 if dim else 1.0)
 			if i < n and cd <= 0.0 and not dim:
 				var left := Brawl.ao_ready(hero, str(st["sk"][i]))
 				if left > 0.0:
@@ -910,23 +911,25 @@ class Overlay extends Control:
 					draw_string(font, r.position + Vector2(slot - 20, 20), str(bs["tag"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.7, 0.95, 1.0))
 				if bs.ring >= 0.0:
 					draw_rect(r.grow(3.0), Color("b5fff1") if bs.ring < 1.0 else Color("ffe09b"), false, 3.0)
-			nm = Lang.t(nm)
-			var fs2 := 34 if nm.length() < 2 else 24
-			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
-			if tw > slot - 10:
-				fs2 = maxi(12, int(fs2 * (slot - 10) / tw))
-				tw = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
-			draw_string(font, r.position + Vector2((slot - tw) * 0.5, slot * 0.64), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.94, 0.8, 0.4 if dim else 1.0))
-			var key_w := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-			var key_size := clampi(int(16 * (slot - 12) / maxf(1, key_w)), 9, 16)
-			draw_string(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, slot - 12, key_size, Color(1, 1, 1, 0.86))
-			if i == n:
-				draw_string(font, r.position + Vector2(slot - 20, slot - 8), str(int(st["pot"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.9))
+				if bs.g != "":
+					Icons.followup(self, font, r.get_center(), slot * 0.5, Lang.t(bs.g))
 			if cd > 0.0:
 				draw_rect(Rect2(r.position, Vector2(slot, slot * clampf(cd / cdm, 0.0, 1.0))), Color(0, 0, 0, 0.62))
 				var ct := "%.1f" % cd
 				var cw := font.get_string_size(ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-				draw_string(font, r.position + Vector2((slot - cw) * 0.5, slot - 8), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
+				var cp := r.position + Vector2((slot - cw) * 0.5, slot - 8)
+				draw_string_outline(font, cp, ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 5, Color("071020"))
+				draw_string(font, cp, ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
+			var key_w := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+			var key_size := clampi(int(16 * (slot - 12) / maxf(1, key_w)), 9, 16)
+			draw_string_outline(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, slot - 12, key_size, 4, Color("071020"))
+			draw_string(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, slot - 12, key_size, Color.WHITE)
+			if i == n:
+				var count := str(int(st["pot"]))
+				var w := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+				var pos := r.end - Vector2(w + 7, 8)
+				draw_string_outline(font, pos, count, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 5, Color("071020"))
+				draw_string(font, pos, count, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
 
 	## Letterbox bars and the name of the move during a close-up.
 	## The player can read the name and power without looking down at a held finger.
@@ -1172,7 +1175,7 @@ func _row(t: String, btn: Button = null, fs := 22) -> void:
 func _hint(t: String) -> void:
 	menu_body.add_child(rich("[color=#b8ad98]%s[/color]" % t, 20))
 
-## A round seal with one character in it: the picture for an art or an item.
+## Round seal for a martial art, weapon or inventory item.
 class Glyph extends Control:
 	var ch := ""
 	var col := Color.WHITE
@@ -1191,6 +1194,9 @@ class Glyph extends Control:
 		draw_circle(c, r - 1.0, Color(k.r * 0.22, k.g * 0.22, k.b * 0.22, 0.95))
 		draw_arc(c, r - 2.5, 0.0, TAU, 48, Color(k.r, k.g, k.b, 0.5 if dim else 0.95), 3.0, true)
 		draw_arc(c, r - 7.0, 0.0, TAU, 48, Color(k.r, k.g, k.b, 0.25), 1.0, true)
+		if Icons.CELLS.has(ch):
+			Icons.paint(self, ch, c, r * 1.7, 0.5 if dim else 1.0)
+			return
 		var f := get_theme_default_font()
 		var fs := int(r * 1.05)
 		var w := f.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -1296,10 +1302,10 @@ func _art_col(k: String) -> Color:
 
 func _art_glyph(k: String) -> String:
 	if k == "roll":
-		return "滚"
+		return "dodge"
 	if Game.weapon_classes.has(k):
 		return str(Game.weapon_classes[k]["n"])
-	return str(Game.skills[k].get("g", str(Game.skills[k]["n"]).substr(0, 1)))
+	return k
 
 ## How far an art is toward its next level, 0..1 (1 at the top level).
 func _art_prog(k: String) -> float:
@@ -1608,7 +1614,7 @@ func _render_menu() -> void:
 			for k in Game.weapon_classes:
 				if k != cw and st["sl"].has(k):
 					w_f.add_child(_art_tile(str(k)))
-			w_f.add_child(tile("滚", GOLD, "翻滚", "身法", sel_art == "roll", func():
+			w_f.add_child(tile(_art_glyph("roll"), GOLD, "翻滚", "身法", sel_art == "roll", func():
 				sel_art = "roll"
 				_render_menu()))
 			# What is still out there to learn: lit seals are learned, grey ones are not.

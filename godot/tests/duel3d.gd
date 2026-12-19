@@ -15,7 +15,28 @@ func frames(n: int) -> void:
 	for i in n:
 		await get_tree().physics_frame
 
+func check_combat_icons() -> void:
+	const Icons := preload("res://scripts/combat_icons.gd")
+	# Headless tests have no GPU readback. Check the source pixels as well as the imported size.
+	var bounds := Rect2i(Vector2i.ZERO, Vector2i(Icons.SHEET.get_size()))
+	var sheet := Image.new()
+	if FileAccess.file_exists("res://assets/ui/combat_icons.png"):
+		var err := sheet.load_png_from_buffer(FileAccess.get_file_as_bytes("res://assets/ui/combat_icons.png"))
+		check(err == OK and sheet.get_size() == bounds.size, "Combat icon atlas imports at full size")
+	var seen := {}
+	for id in Game.skills.keys() + ["attack", "dodge", "salve", "swap", "focus_foe", "unlock", "talk"]:
+		check(Icons.CELLS.has(id), "Missing combat icon for " + id)
+		if not Icons.CELLS.has(id):
+			continue
+		var tile := Rect2i(Icons.region(id))
+		check(not seen.has(tile) and bounds.encloses(tile), "Distinct atlas region for " + id)
+		seen[tile] = true
+		if not sheet.is_empty():
+			var ink := sheet.get_region(tile).get_used_rect()
+			check(ink.has_area() and Rect2i(Vector2i.ZERO, tile.size).grow(-1).encloses(ink), "Visible icon with a clear border for " + id)
+
 func _ready() -> void:
+	check_combat_icons()
 	seed(12345)
 	var main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)

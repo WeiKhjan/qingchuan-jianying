@@ -5,6 +5,7 @@ extends Control
 ## title / defeat / ending overlays. The HUD and the touch controls are drawn
 ## here; the dialogue box and the overlays are ordinary Godot controls.
 
+const Icons := preload("res://scripts/combat_icons.gd")
 const GOLD := Color("#e6c07a")
 const GOLD2 := Color("#a87a34")
 const CREAM := Color("#f6efe2")
@@ -635,7 +636,11 @@ func show_lesson(k: String) -> void:
 	if Ar.input_tag(k) != "":
 		head += " · " + Ar.input_tag(k)
 	lessonV.add_child(_lbl(head, 14, Color("#f3dfb2")))
-	lessonV.add_child(_h1(str(D.SK[k].n), 46))
+	var title := HBoxContainer.new()
+	title.alignment = BoxContainer.ALIGNMENT_CENTER
+	title.add_child(Icons.icon(k, 54))
+	title.add_child(_h1(str(D.SK[k].n), 46))
+	lessonV.add_child(title)
 	var bb := ""
 	for ln in Ar.lesson(k):
 		if bb != "":
@@ -762,14 +767,8 @@ func _slot_tile(i: int) -> Button:
 	v.add_theme_constant_override("separation", -2)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	var g := Label.new()
-	g.text = str(D.SK[k].g) if k != "" else "空"
-	g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	g.add_theme_font_override("font", FC)
-	g.add_theme_font_size_override("font_size", 28)
-	g.add_theme_color_override("font_color", kc.lightened(0.3) if k != "" else Color(1, 1, 1, 0.35))
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(g)
+	if k != "":
+		v.add_child(Icons.icon(k, 44))
 	var n := Label.new()
 	n.text = (str(D.SK[k].n) if k != "" else "空位") if coarse else ("〔" + slot_keys[i] + "〕 " + (str(D.SK[k].n) if k != "" else "空位"))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -798,14 +797,7 @@ func _drag_art(c: Control, k: String, slot: int) -> void:
 		func(_at: Vector2):
 			if k == "":
 				return null
-			var l := Label.new()
-			l.text = str(D.SK[k].g)
-			l.add_theme_font_override("font", FC)
-			l.add_theme_font_size_override("font_size", 34)
-			l.add_theme_color_override("font_color", D.col(D.SKCOL[k]).lightened(0.3) if D.SKCOL.has(k) else GOLD)
-			l.add_theme_constant_override("outline_size", 8)
-			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-			c.set_drag_preview(l)
+			c.set_drag_preview(Icons.icon(k, 54))
 			return {"art": k},
 		func(_at: Vector2, data) -> bool:
 			return data is Dictionary and data.has("art") and str(data["art"]) != k and (slot >= 0 or k != ""),
@@ -873,6 +865,12 @@ func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> C
 		var oth: Array = D.SECT_ART[sect].filter(func(x): return x != k).map(func(x): return "「" + G.sk_name(x) + "」")
 		var A: Array = W.AO[sect]
 		parts.append("[font_size=12][color=#%06x]◆ 连招 · 与%s四秒内先后使出，后一招化为奥义·%s：%s[/color][/font_size]" % [int(A[2]), esc("、".join(oth)), A[0], esc(A[3])])
+	if D.SK.has(k):
+		var title := HBoxContainer.new()
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.add_child(Icons.icon(k, 34))
+		title.add_child(_rt(bb))
+		parts[0] = title
 	return _li(parts, btn)
 
 func _cmp(id: String, cur) -> String:
@@ -1521,7 +1519,7 @@ func key(k: int) -> bool:
 func layout() -> void:
 	slot_keys = [G.key_name(KEY_U), G.key_name(KEY_I), G.key_name(KEY_O), G.key_name(KEY_L)]
 	if title_help:
-		title_help.text = "手机：左侧拖动移动 · 攻 连击 · 闪 翻滚 · 药 回血 · 锁 锁定 · 靠近人物点 谈\n电脑：%s 移动 · %s 攻 · %s 或空格 闪 · %s 武学 · %s 用药 · %s 锁定 · %s 交谈 · %s 地图" % [
+		title_help.text = "手机：左侧移动 · 刀刃连击 · 奔跑小人翻滚 · 药瓶回血 · 准星锁定 · 气泡交谈\n电脑：%s 移动 · %s 攻 · %s 或空格 闪 · %s 武学 · %s 用药 · %s 锁定 · %s 交谈 · %s 地图" % [
 			G.key_name(KEY_W) + G.key_name(KEY_A) + G.key_name(KEY_S) + G.key_name(KEY_D),
 			G.key_name(KEY_J), G.key_name(KEY_K), " ".join(slot_keys), G.key_name(KEY_H),
 			G.key_name(KEY_R), G.key_name(KEY_E), G.key_name(KEY_M)]
@@ -1838,12 +1836,12 @@ func _tutor() -> void:
 			if W.P.combo >= 3:
 				F.t_atk = 1
 			else:
-				t = "按住「攻」连续出招" if coarse else "按住 %s 连续出招" % G.key_name(KEY_J)
+				t = "按住刀刃图标连续出招" if coarse else "按住 %s 连续出招" % G.key_name(KEY_J)
 		elif not G.truthy(F.get("t_dg")):
 			if W.P.roll > 0:
 				F.t_dg = 1
 			else:
-				t = "红色范围：点「闪」翻滚躲开。黄色范围：也可以迎着出「攻」拼招" if coarse else "斜纹范围：按 %s 或空格翻滚躲开。双线范围：也可以迎着按 %s 拼招" % [G.key_name(KEY_K), G.key_name(KEY_J)]
+				t = "斜纹范围点奔跑小人翻滚躲开，双线范围也可以点刀刃迎击" if coarse else "斜纹范围：按 %s 或空格翻滚躲开。双线范围：也可以迎着按 %s 拼招" % [G.key_name(KEY_K), G.key_name(KEY_J)]
 		elif not G.truthy(F.get("t_sk")):
 			var any := false
 			for v in W.P.cd.values():
@@ -1852,7 +1850,7 @@ func _tutor() -> void:
 			if any:
 				F.t_sk = 1
 			elif G.S.sk.size():
-				t = "内力够时，点「攻」旁边的招式施展武学" if coarse else "内力够时，按 %s 施展武学" % slot_keys[0]
+				t = "内力够时，点刀刃旁边的招式图标施展武学" if coarse else "内力够时，按 %s 施展武学" % slot_keys[0]
 			else:
 				F.t_sk = 1
 		elif not G.truthy(F.get("t_pf")):
@@ -2029,7 +2027,8 @@ func _draw_topr(a: float) -> void:
 				draw_line(q, q - Vector2(0, sy * 5), col, 2)
 	var ax: float = topr.alg_x
 	if G.owned_weps().size() > 1:
-		_ib(topr.wep, "换", a)
+		_ib(topr.wep, "", a)
+		Icons.paint(self, "swap", topr.wep.get_center(), 36, a)
 		ax = topr.wep.position.x - 8
 	# alignment
 	var w := 124.0
@@ -2468,12 +2467,12 @@ func _draw_controls(a: float) -> void:
 	draw_arc(b.c, b.r + 10, 0, TAU, 72, Color(0.9, 0.75, 0.48, 0.4 * a), 1, true)
 	if talk:
 		_cb(b.c, b.r, GOLD, Color("#f6d27a"), Color("#b07a20"), pressed.has("atk"), a)
-		_tm(FC, "谈", b.c, int(42 * sm), Color(Color("#2a1a08"), a))
+		Icons.paint(self, "talk", b.c, b.r * 1.7, a, pressed.has("atk"))
 	else:
 		_cb(b.c, b.r, GOLD, Color("#8a2a20"), Color("#1a0608"), pressed.has("atk"), a)
 		for i in 4:
 			_diamond(b.c + Vector2.RIGHT.rotated(PI * 0.25 + i * PI * 0.5) * (b.r + 10), 3.5, Color(GOLD, 0.9 * a))
-		_tm(FC, "攻", b.c, int(42 * sm), Color(Color("#fbe9c2"), a), 6, Color(0.9, 0.75, 0.48, 0.2 * a))
+		Icons.paint(self, "attack", b.c, b.r * 1.7, a, pressed.has("atk"))
 		var en: Array = W.Arts.emp_now(W)
 		if en.size():
 			# 借势: the next blow carries the last art's sect
@@ -2485,15 +2484,15 @@ func _draw_controls(a: float) -> void:
 	# dodge
 	b = BTN.dodge
 	_cb(b.c, b.r, Color("#8fd0ff"), Color("#2f587c"), Color("#060a12"), pressed.has("dodge"), a)
-	_tm(FC, "闪", b.c, int(26 * sm), Color(Color("#fbe9c2"), a), 5, Color(0.56, 0.82, 1, 0.2 * a))
+	Icons.paint(self, "dodge", b.c, b.r * 1.7, a, pressed.has("dodge"))
 	b = BTN.lock
 	_cb(b.c, b.r, Color("#73dfc6"), Color("#267f75"), Color("#102d30"), pressed.has("lock"), a)
-	_tm(FB, "解" if W.locked != null else "锁", b.c, int(19 * sm), Color(CREAM, a))
+	Icons.paint(self, "unlock" if W.locked != null else "focus_foe", b.c, b.r * 1.7, a, pressed.has("lock"))
 	# salve
 	b = BTN.salve
 	var pa := a * (0.35 if S.pot <= 0 else 1.0)
 	_cb(b.c, b.r, Color("#7fd89a"), Color("#1f6a3a"), Color("#04120a"), pressed.has("salve"), pa)
-	_tm(FC, "药", b.c, int(20 * sm), Color(Color("#fbe9c2"), pa))
+	Icons.paint(self, "salve", b.c, b.r * 1.7, pa, pressed.has("salve"))
 	_badge(b.c + Vector2(b.r * 0.8, -b.r * 0.8), str(S.pot), pa)
 	# skills
 	for i in SKB.size():
@@ -2506,9 +2505,7 @@ func _draw_controls(a: float) -> void:
 		var on := pressed.has("sk" + str(i))
 		# 二段 / 蓄力 / 连段: the button says what a press will do now
 		var bs: Dictionary = W.Arts.btn(W, k)
-		var gl: String = D.SK[k].g
 		if bs.g != "":
-			gl = bs.g
 			cd = 0.0
 			low = false
 		# each art wears its own colour
@@ -2525,8 +2522,9 @@ func _draw_controls(a: float) -> void:
 			draw_circle(sb.c, sb.r + 9 + pu * 3, Color(ac, (0.16 + 0.14 * pu) * a))
 			draw_arc(sb.c, sb.r + 6, -PI * 0.5, -PI * 0.5 + TAU * ar / W.AO_GAP, 48, Color(ac, a), 4, true)
 			_tm(FC, "奥义", sb.c - Vector2(0, sb.r + 16), int(15 * sm), Color(ac, a), 4)
-		var gc := Color("#6e6a78") if low else Color("#fbe9c2")
-		_tm(FC, gl, sb.c - Vector2(0, 5 * sm), int(23 * sm), Color(gc, a), 0 if low else 5, Color(0.9, 0.75, 0.48, 0.25 * a))
+		Icons.paint(self, k, sb.c, sb.r * 1.76, a * (0.46 if low else 1.0), on)
+		if bs.g != "":
+			Icons.followup(self, FB, sb.c, sb.r, bs.g, a)
 		if bs.pulse:
 			draw_arc(sb.c, sb.r + 4, 0, TAU, 48, Color(1, 1, 1, (0.55 + 0.45 * sin(t_now * 14.0)) * a), 3, true)
 		if float(bs.ring) >= 0.0:
@@ -2537,10 +2535,6 @@ func _draw_controls(a: float) -> void:
 		if cd > 0:
 			_fan(sb.c, sb.r - 1, cd / G.sk_cd(k), Color(0, 0, 0, 0.8 * a))
 			_tm(FB, sb.cd, sb.c, 20, Color(1, 1, 1, a), 4)
-		# The two inner buttons have no free space below them. Put the
-		# caption inside each disc so nearby actions cannot cover its name.
-		if cd <= 0:
-			_ctext(self, FR, D.SK[k].n, sb.c.x, sb.c.y + 17 * sm, int(10 * sm), Color(PALE, a), 2)
 		var lv := G.slv(k)
 		if lv > 1:
 			_badge(sb.c + Vector2(sb.r * 0.78, -sb.r * 0.78), D.CN[lv], a)

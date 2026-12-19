@@ -859,7 +859,7 @@ func daze(e: Dictionary) -> void:
 	sfx("parry")
 	if can_exe(e) and not G.truthy(G.S.f.get("t_exe")):
 		G.S.f.t_exe = 1
-		toast("敌人气绝了！趁他头晕眼花，靠近按「攻」处决。拳、棍打得人气绝最快。", 5)
+		toast("敌人气绝了！趁他头晕眼花，靠近按攻击键处决。拳、棍打得人气绝最快。", 5)
 
 func _stagger_tick(e: Dictionary, dt: float) -> void:
 	if e.daze > 0:

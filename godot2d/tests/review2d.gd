@@ -64,8 +64,16 @@ func _ready() -> void:
 	ui.build_skills()
 	stage("town", 7.6, 2.6)
 	await capture("town")
+	m.P.st2 = {"k": "dash", "until": m.now + 2.2}
+	m.P.cd.arc = 2.4
+	await capture("hotbar")
+	m.P.st2 = null
+	m.P.cd.erase("arc")
 	ui.open_menu()
 	await capture("drills")
+	ui.menu_tab = "s"
+	ui.render_menu()
+	await capture("arts")
 	ui.menu_tab = "o"
 	ui.render_menu()
 	await capture("settings")

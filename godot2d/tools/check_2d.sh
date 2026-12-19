@@ -40,12 +40,12 @@ from pathlib import Path
 sys.path.insert(0, "../godot/tools")
 from check_shots import verify
 root = Path(sys.argv[1])
-for name in ("title", "town", "drills", "settings", "dock", "kunlun", "arc", "slam", "claws", "portrait"):
+for name in ("title", "town", "hotbar", "drills", "arts", "settings", "dock", "kunlun", "arc", "slam", "claws", "portrait"):
     image = root / (name + ".png")
     verify(image)
     size = tuple(int.from_bytes(image.read_bytes()[i:i+4], "big") for i in (16, 20))
     if size != ((540, 960) if name == "portrait" else (1280, 720)):
         sys.exit("Unexpected viewport size for " + name)
-print("Verified ten PNG captures in", root)
+print("Verified twelve PNG captures in", root)
 PY
 fi

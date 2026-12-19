@@ -72,7 +72,7 @@ XDG_DATA_HOME="$out/data" QC_GUIDE_SHOTS="$out" godot --path godot --fixed-fps 6
 echo "$out"
 ```
 
-Bosses show their next move and a timing bar under their health. Yellow attacks allow a clash. Watch for a second set of red lanes between the first ten blades in the last stage. The boss scene checks all sixteen bosses, impact timing, the Broken Stele Valley sunset encounter, cover and interrupted volleys. To capture the seal, fan and both radial waves, run
+Bosses show their next move and a timing bar under their health. Yellow attacks allow a clash. Watch for a second set of red lanes between the first ten blades in the last stage. The boss scene checks all sixteen bosses, impact timing, the Broken Stele Valley sunset encounter, cover and interrupted volleys. The review captures the seal, fan, both radial waves, the hotbar during a follow-up, and the martial arts menu. Run it from the repository root.
 
 ```bash
 out=$(mktemp -d)
