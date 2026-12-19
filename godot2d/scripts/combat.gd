@@ -47,6 +47,7 @@ var impact_v := 0.0
 var ents: Node2D        # y-sorted layer: characters and props
 var fx_lo: Node         # ground effects
 var fx_hi: Node         # glowing effects
+var fx_cel: Node        # flat pigment under the glow (dust, cel shapes)
 var fx_sp: Node         # 奥义 spirits
 var player_ch: Node2D = null
 
@@ -139,6 +140,10 @@ func slash(x: float, z: float, face: float, r0: float, r1: float, ang: float, co
 		o.ga = 0.25 + 0.35 * FXK
 		o.gc = D.col(D.FXGOLD) if FXK >= 0.99 else Color(1, 1, 1)
 	fx_hi.add(o)
+
+## The second impulse of a heavy blow: a pressure ring with speed lines, a moment after the flash.
+func press(x: float, y: float, z: float, r: float, col) -> void:
+	fx_hi.add({"k": "press", "x": x, "y": y, "z": z, "r": r, "col": D.col(col), "d": 0.05, "l": 0.22})
 
 func shock(x: float, z: float, r: float, col, dur := 0.35, y := 0.15) -> void:
 	if FXK > 0.3 and not _shock_in:
@@ -663,6 +668,8 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		_stagger(e, di, str(o.get("sk", "")) if o.get("sk") != null else "", heavy)
 	var oc = o.get("col")
 	sparks(e.x, 1.15 * sc, e.z, 18 if heavy else 9, 0xffd27a if crit else (oc if oc != null else 0xfff0c8), 15 if heavy else 10, nx, nz)
+	if heavy or crit:
+		press(e.x + nx * 0.2, 1.15 * sc, e.z + nz * 0.2, 1.5 if heavy else 1.1, 0xffd27a if crit else (oc if oc != null else 0xbfe4ff))
 	if heavy and not net:
 		punch(0.45); impact(0.3)
 	if crit and not net:

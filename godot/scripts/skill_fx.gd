@@ -64,6 +64,8 @@ const GOLD := Color(1.0, 0.84, 0.4)
 static var _seal_sh: Shader
 static var _up_sh: Shader
 static var _pillar_sh: Shader
+static var _seal_pig: Shader
+static var _up_pig: Shader
 static var _dot: Texture2D
 
 const NOISE := """
@@ -147,8 +149,18 @@ void fragment() {
 	// The seal draws itself from the centre outward, then fades as a whole.
 	float mask = smoothstep(open + 0.02, open - 0.1, r);
 	vec3 c = col_a.rgb * v + col_b.rgb * w;
-	ALBEDO = c * 1.35;
-	ALPHA = clamp(max(v, w), 0.0, 1.0) * mask * fade;
+	float ink = max(v, w);
+#ifdef PIGMENT
+	// The pigment under the light: the same marks in a flat deep tone, set a
+	// little down-right like a printed shadow, so they read on bright ground.
+	if (ink < 0.3) discard;
+	ALBEDO = col_a.rgb * col_a.rgb * 0.55;
+	ALPHA = 0.8 * mask * fade;
+#else
+	// Hard-edged light: marks are cut clean, with a brighter core where they are strongest.
+	ALBEDO = c * 1.35 + vec3(0.35) * step(0.85, ink);
+	ALPHA = (smoothstep(0.24, 0.32, ink) * 0.8 + step(0.85, ink) * 0.2) * mask * fade;
+#endif
 }"""
 	_up_sh = Shader.new()
 	_up_sh.code = """shader_type spatial;
@@ -209,9 +221,18 @@ void fragment() {
 	float inner = step(d, 0.0) * (0.12 + pow(fire, 2.0) * 0.8) * smoothstep(-0.3, 0.0, d + 0.12 * fire);
 	inner += step(d, 0.0) * smoothstep(0.05, 0.0, abs(d + 0.07)) * 0.5;
 	vec3 c = col_a.rgb * (inner + halo) + col_b.rgb * edge * 1.2;
+#ifdef PIGMENT
+	// A solid painted silhouette: deep fill, a bright hard rim, light on top.
+	if (d > 0.045) discard;
+	ALBEDO = d > -0.02 ? col_b.rgb : col_a.rgb * col_a.rgb * 0.5;
+	ALPHA = (d > -0.02 ? 0.95 : 0.62) * fade;
+#else
 	ALBEDO = c * 1.5;
 	ALPHA = clamp(edge + halo + inner, 0.0, 1.0) * fade;
+#endif
 }"""
+	_seal_pig = _pigment(_seal_sh.code, true)
+	_up_pig = _pigment(_up_sh.code, false)
 	_pillar_sh = Shader.new()
 	_pillar_sh.code = """shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
@@ -230,17 +251,40 @@ void fragment() {
 	ALPHA = clamp(a, 0.0, 1.0) * fade;
 }"""
 
-static func _mat(sh: Shader, a: Color, b: Color) -> ShaderMaterial:
+## The pigment twin of a light shader: mix blend instead of add, drawn first.
+static func _pigment(code: String, offset: bool) -> Shader:
+	var c := code.replace("blend_add", "blend_mix").replace("shader_type spatial;", "shader_type spatial;\n#define PIGMENT")
+	if offset:
+		c = c.replace("vec2 p = UV * 2.0 - 1.0;", "vec2 p = (UV + vec2(-0.008, -0.012)) * 2.0 - 1.0;")
+	var sh := Shader.new()
+	sh.code = c
+	return sh
+
+## A light material; with `pig`, it also draws a pigment pass underneath.
+static func _mat(sh: Shader, a: Color, b: Color, pig: Shader = null) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	m.set_shader_parameter("col_a", a)
 	m.set_shader_parameter("col_b", b)
+	if pig != null:
+		var u := ShaderMaterial.new()
+		u.shader = pig
+		u.set_shader_parameter("col_a", a)
+		u.set_shader_parameter("col_b", b)
+		u.render_priority = -1
+		m.next_pass = u
 	return m
+
+## Sets a parameter on a material and its pigment pass.
+static func _param(m: ShaderMaterial, key: String, v: Variant) -> void:
+	m.set_shader_parameter(key, v)
+	if m.next_pass is ShaderMaterial:
+		(m.next_pass as ShaderMaterial).set_shader_parameter(key, v)
 
 static func _fade_out(node: Node3D, m: ShaderMaterial, hold: float, out := 0.35) -> void:
 	var tw := node.create_tween()
 	tw.tween_interval(hold)
-	tw.tween_method(func(v: float): m.set_shader_parameter("fade", v), 1.0, 0.0, out)
+	tw.tween_method(func(v: float): _param(m, "fade", v), 1.0, 0.0, out)
 	tw.tween_callback(node.queue_free)
 
 ## Plays the signature effect of art `k` at level `L` for a hero who is at
@@ -262,11 +306,11 @@ static func cast(world: Node3D, hero: Node3D, k: String, L: int, face: float, du
 	var phone: bool = Q.is_mobile
 
 	# 1. The seal on the ground. Under the hero it follows the hero; ahead it stays put.
-	var sm := _mat(_seal_sh, a, b)
-	sm.set_shader_parameter("stage", stage)
-	sm.set_shader_parameter("petals", float(d[4]))
-	sm.set_shader_parameter("figure", int(d[2]))
-	sm.set_shader_parameter("open", 0.0)
+	var sm := _mat(_seal_sh, a, b, _seal_pig)
+	_param(sm, "stage", stage)
+	_param(sm, "petals", float(d[4]))
+	_param(sm, "figure", int(d[2]))
+	_param(sm, "open", 0.0)
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(2, 2)
 	var seal := MeshInstance3D.new()
@@ -281,7 +325,7 @@ static func cast(world: Node3D, hero: Node3D, k: String, L: int, face: float, du
 		seal.position = Vector3(0, 0.09, 0)
 	seal.scale = Vector3.ONE * radius
 	var st := seal.create_tween()
-	st.tween_method(func(v: float): sm.set_shader_parameter("open", v), 0.0, 1.1, 0.22).set_ease(Tween.EASE_OUT)
+	st.tween_method(func(v: float): _param(sm, "open", v), 0.0, 1.1, 0.22).set_ease(Tween.EASE_OUT)
 	_fade_out(seal, sm, hold)
 	var centre := seal.global_position
 
@@ -315,8 +359,8 @@ static func cast(world: Node3D, hero: Node3D, k: String, L: int, face: float, du
 
 	# 4. The emblem (from level 5).
 	if stage >= 0.44 and int(d[3]) != Up.NONE:
-		var em := _mat(_up_sh, a, b)
-		em.set_shader_parameter("kind", int(d[3]))
+		var em := _mat(_up_sh, a, b, _up_pig)
+		_param(em, "kind", int(d[3]))
 		var q := QuadMesh.new()
 		var es := (1.8 + 1.8 * stage) * (1.2 if int(d[3]) == Up.PALM else 1.0)
 		q.size = Vector2(es, es)

@@ -82,10 +82,18 @@ func _ready() -> void:
 	glow.setup(self)
 	var hi := Node2D.new()
 	glow_layer.add_child(hi)
+	# flat anime pigment under the glowing effects (plain blending)
+	fx_cel = Node2D.new()
+	fx_cel.set_script(FxS)
+	fx_cel.cel = true
+	hi.add_child(fx_cel)
+	fx_cel.setup(false, self)
 	fx_hi = Node2D.new()
 	fx_hi.set_script(FxS)
 	hi.add_child(fx_hi)
 	fx_hi.setup(true, self)
+	fx_hi.cel_layer = fx_cel
+	fx_cel.src = fx_hi
 	fx_sp = Node2D.new()
 	fx_sp.set_script(FxS)
 	fx_sp.sp = true
@@ -864,6 +872,7 @@ func unload() -> void:
 	pending_dlg = null
 	fx_lo.clear_all()
 	fx_hi.clear_all()
+	fx_cel.clear_all()
 	fx_sp.clear_all()
 	player_ch = null
 	if G.U:
@@ -1422,6 +1431,7 @@ func _process(delta: float) -> void:
 		upd_world_idle(rdt)
 		fx_lo.step(rdt)
 		fx_hi.step(rdt)
+		fx_cel.step(rdt)
 		fx_sp.step(rdt)
 	else:
 		if run and dt > 0:
@@ -1446,6 +1456,7 @@ func _process(delta: float) -> void:
 		if dt > 0:
 			fx_lo.step(dt)
 			fx_hi.step(dt)
+			fx_cel.step(dt)
 			fx_sp.step(dt)
 			upd_ghosts(dt)
 		impact_v = maxf(0, impact_v - rdt * 5)

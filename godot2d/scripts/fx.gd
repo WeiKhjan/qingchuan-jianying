@@ -4,12 +4,22 @@ const SPIRIT = preload("res://scripts/spirit.gd")
 ## One instance draws on the ground under everyone (telegraphs, cracks,
 ## clouds); another draws glowing effects on top with additive blending
 ## (slashes, shockwaves, particles, sparks, projectiles).
+## A third, the cel layer, sits just under the glowing one with plain
+## blending: it paints the same slashes, shocks and beams as flat anime
+## "pigment" (a deep tone and a bright tone with hard edges, drawn in steps
+## and breaking into gaps as they die), plus dust puffs and the pressure
+## ring of a hit. The glowing layer then adds only the white core light.
 
 const U := 16.0      # pixels per world unit
 const HK := 0.75     # how much height (y) lifts a point on screen
 
 var top := false
 var sp := false     # the layer the 奥义 spirits are drawn on
+var cel := false    # the pigment layer under the glowing one
+var src: Node = null        # cel: the glowing layer whose items it paints
+var cel_layer: Node = null  # top: where dust puffs go
+var puffs: Array = []       # cel: dust puffs
+const PUFFS := 90
 var items: Array = []
 var W: Node = null   # the world, for live lists (projectiles, telegraphs ...)
 
@@ -66,6 +76,7 @@ func setup(is_top: bool, world: Node) -> void:
 
 func clear_all() -> void:
 	items.clear()
+	puffs.clear()
 	if top:
 		for i in PN:
 			pl[i] = 0.0
@@ -79,6 +90,10 @@ func add(o: Dictionary) -> Dictionary:
 
 # ---- particles -----------------------------------------------------------------
 func burst(x: float, y: float, z: float, n: int, col: Color, spd: float, o: Dictionary, fxk: float) -> void:
+	# Earth-coloured ground bursts are dust: painted puffs, not light.
+	if cel_layer != null and o.get("flat", false) and dusty(col):
+		cel_layer.puff(x, y, z, n, col, spd, o)
+		return
 	if fxk > 0:
 		n = int(round(n * (1.0 + fxk * 1.4)))
 		spd *= 1.0 + fxk * 0.25
@@ -104,6 +119,24 @@ func burst(x: float, y: float, z: float, n: int, col: Color, spd: float, o: Dict
 		pdr[j] = o.get("dr", 3.0)
 		pfl[j] = 1 if o.get("flat", false) else 0
 
+static func dusty(c: Color) -> bool:
+	return c.s < 0.45 and c.v < 0.95 and (c.s < 0.12 or (c.h > 0.04 and c.h < 0.18))
+
+## Dust thrown more to one side than the other: a few lumpy puffs that drift,
+## swell, cool in colour and come apart in pieces.
+func puff(x: float, y: float, z: float, n: int, col: Color, spd: float, o: Dictionary) -> void:
+	var lean := randf() * TAU
+	var sxv: float = o.get("sx", 0.0)
+	for i in maxi(2, n / 4):
+		if puffs.size() >= PUFFS:
+			puffs.pop_front()
+		var a := lean + randf_range(-1.3, 1.3)
+		var s := spd * randf_range(0.12, 0.38) * (1.0 + 0.6 * cos(a - lean))
+		var life: float = o.get("life", 0.5) * randf_range(1.3, 1.8)
+		puffs.append({"x": x + randf_range(-sxv, sxv) * 0.6, "y": y, "z": z + randf_range(-sxv, sxv) * 0.6,
+			"vx": cos(a) * s, "vz": sin(a) * s, "vy": randf_range(0.2, 0.9), "r": randf_range(0.2, 0.36) * (1.0 + spd * 0.03),
+			"l": life, "m": life, "col": col, "sd": randf() * 100.0})
+
 func sparks(x: float, y: float, z: float, n: int, col: Color, spd: float, nx: float, nz: float) -> void:
 	for i in n:
 		var j := si % SKN
@@ -125,6 +158,21 @@ func step(dt: float) -> void:
 		it.l -= dt
 		if it.l <= 0:
 			items.remove_at(i)
+	if cel:
+		for i in range(puffs.size() - 1, -1, -1):
+			var q: Dictionary = puffs[i]
+			q.l -= dt
+			if q.l <= 0:
+				puffs.remove_at(i)
+				continue
+			var d := exp(-3.0 * dt)
+			q.vx *= d
+			q.vz *= d
+			q.vy *= exp(-1.5 * dt)
+			q.x += q.vx * dt
+			q.z += q.vz * dt
+			q.y += q.vy * dt
+			q.r *= 1.0 + 0.45 * dt
 	if top:
 		for j in PN:
 			if pl[j] <= 0:
@@ -187,7 +235,9 @@ func rect_line(x: float, z: float, face: float, l: float, w: float, col: Color) 
 	cpoly(pts, col)
 
 func _draw() -> void:
-	if sp:
+	if cel:
+		_draw_cel()
+	elif sp:
 		# spirit beasts: plain blending, so their shapes stay readable
 		for it in items:
 			SPIRIT.draw(self, it, clampf(it.l / it.m, 0.0, 1.0))
@@ -364,25 +414,27 @@ func _draw_top() -> void:
 		var k: float = clampf(it.l / it.m, 0.0, 1.0)
 		match it.k:
 			"slash":
+				k = stepped(it, k)
 				var rot: float = it.face + it.sweep * (0.5 - k)
 				var h: float = it.ang * 0.5
 				var gr := 1.0 + (1.0 - k) * 0.15
 				var col: Color = it.col
 				if it.get("ga", 0.0) > 0:
 					sector(it.x, it.z, it.y, it.r0 * 0.8 * gr, it.r2 * gr, rot - h, rot + h, Color(it.gc, 0.0), Color(it.gc, k * it.ga))
-				sector(it.x, it.z, it.y, it.r0 * gr, it.r1 * gr, rot - h, rot + h, Color(col, 0.05 * k), Color(col, k))
-				sector(it.x, it.z, it.y, it.r1 * gr * 0.92, it.r1 * gr, rot - h, rot + h, Color(1, 1, 1, k * 0.7), Color(1, 1, 1, k * 0.7))
+				# The pigment layer paints the body; here only a little glow and the white edge.
+				sector(it.x, it.z, it.y, it.r1 * gr * 0.7, it.r1 * gr, rot - h, rot + h, Color(col, 0.0), Color(col, 0.3 * k))
+				sector(it.x, it.z, it.y, it.r1 * gr * 0.94, it.r1 * gr, rot - h, rot + h, Color(1, 1, 1, k * 0.8), Color(1, 1, 1, k * 0.8))
 			"shock":
+				k = stepped(it, k)
 				var s: float = it.r * (1.0 - k * k) + 0.2
-				ring(it.x, it.z, s, maxf(0.08, s * 0.12), Color(it.col, k), it.y)
+				ring(it.x, it.z, s, maxf(0.04, s * 0.035), Color(Color(it.col).lerp(Color.WHITE, 0.6), 0.8 * k), it.y)
 			"beam":
-				var a := k * 0.85
+				k = stepped(it, k)
 				var f := Vector2(sin(it.face), cos(it.face))
 				var w: float = it.w * (0.4 + k * 0.8)
 				var c := P(it.x, it.z, 1.15) + f * 0.4 * U
 				var s2 := Vector2(f.y, -f.x)
-				var L: float = it.len * U
-				cpoly(PackedVector2Array([c + s2 * w * 0.5 * U, c + s2 * w * 0.5 * U + f * L, c - s2 * w * 0.5 * U + f * L, c - s2 * w * 0.5 * U]), Color(1.0, 0.94, 0.69, a))
+				var L: float = it.len * U * minf(1.0, (1.0 - k) / 0.3)
 				cpoly(PackedVector2Array([c + s2 * w * 0.17 * U, c + s2 * w * 0.17 * U + f * L, c - s2 * w * 0.17 * U + f * L, c - s2 * w * 0.17 * U]), Color(1, 1, 1, k))
 			"spike":
 				# an ice spike: shoots up fast, stands, then fades
@@ -488,6 +540,152 @@ func _bell() -> void:
 	draw_polyline(pts, Color(1.0, 0.85, 0.45, minf(1.0, a * 2.0)), 1.0, false)
 	draw_arc(c + Vector2(0, 0.3 * s), 1.2 * s, 0, PI, 20, Color(1.0, 0.85, 0.45, minf(1.0, a * 2.0)), 1.0)
 
+
+# ---- cel pigment --------------------------------------------------------------
+## Life left (1 -> 0) held in steps, about 20 drawings a second, never fewer than three.
+static func stepped(it: Dictionary, k: float) -> float:
+	var n := clampf(roundf(float(it.m) * 20.0), 3.0, 24.0)
+	return ceilf(k * n) / n
+
+static func hsh(a: float, b: float) -> float:
+	return fposmod(sin(a * 127.1 + b * 311.7) * 43758.5453, 1.0)
+
+static func deep(c: Color) -> Color:
+	return Color(c.r * c.r * 0.72, c.g * c.g * 0.72, c.b * c.b * 0.72)
+
+func _draw_cel() -> void:
+	if src != null:
+		for it in src.items:
+			if not it.has("sd"):
+				it.sd = randf() * 100.0
+			var k: float = stepped(it, clampf(it.l / it.m, 0.0, 1.0))
+			var age := 1.0 - k
+			match it.k:
+				"slash":
+					_cel_slash(it, k, age)
+				"shock":
+					_cel_shock(it, k, age)
+				"beam":
+					_cel_beam(it, k, age)
+				"press":
+					_cel_press(it, age)
+	for q in puffs:
+		_cel_puff(q)
+
+func _cel_slash(it: Dictionary, k: float, age: float) -> void:
+	var rot: float = it.face + it.sweep * (0.5 - k)
+	var h: float = it.ang * 0.5
+	var gr := 1.0 + age * 0.15
+	var col: Color = it.col
+	var dc := deep(col)
+	var r0: float = it.r0 * gr
+	var r1: float = it.r1 * gr
+	var n := 12
+	var thick := func(t: float) -> float:
+		# Thick in the middle, thin at the tips, heavier toward the leading end.
+		var lead := t if it.sweep >= 0.0 else 1.0 - t
+		return pow(sin(clampf(t, 0.0, 1.0) * PI), 0.7) * (0.55 + 0.45 * lead) * (1.0 - age * 0.35)
+	for i in n:
+		if hsh(i, it.sd) < age * 1.25 - 0.4:
+			continue   # the stroke splits into pieces as it dies
+		var t0 := float(i) / n
+		var t1 := float(i + 1) / n
+		var a0 := rot - h + 2.0 * h * t0
+		var a1 := rot - h + 2.0 * h * t1 + 0.004
+		var i0: float = r1 - (r1 - r0) * thick.call(t0)
+		var i1: float = r1 - (r1 - r0) * thick.call(t1)
+		band(it.x, it.z, it.y, a0, a1, i0, i1, r1, r1, Color(dc, 0.9))
+		band(it.x, it.z, it.y, a0, a1, r1 - (r1 - i0) * 0.5, r1 - (r1 - i1) * 0.5, r1, r1, Color(col, 1.0))
+
+## A piece of ring from angle a0 to a1 whose inner and outer radii change along it.
+func band(x: float, z: float, y: float, a0: float, a1: float, ri0: float, ri1: float, ro0: float, ro1: float, col: Color, seg := 3) -> void:
+	var c := P(x, z, y)
+	var pts := PackedVector2Array()
+	for j in seg + 1:
+		var f := float(j) / seg
+		var a := lerpf(a0, a1, f)
+		pts.append(c + Vector2(sin(a), cos(a)) * lerpf(ro0, ro1, f) * U)
+	for j in range(seg, -1, -1):
+		var f := float(j) / seg
+		var a := lerpf(a0, a1, f)
+		pts.append(c + Vector2(sin(a), cos(a)) * maxf(0.0, lerpf(ri0, ri1, f)) * U)
+	cpoly(pts, col)
+
+func _cel_shock(it: Dictionary, k: float, age: float) -> void:
+	var s: float = it.r * (1.0 - k * k) + 0.2
+	var w := maxf(0.1, s * 0.16) * (0.4 + 0.6 * k)
+	var col: Color = it.col
+	var dc := deep(col)
+	var n := 18
+	for i in n:
+		var a0 := TAU * i / n
+		var a1 := TAU * (i + 1) / n + 0.004
+		if hsh(i, it.sd) < age * 1.15 - 0.35:
+			continue
+		# One side of the front is thick, the other thin.
+		var th0 := w * (0.3 + 0.9 * (0.5 + 0.5 * sin(a0 + it.sd)))
+		var th1 := w * (0.3 + 0.9 * (0.5 + 0.5 * sin(a1 + it.sd)))
+		band(it.x, it.z, it.y, a0, a1, s - th0, s - th1, s - th0 * 0.45, s - th1 * 0.45, Color(dc, 0.9))
+		band(it.x, it.z, it.y, a0, a1, s - th0 * 0.45, s - th1 * 0.45, s, s, Color(col, 1.0))
+
+func _cel_beam(it: Dictionary, k: float, age: float) -> void:
+	var col: Color = it.get("col", Color(1.0, 0.85, 0.45))
+	var f := Vector2(sin(it.face), cos(it.face))
+	var s2 := Vector2(f.y, -f.x)
+	var c := P(it.x, it.z, 1.15) + f * 0.4 * U
+	var L: float = it.len * U * minf(1.0, age / 0.3)
+	var w: float = it.w * (0.4 + k * 0.8) * U
+	var n := 8
+	for i in n:
+		if hsh(i, it.sd) < age * 1.2 - 0.4:
+			continue
+		var p0 := c + f * L * i / n
+		var p1 := c + f * L * (i + 1) / n
+		var ww := w * (0.85 + 0.3 * hsh(i + 7, it.sd))
+		cpoly(PackedVector2Array([p0 + s2 * ww * 0.62, p1 + s2 * ww * 0.62, p1 - s2 * ww * 0.62, p0 - s2 * ww * 0.62]), Color(deep(col), 0.9))
+		cpoly(PackedVector2Array([p0 + s2 * ww * 0.38, p1 + s2 * ww * 0.38, p1 - s2 * ww * 0.38, p0 - s2 * ww * 0.38]), Color(col, 1.0))
+
+## The second impulse of a hit: after a short delay, a ring with speed lines
+## pushes out from where the blow landed and breaks up.
+func _cel_press(it: Dictionary, age: float) -> void:
+	var t: float = (it.m - it.l - it.d) / maxf(0.01, it.m - it.d)
+	if t < 0.0:
+		return
+	t = floorf(t * 5.0) / 5.0
+	var col: Color = it.col
+	var c := P(it.x, it.z, it.y)
+	var R: float = it.r * U * lerpf(0.35, 1.0, t)
+	var n := 14
+	for i in n:
+		if hsh(i, it.sd) < t * 1.1 - 0.3:
+			continue
+		var a0 := TAU * i / n
+		var a1 := TAU * (i + 1) / n + 0.01
+		var th: float = it.r * U * 0.2 * (1.0 - t * 0.7) * (0.35 + 0.65 * (0.5 + 0.5 * sin(a0 + it.sd)))
+		draw_arc(c, R - th * 0.5, a0, a1, 3, Color(deep(col), 0.9), th)
+		draw_arc(c, R - th * 0.15, a0, a1, 3, Color(col, 1.0), th * 0.35)
+		if t < 0.6 and hsh(i + 31, it.sd) > 0.5:
+			var d := Vector2(cos(a0), sin(a0))
+			draw_line(c + d * (R + 2.0), c + d * (R + it.r * U * 0.5 * (1.0 - t)), Color(col, 1.0), 1.5)
+
+func _cel_puff(q: Dictionary) -> void:
+	var age := floorf((1.0 - q.l / q.m) * 6.0) / 6.0
+	var col: Color = q.col
+	var cool := Color(col.r * 0.66, col.g * 0.68, col.b * 0.8)
+	var grey := (col.r + col.g + col.b) / 3.0
+	var lit := (col * 1.08).lerp(Color(grey * 0.92, grey * 0.95, grey * 1.02), age * 0.5)
+	cool = cool.lerp(Color(grey * 0.6, grey * 0.63, grey * 0.72), age * 0.5)
+	var a := 0.9 * minf(1.0, (q.m - q.l) * 20.0)
+	for i in 3:
+		# lobes drop out one by one, last-made first: the puff comes apart, it does not fade
+		if age > 0.85 - i * 0.22:
+			continue
+		var ang: float = q.sd + i * 2.1
+		var off: float = q.r * 0.45 * (1.0 + age * 1.2) * (0.0 if i == 0 else 1.0)
+		var p := P(q.x + cos(ang) * off, q.z + sin(ang) * off * 0.6, q.y + 0.1 * i)
+		var rl: float = q.r * (0.8 - 0.15 * i) * (1.0 - age * 0.3) * U
+		draw_circle(p, rl, Color(cool, a))
+		draw_circle(p + Vector2(-0.2, -0.28) * rl, rl * 0.72, Color(lit, a))
 
 ## draws a filled polygon, skipping shapes Godot cannot triangulate
 func cpoly(pts: PackedVector2Array, c: Color) -> void:
