@@ -9,8 +9,8 @@ extends Node
 ## and each game says which enemies its hero struck and how hard. Nothing is saved:
 ## each player brings their own hero, and the save is read back on leaving.
 
-## The relay. Set when the server is first deployed; --coop=ws://host:port overrides it.
-const URL := ""   # empty until the relay is live: the title hides 同道共战
+## The relay (coop/, deployed by .github/workflows/coop-server.yml); --coop=ws://host:port overrides it.
+const URL := "wss://qingchuan-coop.chanweikhjan.workers.dev"
 const SEND_HZ := 12.0
 const SNAP_HZ := 10.0
 const WAVES := 12

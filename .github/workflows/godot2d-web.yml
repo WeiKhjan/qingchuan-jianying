@@ -169,11 +169,13 @@ jobs:
           ls -laR build2d
           exit $fail
       # The game vibrates the phone on heavy hits; without this permission Android closes the app.
-      - name: Check the APK can vibrate
+      # 同道共战 reaches the relay over the internet.
+      - name: Check the APK can vibrate and go online
         run: |
           AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | sort -V | tail -1)
           $AAPT dump permissions build2d/android/QingchuanJianying2D.apk | tee /tmp/perms.txt
           grep -q "android.permission.VIBRATE" /tmp/perms.txt || { echo "::error::APK lacks the VIBRATE permission"; exit 1; }
+          grep -q "android.permission.INTERNET" /tmp/perms.txt || { echo "::error::APK lacks the INTERNET permission (同道共战 needs it)"; exit 1; }
       - name: Package
         run: |
           cd build2d
