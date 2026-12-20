@@ -123,7 +123,7 @@ func _build_lobby() -> void:
 		var row2 := HBoxContainer.new()
 		row2.alignment = BoxContainer.ALIGNMENT_CENTER
 		row2.add_theme_constant_override("separation", 10)
-		_code_in = _field("", "房号", 4, 150)
+		_code_in = _field(Coop.last_room(), "房号", 4, 150)
 		_code_in.text_changed.connect(func(tx: String):
 			var up := tx.to_upper()
 			if up != tx:

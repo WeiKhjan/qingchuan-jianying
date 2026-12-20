@@ -97,9 +97,25 @@ func join(code: String, nm: String) -> void:
 		return
 	_open(code, nm)
 
+const ROOM_FILE := "user://coop_room.txt"
+
+## The room joined in the last half hour, so a dropped player (a page reload,
+## a sleeping phone) finds the code already filled in.
+static func last_room() -> String:
+	var f := FileAccess.open(ROOM_FILE, FileAccess.READ)
+	if f == null:
+		return ""
+	var p := f.get_as_text().split(" ")
+	if p.size() < 2 or Time.get_unix_time_from_system() - float(p[1]) > 1800.0:
+		return ""
+	return p[0]
+
 func _open(code: String, nm: String) -> void:
 	close()
 	room = code
+	var rf := FileAccess.open(ROOM_FILE, FileAccess.WRITE)
+	if rf:
+		rf.store_string("%s %d" % [code, int(Time.get_unix_time_from_system())])
 	my_name = nm.strip_edges().left(12)
 	ws = WebSocketPeer.new()
 	ws.inbound_buffer_size = 1 << 18

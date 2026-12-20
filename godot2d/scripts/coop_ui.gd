@@ -101,7 +101,7 @@ func _build_room() -> void:
 		var cr := HBoxContainer.new()
 		cr.alignment = BoxContainer.ALIGNMENT_CENTER
 		cr.add_theme_constant_override("separation", 8)
-		code_e = _line("房号", "", 4)
+		code_e = _line("房号", Coop.last_room(), 4)
 		code_e.custom_minimum_size = Vector2(120, 44)
 		code_e.text_submitted.connect(func(_t): _join())
 		cr.add_child(code_e)
