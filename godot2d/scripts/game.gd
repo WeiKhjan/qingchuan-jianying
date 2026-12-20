@@ -73,6 +73,19 @@ func bind_key(action: int = KEY_NONE, code: int = KEY_NONE) -> bool:
 	bindings = next
 	return true
 
+## Settings a player keeps through a new game and through 同道共战.
+const PREFS := ["snd", "mus", "vib", "large_text", "flashes", "shake", "layout", "cine", "blood", "weather"]
+
+## 同道共战 starts every hero from nothing (the save is read back on leaving).
+func coop_fresh() -> void:
+	var previous: Dictionary = S
+	S = fresh()
+	for k in PREFS:
+		if previous.has(k):
+			S[k] = previous[k]
+	recalc()
+	heal_full()
+
 func fresh() -> Dictionary:
 	return {"v": 1, "area": "town", "hp": 130, "mhp": 130, "bhp": 120, "qi": 100, "mqi": 100, "bqi": 100, "lv": 1, "xp": 0, "atk": 10,
 		"silver": 20, "al": 0, "sw": 0, "sk": ["dash"], "f": {}, "clues": [], "ended": null, "snd": true, "mus": true, "vib": true, "pot": 2, "from": null,
@@ -384,6 +397,12 @@ const SECT_LOOK := {
 	"恒山": {"female": true, "robe": 0x8a8a92, "trim": 0xe8e4da, "sash": 0x5a5a62, "scarf": null, "hair": 0x1a1414, "long": true, "pin": 0xe8e4da, "scale": 0.96},
 	"星宿": {"robe": 0x2a2a4a, "trim": 0x8aff4a, "sash": 0x4a3a8a, "scarf": 0x8aff4a, "band": 0x4a3a8a, "scale": 0.84, "wide": 0.9},
 	"血蝎教": {"robe": 0x3a1a22, "trim": 0xa0302a, "sash": 0xa0302a, "scarf": 0xa0302a, "long": true, "bun": false},
+	"怒涛刀堂": {"robe": 0x1e3a5a, "trim": 0xd8c8a0, "sash": 0x4a7aa0, "scarf": null, "band": 0x4a7aa0, "scale": 1.04, "wide": 1.1},
+	"杨家枪": {"female": true, "robe": 0xa8282a, "trim": 0xf0e0c0, "sash": 0xf0e0c0, "scarf": 0xf0e0c0, "long": true, "pin": 0xe8c040, "scale": 0.96},
+	"华山": {"robe": 0x3a5a8a, "trim": 0xe8e8f0, "sash": 0xe8e8f0, "scarf": null},
+	"丐帮": {"robe": 0x6a5a44, "trim": 0x3a3426, "sash": 0x8a6a3a, "scarf": null, "band": 0x8a6a3a, "bun": false},
+	"唐门": {"female": true, "robe": 0x4a2a6a, "trim": 0xd8b0f0, "sash": 0xd8b0f0, "scarf": 0xd8b0f0, "long": true, "pin": 0xe0c060, "scale": 0.96},
+	"昆仑": {"robe": 0xe8eef6, "trim": 0x4a7aa0, "sash": 0x4a7aa0, "scarf": null, "band": 0x4a7aa0, "scale": 1.04},
 	"无门无派": {},
 }
 
@@ -452,7 +471,8 @@ func learn(k: String) -> void:
 	if U:
 		U.build_skills()
 		U.flash(0.5)
-		U.lessons.append(k)
+		if not Coop.on:     # between co-op waves there is no time for the lesson card
+			U.lessons.append(k)
 	A.sfx("lvl")
 	toast("习得武学「" + D.SK[k].n + "」", 3)
 	if W:

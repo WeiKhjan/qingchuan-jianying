@@ -15,6 +15,7 @@ const URL := "wss://qingchuan-coop.chanweikhjan.workers.dev"
 const SEND_HZ := 12.0
 const SNAP_HZ := 10.0
 const WAVES := 12
+const REST := 15.0              # seconds between waves: time to choose a reward
 const MAPS := ["mountain", "temple", "kunlun"]
 const MAP_NAMES := {"mountain": "武当山", "temple": "少林寺", "kunlun": "昆仑雪岭"}
 const T1 := ["bandit", "pirate", "cultist", "scorpion", "gaidi", "tangdi"]
@@ -34,6 +35,7 @@ static var fall := false        # the host said this copy falls
 
 signal changed                  # who is in the room, or what the room is doing
 signal said(text: String)
+signal offered                  # rewards to choose from after a wave (see offer)
 
 var W                           # main.gd (which extends combat.gd)
 var ws: WebSocketPeer
@@ -64,6 +66,9 @@ var _look := ""
 var _next_e := 1
 var _arena := false             # the arena is built and the heroes are in it
 var _queue: Array = []
+var offer: Array = []           # this hero's choices after the last wave
+var choosing_sect := false      # the fight has begun and this hero has not picked a sect
+var sect := ""
 
 func _init() -> void:
 	I = self
@@ -336,7 +341,7 @@ func _play_msg(t: String, from: int, o: Dictionary) -> void:
 			if not host:
 				wave = int(o["n"])
 				live = false
-				rest_t = float(o.get("t2", 6.0))
+				rest_t = float(o.get("t2", REST))
 				_cleared()
 		"over":
 			if not host:
@@ -457,10 +462,14 @@ func _start_play() -> void:
 	won = false
 	why = ""
 	run_t = 0.0
-	rest_t = 4.0
+	rest_t = REST                   # time to pick a sect before the first wave
 	_next_e = 1
 	_arena = false
 	_queue.clear()
+	offer.clear()
+	sect = ""
+	choosing_sect = false
+	offered.emit()
 	changed.emit()
 	if W:
 		W.coop_play(map)
@@ -477,6 +486,9 @@ func arena_ready() -> void:
 	W._sync_p()
 	_send_me(-1)
 	_arena = true
+	if sect == "":
+		choosing_sect = true
+		offered.emit()
 	var q := _queue.duplicate()
 	_queue.clear()
 	for o in q:
@@ -570,7 +582,7 @@ func _host_tick(dt: float) -> void:
 		if wave >= WAVES:
 			_finish(true)
 			return
-		rest_t = 6.0
+		rest_t = REST
 		send({"t": "rest", "n": wave, "t2": rest_t})
 		_cleared()
 	elif not live:
@@ -710,6 +722,10 @@ func _crowd() -> Vector2:
 	return Vector2(float(s[0]), float(s[1]))
 
 func _announce_wave() -> void:
+	if choosing_sect:
+		pick_sect(sects()[0])   # no sect chosen in time: the first
+	if not offer.is_empty():
+		pick(0)                 # no choice made in time: take the first
 	var boss := wave % 3 == 0
 	if G.U:
 		G.U.banner("第 %d 波" % wave, "强敌来袭" if boss else "共 %d 波" % WAVES)
@@ -721,9 +737,145 @@ func _announce_wave() -> void:
 func _cleared() -> void:
 	if W and W.P.dead:
 		_revive_me()
-	if G.U and wave < WAVES:
-		G.U.banner("第 %d 波 · 击退" % wave, "稍作喘息，下一波马上就到")
+	if wave < WAVES:
+		_reward()           # the reward cards carry the wave's title
 	changed.emit()
+
+# ---------------------------------------------------------------- the sect, at the start
+## Sects a hero can start in (each has a first art).
+static func sects() -> Array:
+	return D.SECT_ART.keys().filter(func(sec): return D.SK.has(D.SECT_ART[sec][0]))
+
+## The hero joins a sect and brings its first art into the fight.
+func pick_sect(sec: String) -> void:
+	if not choosing_sect or not sec in sects():
+		return
+	choosing_sect = false
+	sect = sec
+	G.learn(str(D.SECT_ART[sec][0]))
+	# The fight's hero wears that sect's body and robe (this state is never saved).
+	G.S.origin = sec
+	if W:
+		W.rebuild_player()
+	_send_me(-1)
+	offered.emit()
+	changed.emit()
+
+# ---------------------------------------------------------------- rewards between waves
+## Each wave beaten: a level for this hero, and a choice of rewards.
+func _reward() -> void:
+	var st := G.S
+	st.lv = int(st.lv) + 1
+	st.bhp = int(st.bhp) + 15
+	st.atk = int(st.atk) + 2
+	G.recalc()
+	st.hp = mini(int(st.mhp), int(st.hp) + 15)
+	A.sfx("lvl")
+	offer = options(wave)
+	offered.emit()
+	if _arena:
+		_send_me(-1)
+
+## Up to four rewards after wave w: armour, a weapon, a new art, two stages on a known
+## art. Better gear comes later in the fight.
+static func options(w: int, rng: RandomNumberGenerator = null) -> Array:
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	var tier := clampi(1 + w / 3, 1, 4)
+	var out := []
+	for slots in [["body", "head", "acc"], ["wep"]]:
+		var id := _gear_pick(slots, tier, rng)
+		if id != "":
+			out.append({"kind": "gear", "id": id})
+	var new_arts: Array = D.SK.keys().filter(func(k): return k != "dash" and not G.has(k))
+	# Half the time the new art is the next one the hero's own sect teaches.
+	var own: Array = []
+	if I and I.sect != "":
+		own = (D.SECT_ART[I.sect] as Array).filter(func(k): return D.SK.has(k) and not G.has(k))
+	if not own.is_empty() and rng.randf() < 0.5:
+		out.append({"kind": "art", "id": own[0]})
+	elif not new_arts.is_empty():
+		out.append({"kind": "art", "id": new_arts[rng.randi() % new_arts.size()]})
+	var ups: Array = (G.S.known as Array).filter(func(k): return D.SK.has(k) and G.slv(k) < 10)
+	if G.slv(G.wc_cur()) < 10:
+		ups.append(G.wc_cur())
+	if not ups.is_empty():
+		out.append({"kind": "up", "id": ups[rng.randi() % ups.size()]})
+	return out
+
+## How good a piece of gear is, 1 to 4 (its rarity, or judged from its numbers).
+static func gear_tier(it: Dictionary) -> int:
+	if it.has("r"):
+		return int(it.r)
+	var p := float(it.get("atk", 0)) + float(it.get("def", 0)) * 1.4 + float(it.get("hp", 0)) / 5.0 + float(it.get("qi", 0)) / 6.0 + float(it.get("crit", 0)) * 100.0
+	return clampi(ceili(p / 6.0), 1, 4)
+
+static func _gear_pick(slots: Array, tier: int, rng: RandomNumberGenerator) -> String:
+	var starter: Array = G.fresh().inv
+	var best := []
+	var near := []
+	for id in D.EQ:
+		var it: Dictionary = D.EQ[id]
+		if not (str(it.s) in slots) or id in starter or id in G.S.inv:
+			continue
+		var r := gear_tier(it)
+		if r == tier:
+			best.append(id)
+		elif r < tier and r >= tier - 1:
+			near.append(id)
+	var pool := best if not best.is_empty() else near
+	if pool.is_empty():
+		# the 2D game has fewer pieces: take the closest one still to find, a little above
+		for id in D.EQ:
+			var it: Dictionary = D.EQ[id]
+			if str(it.s) in slots and not (id in starter) and not (id in G.S.inv) and gear_tier(it) <= tier + 1:
+				pool.append(id)
+	return str(pool[rng.randi() % pool.size()]) if not pool.is_empty() else ""
+
+## The player chose reward i.
+func pick(i: int) -> void:
+	if i < 0 or i >= offer.size():
+		return
+	var o: Dictionary = offer[i]
+	offer.clear()
+	offered.emit()
+	var id := str(o.id)
+	match str(o.kind):
+		"gear":
+			if not (id in G.S.inv):
+				G.S.inv.append(id)
+			G.equip(id)
+			G.toast("换上「%s」" % str(D.EQ[id].n))
+			if _arena:
+				_send_me(-1)
+		"art":
+			G.learn(id)
+		"up":
+			if not G.S.sl.has(id):
+				G.S.sl[id] = {"lv": 1, "xp": 0}
+			var sl: Dictionary = G.S.sl[id]
+			sl.lv = mini(10, int(sl.lv) + 2)
+			sl.xp = 0
+			G.toast("%s 第%s重" % [G.sk_name(id), D.CN[int(sl.lv)]])
+			if G.U:
+				G.U.build_skills()
+	A.sfx("lvl")
+
+## How a reward reads: [name, what it gives].
+static func describe(o: Dictionary) -> Array:
+	var id := str(o.id)
+	match str(o.kind):
+		"gear":
+			var it: Dictionary = D.EQ[id]
+			var slot: String = {"wep": "兵器", "body": "衣甲", "head": "头饰", "acc": "佩饰"}[str(it.s)]
+			return [str(it.n), slot + " · " + G.stat_txt(it)]
+		"art":
+			return [str(D.SK[id].n), "新武学 · " + G.sk_cat(id)]
+		_:
+			var lv := G.slv(id)
+			var to := mini(10, lv + 2)
+			return [G.sk_name(id), "武学精进 · 第%s重 → 第%s重" % [D.CN[lv], D.CN[to]]]
 
 func _revive_me() -> void:
 	G.S.hp = maxi(1, int(round(float(G.S.mhp) * 0.5)))

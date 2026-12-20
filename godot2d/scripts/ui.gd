@@ -615,6 +615,7 @@ func show_ov(id: String) -> void:
 		"coop": state = "coop"
 		"coopres": state = "coopres"
 		"coopm": state = "coopm"
+		"coopr": state = "coopr"
 		_: state = "play"
 	_end_touches()
 	_layout_ov()
@@ -2128,6 +2129,14 @@ func _draw_mini(a: float) -> void:
 	_ctext(self, FR, str(W.AREA.get("name", "")), C.x, C.y + R - 5, 10, Color(Color("#f6e2b6"), a), 3)
 
 func _draw_boss(a: float) -> void:
+	if (boss_e == null or boss_e.dead) and Coop.on and Coop.I:
+		# a co-op wave's boss, wherever it came from (the host, or a copy of the host's)
+		boss_e = null
+		for e in Coop.I.ents.values():
+			if not e.dead and G.truthy(e.d.get("boss", 0)):
+				boss_e = e
+				boss_lag = maxf(0.0, float(e.hp) / float(e.mhp))
+				break
 	if boss_e == null:
 		return
 	var wide := size.x - 2 * maxf(safe.l, safe.r) >= 950

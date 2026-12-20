@@ -19,8 +19,10 @@ func setup(u) -> void:
 	ui._ov("coop", 540, true)
 	ui._ov("coopres", 520, true)
 	ui._ov("coopm", 420, true)
+	ui._ov("coopr", 900, false)
 	_build_menu()
 	co.changed.connect(_refresh)
+	co.offered.connect(_build_reward)
 	co.said.connect(func(t: String):
 		msg = t
 		if Coop.on:
@@ -172,6 +174,104 @@ func _build_result() -> void:
 	bs.append(ui._btn("离开", func(): A.sfx("ui"); co.leave(), "alt"))
 	ui._btns(v, bs)
 	ui._layout_ov()
+
+# ---------------------------------------------------------------- choices: a sect, then rewards
+## The sect at the start of a fight, and a reward after each wave, as picture cards.
+func _build_reward() -> void:
+	var v := _box("coopr")
+	var vp := get_viewport_rect().size
+	if Coop.on and co.choosing_sect:
+		v.add_child(ui._h1("选择门派", 34))
+		v.add_child(_mid(ui._lbl("带着该门派的入门武学上阵", 14, Color("#ffe9b8"))))
+		var cols := 6
+		var bw := minf(124.0, (vp.x - 60.0 - 8.0 * (cols - 1)) / cols)
+		var bh := minf(bw * 0.95, (vp.y - 150.0) / 2.0 - 8.0)
+		var g := GridContainer.new()
+		g.columns = cols
+		g.add_theme_constant_override("h_separation", 8)
+		g.add_theme_constant_override("v_separation", 8)
+		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(g)
+		for sec in Coop.sects():
+			var art := str(D.SECT_ART[sec][0])
+			var b := _card({"kind": "sect", "icon_id": art, "title": sec, "tag": str(D.SK[art].n), "col": _sect_col(sec)}, Vector2(bw, bh))
+			b.pressed.connect(func():
+				A.sfx("ui")
+				co.pick_sect(sec))
+			g.add_child(b)
+		v.add_child(_mid(ui._lbl("第一波开始前未选，自动加入武当。", 12, Color(1, 1, 1, 0.7))))
+	elif Coop.on and not co.offer.is_empty():
+		v.add_child(ui._h1("第 %d 波 · 击退" % co.wave, 34))
+		v.add_child(_mid(ui._lbl("修为升至 %d 级 · 择一奖赏" % int(G.S.lv), 14, Color("#ffe9b8"))))
+		var n := co.offer.size()
+		var cw := minf(170.0, (vp.x - 60.0 - 12.0 * (n - 1)) / maxf(1.0, n))
+		var ch := minf(cw * 1.3, vp.y * 0.58)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 12)
+		v.add_child(row)
+		for i in n:
+			var b := _card(_offer_card(co.offer[i], i), Vector2(cw, ch))
+			b.pressed.connect(func():
+				A.sfx("ui")
+				co.pick(i))
+			row.add_child(b)
+		v.add_child(_mid(ui._lbl("下一波开始前未选，自动取第一项。", 12, Color(1, 1, 1, 0.7))))
+	else:
+		if ui.state == "coopr":
+			ui.hide_ov()
+		return
+	if ui.state in ["play", "coopr", "coopm"]:
+		ui.show_ov("coopr")
+	ui._layout_ov()
+
+func _mid(l: Label) -> Label:
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+func _card(o: Dictionary, sz: Vector2) -> RewardCard:
+	var b := RewardCard.new().setup(o)
+	b.custom_minimum_size = sz
+	b.add_theme_font_override("font", ui.FB)
+	return b
+
+func _sect_col(sec: String) -> Color:
+	var W2 = co.W
+	if W2 and W2.AO.has(sec):
+		return Color.hex((int(W2.AO[sec][2]) << 8) | 0xff)
+	return Color("f3cf7a")
+
+func _offer_card(o: Dictionary, i: int) -> Dictionary:
+	var id := str(o.id)
+	var d: Array = Coop.describe(o)
+	var c := {"title": str(d[0]), "key_hint": "" if ui.coarse else str(i + 1)}
+	var col: Color = _sect_col(str(D.SECT.get(id, ""))) if D.SECT.has(id) else Color("f3cf7a")
+	match str(o.kind):
+		"gear":
+			var it: Dictionary = D.EQ[id]
+			var r := clampi(int(it.get("r", Coop.gear_tier(it))), 1, 4)
+			var seal: String = {"body": "衣", "head": "冠", "acc": "佩"}.get(str(it.s), "兵")
+			if it.s == "wep":
+				seal = str(D.WC[str(it.get("look", {}).get("wep", "sword"))].n).left(1)
+			c.merge({"kind": "gear", "seal": seal, "col": Color(D.RARC[r]), "stars": r, "tag": G.stat_txt(it)})
+		"art":
+			c.merge({"kind": "art", "icon_id": id, "col": col, "tag": G.sk_cat(id)})
+		_:
+			var lv := G.slv(id)
+			var to := mini(10, lv + 2)
+			c.merge({"kind": "up", "icon_id": id if RewardCard.Icons.CELLS.has(id) else str(D.WC[id].n) if D.WC.has(id) else "attack", "col": col, "lv_from": lv, "lv_to": to,
+				"tag": "第%s重 → 第%s重" % [D.CN[lv], D.CN[to]]})
+	return c
+
+func _unhandled_key_input(ev: InputEvent) -> void:
+	var k := ev as InputEventKey
+	if k == null or not k.pressed or k.echo or ui.state != "coopr" or co.choosing_sect:
+		return
+	var i := int(k.keycode) - KEY_1
+	if i >= 0 and i < co.offer.size():
+		get_viewport().set_input_as_handled()
+		A.sfx("ui")
+		co.pick(i)
 
 ## In a fight the menu only offers going on, or leaving: the fight does not wait.
 func _build_menu() -> void:

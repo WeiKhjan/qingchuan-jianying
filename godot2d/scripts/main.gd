@@ -1349,7 +1349,8 @@ func revive() -> void:
 func coop_play(map: String) -> void:
 	G.U.hide_ov()
 	G.U.close_dlg()
-	G.heal_full()
+	G.coop_fresh()
+	rebuild_player()
 	P.cd = {}
 	P.dead = false
 	P.exe = null

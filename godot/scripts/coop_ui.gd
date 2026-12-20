@@ -315,6 +315,17 @@ func _build_result() -> void:
 	(first if first else out).grab_focus.call_deferred()
 
 # ---------------------------------------------------------------- a reward between waves
+## On a keyboard the number keys take a reward (the cards show the numbers).
+func _unhandled_key_input(ev: InputEvent) -> void:
+	var k := ev as InputEventKey
+	if k == null or not k.pressed or k.echo or not reward.visible or co.choosing_sect:
+		return
+	var i := int(k.keycode) - KEY_1
+	if i >= 0 and i < co.offer.size():
+		get_viewport().set_input_as_handled()
+		Sfx.play("ui")
+		co.pick(i)
+
 func _build_reward() -> void:
 	for c in reward.get_children():
 		c.queue_free()
@@ -332,14 +343,22 @@ func _build_reward() -> void:
 	s.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
-	var w := minf(620.0, get_viewport().get_visible_rect().size.x - 40.0)
+	var vp := get_viewport().get_visible_rect().size
+	var cnt := co.offer.size()
+	var cw := minf(250.0, (vp.x - 40.0 - 16.0 * (cnt - 1)) / maxf(1.0, cnt))
+	var ch := minf(cw * 1.3, vp.y * 0.56)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	v.add_child(row)
 	var first: Button
-	for i in co.offer.size():
-		var d: Array = Coop.describe(co.offer[i])
-		var b: Button = ui.button(str(d[0]) + "\n" + str(d[1]), func(): co.pick(i), 24, Vector2(w, 84))
-		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		v.add_child(b)
+	for i in cnt:
+		var b := RewardCard.new().setup(_card(co.offer[i], i))
+		b.custom_minimum_size = Vector2(cw, ch)
+		b.pressed.connect(func():
+			Sfx.play("ui")
+			co.pick(i))
+		row.add_child(b)
 		if first == null:
 			first = b
 	var n: Label = ui.label("下一波开始前未选，自动取第一项。", 20, ui.DIM)
@@ -347,6 +366,26 @@ func _build_reward() -> void:
 	v.add_child(n)
 	reward.visible = true
 	first.grab_focus.call_deferred()
+
+## How a reward card looks: a picture first, then a name and one short tag.
+func _card(o: Dictionary, i: int) -> Dictionary:
+	var id := str(o["id"])
+	var d: Array = Coop.describe(o)
+	var c := {"title": str(d[0]), "key_hint": str(i + 1) if not ui.touch.visible else ""}
+	match str(o["kind"]):
+		"gear":
+			var it: Dictionary = Game.gear[id]
+			var r := int(it.get("r", Coop.gear_tier(it)))
+			c.merge({"kind": "gear", "seal": ui._item_glyph(it), "col": Game.RARC[clampi(r, 1, Game.RARC.size() - 1)],
+				"stars": r, "tag": Lang.t(Game.stat_txt(it))})
+		"art":
+			c.merge({"kind": "art", "icon_id": ui._art_glyph(id), "col": ui._art_col(id), "tag": Lang.t(Game.sk_cat(id)), "foot": Lang.t("新武学")})
+		_:
+			var lv := Game.slv(id)
+			var to := mini(10, lv + 2)
+			c.merge({"kind": "up", "icon_id": ui._art_glyph(id), "col": ui._art_col(id), "lv_from": lv, "lv_to": to,
+				"tag": ("Stage %d → %d" % [lv, to]) if Lang.en else ("第%s重 → 第%s重" % [Game.CN[lv], Game.CN[to]])})
+	return c
 
 ## At the start of a fight: which sect this hero comes from (its first art comes along).
 func _build_sects() -> void:
@@ -357,9 +396,10 @@ func _build_sects() -> void:
 	var s: Label = ui.label("带着该门派的入门武学上阵", 24)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
-	var vw := get_viewport().get_visible_rect().size.x
-	var cols := 4 if vw >= 1100 else 3 if vw >= 760 else 2
-	var bw := minf(270.0, (vw - 40.0 - 10.0 * (cols - 1)) / cols)
+	var vp := get_viewport().get_visible_rect().size
+	var cols := 6
+	var bw := minf(190.0, (vp.x - 40.0 - 10.0 * (cols - 1)) / cols)
+	var bh := minf(bw * 0.92, (vp.y - 230.0) / 2.0 - 10.0)
 	var g := GridContainer.new()
 	g.columns = cols
 	g.add_theme_constant_override("h_separation", 10)
@@ -369,8 +409,12 @@ func _build_sects() -> void:
 	var first: Button
 	for sec in Coop.sects():
 		var art := str(Game.sects["arts"][sec][0])
-		var b: Button = ui.button(Lang.t(sec) + "\n" + Lang.t(str(Game.skills[art]["n"])), func(): co.pick_sect(sec), 22, Vector2(bw, 78))
-		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		var b := RewardCard.new().setup({"kind": "sect", "icon_id": art, "title": Lang.t(sec),
+			"tag": Lang.t(str(Game.skills[art]["n"])), "col": ui.SECT_COL.get(sec, ui.GOLD)})
+		b.custom_minimum_size = Vector2(bw, bh)
+		b.pressed.connect(func():
+			Sfx.play("ui")
+			co.pick_sect(sec))
 		g.add_child(b)
 		if first == null:
 			first = b

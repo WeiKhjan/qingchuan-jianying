@@ -7,7 +7,7 @@ var yaw := 0.0
 var pitch := -0.32
 const DMIN := 2.4
 const DMAX := 9.0
-var dist := 4.6
+var dist := DMAX          # a new player starts with the widest view
 var arm: SpringArm3D
 var cam: Camera3D
 var dragging := false
@@ -15,6 +15,10 @@ var trauma := 0.0        # screen shake, fades by itself
 var cine := {}            # a cinematic cut in progress: {mid, t, d, side}
 
 func _ready() -> void:
+	# Once for every save made before the widest view became the default.
+	if not Game.state.get("cam_wide", false):
+		Game.state["cam_wide"] = true
+		Game.state["camd"] = DMAX
 	dist = clampf(float(Game.state.get("camd", dist)), DMIN, DMAX)
 	arm = SpringArm3D.new()
 	arm.spring_length = dist

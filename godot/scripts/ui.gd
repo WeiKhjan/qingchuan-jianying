@@ -723,6 +723,12 @@ func _process(dt: float) -> void:
 	touch.active = not blocking()
 	if W:
 		var boss = W.fight.get("boss")
+		# Co-op waves are not story fights: their boss is found among the shared foes.
+		if boss == null and Coop.on and Coop.I:
+			for e in Coop.I.ents.values():
+				if is_instance_valid(e) and not e.dead and e.d.has("boss"):
+					boss = e
+					break
 		var on: bool = boss != null and is_instance_valid(boss) and not boss.dead and hud_on
 		boss_box.visible = on
 		if on:
