@@ -60,6 +60,7 @@
   "wep": "sword"
  },
  "liu": {
+  "female": true,
   "robe": 6957678,
   "trim": 13646442,
   "hair": 1182228,
@@ -150,6 +151,7 @@
   "scale": 1.2
  },
  "yang": {
+  "female": true,
   "robe": 11019818,
   "trim": 15786176,
   "hair": 1182732,
@@ -242,6 +244,7 @@
   "scale": 1.15
  },
  "tangqi": {
+  "female": true,
   "robe": 4860522,
   "trim": 14201072,
   "hair": 1314842,

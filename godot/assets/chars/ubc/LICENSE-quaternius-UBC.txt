@@ -21,3 +21,4 @@ https://www.patreon.com/quaternius
 Join the Discord Server:
 https://discord.gg/vJqnRUYRfT
 Source: Quaternius Universal Base Characters (free version), CC0 1.0. Copied from the public repository dtrajko/MoravaEngine (Projects/Outpost/Assets/Models/QuaterniusCharacters).
+The female body, Hair_Long, Hair_Buns and Hair_Beard come from the free (Standard) version downloaded from quaternius.itch.io/universal-base-characters, CC0 1.0. Textures were resized to 1024 px.

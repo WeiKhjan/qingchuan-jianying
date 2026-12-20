@@ -624,7 +624,7 @@ func _build_cliff() -> void:
 	_tr(-4.5, 0, 5.5, "zuoshi", func(): return not Game.flag("zuoshi"))
 	_who("wuxiang", "阎无相", 0, 20.5, _look("wuxiang"), {"face": PI, "cond": func(): return str(F().get("hall", "")) != "done"})
 	_tr(0, 16.5, 5.0, "wuxiang", func(): return Game.flag("zuoshi") != null and str(F().get("hall", "")) != "done")
-	_who("aheng", "阿蘅", 9.2, 22.3, {"robe": 0xd8dce8, "trim": 0x6a7a9a, "hair": 0x15110e, "scale": 0.86}, {"face": -1.2,
+	_who("aheng", "阿蘅", 9.2, 22.3, {"female": true, "robe": 0xd8dce8, "trim": 0x6a7a9a, "hair": 0x15110e, "scale": 0.86}, {"face": -1.2,
 		"cond": func(): return str(F().get("hall", "")) == "done", "mark": func(): return not Game.flag("aheng")})
 	var hall := func(): return str(F().get("hall", "")) != "done"
 	var grp := {"mul": 0.85}
@@ -851,7 +851,7 @@ func _build_dock() -> void:
 		"mark": func(): return not Game.flag("dock") or (Game.flag("reed") and not Game.flag("huoZ")) or Game.sect_ready("怒涛刀堂")})
 	_who("yu", "老鱼", 0.6, -12.4, {"robe": 0x6a6a58, "trim": 0x3a3a2e, "hair": 0xcccccc, "beard": 0xdddddd, "hat": "straw", "hatC": 0xa88a4a, "scale": 0.92},
 		{"face": PI, "mark": func(): return str(F().get("dock", "")) == "q" and not Game.flag("yu")})
-	_who("jinglan", "恒山派 静岚师太", -14, 8, {"robe": 0x8a8a90, "trim": 0xe8e4da, "hat": "cap", "hatC": 0x5a5a62, "hair": 0x2a2a2e, "bun": false, "scale": 0.96},
+	_who("jinglan", "恒山派 静岚师太", -14, 8, {"female": true, "robe": 0x8a8a90, "trim": 0xe8e4da, "hat": "cap", "hatC": 0x5a5a62, "hair": 0x2a2a2e, "bun": false, "scale": 0.96},
 		{"face": 2.4, "mark": func(): return int(S()["al"]) > -30 and ((not Game.flag("hua") and int(S()["silver"]) >= 30) or (Game.flag("hua") and not Game.flag("hs2") and (Game.flag("reed") or int(S()["lv"]) >= 7)))})
 	_who("sun", "孙掌柜", 0, 6.6, {"robe": 0x7a5a3a, "trim": 0xe8dcc0, "hair": 0x2a1e14, "beard": 0x2a1e14, "hat": "cap", "hatC": 0x3a2a1a}, {"face": PI})
 	_tr(22, 10, 6, "reeds", func(): return Game.flag("yu") and not Game.flag("reed"))
@@ -913,7 +913,7 @@ func _build_temple() -> void:
 	_who("liao", "了尘", 0, -12.6, _look("liaochen", {"scale": 1.15}), {"cond": ok,
 		"mark": func(): return not Game.flag("temple") or str(F().get("temple", "")) == "trial" or Game.sect_ready("少林")})
 	_who("jing", "知客僧净心", -7, -3, _look("monk"), {"face": 0.6, "cond": ok})
-	_who("shami", "小沙弥", 6.5, -2.5, _look("monk", {"scale": 0.72}), {"face": -0.7, "cond": ok})
+	_who("shami", "小沙弥", 6.5, -2.5, _look("monk", {"kid": true, "scale": 0.72}), {"face": -0.7, "cond": ok})
 	_sp(-6, 8, ["monk", "monk"], func(): return (int(S()["al"]) <= -30 and not Game.flag("atone")) or str(F().get("temple", "")) == "enemy")
 	_sp(10, 6, ["monk", "monk", "monk"], func(): return str(F().get("temple", "")) == "enemy")
 	_trees(14, 17, 27, ["blossom", "broad"])
@@ -953,10 +953,10 @@ func _build_firefly() -> void:
 	_scatter(70, 4, 40, func(x, z): _glow(b, ["glow_cyan", "glow_green", "glow_green"][rng.randi() % 3], Vector3(x, 0.18, z), rng.randf_range(0.08, 0.18)))
 	_done(b, "Ground", false)
 	_hall(-12, -14, 9, 6, "plaster_old", "峨眉派")
-	_who("su", "苏晚萤", -12, -9.5, {"robe": 0xe8eef0, "trim": 0x3a7a6a, "hair": 0x120e10, "long": true, "pin": 0x9affd0, "wep": "twin", "scarf": 0x9fd8c8},
+	_who("su", "苏晚萤", -12, -9.5, {"female": true, "robe": 0xe8eef0, "trim": 0x3a7a6a, "hair": 0x120e10, "long": true, "pin": 0x9affd0, "wep": "twin", "scarf": 0x9fd8c8},
 		{"mark": func(): return (not Game.flag("grove") and str(F().get("face", "")) != "joined" and not Game.flag("q_grove")) or (Game.flag("grove") and not Game.flag("suZ")) or Game.sect_ready("峨眉")})
-	_who("aluo", "阿萝", -3.5, -6, {"robe": 0x3a7a6a, "trim": 0xc8f0d8, "hair": 0x161012, "long": true, "scale": 0.9}, {"face": 0.4})
-	_who("die", "小蝶", -8.6, -8.8, {"robe": 0xf0d8e8, "trim": 0x9a5a8a, "hair": 0x161012, "scale": 0.72}, {"face": -0.5, "cond": func(): return Game.flag("grove")})
+	_who("aluo", "阿萝", -3.5, -6, {"female": true, "robe": 0x3a7a6a, "trim": 0xc8f0d8, "hair": 0x161012, "long": true, "scale": 0.9}, {"face": 0.4})
+	_who("die", "小蝶", -8.6, -8.8, {"female": true, "kid": true, "robe": 0xf0d8e8, "trim": 0x9a5a8a, "hair": 0x161012, "scale": 0.72}, {"face": -0.5, "cond": func(): return Game.flag("grove")})
 	var cap := func(): return not Game.flag("grove") and str(F().get("face", "")) != "joined"
 	_tr(14, 14, 6, "grove", cap)
 	_sp(6, -2, ["assassin", "assassin"], cap)

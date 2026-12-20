@@ -938,10 +938,10 @@ func _townsfolk() -> void:
 		"look": {"robe": 0x3a3a40, "trim": 0x8a5a2a, "skin": 0xd8a070, "armSkin": true, "bare": true, "band": 0x2a2a2a, "hair": 0x1a1010, "bun": false, "wep": "hammer", "scale": 1.1},
 		"mark": func(): return int(S.call()["sw"]) < 3 and int(S.call()["silver"]) >= [30, 70, 120][int(S.call()["sw"])]})
 	add_npc({"id": "xiu", "n": "绣娘阿秀", "pos": Vector3(-12.2, 0, 1.4), "face": PI * 0.5,
-		"look": {"robe": 0xb04a5a, "trim": 0xf2e2c8, "sash": 0x6a2a3a, "hair": 0x1a1210, "scarf": 0xe8c8a0},
+		"look": {"female": true, "robe": 0xb04a5a, "trim": 0xf2e2c8, "sash": 0x6a2a3a, "hair": 0x1a1210, "scarf": 0xe8c8a0},
 		"mark": func(): return not Game.flag("xiu")})
 	add_npc({"id": "dou", "n": "小乞丐豆子", "pos": Vector3(-2.6, 0, 6.4), "face": 0.6,
-		"look": {"robe": 0x8d8778, "trim": 0x5a5448, "hair": 0x2a2420, "bun": false, "scale": 0.74},
+		"look": {"kid": true, "robe": 0x8d8778, "trim": 0x5a5448, "hair": 0x2a2420, "bun": false, "scale": 0.74},
 		"mark": func(): return not Game.flag("dou")})
 	# Townsfolk who pass the time of day: [id, name, position, facing, animation, outfit]
 	var folk := [

@@ -8,7 +8,7 @@ static func _fit(sk: Skeleton3D, bone: String, b: Kit.Batch, part: String) -> vo
 	at.bone_name = bone
 	sk.add_child(at)
 	var mesh := b.instance(at, part + "Mesh")
-	mesh.transform = sk.get_bone_global_rest(sk.find_bone(bone)).affine_inverse()
+	mesh.transform = WuxiaBody.ref_fit(sk, bone)
 
 static func dress(sk: Skeleton3D) -> void:
 	var helm := Kit.Batch.new()

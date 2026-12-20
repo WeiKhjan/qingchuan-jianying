@@ -8,7 +8,7 @@ static func _fit(sk: Skeleton3D, bone: String, batch: Kit.Batch, label: String) 
 	socket.bone_name = bone
 	sk.add_child(socket)
 	var part := batch.instance(socket, label + "Mesh")
-	part.transform = sk.get_bone_global_rest(sk.find_bone(bone)).affine_inverse()
+	part.transform = WuxiaBody.ref_fit(sk, bone)
 	return part
 
 static func _tail(part: Node3D, anchor: Vector3, length_m: float, width: float, dye: Color, side: float) -> void:
@@ -62,10 +62,12 @@ static func _hair(sk: Skeleton3D, o: Dictionary) -> void:
 			Vector2(0.094,0.019),Vector2(0.092,0.025)], 22)
 		b.box("bronze", Vector3(0,0,0.096), Vector3(0.032,0.032,0.007), Basis(Vector3.BACK, PI/4.0))
 		b.xf = Transform3D.IDENTITY
-	if o.has("beard") and not o.get("plates", false):
-		var long_beard := Game.col(int(o.beard)).v > 0.48
+	if o.has("beard") and not o.get("plates", false) and Game.col(int(o.beard)).v <= 0.48:
+		# A short dark beard: the modelled one (CC0), in the reference rest pose.
+		WuxiaBody.wear_hair(sk, "Hair_Beard", Game.col(int(o.beard)), WuxiaBody.ref_rest(sk, "Head"))
+	elif o.has("beard") and not o.get("plates", false):
 		b.xf = Transform3D(Basis.from_scale(Vector3(1,1,0.66)),Vector3(0,1.591,0.057))
-		b.lathe("dark",Vector3.ZERO,[Vector2(0.005,-0.17 if long_beard else -0.064),
+		b.lathe("dark",Vector3.ZERO,[Vector2(0.005,-0.17),
 			Vector2(0.043,-0.012),Vector2(0.056,0.028),Vector2(0.05,0.044)],14)
 	if o.has("long"):
 		b.xf = Transform3D(Basis.IDENTITY, Vector3(0,1.727,-0.099))

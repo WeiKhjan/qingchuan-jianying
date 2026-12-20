@@ -554,6 +554,7 @@ func _take_shots() -> void:
 		["gate", Vector3(0.0, 0.0, 12.0), 0.0, Vector3(0.0, 4.0, -6.0), Vector3(0, 2.6, 19)],
 		["portrait", Vector3(1.0, 0.0, 5.0), 0.25, Vector3(1.5, 1.55, 7.1), Vector3(1.0, 1.15, 5.0)],
 		["face", Vector3(1.0, 0.0, 5.0), 0.0, Vector3(1.0, 1.66, 5.75), Vector3(1.0, 1.62, 5.0)],
+		["folk", Vector3(-4.0, 0.0, 9.5), PI, Vector3(-5.2, 1.6, 9.6), Vector3(-8.0, 1.0, 3.6)],
 	]
 	var wild := {
 		"bamboo": [["camp", Vector3(10, 0, -6), 2.2, Vector3(4, 3, -1), Vector3(18, 1.5, -10)], ["road", Vector3(-20, 0, 1), 1.6, Vector3(-25, 2.2, 3), Vector3(-8, 2.5, 0)]],
@@ -562,7 +563,7 @@ func _take_shots() -> void:
 		"valley": [["stele", Vector3(0, 0, 2), 0.0, Vector3(2, 2, -4), Vector3(0, 4, 15)]],
 		"dock": [["river", Vector3(0, 0, 0), PI, Vector3(5, 3.5, 10), Vector3(-4, 1, -16)]],
 		"temple": [["court", Vector3(-6, 0, 0), 2.0, Vector3(-10, 2.6, 6), Vector3(4, 2.5, -12)]],
-		"firefly": [["pond", Vector3(2, 0, 0), -2.0, Vector3(8, 2.4, 4), Vector3(-8, 1.5, -9)]],
+		"firefly": [["pond", Vector3(2, 0, 0), -2.0, Vector3(8, 2.4, 4), Vector3(-8, 1.5, -9)], ["emei", Vector3(-4, 0, 0), PI, Vector3(-6.5, 1.7, -2.2), Vector3(-8.5, 1.1, -8.0)]],
 	}
 	if wild.has(area.area_id):
 		views = wild[area.area_id]

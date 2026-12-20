@@ -7,8 +7,22 @@ class_name WuxiaBody
 ##   robe, inner, trim, pants, boots, sash: Color
 ##   skirt: bool (long robe hem), sleeve: float (extra sleeve flare in metres)
 ##   hair: Color, bun: bool, hat: bool (wide bamboo hat), apron: Color
+##   female: bool (the slimmer female base body and a modelled hairstyle)
+##   build: float (0 keeps the heroic base body; more slims a man toward an
+##     ordinary frame), kid: bool (a child's larger head)
 
 const BODY := "res://assets/chars/ubc/Superhero_Male_FullBody.gltf"
+const BODY_F := "res://assets/chars/ubc/Superhero_Female_FullBody.gltf"
+const UBC := "res://assets/chars/ubc/"
+## How far each part of the man's body is drawn in toward its bone, for an
+## everyday frame instead of the base body's superhero build.
+const SLIM := {"spine_01": 0.9, "spine_02": 1.0, "spine_03": 1.0, "clavicle_l": 1.0, "clavicle_r": 1.0,
+	"upperarm_l": 1.15, "upperarm_r": 1.15, "lowerarm_l": 0.8, "lowerarm_r": 0.8, "neck_01": 0.9,
+	"thigh_l": 0.6, "thigh_r": 0.6, "calf_l": 0.45, "calf_r": 0.45, "pelvis": 0.3}
+const BONE_END := {"spine_01": "spine_02", "spine_02": "spine_03", "spine_03": "neck_01", "neck_01": "Head",
+	"clavicle_l": "upperarm_l", "clavicle_r": "upperarm_r", "upperarm_l": "lowerarm_l", "upperarm_r": "lowerarm_r",
+	"lowerarm_l": "hand_l", "lowerarm_r": "hand_r", "thigh_l": "calf_l", "thigh_r": "calf_r",
+	"calf_l": "foot_l", "calf_r": "foot_r", "pelvis": "spine_01"}
 const ANIMS := "res://assets/chars/mann.glb"
 ## Universal Animation Library 2 (Quaternius, CC0, same rig): sword, melee, reactions.
 ## spear_mocap: spear strikes captured from video with our own pose-tracking tool.
@@ -47,9 +61,23 @@ static var _lib: AnimationLibrary
 static var _noise_nrm: Texture2D
 
 static func create(outfit: Dictionary = {}) -> Node3D:
-	var root: Node3D = load(BODY).instantiate()
+	var female: bool = outfit.get("female", false)
+	var root: Node3D = load(BODY_F if female else BODY).instantiate()
 	var skel: Skeleton3D = root.find_child("Skeleton3D", true, false)
-	var body: MeshInstance3D = root.find_child("SuperHero_Male", true, false)
+	var body: MeshInstance3D = root.find_child("Super*", true, false)
+	body.name = "Body"
+	# Accessories cut for the reference frame are worn a little smaller on hers.
+	skel.set_meta("frame", 0.9 if female else 1.0)
+	var build: float = 0.0 if female else float(outfit.get("build", 0.34))
+	if build > 0.0:
+		body.mesh = _slimmed(body, skel, build)
+	if female:
+		var brows: MeshInstance3D = root.find_child("Eyebrows", true, false)
+		if brows:
+			brows.material_override = _hair_mat(outfit.get("hair", Color(0.035, 0.03, 0.028)), brows.mesh.surface_get_material(0))
+	if outfit.get("kid", false):
+		# No animation clip keys bone scale, so a larger head stays put.
+		skel.set_bone_pose_scale(skel.find_bone("Head"), Vector3.ONE * 1.16)
 	var ap := AnimationPlayer.new()
 	ap.name = "AnimationPlayer"
 	root.add_child(ap)
@@ -161,13 +189,115 @@ static func _bind_index(skin: Skin, skel: Skeleton3D, bone: String) -> int:
 			return i
 	return 0
 
-## The garment shell shares its shape with every character, so the slow part
-## (sorting body vertices into garments and copying skin weights) is done once.
+## The man's body is the reference every garment rule and accessory is placed
+## on. Another body is mapped onto it bone by bone (each vertex keeps its
+## offset from the bones it follows), so the same rules fit it too.
+static var _ref := {}
+
+static func _bind_name(skin: Skin, skel: Skeleton3D, i: int) -> String:
+	var nm := str(skin.get_bind_name(i))
+	return nm if nm != "" else skel.get_bone_name(skin.get_bind_bone(i))
+
+static func _reference() -> Dictionary:
+	if not _ref.is_empty():
+		return _ref
+	var r: Node3D = load(BODY).instantiate()
+	var sk: Skeleton3D = r.find_child("Skeleton3D", true, false)
+	var m: MeshInstance3D = r.find_child("Super*", true, false)
+	var rest := {}
+	for i in sk.get_bone_count():
+		rest[sk.get_bone_name(i)] = sk.get_bone_global_rest(i)
+	var bind := {}
+	for i in m.skin.get_bind_count():
+		bind[_bind_name(m.skin, sk, i)] = m.skin.get_bind_pose(i)
+	_ref = {"rest": rest, "bind": bind}
+	r.free()
+	return _ref
+
+## Where a bone rests on the reference body, so an accessory modelled there
+## sits the same way on any body that carries it.
+static func ref_rest(sk: Skeleton3D, bone: String) -> Transform3D:
+	var rest: Dictionary = _reference()["rest"]
+	return rest[bone] if rest.has(bone) else sk.get_bone_global_rest(sk.find_bone(bone))
+
+## Places a part modelled on the reference body onto this body's bone.
+static func ref_fit(sk: Skeleton3D, bone: String) -> Transform3D:
+	var f := float(sk.get_meta("frame", 1.0))
+	if bone == "Head":
+		f = lerpf(1.0, f, 0.4)
+	return Transform3D(Basis.from_scale(Vector3.ONE * f), Vector3.ZERO) * ref_rest(sk, bone).affine_inverse()
+
+## Per skin bind: body space to reference space, and back.
+static func _maps(body: MeshInstance3D, skel: Skeleton3D) -> Array:
+	var ref: Dictionary = _reference()["bind"]
+	var to := []
+	var back := []
+	for i in body.skin.get_bind_count():
+		var bf := body.skin.get_bind_pose(i)
+		var bm: Transform3D = ref.get(_bind_name(body.skin, skel, i), bf)
+		to.append(bm.affine_inverse() * bf)
+		back.append(bf.affine_inverse() * bm)
+	return [to, back]
+
+static func _blend(xf: Array, bones, weights, at: int, per: int, p: Vector3) -> Vector3:
+	var q := Vector3.ZERO
+	var tw := 0.0
+	for k in per:
+		var w: float = weights[at + k]
+		if w > 0.0:
+			q += (xf[bones[at + k]] as Transform3D) * p * w
+			tw += w
+	return q / tw if tw > 0.0 else p
+
+## The man's body drawn in toward each bone's axis: lean limbs and a narrower
+## chest, with the joints, face, hands and feet where they were.
+static var _slim_cache := {}
+
+static func _slimmed(body: MeshInstance3D, skel: Skeleton3D, amount: float) -> ArrayMesh:
+	var key := snappedf(amount, 0.01)
+	if _slim_cache.has(key):
+		return _slim_cache[key]
+	var arrays := body.mesh.surface_get_arrays(0)
+	var P: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var B = arrays[Mesh.ARRAY_BONES]
+	var W = arrays[Mesh.ARRAY_WEIGHTS]
+	var per: int = B.size() / P.size()
+	var axis := []
+	for i in body.skin.get_bind_count():
+		var nm := _bind_name(body.skin, skel, i)
+		if SLIM.has(nm):
+			var a := skel.get_bone_global_rest(skel.find_bone(nm)).origin
+			var c := skel.get_bone_global_rest(skel.find_bone(BONE_END[nm])).origin
+			axis.append([a, (c - a).normalized(), float(SLIM[nm]) * amount])
+		else:
+			axis.append(null)
+	for v in P.size():
+		var d := Vector3.ZERO
+		for k in per:
+			var w: float = W[v * per + k]
+			var ax = axis[B[v * per + k]]
+			if w <= 0.0 or ax == null:
+				continue
+			var rel: Vector3 = P[v] - ax[0]
+			var off: Vector3 = rel - ax[1] * rel.dot(ax[1])
+			d -= off * (w * float(ax[2]))
+		P[v] += d
+	arrays[Mesh.ARRAY_VERTEX] = P
+	var m := ArrayMesh.new()
+	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	m.surface_set_material(0, body.mesh.surface_get_material(0))
+	_slim_cache[key] = m
+	return m
+
+## The garment shell for each body shape is cut once (sorting body vertices
+## into garments and copying skin weights), then dyed per character.
 static var _base := {}
 
-static func _garment_base(body: MeshInstance3D) -> Dictionary:
-	if not _base.is_empty():
-		return _base
+static func _garment_base(body: MeshInstance3D, skel: Skeleton3D) -> Dictionary:
+	var key := body.mesh.get_instance_id()
+	if _base.has(key):
+		return _base[key]
 	var arrays := body.mesh.surface_get_arrays(0)
 	var P: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var N: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -176,11 +306,17 @@ static func _garment_base(body: MeshInstance3D) -> Dictionary:
 	var W = arrays[Mesh.ARRAY_WEIGHTS]
 	var I: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var per: int = (B.size() / P.size()) if P.size() > 0 else 4
+	var maps := _maps(body, skel)
+	# Rules are written for the reference body: R is each vertex placed there.
+	var R := PackedVector3Array()
+	R.resize(P.size())
+	for i in P.size():
+		R[i] = _blend(maps[0], B, W, i * per, per, P[i])
 	# Classify every body vertex: 0 bare skin, 1 upper garment, 2 trousers, 3 boots, 4 hair.
 	var cls := PackedInt32Array()
 	cls.resize(P.size())
 	for i in P.size():
-		var p := P[i]
+		var p := R[i]
 		var ax := absf(p.x)
 		var c := 0
 		if p.y > 1.715 or (p.y > 1.61 and p.z < -0.01 and ax < 0.11):
@@ -201,6 +337,7 @@ static func _garment_base(body: MeshInstance3D) -> Dictionary:
 			c = 3
 		cls[i] = c
 	var gP := PackedVector3Array()
+	var gR := PackedVector3Array()
 	var gN := PackedVector3Array()
 	var gUV := PackedVector2Array()
 	var gCls := PackedInt32Array()
@@ -218,6 +355,7 @@ static func _garment_base(body: MeshInstance3D) -> Dictionary:
 			if not remap.has(v):
 				remap[v] = gP.size()
 				gP.append(P[v])
+				gR.append(R[v])
 				gN.append(N[v])
 				gUV.append(UV[v])
 				gCls.append(cls[v])
@@ -225,8 +363,8 @@ static func _garment_base(body: MeshInstance3D) -> Dictionary:
 					gB.append(B[v * per + k])
 					gW.append(W[v * per + k])
 			gI.append(remap[v])
-	_base = {"P": gP, "N": gN, "UV": gUV, "cls": gCls, "B": gB, "W": gW, "I": gI, "per": per}
-	return _base
+	_base[key] = {"P": gP, "R": gR, "N": gN, "UV": gUV, "cls": gCls, "B": gB, "W": gW, "I": gI, "per": per, "back": maps[1]}
+	return _base[key]
 
 static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> void:
 	var robe: Color = o.get("robe", Color(0.16, 0.22, 0.3))
@@ -237,8 +375,9 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	var sash: Color = o.get("sash", trim.darkened(0.2))
 	var sleeve: float = o.get("sleeve", 0.05)
 	var skirt: bool = o.get("skirt", true)
-	var base := _garment_base(body)
+	var base := _garment_base(body, skel)
 	var bP: PackedVector3Array = base["P"]
+	var bR: PackedVector3Array = base["R"]
 	var bN: PackedVector3Array = base["N"]
 	var bC: PackedInt32Array = base["cls"]
 	var gP := PackedVector3Array()
@@ -256,7 +395,7 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	var e := (a1 - a0).normalized()
 	var elen := (a1 - a0).length()
 	for i in bP.size():
-		var p := bP[i]
+		var p := bR[i]
 		var ax := absf(p.x)
 		var cc := robe
 		var o_ := 0.011
@@ -301,7 +440,7 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 				cc = hair
 				o_ = 0.009 if p.y < 1.8 else 0.014
 		gC[i] = cc
-		gP[i] = p + bN[i] * o_
+		gP[i] = bP[i] + bN[i] * o_
 	var st := ArrayMesh.new()
 	var ga := []
 	ga.resize(Mesh.ARRAY_MAX)
@@ -320,8 +459,11 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	_add_skinned(skel, body, st, "Clothes")
 
 	if skirt:
-		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, o.get("apron", Color(0, 0, 0, 0))), "RobeHem")
-	if o.get("bun", true):
+		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, o.get("apron", Color(0, 0, 0, 0)), base["back"]), "RobeHem")
+	var style := _hairstyle(o)
+	if style != "":
+		wear_hair(skel, style, hair)
+	elif o.get("bun", true):
 		_bun(skel, hair, trim)
 	if o.get("plates", false):
 		preload("res://scripts/wolf_armor.gd").dress(skel)
@@ -339,7 +481,7 @@ static func _add_skinned(skel: Skeleton3D, body: MeshInstance3D, mesh: Mesh, nm:
 
 ## The long hem of the robe below the sash, split at the front, weighted to the
 ## pelvis at the top and to each thigh lower down so it swings with the legs.
-static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron: Color) -> ArrayMesh:
+static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron: Color, back: Array) -> ArrayMesh:
 	var bp := _bind_index(skin, skel, "pelvis")
 	var bl := _bind_index(skin, skel, "thigh_l")
 	var br := _bind_index(skin, skel, "thigh_r")
@@ -487,3 +629,52 @@ static func _hat(skel: Skeleton3D) -> void:
 	hat.mesh = _straw_hat
 	at.add_child(hat)
 	hat.position = Vector3(0, 0.25, -0.01)
+
+## The modelled hairstyle a figure wears, if any: women wear the long hair or
+## the paired buns, a man with a short dark beard wears the modelled beard.
+static func _hairstyle(o: Dictionary) -> String:
+	if not o.get("female", false) or not o.has("hair") or o.get("hat", false) or not o.get("bun", true):
+		return ""
+	return "Hair_Long" if o.has("long") else "Hair_Buns"
+
+static var _hair_mats := {}
+
+static func _hair_mat(dye: Color, src: Material) -> Material:
+	var key := dye.to_html()
+	if _hair_mats.has(key):
+		return _hair_mats[key]
+	var m := StandardMaterial3D.new()
+	if src is BaseMaterial3D:
+		m.albedo_texture = (src as BaseMaterial3D).albedo_texture
+		m.normal_enabled = true
+		m.normal_texture = (src as BaseMaterial3D).normal_texture
+	# The hair texture is a pale strand map: tint it, keeping a little sheen.
+	m.albedo_color = Color(dye.r * 1.5 + 0.03, dye.g * 1.5 + 0.03, dye.b * 1.5 + 0.03)
+	m.roughness = 0.55
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_hair_mats[key] = m
+	return m
+
+## A modelled hair or beard mesh (CC0, modelled in the base body's rest pose),
+## pinned to the head bone.
+static func wear_hair(skel: Skeleton3D, style: String, dye: Color, head := Transform3D()) -> void:
+	var src: Node3D = load(UBC + style + ".gltf").instantiate()
+	var mi: MeshInstance3D = src.find_children("*", "MeshInstance3D", true, false)[0]
+	var at := BoneAttachment3D.new()
+	at.name = style
+	at.bone_name = "Head"
+	skel.add_child(at)
+	var part := MeshInstance3D.new()
+	part.name = style + "Mesh"
+	part.mesh = mi.mesh
+	part.material_override = _hair_mat(dye, mi.mesh.surface_get_material(0))
+	at.add_child(part)
+	var placed := Transform3D.IDENTITY
+	var n: Node = mi
+	while n != src and n is Node3D:
+		placed = (n as Node3D).transform * placed
+		n = n.get_parent()
+	if head == Transform3D():
+		head = skel.get_bone_global_rest(skel.find_bone("Head"))
+	part.transform = head.affine_inverse() * placed
+	src.free()

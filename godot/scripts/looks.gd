@@ -27,8 +27,10 @@ static func outfit(look: Dictionary) -> Dictionary:
 		"sleeve": 0.0 if bare else 0.05,
 		"bun": look.get("bun", true) and look.get("hair") != null,
 		"hat": look.get("hat") in ["straw", "veil"],
+		# Bare-armed brutes and armoured hulks keep the heroic base build.
+		"build": 0.0 if bare or look.get("plates", false) else float(look.get("build", 0.34)),
 	}
-	for key in ["band", "beard", "long", "pin", "scarf"]:
+	for key in ["band", "beard", "long", "pin", "scarf", "female", "kid"]:
 		if look.get(key):
 			o[key] = look[key]
 	if look.get("hair") != null:
@@ -37,7 +39,7 @@ static func outfit(look: Dictionary) -> Dictionary:
 
 ## The hero's look from what is worn.
 static func hero_look() -> Dictionary:
-	var L := {"traveler": true, "robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e}
+	var L := {"traveler": true, "robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e, "build": 0.28}
 	var eq: Dictionary = Game.state["eq"]
 	for slot in ["body", "head", "wep"]:
 		var it: Dictionary = Game.gear.get(str(eq.get(slot)), {})
