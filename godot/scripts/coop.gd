@@ -667,6 +667,10 @@ func pick_sect(sec: String) -> void:
 	choosing_sect = false
 	sect = sec
 	Game.learn(str(Game.sects["arts"][sec][0]))
+	# The fight's hero wears that sect's body and clothes (this state is never saved).
+	Game.state["origin"] = sec
+	Game.look_changed.emit()
+	_send_me(-1)
 	offered.emit()
 	changed.emit()
 

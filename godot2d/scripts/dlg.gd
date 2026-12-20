@@ -11,7 +11,11 @@ func node(k: String):
 		return Saga.node(k)
 	var m := "d_" + k
 	if has_method(m):
-		return call(m)
+		var d = call(m)
+		# a heroine is spoken to as one
+		if d is Dictionary and d.has("t") and G.player_female():
+			d["t"] = str(d["t"]).replace("好小子", "好丫头").replace("小子，", "丫头，")
+		return d
 	return null
 
 var S: Dictionary:
@@ -40,13 +44,20 @@ const ORIGIN := {
 	"武当": ["武当俗家弟子", "palm", 8, 0, 0, "你在武当山下的道观里长大，跟着道长们学过一路太极拳。师父常说，你出手总带着三分道门的圆柔。"],
 	"少林": ["少林俗家弟子", "bell", 8, 0, 0, "你小时候在少林寺挑过三年水，偷学了一门金钟罩。师父笑你一身蛮力，却也由着你练。"],
 	"峨眉": ["峨眉记名弟子", "fly", 5, 0, 0, "你幼年被峨眉派的女侠救过一命，她教了你一手梅花飞针，从此你袖里总藏着几枚针。"],
+	"恒山": ["恒山俗家弟子", "chun", 8, 0, 0, "你自幼在恒山白云庵长大。师太们教你念经，也教你一手回春手。下山那天，师太只嘱咐一句：出手之前，先想着救人。"],
+	"星宿": ["星宿派逃徒", "dupalm", -8, 0, 0, "你在西域星宿海边长大，个子小，心眼多。那里只教你一件事：寒星毒掌，要先打最强的那个。"],
 	"血蝎教": ["血蝎教弃徒", "claw", -12, 0, 0, "你是在黑水泽的毒雾里长大的。逃出血蝎教那年，你只带走了一门噬血爪——和一身洗不掉的名声。"],
 	"无门无派": ["江湖散人", "", 0, 60, 1, "你没进过任何山门。跟着师父走南闯北，学得杂，也攒下了些盘缠和一瓶上好的金创药。"],
 }
 
+## Trying an origin on: the hero takes that sect's body and robe at once.
 func pick_origin(k: String) -> void:
-	var og: Array = ORIGIN[k]
 	S.origin = k
+	G.W.rebuild_player()
+
+## Keeping it: the sect's art, standing and purse.
+func take_origin() -> void:
+	var og: Array = ORIGIN[str(S.get("origin", "无门无派"))]
 	if og[1] != "":
 		G.learn(og[1])
 	if int(og[2]) != 0:
@@ -61,7 +72,7 @@ func d_origin():
 		oo.append({"t": og[0] + ("" if og[1] == "" else "（会「" + D.SK[og[1]].n + "」）"), "go": "origin2", "f": pick_origin.bind(ok)})
 	return {"n": "旁白", "t": "拜入师父门下之前，你是什么出身？（出身决定你起步会的武学，也决定各门各派怎么看你。）", "o": oo}
 
-func d_origin2(): return {"n": "旁白", "t": str(ORIGIN[str(S.get("origin", "无门无派"))][5]), "o": [{"t": "（往事如烟）", "go": "intro2"}]}
+func d_origin2(): return {"n": "旁白", "t": str(ORIGIN[str(S.get("origin", "无门无派"))][5]), "o": [{"t": "（往事如烟）", "go": "intro2", "f": take_origin}, {"t": "（换一个出身）", "go": "origin"}]}
 func d_intro2(): return {"n": "旁白", "t": "如今你背剑下山，来到江湖人往来的青川镇。镇上的人，或许知道断碑谷的事。", "o": [{"t": "（踏入青川镇）", "f": func(): F.intro = 1; G.toast("靠近头顶有「！」的人物，点对话气泡交谈", 3.5)}]}
 
 func d_lei():

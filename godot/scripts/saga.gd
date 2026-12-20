@@ -368,7 +368,7 @@ static func _earned(k: String) -> bool:
 		"ao": return Game.stat_get("ao") >= 20
 		"exe": return Game.stat_get("exe") >= 8
 		"qy": return st.has("qy") and qy_left() == 0
-		"origins": return rec()["origins"].size() >= Story.ORIGIN.size()
+		"origins": return rec()["origins"].size() >= 5
 		"ends": return rec()["ends"].size() >= Story.ENDS.size()
 	return false
 

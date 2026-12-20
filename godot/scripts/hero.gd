@@ -169,7 +169,10 @@ func rebuild() -> void:
 		model.queue_free()
 	if _trail:
 		_trail.queue_free()
-	model = Looks.body(Looks.hero_look())
+	var look := Looks.hero_look()
+	model = Looks.body(look)
+	# A sect's build: 少林 broad and tall, 星宿 small.
+	model.scale = Vector3.ONE * float(look.get("scale", 1.0))
 	add_child(model)
 	model.rotation.y = facing
 	anim = model.find_child("AnimationPlayer", true, false)

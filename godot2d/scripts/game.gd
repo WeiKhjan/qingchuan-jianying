@@ -376,10 +376,29 @@ func unequip(sl: String) -> void:
 			W.rebuild_player()
 		save()
 
+## 出身 looks: each sect sends its disciple down the mountain in its own body and robe.
+const SECT_LOOK := {
+	"武当": {"robe": 0xeceee8, "trim": 0x3a5a8a, "sash": 0x3a5a8a, "scarf": null},
+	"少林": {"robe": 0xc89a50, "trim": 0x8a4a1a, "sash": 0x8a4a1a, "scarf": null, "hair": null, "scale": 1.1, "wide": 1.22},
+	"峨眉": {"female": true, "robe": 0xdcefe8, "trim": 0x3a7a6a, "sash": 0x3a7a6a, "scarf": 0x3a7a6a, "hair": 0x120e10, "long": true, "pin": 0x9affd0, "scale": 0.96},
+	"恒山": {"female": true, "robe": 0x8a8a92, "trim": 0xe8e4da, "sash": 0x5a5a62, "scarf": null, "hair": 0x1a1414, "long": true, "pin": 0xe8e4da, "scale": 0.96},
+	"星宿": {"robe": 0x2a2a4a, "trim": 0x8aff4a, "sash": 0x4a3a8a, "scarf": 0x8aff4a, "band": 0x4a3a8a, "scale": 0.84, "wide": 0.9},
+	"血蝎教": {"robe": 0x3a1a22, "trim": 0xa0302a, "sash": 0xa0302a, "scarf": 0xa0302a, "long": true, "bun": false},
+	"无门无派": {},
+}
+
+func player_female() -> bool:
+	return bool(SECT_LOOK.get(str(S.get("origin", "")), {}).get("female", false))
+
 func player_look() -> Dictionary:
 	var L := {"robe": 0x3d6fa8, "trim": 0xeadcbc, "scarf": 0xb8322a, "wep": "sword", "hat": null, "skin": 0xe2b892, "hair": 0x15110e}
+	var sect: Dictionary = SECT_LOOK.get(str(S.get("origin", "")), {})
+	L.merge(sect, true)
 	for sl in ["body", "head", "wep"]:
 		var id = S.eq.get(sl)
+		# a sect disciple shows the sect robe and hair, not the starter gown and straw hat
+		if not sect.is_empty() and id in ["b0", "h0"]:
+			continue
 		var it = D.EQ.get(id) if id != null else null
 		if it and it.has("look"):
 			for k in it.look:

@@ -77,6 +77,7 @@ func dress(look: Dictionary) -> void:
 	if model:
 		model.queue_free()
 	model = Looks.body(_ints(look))
+	model.scale = Vector3.ONE * float(look.get("scale", 1.0))
 	add_child(model)
 	model.rotation.y = facing
 	anim = model.find_child("AnimationPlayer", true, false)

@@ -365,7 +365,7 @@ func _earned(k: String) -> bool:
 		"ao": return int(st("ao")) >= 20
 		"exe": return int(st("exe")) >= 8
 		"qy": return S.has("qy") and qy_left() == 0
-		"origins": return rec().origins.size() >= Dlg.ORIGIN.size()
+		"origins": return rec().origins.size() >= 5
 		"ends": return rec().ends.size() >= D.ENDS.size()
 	return false
 

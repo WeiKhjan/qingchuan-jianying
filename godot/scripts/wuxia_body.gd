@@ -633,7 +633,7 @@ static func _hat(skel: Skeleton3D) -> void:
 ## The modelled hairstyle a figure wears, if any: women wear the long hair or
 ## the paired buns, a man with a short dark beard wears the modelled beard.
 static func _hairstyle(o: Dictionary) -> String:
-	if not o.get("female", false) or not o.has("hair") or o.get("hat", false) or not o.get("bun", true):
+	if not o.get("female", false) or o.get("hair") == null or not o.get("bun", true):
 		return ""
 	return "Hair_Long" if o.has("long") else "Hair_Buns"
 

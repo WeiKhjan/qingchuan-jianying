@@ -1030,7 +1030,8 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	if _posed:
 		draw_set_transform_matrix(lean)
 	# robe and skirt
-	var tw := 4.5 if view != 2 else 3.8
+	# shoulders: narrower for a woman, broader for a monk's build
+	var tw: float = (4.5 if view != 2 else 3.8) * float(o.get("wide", 0.86 if o.get("female", false) else 1.0))
 	var bw := 6.2 if view != 2 else 5.2
 	var robe_pts := PackedVector2Array([Vector2(-tw, b - 15), Vector2(tw, b - 15), Vector2(bw, b - 4), Vector2(-bw, b - 4)])
 	_p(robe_pts, robe)

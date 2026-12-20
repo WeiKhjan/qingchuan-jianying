@@ -37,11 +37,42 @@ static func outfit(look: Dictionary) -> Dictionary:
 		o["hair"] = _c(look.get("hair"), Color(0.08, 0.07, 0.06))
 	return o
 
+## The body and clothes each sect gives the hero it raised: who you were before
+## the master took you in (出身), or the sect chosen for a co-op fight.
+## The plain starting robe is these clothes; armour put on later covers them.
+const SECT_LOOK := {
+	"武当": {"robe": 0xeceee8, "trim": 0x3a5a8a, "sash": 0x3a5a8a, "hair": 0x15110e, "build": 0.36},
+	"少林": {"robe": 0xc89a50, "trim": 0x8a4a1a, "sash": 0x8a4a1a, "hair": null, "build": 0.0, "scale": 1.08},
+	"峨眉": {"female": true, "robe": 0xdcefe8, "trim": 0x3a7a6a, "sash": 0x3a7a6a, "hair": 0x120e10, "long": true, "pin": 0x9affd0},
+	"恒山": {"female": true, "robe": 0x8a8a92, "trim": 0xe8e4da, "sash": 0x5a5a62, "hair": 0x1a1414},
+	"星宿": {"robe": 0x2a2a4a, "trim": 0x8aff4a, "sash": 0x4a3a8a, "hair": 0x1a1420, "band": 0x4a3a8a, "build": 0.5, "scale": 0.86},
+	"血蝎教": {"robe": 0x3a1a22, "trim": 0xa0302a, "sash": 0xa0302a, "hair": 0x120a0a, "long": true, "bun": false, "build": 0.42},
+	"怒涛刀堂": {"robe": 0x1e3a5a, "trim": 0xd8c8a0, "sash": 0x4a7aa0, "hair": 0x1a1410, "band": 0x4a7aa0, "build": 0.12, "scale": 1.04},
+	"杨家枪": {"female": true, "robe": 0xa8282a, "trim": 0xf0e0c0, "sash": 0xf0e0c0, "hair": 0x120c0a, "long": true, "pin": 0xe8c040},
+	"华山": {"robe": 0x3a5a8a, "trim": 0xe8e8f0, "sash": 0xe8e8f0, "hair": 0x1a1410, "build": 0.36},
+	"丐帮": {"robe": 0x6a5a44, "trim": 0x3a3426, "sash": 0x8a6a3a, "hair": 0x2a2018, "band": 0x8a6a3a, "bun": false, "build": 0.15},
+	"唐门": {"female": true, "robe": 0x4a2a6a, "trim": 0xd8b0f0, "sash": 0xd8b0f0, "hair": 0x140c18, "long": true, "pin": 0xe0c060},
+	"昆仑": {"robe": 0xe8eef6, "trim": 0x4a7aa0, "sash": 0x4a7aa0, "hair": 0x1a1410, "band": 0x4a7aa0, "build": 0.2, "scale": 1.04},
+}
+
+## Whether the hero is a heroine (for the body and for how people speak to her).
+static func hero_female() -> bool:
+	return bool(SECT_LOOK.get(str(Game.state.get("origin", "")), {}).get("female", false))
+
 ## The hero's look from what is worn.
 static func hero_look() -> Dictionary:
 	var L := {"traveler": true, "robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e, "build": 0.28}
+	var sect: Dictionary = SECT_LOOK.get(str(Game.state.get("origin", "")), {})
+	if not sect.is_empty():
+		L.erase("traveler")
+		L.merge(sect, true)
 	var eq: Dictionary = Game.state["eq"]
 	for slot in ["body", "head", "wep"]:
+		# A sect disciple shows the sect robe and hair, not the starter gown and straw hat.
+		if not sect.is_empty() and str(eq.get(slot)) in ["b0", "h0"]:
+			if slot == "head":
+				L.erase("hat")
+			continue
 		var it: Dictionary = Game.gear.get(str(eq.get(slot)), {})
 		for k in it.get("look", {}):
 			L[k] = it["look"][k]
