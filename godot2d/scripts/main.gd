@@ -1319,6 +1319,19 @@ func start_game(cont: bool) -> void:
 	else:
 		new_game()
 
+## Back to the title screen from play. The story is saved first; a 同道共战
+## room is left, which reads the saved story back.
+func to_title() -> void:
+	if Coop.on:
+		coop.leave()
+	elif coop:
+		coop.close()
+	G.U.close_menu()
+	G.save()
+	if G.U.dl != null:
+		G.U.close_dlg()
+	G.U.show_title()
+
 func retry() -> void:
 	G.heal_full()
 	G.S.silver = int(floor(G.S.silver * 0.9))

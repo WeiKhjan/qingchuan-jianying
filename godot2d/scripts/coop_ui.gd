@@ -68,6 +68,7 @@ func _line(ph: String, txt: String, maxl: int) -> LineEdit:
 	e.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	e.custom_minimum_size = Vector2(200, 44)
 	e.add_theme_font_size_override("font_size", 18)
+	WebText.hook(e, ph)
 	return e
 
 func _saved_name() -> String:

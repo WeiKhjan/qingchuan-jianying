@@ -250,6 +250,19 @@ func coop_exit() -> void:
 	if not had_save:
 		ui.show_title()
 
+## Back to the title screen from play. The story is saved first; a 同道共战
+## room is left, which reads the saved story back.
+func to_title() -> void:
+	if Coop.on:
+		coop.leave()
+	elif coop:
+		coop.close()
+	Game.save_game()
+	had_save = Game.has_save
+	if ui.dlg.visible:
+		ui.close_dialogue()
+	ui.show_title()
+
 ## After a defeat: fight on from where this area was entered, or rest in town.
 func retry(to_town: bool) -> void:
 	var st := Game.state

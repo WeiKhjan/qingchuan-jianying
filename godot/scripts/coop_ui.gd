@@ -206,6 +206,7 @@ func _field(text: String, hint: String, n: int, w: float) -> LineEdit:
 	e.add_theme_stylebox_override("focus", ui.box_style(Color(0.08, 0.12, 0.13, 0.95), ui.GOLD, 2, 10, 6))
 	e.add_theme_color_override("font_color", ui.TEXT)
 	e.virtual_keyboard_enabled = true
+	WebText.hook(e, Lang.t(hint))
 	return e
 
 func _name_now() -> String:

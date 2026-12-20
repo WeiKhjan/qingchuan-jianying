@@ -1860,6 +1860,10 @@ func _render_menu() -> void:
 			var h3 := HFlowContainer.new()
 			h3.add_theme_constant_override("h_separation", 10)
 			menu_body.add_child(h3)
+			h3.add_child(button("回到主菜单", func():
+				reset_arm = false
+				close_menu()
+				main.to_title(), 26, Vector2(190, 64)))
 			h3.add_child(button("确定重来？进度会清空" if reset_arm else "重新开始", func():
 				if reset_arm:
 					reset_arm = false

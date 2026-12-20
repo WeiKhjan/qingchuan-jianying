@@ -590,17 +590,19 @@ func _next_wave() -> void:
 		for i in 1 + wave / 4 + (n - 1) / 2:
 			ks.append(_mob())
 	else:
-		for i in mini(8, 2 + wave / 2 + (n - 1)):
+		# Each extra hero brings one more foe, and room for one more on the field.
+		for i in mini(8 + (n - 1), 2 + wave / 2 + (n - 1)):
 			ks.append(_mob())
+	# Foes are tougher and hit harder the more heroes stand against them.
 	var hp_mul := (1.0 + 0.6 * (n - 1)) * (1.0 + 0.08 * (wave - 1))
-	var dmg_mul := 1.0 + 0.05 * (wave - 1)
+	var dmg_mul := (1.0 + 0.12 * (n - 1)) * (1.0 + 0.05 * (wave - 1))
 	var centre := _crowd()
 	var away := randf() * TAU
 	for i in ks.size():
 		var k: String = ks[i]
 		var row: Dictionary = Game.enemies[k]
 		var o := {"hp_mul": hp_mul * ((1.0 + 0.75 * (n - 1)) / (1.0 + 0.6 * (n - 1)) if row.has("boss") else 1.0), "dmg_mul": dmg_mul, "pages": 0.0}
-		o["elite"] = not boss and i == 0 and not row.has("scorp") and (wave >= 8 or (wave >= 4 and randf() < 0.5))
+		o["elite"] = not boss and i == 0 and not row.has("scorp") and (wave >= 8 or (wave >= 4 and randf() < 0.5) or (n >= 3 and wave >= 2))
 		var an := away + (float(i) / ks.size() - 0.5) * 2.2
 		var dist := 10.0 if row.has("boss") else randf_range(8.0, 12.0)
 		var at: Vector3 = centre + Vector3(sin(an), 0, cos(an)) * dist

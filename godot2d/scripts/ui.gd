@@ -1110,6 +1110,9 @@ func render_menu() -> void:
 			add.call(_eqh("存档"))
 			add.call(_rt(hint("进度会在换地图、打完一场架、升级和对话结束后自动保存。")))
 			var r2 := HFlowContainer.new()
+			r2.add_child(_btn("回到主菜单", func():
+				reset_arm = false
+				W.to_title()))
 			r2.add_child(_btn("确定重来？进度会清空" if reset_arm else "重新开始", func():
 				if reset_arm:
 					reset_arm = false
