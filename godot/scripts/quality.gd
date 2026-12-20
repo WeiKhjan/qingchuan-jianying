@@ -34,6 +34,9 @@ var _grace := 6.0   # seconds to ignore after a start or a change (shader compil
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	is_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+	if not is_mobile and OS.has_feature("web"):
+		# An iPad's browser says it is a Mac: a touch screen on a "Mac" is a tablet.
+		is_mobile = bool(JavaScriptBridge.eval("(navigator.maxTouchPoints || 0) > 1 && /Macintosh/.test(navigator.userAgent)", true))
 	forward_plus = RenderingServer.get_current_rendering_method() == "forward_plus"
 	level = 1 if is_mobile else 2
 	var cfg := ConfigFile.new()
