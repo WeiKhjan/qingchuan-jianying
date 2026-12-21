@@ -17,6 +17,8 @@ const ROLE := {
 	"tide": "爆发", "juanchao": "持续",
 	"dupalm": "印记", "duwu": "持续",
 	"claw": "持续", "xiegou": "控制",
+	"xiewei": "控制", "duanlang": "爆发", "hengsao": "控制", "yunxia": "护体", "dubao": "爆发",
+	"chuanlin": "位移", "zuibu": "控制", "huixuan": "爆发", "binglao": "控制",
 }
 const ROLE_COL := {"位移": 0x8fdbff, "控制": 0xc7a8ff, "爆发": 0xff9966,
 	"持续": 0xffd973, "护体": 0x8cffa6, "印记": 0xff99d9}

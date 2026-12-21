@@ -10,6 +10,8 @@ const CELLS := {
 	"liuyun": 16, "chunyang": 17, "fuhu": 18, "fanyin": 19, "qingying": 20, "hanyue": 21, "xiegou": 22, "juanchao": 23,
 	"qianxing": 24, "guajian": 25, "luoyan": 26, "lianhua": 27, "pofeng": 28, "xingyu": 29, "jili": 30, "hanfeng": 31,
 	"binghe": 32, "attack": 33, "dodge": 34, "salve": 35, "swap": 36, "focus_foe": 37, "unlock": 38, "talk": 39,
+	"xiewei": 40, "duanlang": 41, "hengsao": 42, "yunxia": 43, "dubao": 44, "chuanlin": 45, "zuibu": 46, "huixuan": 47,
+	"binglao": 48,
 }
 
 static func region(id: String) -> Rect2:

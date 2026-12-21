@@ -116,6 +116,10 @@ var pvp_ui: Control
 var VIG_T: GradientTexture2D
 var OV_T: GradientTexture2D
 
+## an art whose picture is not on the sheet yet shows the plain blow
+func _ik(k: String) -> String:
+	return k if Icons.CELLS.has(k) else "attack"
+
 func _ready() -> void:
 	W = G.W
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -649,7 +653,7 @@ func show_lesson(k: String) -> void:
 	lessonV.add_child(_lbl(head, 14, Color("#f3dfb2")))
 	var title := HBoxContainer.new()
 	title.alignment = BoxContainer.ALIGNMENT_CENTER
-	title.add_child(Icons.icon(k, 54))
+	title.add_child(Icons.icon(_ik(k), 54))
 	title.add_child(_h1(str(D.SK[k].n), 46))
 	lessonV.add_child(title)
 	var bb := ""
@@ -779,7 +783,7 @@ func _slot_tile(i: int) -> Button:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
 	if k != "":
-		v.add_child(Icons.icon(k, 44))
+		v.add_child(Icons.icon(_ik(k), 44))
 	var n := Label.new()
 	n.text = (str(D.SK[k].n) if k != "" else "空位") if coarse else ("〔" + slot_keys[i] + "〕 " + (str(D.SK[k].n) if k != "" else "空位"))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -808,7 +812,7 @@ func _drag_art(c: Control, k: String, slot: int) -> void:
 		func(_at: Vector2):
 			if k == "":
 				return null
-			c.set_drag_preview(Icons.icon(k, 54))
+			c.set_drag_preview(Icons.icon(_ik(k), 54))
 			return {"art": k},
 		func(_at: Vector2, data) -> bool:
 			return data is Dictionary and data.has("art") and str(data["art"]) != k and (slot >= 0 or k != ""),
@@ -879,7 +883,7 @@ func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> C
 	if D.SK.has(k):
 		var title := HBoxContainer.new()
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.add_child(Icons.icon(k, 34))
+		title.add_child(Icons.icon(_ik(k), 34))
 		title.add_child(_rt(bb))
 		parts[0] = title
 	return _li(parts, btn)
@@ -2565,7 +2569,7 @@ func _draw_controls(a: float) -> void:
 			draw_circle(sb.c, sb.r + 9 + pu * 3, Color(ac, (0.16 + 0.14 * pu) * a))
 			draw_arc(sb.c, sb.r + 6, -PI * 0.5, -PI * 0.5 + TAU * ar / W.AO_GAP, 48, Color(ac, a), 4, true)
 			_tm(FC, "奥义", sb.c - Vector2(0, sb.r + 16), int(15 * sm), Color(ac, a), 4)
-		Icons.paint(self, k, sb.c, sb.r * 1.76, a * (0.46 if low else 1.0), on)
+		Icons.paint(self, _ik(k), sb.c, sb.r * 1.76, a * (0.46 if low else 1.0), on)
 		if bs.g != "":
 			Icons.followup(self, FB, sb.c, sb.r, bs.g, a)
 		if bs.pulse:

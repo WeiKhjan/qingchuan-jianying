@@ -26,11 +26,11 @@ const TOWER_R := 7.5
 const HERO_MUL := 0.8           # a hero's blow on a hero
 const MAX_LV := 10
 const KIT_LV := [1, 3, 5]
-## the three arts of each sect in a match (the third is a 江湖 art where a sect has two)
+## the three arts of each sect in a match (nine sects teach two in the story; their third is made for the match)
 const KIT := {"武当": ["palm", "liuyun", "chunyang"], "少林": ["fuhu", "bell", "fanyin"], "峨眉": ["fly", "qingying", "hanyue"],
-	"血蝎教": ["claw", "xiegou", "xuan"], "怒涛刀堂": ["tide", "juanchao", "lie"], "杨家枪": ["star", "qianxing", "zhi"],
-	"恒山": ["chun", "arc", "lian"], "星宿": ["dupalm", "duwu", "zhi"], "华山": ["guajian", "luoyan", "arc"],
-	"丐帮": ["lianhua", "pofeng", "lie"], "唐门": ["xingyu", "jili", "zhi"], "昆仑": ["hanfeng", "binghe", "xuan"]}
+	"血蝎教": ["claw", "xiegou", "xiewei"], "怒涛刀堂": ["tide", "juanchao", "duanlang"], "杨家枪": ["star", "qianxing", "hengsao"],
+	"恒山": ["chun", "lian", "yunxia"], "星宿": ["dupalm", "duwu", "dubao"], "华山": ["guajian", "luoyan", "chuanlin"],
+	"丐帮": ["lianhua", "pofeng", "zuibu"], "唐门": ["xingyu", "jili", "huixuan"], "昆仑": ["hanfeng", "binghe", "binglao"]}
 const ROLE := {"武当": "游斗", "少林": "肉盾", "峨眉": "远攻", "血蝎教": "毒斗", "怒涛刀堂": "重刀", "杨家枪": "长枪",
 	"恒山": "辅助", "星宿": "毒术", "华山": "刺客", "丐帮": "棍斗", "唐门": "暗器", "昆仑": "控场"}
 ## whose blows a game-played hero of each sect borrows
