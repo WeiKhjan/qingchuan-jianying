@@ -10,6 +10,7 @@ var code_e: LineEdit
 var msg := ""
 var _key := ""                  # what the room overlay shows: rebuilt only when it changes
 var _res_key := ""
+var versus := false             # the room overlay is for 门派争锋
 
 func setup(u) -> void:
 	ui = u
@@ -30,7 +31,8 @@ func setup(u) -> void:
 		_key = ""
 		_refresh())
 
-func open() -> void:
+func open(vs := false) -> void:
+	versus = vs
 	A.sfx("ui")
 	msg = ""
 	_key = ""
@@ -46,18 +48,18 @@ func _box(id: String) -> VBoxContainer:
 
 func _refresh() -> void:
 	if ui.state == "coop":
-		var k := "%s|%s|%s|%s|%s|%s" % [co.phase, co.room, co.host, co.map, co.peers.keys(), msg]
+		var k := "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [co.phase, co.room, co.host, co.map, co.peers.keys(), msg, versus, co.side, co.pv.n]
 		for id in co.peers:
-			k += str(co.peers[id].get("name", "")) + str(co.peers[id].get("lv", 1))
+			k += str(co.peers[id].get("name", "")) + str(co.peers[id].get("lv", 1)) + str(co.peers[id].get("side", -1))
 		if k != _key:
 			_key = k
 			_build_room()
 	if co.phase == "over" and Coop.on:
-		var rk := "%s|%s|%s|%s" % [co.won, co.wave, co.host, co.count()]
+		var rk := "%s|%s|%s|%s|%s" % [co.won, co.wave, co.host, co.count(), Coop.pvp]
 		if rk != _res_key or ui.state != "coopres":
 			_res_key = rk
 			_build_result()
-			if ui.state in ["play", "coopm"]:
+			if ui.state in ["play", "coopm", "pvshop", "pvtab", "coopr"]:
 				ui.show_ov("coopres")
 	elif ui.state == "coopres" and co.phase != "over":
 		ui.hide_ov()
@@ -89,9 +91,9 @@ func _keep_name() -> String:
 
 func _build_room() -> void:
 	var v := _box("coop")
-	v.add_child(ui._h1("同道共战", 56))
+	v.add_child(ui._h1("门派争锋" if versus else "同道共战", 56))
 	if co.phase == "off":
-		v.add_child(ui._lbl("两到四位同道，一同抵挡十二波来敌，三波一位强敌。人越多，敌人越多越强。\n这里不得经验、不掉东西，也不存档：打完回到自己的江湖，一切如旧。", 14, Color(1, 1, 1, 0.85)))
+		v.add_child(ui._lbl("两方各一到三人，沿一条大路对垒：弟子成波出阵，箭楼拒敌，先攻破对面大殿的一方获胜。\n入场选定门派，只用本门武学，随修为精进逐招领悟。人不够时由江湖客补位。不存档。" if versus else "两到四位同道，一同抵挡十二波来敌，三波一位强敌。人越多，敌人越多越强。\n这里不得经验、不掉东西，也不存档：打完回到自己的江湖，一切如旧。", 14, Color(1, 1, 1, 0.85)))
 		name_e = _line("你的名号", _saved_name(), 12)
 		var nr := CenterContainer.new()
 		nr.add_child(name_e)
@@ -99,7 +101,7 @@ func _build_room() -> void:
 		var b1: Button = ui._btn("开一个房间", func():
 			A.sfx("ui")
 			msg = ""
-			co.create(_keep_name()), "big")
+			co.create(_keep_name(), versus), "big")
 		var cr := HBoxContainer.new()
 		cr.alignment = BoxContainer.ALIGNMENT_CENTER
 		cr.add_theme_constant_override("separation", 8)
@@ -127,13 +129,37 @@ func _build_room() -> void:
 			v.add_child(ui._lbl("房号", 14, Color(1, 1, 1, 0.7)))
 			var rl: Label = ui._lbl(co.room, 48, Color("#fff4dc"), ui.FB)   # a plain face: 2 and Z must not look alike
 			v.add_child(rl)
-			v.add_child(ui._lbl("把房号告诉同道，让他们在「同道共战」里输入加入。最多四人。", 13, Color(1, 1, 1, 0.8)))
-			var names := [co.my_name + ("（房主）" if co.host else "") + " · 你"]
+			v.add_child(ui._lbl("把房号告诉同道，让他们在「%s」里输入加入。最多%s人。" % ["门派争锋" if co.vs else "同道共战", "六" if co.vs else "四"], 13, Color(1, 1, 1, 0.8)))
+			var sd := func(s: int) -> String: return (" · " + (["任意一方"] + Pvp.TEAM)[s + 1]) if co.vs else ""
+			var names := [co.my_name + ("（房主）" if co.host else "") + " · 你" + sd.call(co.side)]
 			for id in co.peers:
 				var p: Dictionary = co.peers[id]
-				names.append(str(p["name"]) + ("（房主）" if id == co.host_id else "") + " · %d级" % int(p.get("lv", 1)))
+				names.append(str(p["name"]) + ("（房主）" if id == co.host_id else "") + (sd.call(int(p.get("side", -1))) if co.vs else " · %d级" % int(p.get("lv", 1))))
 			v.add_child(ui._lbl("\n".join(names), 17, Color("#ffe9b8")))
-			if co.host:
+			if co.vs:
+				var bsd: Button = ui._btn("我要站：" + (["任意一方"] + Pvp.TEAM)[co.side + 1], func():
+					A.sfx("ui")
+					co.side = (co.side + 2) % 3 - 1
+					co._send_me(-1)
+					_key = ""
+					_refresh(), "gold")
+				bsd.custom_minimum_size = Vector2(200, 42)
+				var row := [bsd]
+				if co.host:
+					var bn: Button = ui._btn("人数：%d 对 %d" % [co.pv.n, co.pv.n], func():
+						A.sfx("ui")
+						co.pv.n = co.pv.n % 3 + 1
+						_key = ""
+						_refresh(), "gold")
+					bn.custom_minimum_size = Vector2(200, 42)
+					row.append(bn)
+					row.append(ui._btn("开战", func():
+						A.sfx("ui")
+						co.start(), "big"))
+				else:
+					v.add_child(ui._lbl("等房主开战…", 15, Color(1, 1, 1, 0.85)))
+				ui._btns(v, row)
+			elif co.host:
 				var bm: Button = ui._btn("战场：" + str(Coop.MAP_NAMES[co.map]), func():
 					A.sfx("ui")
 					co.map = Coop.MAPS[(Coop.MAPS.find(co.map) + 1) % Coop.MAPS.size()]
@@ -157,7 +183,7 @@ func _build_room() -> void:
 func _join() -> void:
 	A.sfx("ui")
 	msg = ""
-	co.join(code_e.text if code_e else "", _keep_name())
+	co.join(code_e.text if code_e else "", _keep_name(), versus)
 
 func _build_result() -> void:
 	var v := _box("coopres")
@@ -165,7 +191,11 @@ func _build_result() -> void:
 	if co.why != "":
 		v.add_child(ui._lbl(co.why, 16))
 	var t := int(co.run_t)
-	v.add_child(ui._lbl("撑到第 %d 波 · 用时 %d:%02d · 同道 %d 人" % [co.wave, t / 60, t % 60, co.count()], 15, Color("#ffe9b8")))
+	if Coop.pvp:
+		v.add_child(ui._lbl("用时 %d:%02d" % [t / 60, t % 60], 14, Color("#ffe9b8")))
+		ui.pvp_ui.table_into(v)
+	else:
+		v.add_child(ui._lbl("撑到第 %d 波 · 用时 %d:%02d · 同道 %d 人" % [co.wave, t / 60, t % 60, co.count()], 15, Color("#ffe9b8")))
 	var bs := []
 	if co.host and co.connected():
 		bs.append(ui._btn("再战一场", func(): A.sfx("ui"); co.again(), "big"))
@@ -182,7 +212,7 @@ func _build_reward() -> void:
 	var vp := get_viewport_rect().size
 	if Coop.on and co.choosing_sect:
 		v.add_child(ui._h1("选择门派", 34))
-		v.add_child(_mid(ui._lbl("带着该门派的入门武学上阵", 14, Color("#ffe9b8"))))
+		v.add_child(_mid(ui._lbl("只用本门武学，三级、五级各悟一招" if Coop.pvp else "带着该门派的入门武学上阵", 14, Color("#ffe9b8"))))
 		var cols := 6
 		var bw := minf(124.0, (vp.x - 60.0 - 8.0 * (cols - 1)) / cols)
 		var bh := minf(bw * 0.95, (vp.y - 150.0) / 2.0 - 8.0)
@@ -193,13 +223,13 @@ func _build_reward() -> void:
 		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(g)
 		for sec in Coop.sects():
-			var art := str(D.SECT_ART[sec][0])
-			var b := _card({"kind": "sect", "icon_id": art, "title": sec, "tag": str(D.SK[art].n), "col": _sect_col(sec)}, Vector2(bw, bh))
+			var art := str(Pvp.KIT[sec][0]) if Coop.pvp else str(D.SECT_ART[sec][0])
+			var b := _card({"kind": "sect", "icon_id": art, "title": sec, "tag": (str(Pvp.ROLE[sec]) + " · " if Coop.pvp else "") + str(D.SK[art].n), "col": _sect_col(sec)}, Vector2(bw, bh))
 			b.pressed.connect(func():
 				A.sfx("ui")
 				co.pick_sect(sec))
 			g.add_child(b)
-		v.add_child(_mid(ui._lbl("第一波开始前未选，自动加入武当。", 12, Color(1, 1, 1, 0.7))))
+		v.add_child(_mid(ui._lbl("十二息内未选，随缘入一派。" if Coop.pvp else "第一波开始前未选，自动加入武当。", 12, Color(1, 1, 1, 0.7))))
 	elif Coop.on and not co.offer.is_empty():
 		v.add_child(ui._h1("第 %d 波 · 击退" % co.wave, 34))
 		v.add_child(_mid(ui._lbl("修为升至 %d 级 · 择一奖赏" % int(G.S.lv), 14, Color("#ffe9b8"))))
@@ -289,7 +319,7 @@ func _process(_dt: float) -> void:
 		queue_redraw()
 
 func _draw() -> void:
-	if not Coop.on or ui.state == "title":
+	if not Coop.on or ui.state == "title" or Coop.pvp:
 		return
 	var f: Font = ui.FB
 	var x: float = 12.0 + ui.safe.l

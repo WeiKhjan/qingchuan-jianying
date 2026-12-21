@@ -11,6 +11,8 @@ const U := 16.0
 
 var P := {}
 var EN: Array = []
+var ALL: Array = EN        # every unit; EN holds the ones this hero can strike (门派争锋 has allies too)
+var hurt_src = null         # the enemy whose blow is landing on the hero now
 var PROJ: Array = []
 var TELE: Array = []
 var ORBS: Array = []
@@ -591,7 +593,7 @@ func strike_fx(C: Dictionary, Mv: Dictionary, hi: int) -> void:
 				sword_wave()
 
 func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o := {}) -> int:
-	if e.dead or e.get("iv", 0.0) > 0:
+	if e.dead or e.get("iv", 0.0) > 0 or (e.get("ally", false) and not o.get("net", false)):
 		return 0
 	heavy = G.truthy(heavy)
 	var kb0 := kb
@@ -765,6 +767,11 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 func poison_e(e: Dictionary, dps: float, t: float, bod := false) -> void:
 	if e.dead:
 		return
+	if e.get("uk", "") == "hero":
+		Coop.I.pv.afflict_hero(e, "poison", t, dps)
+		return
+	if e.get("uk", "") == "struct":
+		return
 	if Coop.on:
 		Coop.I.afflicted(e, "poison", t, dps, bod)
 	var o = e.fx.get("poison")
@@ -903,6 +910,8 @@ func _wall_slam(e: Dictionary) -> void:
 
 ## 拼招: a swing thrown as the foe's blow lands knocks it aside
 func try_clash(e: Dictionary) -> bool:
+	if e.get("ally", false):
+		return false
 	if P.dead or P.roll > 0 or now - P.swT > 0.26 or not in_view(e):
 		return false
 	var dx: float = e.x - P.x
@@ -1472,6 +1481,11 @@ func _fx_pop(e: Dictionary, k: String) -> void:
 func afflict(e: Dictionary, k: String, sec: float, dps := 0.0) -> void:
 	if e.dead or sec <= 0:
 		return
+	if e.get("uk", "") == "hero":
+		Coop.I.pv.afflict_hero(e, k, sec, dps)
+		return
+	if e.get("uk", "") == "struct":
+		return
 	if k == "poison":
 		poison_e(e, dps, sec)
 		return
@@ -1601,7 +1615,7 @@ func fx_dmg(e: Dictionary, amt: float, cls: String) -> bool:
 	return false
 
 func upd_status(dt: float) -> void:
-	for e in EN.duplicate():
+	for e in ALL.duplicate():
 		if e.dead:
 			continue
 		if e.immune > 0:
@@ -1841,6 +1855,8 @@ func check_level() -> void:
 func hurt_p(dmg: float, sx: float, sz: float) -> void:
 	if P.dead:
 		return
+	if hurt_src != null and hurt_src.get("ally", false):
+		return                  # 门派争锋: a blow from this hero's own side
 	var S: Dictionary = G.S
 	if P.inv > 0:
 		if P.roll > 0 and not P.perf:
@@ -1886,7 +1902,9 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 			sfx("bell")
 			return
 	S.hp -= int(dmg)
-	P.inv = 0.55
+	P.inv = 0.22 if Coop.pvp else 0.55
+	if Coop.pvp:
+		Coop.I.pv.was_hurt(hurt_src)
 	num(P.x, 2.1, P.z, int(dmg), "p")
 	if G.U:
 		G.U.vig = 1.0
@@ -1915,6 +1933,8 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 			return
 		S.hp = 0
 		P.dead = true
+		if Coop.pvp:
+			Coop.I.pv.i_fell()
 		if not Coop.on:
 			Saga.count("deaths")
 		P.dt = 0.0
@@ -3217,6 +3237,14 @@ func upd_player(dt: float) -> void:
 	if P.exe != null:
 		upd_exec(dt)
 		return
+	if Coop.pvp and Coop.I.pv.held(dt):
+		P.x += P.kx * dt
+		P.z += P.kz * dt
+		P.kx *= exp(-dt * 8)
+		P.kz *= exp(-dt * 8)
+		collide(P, 0.5)
+		_sync_p()
+		return
 	var m := move_vec()
 	if P.buf:
 		P.buf.t -= dt
@@ -3369,7 +3397,7 @@ func upd_player(dt: float) -> void:
 	elif m[2] > 0.05:
 		if locked == null:
 			P.face += ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 18))
-		var wsp := 6.6 * (0.5 if float(P.get("slowT", 0.0)) > 0 else 1.0)
+		var wsp := 6.6 * (0.5 if float(P.get("slowT", 0.0)) > 0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0)
 		P.x += m[0] * wsp * dt
 		P.z += m[1] * wsp * dt
 		ch.mv = m[2]
@@ -3439,8 +3467,8 @@ func collide(o: Dictionary, rad: float) -> void:
 
 # ---- enemies ---------------------------------------------------------------------------
 func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
-	var d: Dictionary = D.ED[k].duplicate(true)
-	var look: Dictionary = D.LOOK.get(k, {})
+	var d: Dictionary = (Pvp.ED[k] if Pvp.ED.has(k) else D.ED[k]).duplicate(true)
+	var look: Dictionary = o.get("look", D.LOOK.get(k, {}))
 	if o.get("elite"):
 		d.n = "精英·" + d.n
 		d.hp = int(round(d.hp * 3))
@@ -3459,9 +3487,11 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 			if a.has("d"):
 				a.d = int(round(a.d * float(o.get("dmg_mul", 1.0))))
 	var ch := Node2D.new()
-	ch.set_script(Chara)
+	ch.set_script(Pvp.Struct if d.has("struct") else Chara)
 	ents.add_child(ch)
-	if d.get("scorp"):
+	if d.has("struct"):
+		ch.setup(str(d.struct), int(o.get("tm", 0)))
+	elif d.get("scorp"):
 		ch.setup({"col": 0x9a2e2e}, true, float(o.get("scale", 1.0)))
 	else:
 		var lk := look.duplicate()
@@ -3478,6 +3508,8 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	# Foes take a real fight to bring down; the 气绝 bar is what opens them to a finisher.
 	var isb: bool = G.truthy(d.get("boss", 0))
 	e.hp = int(round(d.hp * (HP_BOSS if isb else HP_MOB)))
+	if o.has("mhp"):
+		e.hp = int(o.mhp)
 	e.mhp = e.hp
 	e.sg = 0.0
 	e.sgm = e.mhp * (0.22 if isb else (0.45 if e.elite else 0.6))
@@ -3509,8 +3541,22 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		burst(x, 1.2, z, 30, tc, 6, {"life": 0.8, "gr": 0})
 		shock(x, z, 2.6, tc, 0.5)
 		toast("「" + d.n + "」现身 · " + TRAIT[e.trait][2], 4)
-	burst(x, 1, z, 14, 0xaee6ff if e.spar else 0xb48cff, 4, {"life": 0.5, "gr": 2})
-	EN.append(e)
+	if o.has("uk"):
+		# 门派争锋: a lane unit, tower or hero of one side
+		e.uk = str(o.uk)
+		e.tm = int(o.get("tm", -1))
+		e.pvo = o.get("pv", {})
+		e.merge(e.pvo)
+		e.ally = Coop.pvp and e.tm >= 0 and e.tm == Coop.I.pv.team
+		e.hpshow = true
+		if not d.has("struct"):
+			ch.hpc = Color(0.42, 0.78, 1.0) if e.ally else Color(0.92, 0.3, 0.24)
+	if not o.get("quiet", false):
+		burst(x, 1, z, 14, 0xaee6ff if e.spar else 0xb48cff, 4, {"life": 0.5, "gr": 2})
+	if not e.get("ally", false):
+		EN.append(e)
+	if not is_same(ALL, EN):
+		ALL.append(e)
 	_sync_e(e)
 	if Coop.on:
 		Coop.I.spawned(e)
@@ -3613,8 +3659,14 @@ func pick_atk(e: Dictionary, d: float):
 
 ## returns true when a dead enemy has finished falling and can be removed
 func upd_enemy(e: Dictionary, dt: float) -> bool:
+	if not is_instance_valid(e.ch):
+		return true                 # another player's hero whose figure left with them
 	var ch: Node2D = e.ch
 	var sc := sc_of(e)
+	if e.has("uk") and Coop.pvp:
+		var pr: int = Coop.I.pv.pre(e, dt)
+		if pr >= 0:
+			return pr == 1
 	if e.fx.has("freeze") or e.fx.has("seal"):
 		# held fast: the pose stays as it was
 		e.stun = maxf(e.stun, 0.05)
@@ -3695,7 +3747,9 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.dash = null
 				_sync_e(e)
 				return false
+			hurt_src = e
 			hurt_p(Dd.dmg, e.x, e.z)
+			hurt_src = null
 		burst(e.x, 0.4, e.z, 1, 0xd8c8a8, 2, {"life": 0.3, "gr": 1})
 		if Dd.t <= 0:
 			e.dash = null
@@ -3704,9 +3758,16 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		collide(e, e.rad)
 		_sync_e(e)
 		return false
+	if e.has("uk") and not remote and e.st == "chase" and Coop.pvp and Coop.I.pv.drive(e, dt):
+		collide(e, e.rad)
+		_sync_e(e)
+		return false
 	match e.st:
 		"chase" when remote:
 			_follow(e, dt)
+			if float(e.get("ap", 0.0)) > 0.0:
+				e.ap -= dt
+				ch.act = {"ty": "slash", "p": clampf(1.0 - e.ap / 0.3, 0.0, 1.0), "dir": 1}
 		"chase":
 			e.cd -= dt
 			e.face = turn(e.face, want, dt * (5.0 if boss else 7.0))
@@ -3787,6 +3848,11 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	return false
 
 func exec_atk(e: Dictionary, a: Dictionary) -> void:
+	hurt_src = e
+	_exec_atk(e, a)
+	hurt_src = null
+
+func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 	clear_tele(e)
 	var fx := sin(e.face)
 	var fz := cos(e.face)
@@ -3854,7 +3920,7 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 					sfx("swing")
 					for i in 10:
 						var an: float = TAU * (i + v * 0.5) / 10.0
-						proj({"x": e.x + sin(an), "z": e.z + cos(an), "dx": sin(an), "dz": cos(an), "sp": 9.5, "l": 1.5, "r": 0.9, "own": "e", "dmg": a.d,
+						proj({"x": e.x + sin(an), "z": e.z + cos(an), "dx": sin(an), "dz": cos(an), "sp": 9.5, "l": 1.5, "r": 0.9, "own": "e", "src": e, "dmg": a.d,
 							"col": 0x7ae8ff if gh else 0xff5a3a, "vis": {"t": "sector", "r0": 0.7, "r1": 1.2, "ang": 1.5}}))
 			shake(0.5)
 		"slam":
@@ -3886,7 +3952,7 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 				var an: float = e.face + (i - (n - 1) / 2.0) * 0.35
 				var dx := sin(an)
 				var dz := cos(an)
-				proj({"x": e.x + dx, "z": e.z + dz, "dx": dx, "dz": dz, "sp": 12.0, "l": 1.3, "r": 1.1, "own": "e", "dmg": a.d,
+				proj({"x": e.x + dx, "z": e.z + dz, "dx": dx, "dz": dz, "sp": 12.0, "l": 1.3, "r": 1.1, "own": "e", "src": e, "dmg": a.d,
 					"col": 0x7ae8ff if D.LOOK.get(e.k, {}).get("ghost", false) else 0xff7a5a, "vis": {"t": "sector", "r0": 0.9, "r1": 1.5, "ang": 1.7}})
 			sfx("swing")
 		"summon":
@@ -3947,13 +4013,15 @@ func upd_proj(dt: float) -> void:
 			if randf() < 0.6:
 				burst(q.x, 1, q.z, 1, q.col, 1, {"life": 0.3, "gr": 0, "sx": 0.8})
 		elif hyp(P.x - q.x, P.z - q.z) < q.r + 0.4 and not blocked(q.x, q.z, P.x, P.z):
+			hurt_src = q.get("src")
 			hurt_p(q.dmg, q.x - q.dx, q.z - q.dz)
+			hurt_src = null
 			q.l = 0
 		if q.l <= 0:
 			PROJ.remove_at(i)
 
 func separate() -> void:
-	var L: Array = EN.filter(func(e): return not e.dead)
+	var L: Array = ALL.filter(func(e): return not e.dead and not e.d.has("struct") and e.get("uk", "") != "hero")
 	for i in L.size():
 		var a: Dictionary = L[i]
 		for j in range(i + 1, L.size()):

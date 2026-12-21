@@ -1,4 +1,5 @@
-// 同道共战 rooms. A room is named "<game>-<code>", e.g. "3d-QK7M". The first player
+// 同道共战 and 门派争锋 rooms. A room is named "<game>-<code>", e.g. "3d-QK7M"; the
+// names of 门派争锋 rooms start "2v-" or "3v-" and hold up to six. The first player
 // in is the host: their game runs the enemies and the others follow it. The room
 // only passes messages on; it does not know the game's rules.
 //
@@ -10,17 +11,20 @@
 // {t:"start"} from the host closes the room to new players.
 
 const MAX = 4;
-const NAME = /^(2d|3d)-[A-Z0-9]{4}$/;
+const MAX_VS = 6;
+const NAME = /^(2d|3d|2v|3v)-[A-Z0-9]{4}$/;
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const m = url.pathname.match(/^\/room\/([^/]+)$/);
     if (!m) return new Response("qingchuan coop ok", { headers: { "content-type": "text/plain" } });
-    const room = decodeURIComponent(m[1]).toUpperCase().replace(/^(2D|3D)-/, (s) => s.toLowerCase());
+    const room = decodeURIComponent(m[1]).toUpperCase().replace(/^(2D|3D|2V|3V)-/, (s) => s.toLowerCase());
     if (!NAME.test(room)) return new Response("bad room", { status: 400 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("websocket only", { status: 426 });
-    return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(req);
+    const fwd = new Request(req, { headers: new Headers(req.headers) });
+    fwd.headers.set("x-room-max", String(/^.v-/.test(room) ? MAX_VS : MAX));
+    return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(fwd);
   },
 };
 
@@ -41,8 +45,9 @@ export class Room {
     this.state.acceptWebSocket(server);
     if (peers.length === 0) await this.state.storage.deleteAll();
     const started = peers.length > 0 && (await this.state.storage.get("started"));
-    if (peers.length >= MAX || started) {
-      server.send(JSON.stringify({ t: peers.length >= MAX ? "full" : "started" }));
+    const max = Math.min(MAX_VS, parseInt(req.headers.get("x-room-max") || "", 10) || MAX);
+    if (peers.length >= max || started) {
+      server.send(JSON.stringify({ t: peers.length >= max ? "full" : "started" }));
       server.close(4000, "closed");
       return new Response(null, { status: 101, webSocket: client });
     }

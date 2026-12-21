@@ -111,6 +111,8 @@ var endR: RichTextLabel
 var topfx: Control
 var coop_ui: Control          # 同道共战: the room, the party's health, the result
 var bCoop: Button
+var bVs: Button
+var pvp_ui: Control
 var VIG_T: GradientTexture2D
 var OV_T: GradientTexture2D
 
@@ -138,6 +140,10 @@ func _ready() -> void:
 		coop_ui.set_script(preload("res://scripts/coop_ui.gd"))
 		add_child(coop_ui)
 		coop_ui.setup(self)
+		pvp_ui = Control.new()
+		pvp_ui.set_script(preload("res://scripts/pvp_ui.gd"))
+		add_child(pvp_ui)
+		pvp_ui.setup(self)
 	topfx = Control.new()
 	topfx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	topfx.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -485,7 +491,8 @@ func _build_overlays() -> void:
 	start_note = _lbl("", 15, GOLD)
 	v.add_child(start_note)
 	bCoop = _btn("同道共战（联机）", func(): coop_ui.open(), "alt")
-	_btns(v, [bCont, restore_btn, start_btn, cancel_btn, bCoop])
+	bVs = _btn("门派争锋（对战）", func(): coop_ui.open(true), "alt")
+	_btns(v, [bCont, restore_btn, start_btn, cancel_btn, bCoop, bVs])
 	title_help = _lbl("", 13, Color(1, 1, 1, 0.78))
 	v.add_child(title_help)
 	# a newly learned art
@@ -600,6 +607,7 @@ func show_title() -> void:
 	}.get(G.save_issue, "")
 	start_note.visible = not start_note.text.is_empty()
 	bCoop.visible = coop_ui != null and W.coop.url != ""
+	bVs.visible = bCoop.visible
 	show_ov("title")
 
 func show_ov(id: String) -> void:
@@ -615,6 +623,8 @@ func show_ov(id: String) -> void:
 		"coop": state = "coop"
 		"coopres": state = "coopres"
 		"coopm": state = "coopm"
+		"pvshop": state = "pvshop"
+		"pvtab": state = "pvtab"
 		"coopr": state = "coopr"
 		_: state = "play"
 	_end_touches()
@@ -1502,7 +1512,7 @@ func key(k: int) -> bool:
 			close_menu()
 		elif state == "map" and (k == KEY_ESCAPE or k == KEY_M):
 			close_map()
-		elif state == "coopm" and k == KEY_ESCAPE:
+		elif state in ["coopm", "pvshop", "pvtab"] and k == KEY_ESCAPE:
 			hide_ov()
 		elif state == "coop" and k == KEY_ESCAPE and W.coop.phase == "off":
 			show_title()
@@ -2034,6 +2044,8 @@ func _draw_topr(a: float) -> void:
 		_ib(topr.wep, "", a)
 		Icons.paint(self, "swap", topr.wep.get_center(), 36, a)
 		ax = topr.wep.position.x - 8
+	if Coop.pvp:
+		return                      # 门派争锋 keeps no 正邪 and no hour
 	# alignment
 	var w := 124.0
 	var r2 := Rect2(ax - w, topr.menu.position.y + 7, w, 30)
@@ -2116,6 +2128,23 @@ func _draw_mini(a: float) -> void:
 		var rr := 4.5 if big else 3.4 if el else 2.3
 		draw_circle(p, rr + 1, Color(0, 0, 0, a), true, -1, true)
 		draw_circle(p, rr, Color(col, a), true, -1, true)
+	if Coop.pvp:
+		for e in W.ALL:
+			if e.dead or not e.has("uk"):
+				continue
+			var st: bool = e.uk == "struct"
+			if not st and not e.get("ally", false):
+				continue
+			var pc := Color("#4aa0ff") if int(e.tm) == 0 else Color("#ff5a4a")
+			var pq := C + Vector2(e.x, e.z) * k
+			if st:
+				draw_rect(Rect2(pq - Vector2(4, 4), Vector2(8, 8)), Color(0, 0, 0, a))
+				draw_rect(Rect2(pq - Vector2(3, 3), Vector2(6, 6)), Color(pc, a))
+			else:
+				draw_circle(pq, 2.3, Color(pc, a), true, -1, true)
+		for g in W.coop.ghosts():
+			if not g.dead and not g.get("hid", false):
+				draw_circle(C + Vector2(g.x, g.z) * k, 3.4, Color(Color("#ff8a7a") if g.get("foe", false) else Color("#8ad0ff"), a), true, -1, true)
 	var pp: Vector2 = C + Vector2(W.P.x, W.P.z) * k
 	var f: float = W.P.face
 	var dir := Vector2(sin(f), cos(f))
@@ -2396,9 +2425,11 @@ func _draw_world_text() -> void:
 				_ctext(self, FC, "处决", pe.x, pe.y, 24, Color("#ffe27a"), 6, Color(0.25, 0.08, 0, 0.9))
 	if Coop.on:
 		for g in W.coop.ghosts():
+			if g.get("hid", false):
+				continue
 			var pg: Vector2 = W.to_screen(g.x, 2.6, g.z)
 			if view.has_point(pg):
-				_ctext(self, FB, g.name, pg.x, pg.y, 12, Color("#b8ffcf") if not g.dead else Color(1, 1, 1, 0.5), 4, Color(0.05, 0.08, 0.06, 0.9))
+				_ctext(self, FB, g.name, pg.x, pg.y, 12, (Color("#ffb8a8") if g.get("foe", false) else Color("#b8ffcf")) if not g.dead else Color(1, 1, 1, 0.5), 4, Color(0.05, 0.08, 0.06, 0.9))
 	for n in W.NPCS:
 		var sc := float(n.look.get("scale", 1.0))
 		var p: Vector2 = W.to_screen(n.x, 2.55 * sc, n.z)
