@@ -376,7 +376,7 @@ func _card(o: Dictionary, i: int) -> Dictionary:
 		"gear":
 			var it: Dictionary = Game.gear[id]
 			var r := int(it.get("r", Coop.gear_tier(it)))
-			c.merge({"kind": "gear", "seal": ui._item_glyph(it), "col": Game.RARC[clampi(r, 1, Game.RARC.size() - 1)],
+			c.merge({"kind": "gear", "icon_id": ui._item_glyph(it), "col": Game.RARC[clampi(r, 1, Game.RARC.size() - 1)],
 				"stars": r, "tag": Lang.t(Game.stat_txt(it))})
 		"art":
 			c.merge({"kind": "art", "icon_id": ui._art_glyph(id), "col": ui._art_col(id), "tag": Lang.t(Game.sk_cat(id)), "foot": Lang.t("新武学")})

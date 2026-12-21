@@ -250,16 +250,13 @@ func _offer_card(o: Dictionary, i: int) -> Dictionary:
 		"gear":
 			var it: Dictionary = D.EQ[id]
 			var r := clampi(int(it.get("r", Coop.gear_tier(it))), 1, 4)
-			var seal: String = {"body": "衣", "head": "冠", "acc": "佩"}.get(str(it.s), "兵")
-			if it.s == "wep":
-				seal = str(D.WC[str(it.get("look", {}).get("wep", "sword"))].n).left(1)
-			c.merge({"kind": "gear", "seal": seal, "col": Color(D.RARC[r]), "stars": r, "tag": G.stat_txt(it)})
+			c.merge({"kind": "gear", "icon_id": G.U.item_icon(it), "col": Color(D.RARC[r]), "stars": r, "tag": G.stat_txt(it)})
 		"art":
 			c.merge({"kind": "art", "icon_id": id, "col": col, "tag": G.sk_cat(id)})
 		_:
 			var lv := G.slv(id)
 			var to := mini(10, lv + 2)
-			c.merge({"kind": "up", "icon_id": id if RewardCard.Icons.CELLS.has(id) else str(D.WC[id].n) if D.WC.has(id) else "attack", "col": col, "lv_from": lv, "lv_to": to,
+			c.merge({"kind": "up", "icon_id": id if RewardCard.Icons.CELLS.has(id) else RewardCard.Icons.weapon(id) if D.WC.has(id) else "attack", "col": col, "lv_from": lv, "lv_to": to,
 				"tag": "第%s重 → 第%s重" % [D.CN[lv], D.CN[to]]})
 	return c
 
