@@ -31,6 +31,7 @@ const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 static var on := false          # a co-op fight is being played
 static var host := false        # this game runs the enemies
 static var I: Coop
+const AID_R := 8.0                # 回春手, 归元诀, 金莲护法 and 金钟罩 reach allies this near
 static var rx := false          # applying what came over the wire: do not send it back
 static var depth := 0           # inside a status that sets off another: send only the first
 
@@ -337,6 +338,8 @@ func _play_msg(t: String, from: int, o: Dictionary) -> void:
 				live = false
 				rest_t = float(o.get("t2", REST))
 				_cleared()
+		"aid":
+			_rx_aid(from, o)
 		"over":
 			if not host:
 				wave = int(o["n"])
@@ -916,6 +919,29 @@ func swung(c: Dictionary) -> void:
 func cast(k: String, L: int, face: float, dur: float) -> void:
 	if on:
 		send({"t": "cast", "k": k, "L": L, "f": snappedf(face, 0.01), "d": snappedf(dur, 0.01)})
+
+## A healing or guarding art was cast at `at`: every ally that near gets it too.
+func aid(k: String, L: int, pw: float, at: Vector3, col: Color) -> void:
+	if not on or phase != "play":
+		return
+	send({"t": "aid", "k": k, "L": L, "pw": snappedf(pw, 0.01), "x": snappedf(at.x, 0.01), "z": snappedf(at.z, 0.01)})
+	var W = Game.world
+	for id in peers:
+		var g := ghost(id)
+		if g and W and _flat(g.global_position - at) <= AID_R:
+			Fx.burst(W, g.global_position + Vector3(0, 1.0, 0), 18, col, 4.0, 0.7)
+
+func _rx_aid(from: int, o: Dictionary) -> void:
+	var W = Game.world
+	var h = W.hero if W else null
+	if h == null or h.dead:
+		return
+	if _flat(h.global_position - Vector3(float(o["x"]), 0, float(o["z"]))) > AID_R:
+		return
+	h.aided(str(o["k"]), int(o["L"]), float(o.get("pw", 1.0)), str(peers.get(from, {}).get("name", "")))
+
+static func _flat(v: Vector3) -> float:
+	return Vector2(v.x, v.z).length()
 
 func _rx_swing(from: int, o: Dictionary) -> void:
 	var g := ghost(from)

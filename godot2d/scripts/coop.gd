@@ -15,6 +15,7 @@ const URL := "wss://qingchuan-coop.chanweikhjan.workers.dev"
 const SEND_HZ := 12.0
 const SNAP_HZ := 10.0
 const WAVES := 12
+const AID_R := 8.0              # 回春手, 归元诀, 金莲护法 and 金钟罩 reach allies this near
 const REST := 15.0              # seconds between waves: time to choose a reward
 const MAPS := ["mountain", "temple", "kunlun"]
 const MAP_NAMES := {"mountain": "武当山", "temple": "少林寺", "kunlun": "昆仑雪岭"}
@@ -343,6 +344,8 @@ func _play_msg(t: String, from: int, o: Dictionary) -> void:
 				live = false
 				rest_t = float(o.get("t2", REST))
 				_cleared()
+		"aid":
+			_rx_aid(from, o)
 		"over":
 			if not host:
 				wave = int(o["n"])
@@ -1017,6 +1020,22 @@ func swung(r: float, ang: float, heavy: bool) -> void:
 func cast(k: String, L: int) -> void:
 	if on:
 		send({"t": "cast", "k": k, "L": L})
+
+## A healing or guarding art was cast at (x, z): every ally that near gets it too.
+func aid(k: String, L: int, pw: float, x: float, z: float, col: int) -> void:
+	if not on or phase != "play":
+		return
+	send({"t": "aid", "k": k, "L": L, "pw": snappedf(pw, 0.01), "x": snappedf(x, 0.01), "z": snappedf(z, 0.01)})
+	for g in ghosts():
+		if W and Vector2(g.x - x, g.z - z).length() <= AID_R:
+			W.burst(g.x, 1.0, g.z, 18, col, 4, {"life": 0.7, "gr": 2, "up": 2})
+
+func _rx_aid(from: int, o: Dictionary) -> void:
+	if W == null or W.P.dead:
+		return
+	if Vector2(float(W.P.x) - float(o["x"]), float(W.P.z) - float(o["z"])).length() > AID_R:
+		return
+	W.aided(str(o["k"]), int(o["L"]), float(o.get("pw", 1.0)), str(peers.get(from, {}).get("name", "")))
 
 func _rx_swing(from: int, o: Dictionary) -> void:
 	var g = ghost(from)

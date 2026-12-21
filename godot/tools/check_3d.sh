@@ -32,6 +32,7 @@ QC_DISPOSABLE_TEST=1 run_scene boss3d '^BOSS DONE: [1-9][0-9]* checks, 0 failure
 run_scene combat3d '^SMOKE DONE$'
 run_scene steam3d '^STEAM DONE: [1-9][0-9]* checks, 0 failures$'
 QC_DISPOSABLE_TEST=1 run_scene coop_reward3d '^COOP REWARD DONE: [1-9][0-9]* checks, 0 failures$'
+QC_DISPOSABLE_TEST=1 run_scene coop_aid3d '^COOP AID DONE: [1-9][0-9]* checks, 0 failures$'
 
 # The martial arts walkthrough uses the live game's input and lesson flow.
 mkdir "$run_dir/arts"

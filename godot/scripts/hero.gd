@@ -1265,6 +1265,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				Fx.burst(W, p + Vector3(0, 1.2, 0), 36, Color(1.0, 0.82, 0.38), 9.0, 0.6)
 				_ring_hit(p, 4.5, 1.3 * m, 16.0, true, k, Color(1.0, 0.82, 0.38), Vector3.ZERO, 0.08)
 				_bell_show()
+				_aid(k, L, 1.0, Color(1.0, 0.82, 0.38))
 		"fly":
 			if not C["f"] and pr >= 0.48:
 				C["f"] = true
@@ -1338,25 +1339,19 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				Sfx.play("bell")
 				Fx.ring(W, p, 3.2, Color(0.54, 1.0, 0.69), 0.6)
 				Fx.burst(W, p + Vector3(0, 1.1, 0), 30, Color(0.54, 1.0, 0.69), 5.0, 0.9)
+				_aid(k, L, 1.0, Color(0.54, 1.0, 0.69))
 		"chun":
 			if not C["f"] and pr >= 0.45:
 				C["f"] = true
 				var pct2 := 0.4 if L >= 10 else 0.3 if L >= 5 else 0.25
-				var h2: float = round(float(st["mhp"]) * pct2 * (1.0 + (pw - 1.0) * 0.7))
-				var over: float = float(st["hp"]) + h2 - float(st["mhp"])
-				st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h2)
-				if over > 0.0:
-					# what will not fit becomes a skin of 真气 that soaks blows
-					ward = maxf(ward, over)
-					ward_t = 8.0
-					Fx.number(W, p + Vector3(0, 3.1, 0), "护体 %d" % int(over), Color(0.6, 0.95, 1.0), 64)
-				Fx.number(W, p + Vector3(0, 2.6, 0), "+%d" % int(h2), Color(0.5, 1.0, 0.6))
+				_heal_in(round(float(st["mhp"]) * pct2 * (1.0 + (pw - 1.0) * 0.7)))
 				if L >= 10:
 					regen = {"t": 2.0, "per": float(st["mhp"]) * 0.05, "half": false}
 					reg_t = 0.0
 				Sfx.play("bell")
 				Fx.ring(W, p, 2.6, Color(0.54, 1.0, 0.78), 0.55)
 				Fx.burst(W, p + Vector3(0, 0.4, 0), 34, Color(0.54, 1.0, 0.78), 4.0, 1.0, 2.0)
+				_aid(k, L, pw, Color(0.54, 1.0, 0.78))
 		"lian":
 			if not C["f"] and pr >= 0.5:
 				C["f"] = true
@@ -1366,6 +1361,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				Sfx.play("bell")
 				Fx.ring(W, p, 3.4, Color(1.0, 0.85, 0.38), 0.6)
 				Game.say("金莲护法：攻击提升，受伤减少")
+				_aid(k, L, 1.0, Color(1.0, 0.85, 0.38))
 		# ---- 华山
 		"guajian":
 			var ln := 10.5 if L >= 5 else 8.5
@@ -1763,6 +1759,68 @@ func _frost(c: Vector3, R: float, sec: float, mul: float) -> void:
 	for e in _ring_hit(c, R, 1.3 * mul * Game.sk_mul("hanyue"), 3.0, false, "hanyue", col):
 		if e is Enemy and not e.dead:
 			e.afflict("freeze", sec * (2.0 if e.mark > 0 else 1.0))
+
+## Heal this hero by h; what will not fit becomes a skin of 真气 that soaks blows.
+func _heal_in(h: float) -> void:
+	var W = Game.world
+	var st := Game.state
+	var p := global_position
+	var over: float = float(st["hp"]) + h - float(st["mhp"])
+	st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h)
+	if over > 0.0:
+		ward = maxf(ward, over)
+		ward_t = 8.0
+		Fx.number(W, p + Vector3(0, 3.1, 0), "护体 %d" % int(over), Color(0.6, 0.95, 1.0), 64)
+	Fx.number(W, p + Vector3(0, 2.6, 0), "+%d" % int(h), Color(0.5, 1.0, 0.6))
+
+## In co-op a healing or guarding art also reaches the allies around the caster.
+func _aid(k: String, L: int, pw: float, col: Color) -> void:
+	if not Coop.on:
+		return
+	var W = Game.world
+	Fx.ring(W, global_position, Coop.AID_R, col, 0.7)
+	Coop.I.aid(k, L, pw, global_position, col)
+
+## Another player's healing or guarding art reached this hero: it works on us as on them.
+func aided(k: String, L: int, pw: float, by: String) -> void:
+	var W = Game.world
+	var st := Game.state
+	if dead or W == null:
+		return
+	var p := global_position
+	var mhp := float(st["mhp"])
+	var col := Color(0.54, 1.0, 0.78)
+	match k:
+		"chun":
+			var pct := 0.4 if L >= 10 else 0.3 if L >= 5 else 0.25
+			_heal_in(round(mhp * pct * (1.0 + (pw - 1.0) * 0.7)))
+		"gui":
+			var pct2 := 0.5 if L >= 10 else 0.4 if L >= 5 else 0.3
+			var r2 := {"t": 3.0, "per": mhp * pct2 / 3.0, "half": L >= 10}
+			if regen.is_empty() or float(regen["t"]) * float(regen["per"]) < 3.0 * float(r2["per"]):
+				regen = r2
+				reg_t = 0.0
+			col = Color(0.54, 1.0, 0.69)
+		"lian":
+			var b := {"t": 12.0 if L >= 10 else 10.0 if L >= 5 else 8.0, "atk": 0.4 if L >= 10 else 0.3 if L >= 5 else 0.2, "def": 0.3 if L >= 10 else 0.25 if L >= 5 else 0.2, "heal": L >= 10, "tk": 0.0}
+			if buf.is_empty() or float(buf["atk"]) <= float(b["atk"]):
+				buf = b
+				Game.hero_buff = float(b["atk"])
+			col = Color(1.0, 0.85, 0.38)
+		"bell":
+			# the bell itself stays on its caster; allies get a skin of 真气 for as long
+			var w: float = round(mhp * (0.3 if L >= 5 else 0.2))
+			ward = maxf(ward, w)
+			ward_t = maxf(ward_t, 6.0 if L >= 5 else 4.0)
+			Fx.number(W, p + Vector3(0, 3.1, 0), "护体 %d" % int(w), Color(0.6, 0.95, 1.0), 64)
+			col = Color(1.0, 0.82, 0.38)
+		_:
+			return
+	Sfx.play("bell")
+	Fx.ring(W, p, 2.4, col, 0.5)
+	Fx.burst(W, p + Vector3(0, 1.0, 0), 24, col, 4.0, 0.8)
+	var nm: String = Lang.t(str(Game.skills.get(k, {}).get("n", k)))
+	Game.say(Lang.t("%s 的%s护住了你") % [by, nm])
 
 func _bell_show() -> void:
 	if bell_mesh == null:

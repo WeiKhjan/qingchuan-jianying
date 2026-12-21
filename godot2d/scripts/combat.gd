@@ -2272,6 +2272,59 @@ func sk_aura(k: String, L: int) -> void:
 	FXK = k0
 
 ## hit every enemy within R of (x, z)
+## Heal the hero by h; healing past full becomes 护体真气.
+func _heal_in(h: int) -> void:
+	var over: int = int(G.S.hp) + h - int(G.S.mhp)
+	G.S.hp = mini(G.S.mhp, G.S.hp + h)
+	num(P.x, 2.6, P.z, "+" + str(h), "h")
+	if over > 0:
+		P.ward = maxf(P.ward, over)
+		P.wardT = 8.0
+		num(P.x, 3.1, P.z, "护体 %d" % over, "t")
+
+## In co-op a healing or guarding art also reaches the allies around the caster.
+func _aid(k: String, L: int, pw: float, col: int) -> void:
+	if not Coop.on:
+		return
+	shock_base(P.x, P.z, Coop.AID_R, col, 0.7)
+	Coop.I.aid(k, L, pw, P.x, P.z, col)
+
+## Another player's healing or guarding art reached this hero: it works on us as on them.
+func aided(k: String, L: int, pw: float, by: String) -> void:
+	if P.dead:
+		return
+	var mhp := float(G.S.mhp)
+	var col := 0x8affc8
+	match k:
+		"chun":
+			var pct := (0.4 if L >= 10 else (0.3 if L >= 5 else 0.25)) * pw
+			_heal_in(int(round(mhp * pct)))
+		"gui":
+			var pct2 := 0.5 if L >= 10 else (0.4 if L >= 5 else 0.3)
+			var r2 := {"t": 3.0, "per": mhp * pct2 / 3.0, "half": L >= 10}
+			if P.regen == null or float(P.regen.t) * float(P.regen.per) < 3.0 * float(r2.per):
+				P.regen = r2
+				P.regT = 0.0
+			col = 0x8affb0
+		"lian":
+			var b := {"t": 12.0 if L >= 10 else (10.0 if L >= 5 else 8.0), "atk": 0.4 if L >= 10 else (0.3 if L >= 5 else 0.2), "def": 0.3 if L >= 10 else (0.25 if L >= 5 else 0.2), "heal": L >= 10, "tk": 0.0}
+			if P.buf == null or float(P.buf.atk) <= float(b.atk):
+				P.buf = b
+			col = 0xffd860
+		"bell":
+			# the bell itself stays on its caster; allies get a skin of 真气 for as long
+			var w := int(round(mhp * (0.3 if L >= 5 else 0.2)))
+			P.ward = maxf(float(P.ward), w)
+			P.wardT = maxf(float(P.wardT), 6.0 if L >= 5 else 4.0)
+			num(P.x, 3.1, P.z, "护体 %d" % w, "t")
+			col = 0xffd060
+		_:
+			return
+	sfx("bell")
+	shock_base(P.x, P.z, 2.4, col, 0.5)
+	burst(P.x, 1.0, P.z, 24, col, 4, {"life": 0.8, "gr": 2, "up": 2})
+	toast("%s 的%s护住了你" % [by, str(D.SK.get(k, {}).get("n", k))], 1.8)
+
 func _ring_hit(x: float, z: float, R: float, mul: float, kb: float, heavy: bool, o: Dictionary) -> void:
 	for e in EN.duplicate():
 		if e.dead:
@@ -2519,6 +2572,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				shock(P.x, P.z, 5, 0xffd060, 0.5); shock(P.x, P.z, 3, 0xffffff, 0.3)
 				burst(P.x, 1.2, P.z, 50, 0xffd060, 9, {"life": 0.6, "gr": 0})
 				_ring_hit(P.x, P.z, 4.5, 1.3 * G.sk_mul("bell"), 16, true, {"col": 0xffd060, "hs": 0.08, "sk": "bell"})
+				_aid("bell", L, 1.0, 0xffd060)
 		"fly":
 			if not C.f and pr >= 0.48:
 				C.f = true
@@ -2617,24 +2671,18 @@ func upd_cast(dt: float, m: Array) -> void:
 				P.regT = 0.0
 				sfx("bell"); shock(P.x, P.z, 3.2, 0x8affb0, 0.6); shock(P.x, P.z, 1.8, 0xffffff, 0.3)
 				burst(P.x, 1.1, P.z, 40, 0x8affb0, 5, {"life": 0.9, "gr": 2, "up": 2}); flash(0.15)
+				_aid("gui", L, 1.0, 0x8affb0)
 		"chun":
 			if not C.f and pr >= 0.45:
 				C.f = true
 				var pct := (0.4 if L >= 10 else (0.3 if L >= 5 else 0.25)) * pwr
-				var h := int(round(G.S.mhp * pct))
-				var over: int = int(G.S.hp) + h - int(G.S.mhp)
-				G.S.hp = mini(G.S.mhp, G.S.hp + h)
-				num(P.x, 2.6, P.z, "+" + str(h), "h")
-				if over > 0:
-					# healing past full becomes 护体真气
-					P.ward = maxf(P.ward, over)
-					P.wardT = 8.0
-					num(P.x, 3.1, P.z, "护体 %d" % over, "t")
+				_heal_in(int(round(G.S.mhp * pct)))
 				if L >= 10:
 					P.regen = {"t": 2.0, "per": G.S.mhp * 0.05, "half": false}
 					P.regT = 0.0
 				sfx("bell"); shock_base(P.x, P.z, 2.6, 0x8affc8, 0.55); shock_base(P.x, P.z, 1.4, 0xffffff, 0.3)
 				burst(P.x, 0.4, P.z, 46, 0x8affc8, 4, {"life": 1.0, "gr": 3, "up": 3, "sx": 0.6}); burst(P.x, 1.6, P.z, 16, 0xffffff, 3, {"life": 0.6, "gr": 2, "up": 2}); flash(0.1)
+				_aid("chun", L, pwr, 0x8affc8)
 		"lian":
 			if not C.f and pr >= 0.5:
 				C.f = true
@@ -2643,6 +2691,7 @@ func upd_cast(dt: float, m: Array) -> void:
 				burst(P.x, 0.2, P.z, 40, 0xffd860, 5, {"life": 0.9, "gr": 2, "up": 2, "flat": true}); flash(0.12)
 				toast("金莲护法：攻击提升，受伤减少", 1.6)
 				P.st2 = {"k": "lian", "until": now + float(P.buf.t)}
+				_aid("lian", L, 1.0, 0xffd860)
 		"dupalm":
 			if not C.f and pr >= 0.4:
 				C.f = true
