@@ -462,7 +462,7 @@ func _build_shop() -> void:
 	for i in Pvp.ITEMS.size():
 		var it: Dictionary = Pvp.ITEMS[i]
 		var has: bool = it["id"] in pv.bought
-		var b: Button = ui.button("%s　%s\n%s" % [str(it["n"]), "已购" if has else "%d 两" % int(it["cost"]), str(it["tx"])], func():
+		var b: Button = ui.button("%s　%s\n%s" % [str(it["n"]), Lang.t("已购") if has else Lang.t("%d 两") % int(it["cost"]), str(it["tx"])], func():
 			if co.pv.buy(i):
 				_shop_key = "", 20, Vector2(300, 70))
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
