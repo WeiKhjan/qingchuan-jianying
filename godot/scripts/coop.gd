@@ -770,7 +770,7 @@ static func options(w: int, rng: RandomNumberGenerator = null) -> Array:
 		var id := _gear_pick(slots, tier, rng)
 		if id != "":
 			out.append({"kind": "gear", "id": id})
-	var new_arts: Array = Game.skills.keys().filter(func(k): return not Game.has(k))
+	var new_arts: Array = Game.skills.keys().filter(func(k): return not Game.has(k) and not Game.skills[k].get("pv", false))
 	# Half the time the new art is the next one the hero's own sect teaches.
 	var own: Array = []
 	if I and I.sect != "":

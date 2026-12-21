@@ -43,3 +43,12 @@ if grep -Eq 'ERROR:|ObjectDB instances leaked|^FAIL ' "$run_dir/arts.log" ||
     echo "Failed martial arts walkthrough. Check $run_dir/arts.log" >&2
     exit 1
 fi
+
+# 门派争锋's sect-only arts, each cast at a foe.
+mkdir "$run_dir/pvp_arts"
+QC_DISPOSABLE_TEST=1 XDG_DATA_HOME="$run_dir/pvp_arts" "${GODOT:-godot}" --headless --fixed-fps 60 \
+    --quit-after 9000 --path . -- --quality=0 --run=res://tests/pvp_arts_t.gd 2>&1 | tee "$run_dir/pvp_arts.log"
+if grep -Eq 'SCRIPT ERROR|^FAIL ' "$run_dir/pvp_arts.log" || ! grep -qx 'DONE fails=0' "$run_dir/pvp_arts.log"; then
+    echo "Failed 门派争锋 arts. Check $run_dir/pvp_arts.log" >&2
+    exit 1
+fi

@@ -577,7 +577,7 @@ func add_proj(q: Dictionary) -> void:
 	# Bolts begin ahead of the hand. Check this first metre as well as
 	# each swept segment, including the gap between bolt and victim.
 	var source := hero.global_position + Vector3.UP if q.own == "p" else (q.pos - dir) as Vector3
-	if _blocked(source, q.pos):
+	if not q.get("far", false) and _blocked(source, q.pos):      # "far": it starts where an earlier bolt ended
 		return
 	q["hit"] = []
 	q["node"] = Fx.bolt(self, q["pos"], atan2(dir.x, dir.z), float(q.get("w", 1.4)), float(q.get("len", 1.4)), q.get("col", Color.WHITE))
@@ -824,7 +824,7 @@ func _projs_tick(dt: float) -> void:
 					continue
 				if _d2(e.global_position, pos) < float(q["r"]) + e.hit_radius and not _blocked(pos, e.global_position + Vector3.UP):
 					q["hit"].append(e)
-					hit(e, float(q["dmg"]), 3.0 if q.get("once", false) else 9.0, dir, false, {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", ""), "emp": q.get("emp", "")})
+					hit(e, float(q["dmg"]), float(q.get("kb", 3.0 if q.get("once", false) else 9.0)), dir, false, {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", ""), "emp": q.get("emp", "")})
 					if q.get("once", false):
 						q["l"] = 0.0
 						break
