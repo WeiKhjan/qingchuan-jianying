@@ -8,6 +8,10 @@ var pv: Pvp
 var bar: HBoxContainer
 var _shop_key := ""
 var _tab_key := ""
+var _shop_l: Label
+var _call: Array = []           # what is called out large just now: [title, line, colour]
+var _call_t := 0.0
+var _call_d := 1.0
 
 func setup(u) -> void:
 	ui = u
@@ -15,7 +19,7 @@ func setup(u) -> void:
 	pv = co.pv
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui._ov("pvshop", 520, true)
+	ui._ov("pvshop", 740, true)
 	ui._ov("pvtab", 560, true)
 	bar = HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 6)
@@ -46,16 +50,30 @@ func _box(id: String) -> VBoxContainer:
 		c.queue_free()
 	return v
 
+## what the shop shows depends on: what is bought, whether this hero may buy, and which things the silver reaches
+func _shop_state() -> String:
+	var k := "%s|%s|" % [pv.bought, pv.at_shop()]
+	for it in Pvp.ITEMS:
+		k += "1" if int(G.S.silver) >= int(it.cost) else "0"
+	return k
+
+func _shop_line() -> String:
+	return "银两 %d　·　%s" % [int(G.S.silver), "可以购买" if pv.at_shop() else "回到己方泉水（或倒下时）才能购买"]
+
 func _build_shop() -> void:
-	var k := "%d|%s|%s" % [int(G.S.silver), pv.bought, pv.at_shop()]
+	# built again only when a button would change: a press is not lost to the silver ticking up
+	var k := _shop_state()
 	if k == _shop_key:
+		if _shop_l != null and is_instance_valid(_shop_l):
+			_shop_l.text = _shop_line()
 		return
 	_shop_key = k
 	var v := _box("pvshop")
-	v.add_child(ui._h1("商铺", 40))
-	v.add_child(ui._lbl("银两 %d　·　%s" % [int(G.S.silver), "可以购买" if pv.at_shop() else "回到己方泉水（或倒下时）才能购买"], 14, Color("#ffe9b8")))
+	v.add_child(ui._h1("商铺", 36))
+	_shop_l = ui._lbl(_shop_line(), 14, Color("#ffe9b8") if pv.at_shop() else Color("#ffb89a"))
+	v.add_child(_shop_l)
 	var g := GridContainer.new()
-	g.columns = 2
+	g.columns = 3
 	g.add_theme_constant_override("h_separation", 8)
 	g.add_theme_constant_override("v_separation", 8)
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -66,9 +84,11 @@ func _build_shop() -> void:
 		var b: Button = ui._btn("%s　%s\n%s" % [str(it.n), "已购" if own else "%d 两" % int(it.cost), str(it.tx)], func():
 			if pv.buy(i):
 				_build_shop(), "gold")
-		b.custom_minimum_size = Vector2(230, 56)
+		b.custom_minimum_size = Vector2(226, 54)
 		b.add_theme_font_size_override("font_size", 14)
 		b.disabled = own or int(G.S.silver) < int(it.cost) or not pv.at_shop()
+		if own:
+			b.modulate = Color(0.7, 0.95, 0.75)
 		g.add_child(b)
 	ui._btns(v, [ui._btn("回到战场", func(): A.sfx("ui"); ui.hide_ov(), "big")])
 	ui._layout_ov()
@@ -112,8 +132,20 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			return
 	get_viewport().set_input_as_handled()
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	var on: bool = Coop.pvp and ui.state != "title"
+	# what is called out, one line at a time
+	if on and co.phase == "play":
+		_call_t -= dt
+		if _call_t <= 0.0:
+			_call = []
+			if not pv.calls.is_empty():
+				_call = pv.calls.pop_front()
+				_call_d = 2.6 if pv.calls.is_empty() else 1.5
+				_call_t = _call_d
+	else:
+		_call = []
+		_call_t = 0.0
 	bar.visible = on and ui.state == "play" and co.phase == "play"
 	if on:
 		bar.position = Vector2(12.0 + ui.safe.l, 150.0 + ui.safe.t)
@@ -137,9 +169,51 @@ func _draw() -> void:
 	var y: float = float(ui.topr.menu.position.y) + 24.0
 	var sx: float = float(ui.topr.alg_x) - 66.0
 	var head := "%s %d  :  %d %s" % [Pvp.TEAM[0], sc[0], sc[1], Pvp.TEAM[1]]
-	draw_rect(Rect2(sx - 70, y - 18, 140, 42), Color(0.047, 0.035, 0.059, 0.7))
+	draw_rect(Rect2(sx - 74, y - 18, 148, 56), Color(0.047, 0.035, 0.059, 0.7))
 	_c(f, head, sx, y, 15, Color("#fff4dc"))
 	_c(ui.FR, "%d:%02d　下一波 %d" % [tt / 60, tt % 60, maxi(0, int(ceil(pv.wave_t))) if co.host else 0] if co.host else "%d:%02d" % [tt / 60, tt % 60], sx, y + 17, 11, Color(1, 1, 1, 0.75))
+	# the towers and halls still standing: each side's hall on the outside, as on the ground
+	for tm in 2:
+		var order: Array = ["b", "i", "o"] if tm == 0 else ["o", "i", "b"]
+		for i in 3:
+			var s = pv.structs.get(str(tm) + str(order[i]))
+			var up: bool = s != null and not s.dead
+			var px: float = sx + (-62.0 + i * 15.0 if tm == 0 else 20.0 + i * 15.0)
+			var big: bool = order[i] == "b"
+			var r := Rect2(px + (0.0 if big else 2.0), y + 23.0 + (0.0 if big else 2.0), 12.0 if big else 8.0, 12.0 if big else 8.0)
+			if up:
+				draw_rect(r, D.col(Pvp.TCOL[tm]).lightened(0.15))
+				draw_rect(Rect2(r.position, Vector2(r.size.x * (1.0 - clampf(float(s.hp) / maxf(1.0, float(s.mhp)), 0.0, 1.0)), r.size.y)), Color(0, 0, 0, 0.55))
+			else:
+				draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
+	var sub := ""
+	if pv.t >= Pvp.FINAL_T:
+		sub = "决战 · 楼殿易破 %d%%" % int(round(pv.final_k() * 100.0))
+		if Pvp.END_T - pv.t < 120.0:
+			sub += " · %d 息后鸣金" % int(Pvp.END_T - pv.t)
+	elif pv.t >= Pvp.FINAL_T - 60.0:
+		sub = "%d 息后决战" % int(ceil(Pvp.FINAL_T - pv.t))
+	if sub != "":
+		_c(f, sub, sx, y + 54.0, 11, Color("#ffa07a") if pv.t >= Pvp.FINAL_T else Color("#ffe9b8"))
+	var li := pv.lord_in()
+	if li == 0.0:
+		_c(f, "守碑剑魄在北林", sx, y + (68.0 if sub != "" else 54.0), 11, Color("#d9cc99"))
+	elif li > 0.0 and li <= 60.0:
+		_c(f, "剑魄 %d 息后现身" % int(ceil(li)), sx, y + (68.0 if sub != "" else 54.0), 11, Color("#d9cc99"))
+	# a bright ring under this hero, so it is found at a glance
+	if not W2.P.dead and co.phase == "play" and ui.state == "play":
+		var fp: Vector2 = W2.to_screen(W2.P.x, 0.0, W2.P.z)
+		var fr: float = absf(W2.to_screen(W2.P.x + 0.95, 0.0, W2.P.z).x - fp.x) * (1.0 + 0.05 * sin(pv.t * 4.0))
+		draw_set_transform(fp, 0.0, Vector2(1.0, 0.55))
+		draw_arc(Vector2.ZERO, fr, 0.0, TAU, 40, Color(1.0, 0.93, 0.6, 0.75), 2.0, true)
+		draw_set_transform(Vector2.ZERO)
+	if not _call.is_empty() and _call_t > 0.0:
+		var since := _call_d - _call_t
+		var ca := clampf(minf(_call_t / 0.45, since / 0.12), 0.0, 1.0)
+		var cs := int(round(34.0 * (1.0 + 0.4 * clampf(1.0 - since / 0.2, 0.0, 1.0))))
+		var cc: Color = _call[2]
+		_c(f, str(_call[0]), mid, sz.y * 0.2, cs, Color(cc.r, cc.g, cc.b, ca))
+		_c(f, str(_call[1]), mid, sz.y * 0.2 + 26.0, 15, Color(1.0, 0.96, 0.86, ca))
 	# this hero: side, level, silver
 	var x: float = 12.0 + ui.safe.l
 	var ly: float = 104.0 + ui.safe.t
@@ -164,8 +238,11 @@ func _draw() -> void:
 		notes.append("迟缓")
 	if not notes.is_empty():
 		_t(f, "　".join(notes), Vector2(x, fy + 4), 12, Color("#9affb0"))
+		fy += 18
+	if ui.state == "play" and pv.at_shop() and pv.can_afford():
+		_t(f, "银两够添一件装备 · 点「商铺」", Vector2(x, fy + 4), 12, Color("#ffe27a"))
 	if W2.P.dead and co.phase == "play":
-		_c(f, "你倒下了 · %d 息后在泉水重生" % maxi(0, int(ceil(pv.dead_t))), mid, sz.y * 0.32, 20, Color("#ffd0c0"))
+		_c(f, "%s · %d 息后在泉水重生" % ["被 %s 击倒" % pv.fell_by if pv.fell_by != "" else "你倒下了", maxi(0, int(ceil(pv.dead_t)))], mid, sz.y * 0.32, 20, Color("#ffd0c0"))
 	elif pv.recall >= 0.0:
 		_c(f, "回城 %.1f" % pv.recall, mid, sz.y * 0.32, 18, Color("#bfe8ff"))
 	if co.choosing_sect:

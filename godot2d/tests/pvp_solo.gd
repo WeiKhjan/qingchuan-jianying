@@ -73,6 +73,8 @@ func _process(_dt: float) -> void:
 						M.P.z = at[shots][1][1]
 						M.cam_snap = true
 						G.S.hp = 9999.0
+						if shots == 0:
+							co.pv.call_out("第一滴血", "试剑 击倒了 阿青", co.pv._tcol(0))
 						if shots == 2:
 							G.U.pvp_ui.open_shop()
 					wall += 1

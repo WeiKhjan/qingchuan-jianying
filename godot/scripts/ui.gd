@@ -54,6 +54,7 @@ var toast_l: Label
 var combat_notice: Label
 var prompt_l: Label
 var help_l: Label
+var map_btn: Button
 ## The key strip along the bottom fades out after this many seconds of play;
 ## by then the keys are known, and the tips and the pause menu still show them.
 const HELP_SECS := 480.0
@@ -310,7 +311,8 @@ func _build_hud() -> void:
 	clock = label("", 24, Color(1.0, 0.9, 0.7))
 	clock.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	top_bar.add_child(clock)
-	top_bar.add_child(button("地图", open_map))
+	map_btn = button("地图", open_map)
+	top_bar.add_child(map_btn)
 	top_bar.add_child(button("志", func(): open_menu("q")))
 	boss_box = VBoxContainer.new()
 	boss_box.visible = false
@@ -441,6 +443,15 @@ func toast(t: String) -> void:
 func _help_text() -> void:
 	if tip_t > 0.0 and TIPS.has(_tip_key):
 		tip_l.text = _tip_text(_tip_key)
+	if Coop.pvp:
+		# 门派争锋: what a match needs, and nothing of the town
+		if Controls.pad:
+			help_l.text = "左摇杆 移动 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 回城 · View 商铺"
+		elif Controls.mouse_mode():
+			help_l.text = "WASD 移动 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · B 回城 · N 商铺 · T 战绩"
+		else:
+			help_l.text = "WASD 移动 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · B 回城 · N 商铺 · T 战绩"
+		return
 	if Controls.pad:
 		help_l.text = "左摇杆 移动 · 右摇杆 视角 · R3 锁定 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 换兵器 · A 交谈 · LB 疾跑 · View 地图 · Menu 志"
 		return
@@ -665,6 +676,9 @@ func _process(dt: float) -> void:
 		fps_label.text = "%d FPS  ·  P95 %.1f ms" % [roundi(Q.fps), Q.p95_ms]
 	var ct := Game.stat_get("t")
 	clock.visible = not Coop.pvp
+	if map_btn.visible == Coop.pvp:
+		map_btn.visible = not Coop.pvp      # no map in a match: the lane is all there is
+		_help_text()
 	if ct != _clock_s or _clock_lang != Lang.code():
 		_clock_lang = Lang.code()
 		_clock_s = ct
@@ -2305,6 +2319,12 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e.is_action_pressed("pause"):
 		back()
+	elif e.is_action_pressed("map") and Coop.pvp:
+		# 门派争锋 has no map: the same button opens and shuts the shop
+		if coop_ui.shop.visible:
+			coop_ui.shop.visible = false
+		elif not blocking():
+			coop_ui.open_shop()
 	elif e.is_action_pressed("map"):
 		if map_ov.visible:
 			close_map()

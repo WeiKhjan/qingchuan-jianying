@@ -107,6 +107,8 @@ func _physics_process(dt: float) -> void:
 func hit(dmg: float, _kb: float, _dir: Vector3, _heavy: bool, _pb := 1.0, o := {}) -> int:
 	if dead or not Coop.pvp or Coop.I.pv.guarded(self) or (ally and not o.get("net", false)):
 		return 0
+	if not o.get("net", false):
+		dmg *= Coop.I.pv.siege_k(self)      # this hero's own blow (one from another game comes already weighed)
 	var n := maxi(1, int(round(dmg)))
 	hp -= n
 	struck_show()

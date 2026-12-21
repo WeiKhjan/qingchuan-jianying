@@ -627,6 +627,8 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 				num(e.x, 2.7 * sc_of(e), e.z, "碎冰", "t")
 	if not net and ao_live(str(o.get("sk", "")) if o.get("sk") != null else ""):
 		dmg *= AO_MUL + 0.2 * Saga.boon_n("tongming")
+	if not net and Coop.pvp and e.get("uk", "") == "struct":
+		dmg *= Coop.I.pv.siege_k(e)     # towers and halls give way slowly, slower still with no 弟子 beside the hero
 	var di := maxi(1, int(round(dmg * (1.0 if exact else rand(0.9, 1.1)))))
 	var sc := sc_of(e)
 	if e.fx.has("break") and not exact:
@@ -1948,7 +1950,7 @@ func use_salve() -> void:
 	if not G.U or G.U.state != "play" or G.U.dl != null or P.dead:
 		return
 	if S.pot <= 0:
-		toast("金创药用完了，青川镇茶馆有卖", 1.6)
+		toast("金创药用完了，回泉水可补满" if Coop.pvp else "金创药用完了，青川镇茶馆有卖", 1.6)
 		return
 	if S.hp >= S.mhp:
 		toast("气血充盈，不必用药", 1.2)

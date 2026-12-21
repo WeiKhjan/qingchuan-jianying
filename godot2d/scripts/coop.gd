@@ -1025,7 +1025,7 @@ func struck(e: Dictionary, n: int, kb: float, nx: float, nz: float, heavy: bool,
 		if e.get("uk", "") == "hero":
 			pv.struck_hero(e, n, heavy, sk)
 			return
-		pv._leech(n)
+		pv.dealt(e, n)
 	e.last_by = my_id
 	e.last_sk = sk
 	send({"t": "hit", "e": e.nid, "n": n, "kb": snappedf(kb, 0.01), "dx": snappedf(nx, 0.01), "dz": snappedf(nz, 0.01), "hv": heavy,

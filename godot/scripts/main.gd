@@ -100,7 +100,11 @@ func _ready() -> void:
 	hero.held_fn = func(i): return ui.touch.visible and ui.touch.pressed_btn.values().has("skill%d" % i)
 	ui.touch.salve.connect(func(): hero.use_salve())
 	ui.touch.focus_foe.connect(func(): world.toggle_focus())
-	ui.touch.swap.connect(func(): hero.cycle_weapon())
+	ui.touch.swap.connect(func():
+		if Coop.pvp:
+			coop.pv.start_recall()      # one weapon in a match: the button goes home instead
+		else:
+			hero.cycle_weapon())
 	Q.changed.connect(_apply_quality)
 	get_viewport().size_changed.connect(_fit_screen)
 	_fit_screen()

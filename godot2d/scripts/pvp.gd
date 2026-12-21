@@ -16,6 +16,7 @@ const Struct := preload("res://scripts/pvp_struct.gd")
 const AREA := {"name": "争锋台", "sub": "两派对垒 · 破其大殿者胜", "ground": 0x8a9a6a, "edge": 0x6a7a52, "sky": [0x9ab8d8, 0xf0e6c8], "fog": 0xe0e8d8,
 	"mode": "gong", "root": 261.6, "hemi": 0.85, "sun": 0.9, "start": [0, 0], "exits": []}
 const TEAM := ["青龙", "赤凤"]
+const SNAME := {"o": "外箭楼", "i": "内箭楼", "b": "大殿"}
 const TCOL := [0x4aa0ff, 0xff5a4a]
 const X_OUT := 8.0              # the outer tower, the inner tower, the hall, the spring
 const X_IN := 17.0
@@ -24,7 +25,18 @@ const X_HOME := 30.5
 const TOWER_Z := -3.4           # towers stand beside the lane, not in it
 const TOWER_R := 7.5
 const HERO_MUL := 0.8           # a hero's blow on a hero
+const SIEGE := 0.45             # a hero's blow on a tower or hall
+const SIEGE_UNIT := 0.35        # a 弟子's or a game-played hero's
+const SIEGE_ALONE := 0.4        # and that again with none of the hero's 弟子 beside it
+const FINAL_T := 900.0          # 决战: from here on the match is driven to its end
+const END_T := 1500.0           # 鸣金: a match still undecided is judged as it stands
 const MAX_LV := 10
+const BOT_HP := [300.0, 110.0]   # a game-played hero: 气血 at the first level and for each level after
+const BOT_DMG := [1.1, 0.16]    # and how hard its blows land, of the blows it borrows
+const BOT_GEAR := 0.35          # and what ten minutes of the match add to both
+## how strong the game-played heroes are, as the host chose: all of the above times k,
+## and how many levels behind the other side's best they may come back
+const DIFF := [{"n": "入门", "k": 0.75, "gap": 2}, {"n": "好手", "k": 1.0, "gap": 1}, {"n": "高手", "k": 1.3, "gap": 0}]
 const KIT_LV := [1, 3, 5]
 ## the three arts of each sect in a match (the third is a 江湖 art where a sect has two)
 const KIT := {"武当": ["palm", "liuyun", "chunyang"], "少林": ["fuhu", "bell", "fanyin"], "峨眉": ["fly", "qingying", "hanyue"],
@@ -48,7 +60,13 @@ const ITEMS := [
 	{"id": "i_cdr", "n": "凝神玉佩", "tx": "招式调息快一成半", "cost": 300, "cdr": 0.85},
 	{"id": "i_qi", "n": "聚气丹", "tx": "内力 +50", "cost": 160, "qi": 50},
 	{"id": "i_ls", "n": "嗜血符", "tx": "伤敌时回复其一成气血", "cost": 360, "steal": 0.1},
+	{"id": "i_rev", "n": "还魂丹", "tx": "倒下后重生快三成", "cost": 340, "rev": 0.7},
+	{"id": "i_sge", "n": "破阵令", "tx": "攻打箭楼与大殿重五成", "cost": 520, "sge": 1.5},
+	{"id": "i_atk3", "n": "龙泉古剑", "tx": "攻击 +22", "cost": 700, "atk": 22},
+	{"id": "i_hp3", "n": "玄铁宝甲", "tx": "气血 +220 · 防御 +4", "cost": 720, "hp": 220, "def": 4},
 ]
+## what a run of falls without one's own is called, from three on
+const STREAK := ["三连斩", "四连斩", "势不可挡", "横扫千军", "天下无双"]
 const CAMPS := [[-13, -17], [13, -17], [-13, 17], [13, 17]]
 const LORD := [0, -25]
 const BUSH := [[0, -10.5, 3.0], [0, 10.5, 3.0], [-15, -10, 2.6], [15, 10, 2.6], [15, -10, 2.6], [-15, 10, 2.6]]
@@ -69,6 +87,7 @@ var W                           # main.gd
 var co: Coop
 var team := 0                   # this hero's side
 var n := 1                      # heroes a side
+var diff := 1                   # which of DIFF the game-played heroes are
 var slots := {}                 # hero number -> {"id", "name", "tm", "bot", "sect", "lv", "k", "d", "xp", "e", "rt"}
 var t := 0.0                    # the match clock
 var over := false
@@ -85,7 +104,18 @@ var mute := false               # units made here are not announced over the wir
 var cdr := 1.0                  # what this hero has bought
 var spd := 1.0
 var steal := 0.0
+var rev := 1.0                  # how much of the wait after a fall is left
+var sge := 1.0                  # how much harder this hero's blows fall on a tower or hall
 var bought: Array = []
+var stat := {"dmg": 0, "cs": 0, "tw": 0, "gold": 0}     # this hero's match: harm to heroes, 弟子 felled, towers broken, silver earned
+var blood := false              # the first hero has fallen
+var final_on := false           # 决战 has been called
+var calls: Array = []           # [title, line, colour] waiting to be shown large (pvp_ui.gd)
+var lord_left := 180.0          # seconds until 守碑剑魄 stands again (0: it stands)
+var fell_by := ""               # who felled this hero last
+var _warn_t := -99.0
+var _str_hp := {}
+var _str_t := 0.0
 var cc := {"stun": 0.0, "imm": 0.0, "slow": 0.0, "brk": 0.0, "dots": []}
 var dead_t := 0.0
 var recall := -1.0
@@ -128,6 +158,114 @@ static func sgn(tm: int) -> float:
 func _hyp(a: float, b: float) -> float:
 	return sqrt(a * a + b * b)
 
+# ---------------------------------------------------------------- the shape of a match
+## 决战: from FINAL_T on, towers and halls give way faster by the minute, every wave
+## brings a 护法, and the fallen wait longer. A match that has not ended is driven to end.
+func final_k() -> float:
+	return 1.0 if t < FINAL_T else minf(4.0, 1.25 + 0.25 * floorf((t - FINAL_T) / 60.0))
+
+## how hard this hero's blow falls on a tower or hall of the other side
+func siege_k(e: Dictionary) -> float:
+	var k := SIEGE * sge * final_k()
+	if _allies_near(1 - int(e.tm), e.x, e.z, TOWER_R + 1.5) == 0:
+		k *= SIEGE_ALONE
+	return k
+
+## how long a hero of that level lies fallen
+func down_time(lv: int) -> float:
+	return minf(20.0, 4.0 + 1.6 * lv) * (1.4 if t >= FINAL_T else 1.0)
+
+## what a player has bought by this time, a game-played hero is given: 0 to 1 over ten minutes
+func gear_k() -> float:
+	return clampf(floorf(t / 30.0) / 20.0, 0.0, 1.0)
+
+func lv_of(id: int) -> int:
+	if id == co.my_id:
+		return int(G.S.lv)
+	var sl: Dictionary = slots.get(id, {})
+	if co.peers.has(id) and not sl.get("bot", false):
+		return int(co.peers[id].get("lv", sl.get("lv", 1)))
+	return int(sl.get("lv", 1))
+
+## the highest level among the heroes who are not of side tm
+func top_lv(tm: int) -> int:
+	var top := 1
+	for id in slots:
+		if int(slots[id].tm) != tm:
+			top = maxi(top, lv_of(id))
+	return top
+
+## What felling a hero is worth, as [修为, 银两]: less from one far below or one who
+## keeps falling, more from one above, and a purse on the head of one on a run.
+func worth(vid: int, vlv: int, klv: int) -> Array:
+	var sl: Dictionary = slots.get(vid, {})
+	var k := clampf(1.0 + 0.12 * (vlv - klv), 0.5, 1.6) * maxf(0.4, 1.0 - 0.2 * int(sl.get("ds", 0)))
+	var purse := mini(150, 30 * maxi(0, int(sl.get("ks", 0)) - 2))
+	return [int(round((36 + 10 * vlv) * k)), int(round(60 * k)) + purse]
+
+## a line shown large to every player (pvp_ui.gd takes them one at a time)
+func call_out(title: String, line: String, col: Color, snd := "") -> void:
+	calls.append([title, line, col])
+	if calls.size() > 4:
+		calls.pop_front()
+	if snd != "" and W:
+		W.sfx(snd)
+
+func _tcol(tm: int) -> Color:
+	return D.col(TCOL[tm]).lightened(0.35)
+
+func _side_down(tm: int, also := -1) -> bool:
+	for id in slots:
+		var sl: Dictionary = slots[id]
+		if int(sl.tm) != tm or id == also:
+			continue
+		if sl.bot:
+			if sl.e != null and not sl.e.dead:
+				return false
+		elif id == co.my_id:
+			if not W.P.dead:
+				return false
+		else:
+			var g = co.ghost(id)
+			if g != null and not g.dead:
+				return false
+	return true
+
+## A hero has fallen, in every game: the count, the runs, and what is called out.
+## Returns what the fall is worth to the one who struck the last blow.
+func _hero_fell(vid: int, by: int, vlv: int) -> Array:
+	if not slots.has(vid):
+		return [0, 0]
+	var v: Dictionary = slots[vid]
+	var w := worth(vid, vlv, lv_of(by) if slots.has(by) else vlv)
+	var run := int(v.ks)
+	v.d += 1
+	v.ds += 1
+	v.ks = 0
+	var vn := str(v.name)
+	if not slots.has(by):
+		_feed("%s 倒下了" % vn)
+	else:
+		var kl: Dictionary = slots[by]
+		kl.k += 1
+		kl.ks += 1
+		kl.ds = 0
+		var kn := str(kl.name)
+		var col := _tcol(int(kl.tm))
+		_feed("%s 击倒了 %s" % [kn, vn])
+		if not blood:
+			blood = true
+			call_out("第一滴血", "%s 击倒了 %s" % [kn, vn], col, "kill")
+		elif run >= 3:
+			call_out("终结", "%s 终结了 %s 的连斩，赏银 %d 两" % [kn, vn, int(w[1])], col, "kill")
+		elif int(kl.ks) >= 3:
+			call_out(STREAK[mini(int(kl.ks) - 3, STREAK.size() - 1)], "%s 连斩 %d 人" % [kn, int(kl.ks)], col, "kill")
+		elif by == co.my_id:
+			call_out("击倒", vn, col)
+	if n >= 2 and _side_down(int(v.tm), vid):
+		call_out("团灭", "%s 全员倒下" % TEAM[int(v.tm)], _tcol(1 - int(v.tm)), "boom")
+	return w
+
 # ---------------------------------------------------------------- before the match
 ## The host lays out the sides: players where they asked to be if there is room,
 ## and heroes played by the game in the places left over.
@@ -156,15 +294,16 @@ func plan() -> Dictionary:
 			cnt[s] += 1
 			rows.append([10 + bi, BOT_NAMES[bi % BOT_NAMES.size()], s, 1, secs[bi % secs.size()]])
 			bi += 1
-	return {"n": n, "sl": rows}
+	return {"n": n, "sl": rows, "df": diff}
 
 func begin(o: Dictionary) -> void:
 	ensure_ed()
 	n = int(o.get("n", 1))
+	diff = clampi(int(o.get("df", 1)), 0, DIFF.size() - 1)
 	slots.clear()
 	for r in o.get("sl", []):
 		var id := int(r[0])
-		slots[id] = {"id": id, "name": str(r[1]), "tm": int(r[2]), "bot": int(r[3]) == 1, "sect": str(r[4]), "lv": 1, "k": 0, "d": 0, "xp": 0, "e": null, "rt": 0.0}
+		slots[id] = {"id": id, "name": str(r[1]), "tm": int(r[2]), "bot": int(r[3]) == 1, "sect": str(r[4]), "lv": 1, "k": 0, "d": 0, "xp": 0, "e": null, "rt": 0.0, "ks": 0, "ds": 0}
 	team = int(slots.get(co.my_id, {}).get("tm", 0))
 	t = 0.0
 	over = false
@@ -180,7 +319,17 @@ func begin(o: Dictionary) -> void:
 	cdr = 1.0
 	spd = 1.0
 	steal = 0.0
+	rev = 1.0
+	sge = 1.0
 	bought.clear()
+	stat = {"dmg": 0, "cs": 0, "tw": 0, "gold": 0}
+	blood = false
+	final_on = false
+	calls.clear()
+	lord_left = 180.0
+	fell_by = ""
+	_warn_t = -99.0
+	_str_hp.clear()
 	cc = {"stun": 0.0, "imm": 0.0, "slow": 0.0, "brk": 0.0, "dots": []}
 	dead_t = 0.0
 	recall = -1.0
@@ -259,8 +408,8 @@ func arena() -> void:
 	for tm in 2:
 		var s := sgn(tm)
 		_struct("pvtower", tm, "o", s * X_OUT, TOWER_Z, 1200)
-		_struct("pvtower", tm, "i", s * X_IN, TOWER_Z, 1500)
-		_struct("pvbase", tm, "b", s * X_BASE, 0.0, 2400)
+		_struct("pvtower", tm, "i", s * X_IN, TOWER_Z, 1800)
+		_struct("pvbase", tm, "b", s * X_BASE, 0.0, 3000)
 	for id in co.peers:
 		_puppet(id)
 	mute = false
@@ -269,7 +418,7 @@ func arena() -> void:
 			if slots[id].bot:
 				_spawn_bot(id)
 	if G.U:
-		G.U.banner("门派争锋", "%s · %d 对 %d" % [TEAM[team], n, n])
+		G.U.banner("门派争锋", "%s · %d 对 %d · 攻破对面大殿者胜" % [TEAM[team], n, n])
 
 func _struct(k: String, tm: int, sid: String, x: float, z: float, hp: int) -> void:
 	var e: Dictionary = W.spawn_enemy(k, x, z, {"uk": "struct", "tm": tm, "quiet": true, "mhp": hp, "pv": {"sid": sid}})
@@ -367,15 +516,17 @@ func spawned(e: Dictionary) -> void:
 			e.pd = 14.0
 			if e.uk == "lord":
 				lord_e = e
+				call_out("守碑剑魄", "在北边林中现身 · 降服它的一方，下两波弟子势不可挡", Color(0.85, 0.8, 0.6))
 
 func _bot_level(e: Dictionary, lv: int, fresh := false) -> void:
 	e.lv = lv
-	var mh := 260 + 45 * (lv - 1)
-	var mul := 0.5 + 0.06 * (lv - 1)
+	var g := (1.0 + BOT_GEAR * gear_k()) * float(DIFF[diff].k)
+	var mh := int(round((BOT_HP[0] + BOT_HP[1] * (lv - 1)) * g))
+	var mul: float = (BOT_DMG[0] + BOT_DMG[1] * (lv - 1)) * g
 	e.hp = mh if fresh else mini(mh, int(e.hp) + (mh - int(e.mhp)))
 	e.mhp = mh
 	e.sgm = mh * 0.6
-	e.pd = 10.0 + 3.0 * (lv - 1)
+	e.pd = (11.0 + 3.5 * (lv - 1)) * g
 	for i in e.d.atks.size():
 		if e.d.atks[i].has("d"):
 			e.d.atks[i].d = int(round(float(e.base_atks[i].d) * mul))
@@ -426,6 +577,8 @@ func tick(dt: float) -> void:
 		if at_home and not P.dead:
 			S.hp = minf(S.mhp, float(S.hp) + float(S.mhp) * 0.12 * dt)
 			S.qi = minf(S.mqi, float(S.qi) + float(S.mqi) * 0.15 * dt)
+			if int(S.pot) < 2:
+				S.pot = 2                   # the spring refills the 金创药
 		if buffs.has("regen"):
 			S.hp = minf(S.mhp, float(S.hp) + float(S.mhp) * 0.02 * dt)
 		var eh := home(1 - team)
@@ -449,6 +602,16 @@ func tick(dt: float) -> void:
 	if _gold_t <= 0.0:
 		_gold_t = 1.0
 		S.silver = int(S.silver) + 2
+		stat.gold += 2
+	if not final_on and t >= FINAL_T:
+		final_on = true
+		_feed("决战开始")
+		call_out("决战", "弟子势大 · 楼殿渐朽 · 倒下后重生更慢", Color(1.0, 0.86, 0.45), "boom")
+		W.shake(0.6)
+	_str_t -= dt
+	if _str_t <= 0.0:
+		_str_t = 0.5
+		_watch_structs()
 	for g in co.ghosts():
 		if not g.has("foe"):
 			continue
@@ -459,6 +622,27 @@ func tick(dt: float) -> void:
 		feed[i][1] -= dt
 		if feed[i][1] <= 0.0:
 			feed.remove_at(i)
+
+## This side's towers and hall: say so when a hero of the other side is at one and this hero is away.
+func _watch_structs() -> void:
+	var P: Dictionary = W.P
+	for sid in ["o", "i", "b"]:
+		var s = structs.get(str(team) + sid)
+		if s == null or s.dead:
+			continue
+		var was := int(_str_hp.get(sid, s.hp))
+		_str_hp[sid] = int(s.hp)
+		if int(s.hp) >= was or t - _warn_t < 20.0 or _hyp(P.x - s.x, P.z - s.z) < 12.0:
+			continue
+		var by_hero: bool = sid == "b"
+		for u in W.ALL:
+			if not u.dead and u.has("uk") and int(u.tm) == 1 - team and u.uk in ["bot", "hero"] and _hyp(u.x - s.x, u.z - s.z) < 9.0:
+				by_hero = true
+				break
+		if by_hero:
+			_warn_t = t
+			W.toast("我方%s遭袭！" % SNAME[sid], 2.5)
+			W.sfx("clang")
 
 func in_bush(x: float, z: float) -> int:
 	for i in BUSH.size():
@@ -510,6 +694,8 @@ func buy(i: int) -> bool:
 	spd *= float(it.get("spd", 1.0))
 	cdr *= float(it.get("cdr", 1.0))
 	steal += float(it.get("steal", 0.0))
+	rev *= float(it.get("rev", 1.0))
+	sge *= float(it.get("sge", 1.0))
 	G.recalc()
 	S.hp = mini(int(S.mhp), int(S.hp) + int(it.get("hp", 0)))
 	A.sfx("coin")
@@ -527,6 +713,9 @@ func picked(sec: String) -> void:
 func gain(xp: int, gold: int) -> void:
 	var S: Dictionary = G.S
 	S.silver = int(S.silver) + gold
+	stat.gold += gold
+	# one who has fallen two levels or more behind the other side's best learns faster
+	xp = int(round(xp * (1.0 + 0.15 * clampi(top_lv(team) - int(S.lv) - 1, 0, 4))))
 	if gold > 0 and not W.P.dead:
 		W.num(W.P.x, 2.4, W.P.z, "+%d两" % gold, "g")
 	if int(S.lv) >= MAX_LV:
@@ -592,9 +781,9 @@ func _direct(dmg: float, col: int) -> void:
 ## combat.gd: this hero is down.
 func i_fell() -> void:
 	var by := last_by if t - last_t < 10.0 else -1
-	dead_t = minf(20.0, 4.0 + 1.6 * float(G.S.lv))
+	dead_t = down_time(int(G.S.lv)) * rev
 	cc = {"stun": 0.0, "imm": 0.0, "slow": 0.0, "brk": 0.0, "dots": []}
-	var o := {"t": "pk", "by": by, "lv": int(G.S.lv)}
+	var o := {"t": "pk", "by": by, "lv": int(G.S.lv), "x": snappedf(W.P.x, 0.1), "z": snappedf(W.P.z, 0.1)}
 	co.send(o)
 	_rx_pk(co.my_id, o)
 
@@ -611,19 +800,27 @@ func _respawn() -> void:
 
 func _rx_pk(who: int, o: Dictionary) -> void:
 	var by := int(o.get("by", -1))
-	if slots.has(who):
-		slots[who].d += 1
-	if slots.has(by):
-		slots[by].k += 1
-		_feed("%s 击倒了 %s" % [str(slots[by].name), str(slots.get(who, {}).get("name", "?"))])
-		var lv := int(o.get("lv", 1))
-		if by == co.my_id:
-			gain(40 + 12 * lv, 60)
-			W.sfx("kill")
-		elif co.host and slots[by].bot:
-			_bot_gain(by, 40 + 12 * lv)
-	elif slots.has(who):
-		_feed("%s 倒下了" % str(slots[who].name))
+	var w := _hero_fell(who, by, int(o.get("lv", 1)))
+	if who == co.my_id:
+		fell_by = str(slots[by].name) if slots.has(by) else ""
+	if not slots.has(who) or not slots.has(by):
+		return
+	var ax := float(o.get("x", 0.0))
+	var az := float(o.get("z", 0.0))
+	var tm := team_of(by)
+	if by == co.my_id:
+		gain(int(w[0]), int(w[1]))
+	elif tm == team and who != co.my_id and not W.P.dead and _hyp(W.P.x - ax, W.P.z - az) < 13.0:
+		gain(int(w[0] * 0.5), int(w[1] * 0.4))      # stood by: a share
+	if co.host:
+		for id in slots:
+			var sl: Dictionary = slots[id]
+			if not sl.bot or int(sl.tm) != tm or sl.e == null or sl.e.dead:
+				continue
+			if id == by:
+				_bot_gain(id, int(w[0]))
+			elif _hyp(sl.e.x - ax, sl.e.z - az) < 13.0:
+				_bot_gain(id, int(w[0] * 0.5))
 
 func _feed(s: String) -> void:
 	feed.append([s, 5.0])
@@ -634,6 +831,13 @@ func _feed(s: String) -> void:
 ## combat.gd, by way of coop.gd: this hero's blow landed on another player's hero.
 func struck_hero(e: Dictionary, n_: int, heavy: bool, sk: String) -> void:
 	co.send({"t": "ph", "v": int(e.pid), "n": n_, "x": snappedf(W.P.x, 0.01), "z": snappedf(W.P.z, 0.01), "hv": heavy, "sk": sk})
+	stat.dmg += n_
+	_leech(n_)
+
+## coop.gd: this hero dealt n_ to a unit.
+func dealt(e: Dictionary, n_: int) -> void:
+	if e.get("uk", "") == "bot":
+		stat.dmg += n_
 	_leech(n_)
 
 func _leech(n_: int) -> void:
@@ -698,7 +902,7 @@ func msg(mt: String, from: int, o: Dictionary) -> bool:
 			if slots.has(int(o.get("sl", -1))):
 				slots[int(o["sl"])].lv = int(o["lv"])
 		"pvo":
-			_over(int(o.get("w", -1)))
+			_over(int(o.get("w", -1)), bool(o.get("tl", false)))
 		"emp":
 			if W and int(o.get("tm", -1)) == team:
 				gain(120, 100)
@@ -709,6 +913,7 @@ func msg(mt: String, from: int, o: Dictionary) -> bool:
 
 func rx_snap(o: Dictionary) -> void:
 	t = float(o.get("ck", t))
+	lord_left = float(o.get("lt", lord_left))
 	for r in o.get("es", []):
 		if r.size() < 11:
 			continue
@@ -722,14 +927,23 @@ func rx_snap(o: Dictionary) -> void:
 			if u != null:
 				_swing_fx(e, u)
 
+## seconds until 守碑剑魄 stands again (0 while it stands; -1 with one hero a side, where there is none)
+func lord_in() -> float:
+	if n < 2:
+		return -1.0
+	if lord_e != null and not lord_e.dead:
+		return 0.0
+	return lord_left
+
 func snapshot() -> void:
+	lord_left = clampf(lord_t, 0.0, 999.0)
 	var es := []
 	for e in W.ALL:
 		if e.dead or int(e.get("nid", 0)) == 0 or e.get("uk", "") == "hero":
 			continue
 		es.append([e.nid, snappedf(e.x, 0.01), snappedf(e.z, 0.01), snappedf(e.face, 0.01), e.hp, snappedf(e.sg, 0.1),
 			snappedf(e.daze, 0.05), 1 if e.st == "wind" else 0, int(e.get("tg", -1)), int(e.get("ac", 0)), int(e.get("at", 0))])
-	co.send({"t": "s", "es": es, "ck": snappedf(t, 0.1)})
+	co.send({"t": "s", "es": es, "ck": snappedf(t, 0.1), "lt": int(ceil(lord_left))})
 
 # ---------------------------------------------------------------- a unit falls
 ## Every game hears of it: who gains from it, and what follows.
@@ -740,25 +954,32 @@ func on_die(e: Dictionary, by: int) -> void:
 	var P: Dictionary = W.P
 	var near: bool = not P.dead and _hyp(P.x - e.x, P.z - e.z) < 13.0
 	var r: Array = REW.get(str(e.k), REW.get(uk, [0, 0]))
+	var share := 1.0                # of the 修为, to one who stood by
 	match uk:
 		"bot":
 			var sid := int(e.get("sl", -1))
 			var lv := int(e.get("lv", 1))
-			r = [40 + 12 * lv, 60]
+			r = _hero_fell(sid, by, lv)
+			share = 0.5
 			if slots.has(sid):
-				slots[sid].d += 1
 				slots[sid].e = null
-				slots[sid].rt = minf(20.0, 4.0 + 1.6 * lv)
-				if slots.has(by):
-					slots[by].k += 1
-					_feed("%s 击倒了 %s" % [str(slots[by].name), str(slots[sid].name)])
+				slots[sid].rt = down_time(lv)
+		"minion":
+			if by == co.my_id:
+				stat.cs += 1
 		"struct":
-			_feed("%s的%s被攻破" % [TEAM[int(e.tm)], str(e.d.n)])
+			var sid2 := str(e.get("sid", ""))
+			_feed("%s的%s被攻破" % [TEAM[int(e.tm)], SNAME.get(sid2, "箭楼")])
 			W.shake(1.0)
 			W.sfx("boom")
 			near = true
-			if str(e.get("sid", "")) == "b" and co.host:
-				_finish(1 - int(e.tm))
+			if by == co.my_id:
+				stat.tw += 1
+			if sid2 == "b":
+				if co.host:
+					_finish(1 - int(e.tm))
+			else:
+				call_out("破楼" if int(e.tm) != team else "失守", "%s的%s被攻破" % [TEAM[int(e.tm)], SNAME[sid2]], _tcol(1 - int(e.tm)))
 		"lord":
 			lord_e = null
 			if co.host:
@@ -781,19 +1002,22 @@ func on_die(e: Dictionary, by: int) -> void:
 	if int(e.tm) != team and uk != "lord":
 		if by == co.my_id:
 			gain(int(r[0]), int(r[1]))
-		elif near:
-			gain(int(r[0]), int(int(r[1]) * 0.4))
+		elif near and (uk != "bot" or team_of(by) == team or by < 0):
+			gain(int(int(r[0]) * share), int(int(r[1]) * 0.4))
 	if co.host:
 		for id in slots:
 			var sl: Dictionary = slots[id]
 			if not sl.bot or sl.e == null or sl.e.dead or int(sl.tm) == int(e.tm):
 				continue
-			if id == by or _hyp(sl.e.x - e.x, sl.e.z - e.z) < 13.0 or uk == "struct":
+			if id == by:
 				_bot_gain(id, int(r[0]))
+			elif _hyp(sl.e.x - e.x, sl.e.z - e.z) < 13.0 or uk == "struct":
+				_bot_gain(id, int(int(r[0]) * share))
 
 func _bot_gain(id: int, xp: int) -> void:
 	var sl: Dictionary = slots[id]
-	sl.xp += xp
+	# a game-played hero that has fallen behind the other side's best learns faster
+	sl.xp += int(round(xp * (1.0 + 0.3 * clampi(top_lv(int(sl.tm)) - int(sl.lv), 0, 4))))
 	var up := false
 	while int(sl.lv) < MAX_LV and int(sl.xp) >= need(int(sl.lv)):
 		sl.xp -= need(int(sl.lv))
@@ -803,23 +1027,44 @@ func _bot_gain(id: int, xp: int) -> void:
 		_bot_level(sl.e, int(sl.lv))
 		co.send({"t": "bl", "e": sl.e.nid, "lv": int(sl.lv), "sl": id})
 
-func _finish(w: int) -> void:
-	co.send({"t": "pvo", "w": w})
-	_over(w)
+## the side ahead when time is called: more towers and hall standing, then the sounder hall, then more felled
+func _leader() -> int:
+	var up := [0, 0]
+	var hall := [0.0, 0.0]
+	for tm in 2:
+		for sid in ["o", "i", "b"]:
+			var s = structs.get(str(tm) + sid)
+			if s != null and not s.dead:
+				up[tm] += 1
+				if sid == "b":
+					hall[tm] = float(s.hp) / maxf(1.0, float(s.mhp))
+	if up[0] != up[1]:
+		return 0 if up[0] > up[1] else 1
+	if absf(hall[0] - hall[1]) > 0.001:
+		return 0 if hall[0] > hall[1] else 1
+	var sc := score()
+	return 0 if sc[0] >= sc[1] else 1
 
-func _over(w: int) -> void:
+func _finish(w: int, timed := false) -> void:
+	co.send({"t": "pvo", "w": w, "tl": timed})
+	_over(w, timed)
+
+func _over(w: int, timed := false) -> void:
 	if over:
 		return
 	over = true
 	win_team = w
 	co.won = w == team
-	co.why = "%s 攻破了对面的大殿" % TEAM[w] if w >= 0 else ""
+	co.why = ("鸣金收兵 · %s 占了上风" % TEAM[w] if timed else "%s 攻破了对面的大殿" % TEAM[w]) if w >= 0 else ""
 	co.run_t = t
 	co._over_local(co.won)
 
 # ---------------------------------------------------------------- the host: waves, camps, towers
 func host_tick(dt: float) -> void:
 	if over:
+		return
+	if t >= END_T:
+		_finish(_leader(), true)
 		return
 	_snap_t -= dt
 	if _snap_t <= 0.0:
@@ -851,7 +1096,11 @@ func host_tick(dt: float) -> void:
 				if camp_t[i] <= 0.0:
 					_camp(i)
 		if lord_e == null:
+			var was := lord_t
 			lord_t -= dt
+			if was > 30.0 and lord_t <= 30.0:
+				_feed("守碑剑魄半分钟后在北边林中现身")
+				co.send({"t": "said", "s": "守碑剑魄半分钟后在北边林中现身"})
 			if lord_t <= 0.0:
 				lord_t = 9e9
 				W.spawn_enemy("pvlord", LORD[0], LORD[1], {"uk": "lord", "tm": -1, "mhp": 1900 + 350 * n, "dmg_mul": 0.8,
@@ -874,10 +1123,11 @@ func _wave() -> void:
 	if live > 30:
 		return
 	for tm in 2:
+		var late := maxi(0, wave_n - int(FINAL_T / 25.0))      # waves into 决战
 		var ks := ["pvm", "pvm", "pvr"]
-		if wave_n % 3 == 0:
+		if wave_n % 3 == 0 or late > 0:
 			ks.append("pvh")
-		var mul := 1.0 + 0.07 * (wave_n - 1)
+		var mul := 1.0 + 0.07 * (wave_n - 1) + 0.08 * late
 		if emp[tm] > 0:
 			emp[tm] -= 1
 			ks.append("pvh")
@@ -901,10 +1151,16 @@ func _camp(i: int) -> void:
 
 func _spawn_bot(id: int) -> void:
 	var sl: Dictionary = slots[id]
+	# it comes back no further behind the other side's best than the chosen strength allows
+	var low := top_lv(int(sl.tm)) - int(DIFF[diff].gap)
+	if int(sl.lv) < low:
+		sl.lv = low
+		sl.xp = 0
+		co.send({"t": "bl", "e": -1, "lv": int(sl.lv), "sl": id})
 	var at := home(int(sl.tm), id)
 	var k := "pvbot_" + str(sl.sect)
-	W.spawn_enemy(k, at.x, at.y, {"uk": "bot", "tm": int(sl.tm), "quiet": true, "mhp": 260 + 45 * (int(sl.lv) - 1),
-		"look": look_of(k, int(sl.tm), {}), "pv": {"sl": id, "lv": int(sl.lv), "lz": (id % 3 - 1) * 1.6}})
+	W.spawn_enemy(k, at.x, at.y, {"uk": "bot", "tm": int(sl.tm), "quiet": true, "mhp": 300,
+		"look": look_of(k, int(sl.tm), {}), "pv": {"sl": id, "lv": int(sl.lv), "lz": (id % 3 - 1) * 2.6}})
 
 ## the human heroes of the sides other than tm that are standing, as [id, where]
 func _heroes(tm: int) -> Array:
@@ -973,13 +1229,31 @@ func _think(e: Dictionary) -> void:
 				e.tg = h[0]
 		return
 	if uk == "bot":
-		if e.hp < e.mhp * 0.3:
+		if e.hp < e.mhp * 0.36:
 			e.mode = "back"
 		elif e.mode == "back" and e.hp >= e.mhp * 0.9:
 			e.mode = "push"
 		if e.mode == "back":
 			e.ut = null
+			# out of harm's way it stands four breaths and is home, as a player would
+			var hm := home(tm, int(e.get("sl", 0)))
+			var safe: bool = int(e.hp) >= int(e.get("hp0", e.hp)) and _hyp(e.x - hm.x, e.z - hm.y) > 9.0
+			e.hp0 = int(e.hp)
+			if safe:
+				for u in W.ALL:
+					if not u.dead and u.has("uk") and int(u.tm) == 1 - tm and u.uk in ["bot", "hero"] and _hyp(u.x - e.x, u.z - e.z) < 11.0:
+						safe = false
+						break
+			e.rc = float(e.get("rc", 0.0)) + 0.3 if safe else 0.0
+			if float(e.rc) >= 4.0:
+				e.rc = 0.0
+				e.x = hm.x
+				e.z = hm.y
+				W.shock(e.x, e.z, 3.0, TCOL[tm], 0.5)
+			elif float(e.rc) > 0.0:
+				W.shock_base(e.x, e.z, 1.6 + float(e.rc) * 0.3, TCOL[tm], 0.4, 0.08)
 			return
+		e.rc = 0.0
 	var reach := 9.0 if uk == "bot" else 6.5
 	# another unit first
 	var bu = null
@@ -1065,11 +1339,15 @@ func drive(e: Dictionary, dt: float) -> bool:
 		"bot":
 			var tm := int(e.tm)
 			if e.mode == "back":
+				if float(e.get("rc", 0.0)) > 0.0:
+					e.ch.mv = 0.0
+					return true
 				var hm := home(tm)
 				gx = hm.x
 				gz = hm.y
+				sp *= 1.55              # it runs for home, a little faster than a player's sprint
 				if _hyp(gx - e.x, gz - e.z) < 3.5:
-					e.hp = mini(e.mhp, int(e.hp) + int(ceil(e.mhp * 0.14 * dt)))
+					e.hp = mini(e.mhp, int(e.hp) + int(ceil(e.mhp * 0.2 * dt)))
 			else:
 				gx = _front(tm)
 				gz = float(e.get("lz", 0.0))
@@ -1102,22 +1380,21 @@ func _front(tm: int) -> float:
 	for u in W.ALL:
 		if not u.dead and u.get("uk", "") == "minion" and int(u.tm) == tm:
 			lead = maxf(lead, float(u.x) * s)
-	var stop := X_BASE
-	for sid in ["o", "i", "b"]:
-		var st = structs.get(str(1 - tm) + sid)
-		if st != null and not st.dead:
-			stop = float(st.x) * s - TOWER_R - 1.5
-			break
 	if lead > -INF:
 		return s * minf(lead - 1.5, X_BASE)
-	return s * minf(stop, 0.0)
+	# no 弟子 of its own on the road: it holds just before its own foremost tower
+	for sid in ["o", "i", "b"]:
+		var st = structs.get(str(tm) + sid)
+		if st != null and not st.dead:
+			return s * (float(st.x) * s + 3.0)
+	return s * -X_BASE
 
 func _unit_hit(e: Dictionary, u: Dictionary) -> void:
 	var dmg: float = e.pd
 	if u.uk == "struct":
 		if _guarded(u):
 			return
-		dmg *= 1.6 if e.k == "pvh" else 1.0
+		dmg *= (1.6 if e.k == "pvh" else 1.0) * SIEGE_UNIT * final_k()
 	e.ac = int(e.ac) + 1
 	e.at = int(u.get("nid", 0))
 	e.ap = 0.3
@@ -1231,20 +1508,23 @@ func _tower(e: Dictionary, dt: float) -> void:
 		return
 	e.acd = 1.15
 	e.ch.shot = 0.3
+	var keep: float = {"o": 1.0, "i": 1.2, "b": 1.5}.get(str(e.get("sid", "o")), 1.0)     # the inner tower and the hall hit harder
 	if tu != null:
 		e.ramp = 0
 		co.send({"t": "ts", "e": e.nid, "u": tu.nid})
 		_bolt(e.x, 3.0, e.z, tu.x, 1.0, tu.z, 0xffe08a)
-		tu.hp = int(tu.hp) - (52 if tu.uk == "bot" else 36)
+		# a bolt keeps its bite: more against later waves, and a part of a hero's own 气血.
+		# In 决战 the bolts loosed at 弟子 weaken as the towers do.
+		tu.hp = int(tu.hp) - int(round(keep * ((52.0 + float(tu.mhp) * 0.05) if tu.uk == "bot" else 36.0 * (1.0 + 0.04 * (mini(wave_n, int(FINAL_T / 25.0)) - 1)) / final_k())))
 		tu.flash = 0.1
 		if tu.hp <= 0:
 			tu.last_by = -1
 			tu.last_sk = ""
 			W.kill_enemy(tu, tu.uk == "minion")
 	else:
-		var dmg := 34.0 * (1.0 + 0.35 * mini(3, int(e.ramp)))
+		var dmg := 34.0 * keep * (1.0 + 0.35 * mini(3, int(e.ramp)))
 		e.ramp = int(e.ramp) + 1
-		var o := {"t": "ts", "e": e.nid, "v": th, "n": snappedf(dmg, 0.1)}
+		var o := {"t": "ts", "e": e.nid, "v": th, "n": snappedf(dmg, 0.1), "pc": 0.05 * keep}
 		co.send(o)
 		_rx_shot(o)
 
@@ -1266,7 +1546,7 @@ func _rx_shot(o: Dictionary) -> void:
 	_bolt(e.x, 3.0, e.z, h.x, 1.0, h.z, 0xffe08a)
 	if v == co.my_id and not W.P.dead:
 		W.sfx("hurt")
-		_direct(float(o.get("n", 30.0)), 0xffe08a)
+		_direct(float(o.get("n", 30.0)) + float(G.S.mhp) * float(o.get("pc", 0.0)), 0xffe08a)
 
 ## the host: a hero struck another under a tower, and the tower turns on the striker
 func _tower_notice(from: int, v: int) -> void:
@@ -1296,6 +1576,27 @@ func table() -> Array:
 		r.append([str(sl.name) + ("（托管）" if sl.bot else ""), sec, lv, int(sl.k), int(sl.d), int(sl.tm), id == co.my_id])
 	r.sort_custom(func(a, b): return a[5] < b[5] if a[5] != b[5] else a[3] > b[3])
 	return r
+
+## the hero the match belonged to: of the side that won, the one who felled most for the fewest falls
+func best() -> Array:
+	var top := []
+	var bs := -INF
+	for r in table():
+		if int(r[5]) != win_team:
+			continue
+		var v := float(r[3]) * 2.0 - float(r[4]) + float(r[2]) * 0.1
+		if v > bs:
+			bs = v
+			top = r
+	return top
+
+## is there something in the shop this hero has the silver for?
+func can_afford() -> bool:
+	var sv := int(G.S.silver)
+	for it in ITEMS:
+		if not (it.id in bought) and sv >= int(it.cost):
+			return true
+	return false
 
 func score() -> Array:
 	var s := [0, 0]

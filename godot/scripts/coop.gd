@@ -904,7 +904,7 @@ func struck(e: Enemy, n: int, kb: float, dir: Vector3, heavy: bool, pb: float, s
 	e.last_by = my_id
 	e.last_sk = sk
 	if pvp:
-		pv.leech(n)
+		pv.dealt(e, n)
 	send({"t": "hit", "e": e.nid, "n": n, "kb": snappedf(kb, 0.01), "dx": snappedf(dir.x, 0.01), "dz": snappedf(dir.z, 0.01), "hv": heavy, "pb": snappedf(pb, 0.01), "sk": sk, "cr": crit, "ex": exe})
 
 func _rx_hit(e: Enemy, from: int, o: Dictionary) -> void:

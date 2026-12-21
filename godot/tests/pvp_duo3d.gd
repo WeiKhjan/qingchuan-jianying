@@ -90,6 +90,7 @@ func _ready() -> void:
 		ok(done.call(), "the blow that fells the other player is counted")
 		ok(int(pv.slots[other()]["d"]) == 1 and pv.score()[0] == 1, "score %s" % str(pv.score()))
 		ok(int(st["lv"]) >= 2 or int(st.get("xp", 0)) > 0, "and pays experience (lv %d)" % int(st["lv"]))
+		ok(pv.blood and int(pv.slots[co.my_id]["ks"]) == 1, "the first fall of the match is called out")
 		var m := pv.t
 		await until(func(): return pv.t > m + 12.0, 60.0)
 		for sid in ["1o", "1i", "1b"]:
@@ -109,6 +110,7 @@ func _ready() -> void:
 		if await until(func(): return not h.dead, 30.0):
 			ok(int(pv.slots[other()]["k"]) == 1 and int(pv.slots[co.my_id]["d"]) == 1, "both games count the same fall")
 			ok(pv._d(h.global_position, pv.home(pv.team)) < 3.0, "the hero is back at the spring")
+			ok(pv.blood and pv.fell_by == "甲" and int(pv.slots[co.my_id]["ds"]) == 1, "this game knows who felled its hero (%s)" % pv.fell_by)
 		else:
 			ok(false, "the hero comes back")
 	if await until(func(): return pv.over, 40.0):

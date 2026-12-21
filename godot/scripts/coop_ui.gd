@@ -27,6 +27,14 @@ var shop: ColorRect             # 门派争锋: the shop, and the table of the f
 var tab: ColorRect
 var feed_l: Label
 var _shop_key := ""
+var score_p: PanelContainer     # 门派争锋: the score, the towers and the clock, top centre
+var score_l: RichTextLabel
+var score_sub: Label
+var call_l: Label               # and what is called out large: first blood, a run, a tower, 决战
+var call_sub: Label
+var _call_t := 0.0
+var _call_d := 1.0
+var _shop_l: Label
 
 func setup(u, c: Coop) -> void:
 	ui = u
@@ -58,6 +66,32 @@ func setup(u, c: Coop) -> void:
 	feed_l.position = Vector2(14, 430)
 	feed_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(feed_l)
+	score_p = PanelContainer.new()
+	score_p.add_theme_stylebox_override("panel", ui.box_style(Color(0.04, 0.05, 0.06, 0.66), Color(0.78, 0.65, 0.41, 0.7), 1, 6, 10))
+	score_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_p.visible = false
+	add_child(score_p)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 0)
+	sv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_p.add_child(sv)
+	score_l = ui.rich("", 26)
+	score_l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	score_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	sv.add_child(score_l)
+	score_sub = ui.label("", 18, Color(1.0, 0.95, 0.8))
+	score_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score_sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	sv.add_child(score_sub)
+	call_l = ui.label("", 54, ui.GOLD)
+	call_sub = ui.label("", 24, Color(1.0, 0.96, 0.86))
+	for l in [call_l, call_sub]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		l.add_theme_constant_override("outline_size", 8)
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+		l.modulate.a = 0.0
+		add_child(l)
 	co.offered.connect(_build_reward)
 	co.changed.connect(refresh)
 	co.said.connect(func(t):
@@ -94,7 +128,7 @@ func refresh() -> void:
 	var key := "%s|%d|%d|%s|%s" % [co.phase, co.my_id, co.host_id, str(co.peers.keys()), co.map]
 	for id in co.peers:
 		key += "|" + str(co.peers[id].get("lv", 1)) + "," + str(co.peers[id].get("side", -1))
-	key += "|%d|%d" % [co.side, co.pv.n]
+	key += "|%d|%d|%d" % [co.side, co.pv.n, co.pv.diff]
 	if co.phase in ["play", "over"]:
 		lobby.visible = false
 	if not Coop.pvp:
@@ -202,13 +236,23 @@ func _build_lobby() -> void:
 		sb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_box.add_child(sb)
 	if co.host and versus:
+		var hr := HBoxContainer.new()
+		hr.alignment = BoxContainer.ALIGNMENT_CENTER
+		hr.add_theme_constant_override("separation", 10)
+		_box.add_child(hr)
 		var nb: Button = ui.button("人数：%d 对 %d" % [co.pv.n, co.pv.n], func():
 			co.pv.n = co.pv.n % 3 + 1
 			_shown = ""
-			refresh(), 28, big)
-		nb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			refresh(), 26, Vector2(250, 64))
 		nb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		_box.add_child(nb)
+		hr.add_child(nb)
+		# how strong the heroes played by the game are
+		var db: Button = ui.button("电脑：%s" % str(Pvp.DIFF[co.pv.diff]["n"]), func():
+			co.pv.diff = (co.pv.diff + 1) % Pvp.DIFF.size()
+			_shown = ""
+			refresh(), 26, Vector2(250, 64))
+		db.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		hr.add_child(db)
 		first = ui.button("开战（空位由电脑补上）", co.start, 32, big)
 		first.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_box.add_child(first)
@@ -300,14 +344,19 @@ func _build_party() -> void:
 	out.focus_mode = Control.FOCUS_NONE
 	_party_v.add_child(out)
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	var in_match: bool = co != null and Coop.on and Coop.pvp
+	score_p.visible = in_match and co.phase == "play" and not blocks()
+	if not in_match:
+		call_l.modulate.a = 0.0
+		call_sub.modulate.a = 0.0
 	if not Coop.on or co == null:
 		down_l.visible = false
 		return
 	var W = Game.world
 	feed_l.visible = Coop.pvp
 	if Coop.pvp:
-		_pvp_tick()
+		_pvp_tick(dt)
 		return
 	if _head_l:
 		var left: int = W.alive() if W else 0
@@ -339,19 +388,70 @@ func _process(_dt: float) -> void:
 		down_l.text = Lang.t("你倒下了 · 同道撑过这一波，你便起身")
 
 # ---------------------------------------------------------------- 门派争锋 on screen
-func _pvp_tick() -> void:
+func _pips(tm: int) -> String:
+	var r := ""
+	for sid in (["b", "i", "o"] if tm == 0 else ["o", "i", "b"]):
+		var e: Enemy = co.pv.structs.get(str(tm) + sid)
+		var up: bool = e != null and is_instance_valid(e) and not e.dead
+		r += ("◆" if sid == "b" else "■") if up else "·"
+	return r
+
+func _pvp_tick(dt: float) -> void:
 	var W = Game.world
 	var pv: Pvp = co.pv
 	var st := Game.state
+	var vp := get_viewport_rect().size
+	# the score, the towers still standing and the clock
+	var sc: Array = pv.score()
+	var tt := int(pv.t)
+	var c0: String = Pvp.TCOL[0].lightened(0.3).to_html(false)
+	var c1: String = Pvp.TCOL[1].lightened(0.3).to_html(false)
+	score_l.text = "[center][color=#%s]%s %s  [b]%d[/b][/color]  [color=#f4e6c0]%d:%02d[/color]  [color=#%s][b]%d[/b]  %s %s[/color][/center]" % [
+		c0, Pvp.TEAM[0], _pips(0), sc[0], tt / 60, tt % 60, c1, sc[1], _pips(1), Pvp.TEAM[1]]
+	var sub := ""
+	if pv.t >= Pvp.FINAL_T:
+		sub = "决战 · 楼殿易破 %d%%" % int(round(pv.final_k() * 100.0))
+		if Pvp.END_T - pv.t < 120.0:
+			sub += " · %d 息后鸣金" % int(Pvp.END_T - pv.t)
+	elif pv.t >= Pvp.FINAL_T - 60.0:
+		sub = "%d 息后决战" % int(ceil(Pvp.FINAL_T - pv.t))
+	var li := pv.lord_in()
+	if li == 0.0:
+		sub += ("　" if sub != "" else "") + "守碑剑魄在北林"
+	elif li > 0.0 and li <= 60.0:
+		sub += ("　" if sub != "" else "") + "剑魄 %d 息后现身" % int(ceil(li))
+	score_sub.text = sub
+	score_sub.visible = sub != ""
+	score_sub.add_theme_color_override("font_color", Color(1.0, 0.62, 0.45) if pv.t >= Pvp.FINAL_T else Color(1.0, 0.95, 0.8))
+	score_p.reset_size()
+	score_p.position = Vector2((vp.x - score_p.size.x) * 0.5, 6.0)
+	# what is called out, one line at a time
+	_call_t -= dt
+	if _call_t <= 0.0 and not pv.calls.is_empty():
+		var c: Array = pv.calls.pop_front()
+		call_l.text = str(c[0])
+		call_sub.text = str(c[1])
+		call_l.add_theme_color_override("font_color", c[2])
+		_call_d = 2.6 if pv.calls.is_empty() else 1.5
+		_call_t = _call_d
+	var since := _call_d - _call_t
+	var ca := clampf(minf(_call_t / 0.45, since / 0.12), 0.0, 1.0) if _call_t > 0.0 else 0.0
+	var top := score_p.position.y + score_p.size.y + 14.0
+	call_l.size = Vector2(vp.x, 0)
+	call_l.position = Vector2(0, top)
+	call_l.pivot_offset = Vector2(vp.x * 0.5, 36)
+	call_l.scale = Vector2.ONE * (1.0 + 0.4 * clampf(1.0 - since / 0.2, 0.0, 1.0))
+	call_l.modulate.a = ca
+	call_sub.size = Vector2(vp.x, 0)
+	call_sub.position = Vector2(0, top + 70.0)
+	call_sub.modulate.a = ca
+	down_l.position.y = top + 112.0
 	if _head_l:
-		var sc: Array = pv.score()
-		var tt := int(pv.t)
 		var lv := int(st["lv"])
-		var h := "%s %d : %d %s　%d:%02d" % [Pvp.TEAM[0], sc[0], sc[1], Pvp.TEAM[1], tt / 60, tt % 60]
-		h += "\n%s · 修为 %d" % [Pvp.TEAM[pv.team], lv]
+		var h := "%s · 修为 %d" % [Pvp.TEAM[pv.team], lv]
 		if lv < Pvp.MAX_LV:
 			h += "（%d/%d）" % [int(st["xp"]), Pvp.need(lv)]
-		h += "　银两 %d" % int(st["silver"])
+		h += "\n银两 %d" % int(st["silver"])
 		h += "\n房号 %s" % co.room
 		if co.ping_ms >= 0:
 			h += " · 延迟 %dms" % co.ping_ms
@@ -383,28 +483,33 @@ func _pvp_tick() -> void:
 		notes.append("迟缓")
 	if W and W.hero and pv.in_bush(W.hero.global_position) >= 0:
 		notes.append("隐于草丛")
+	var dead: bool = W != null and W.hero != null and W.hero.dead and co.phase == "play"
+	if pv.at_shop() and not shop.visible and pv.can_afford():
+		notes.append("银两够添一件装备 · %s" % ("点「商铺」" if ui.touch.visible else "按 N 进商铺"))
 	if not notes.is_empty():
 		lines.append("　".join(notes))
 	feed_l.text = "\n".join(lines)
 	feed_l.position.y = party.position.y + party.size.y + 10.0
-	var dead: bool = W != null and W.hero != null and W.hero.dead and co.phase == "play"
 	down_l.visible = (dead or pv.recall >= 0.0 or co.choosing_sect) and co.phase == "play"
 	if dead:
-		down_l.text = "你倒下了 · %d 息后在泉水重生" % maxi(0, int(ceil(pv.dead_t)))
+		down_l.text = "%s · %d 息后在泉水重生" % ["被 %s 击倒" % pv.fell_by if pv.fell_by != "" else "你倒下了", maxi(0, int(ceil(pv.dead_t)))]
 	elif pv.recall >= 0.0:
 		down_l.text = "回城 %.1f" % pv.recall
 	elif co.choosing_sect:
 		down_l.text = "%d 息内选定门派" % maxi(0, int(ceil(pv._pick_t)))
 	if shop.visible:
-		var key := "%d|%s|%s" % [int(st["silver"]), str(pv.bought), pv.at_shop()]
+		# built again only when a button would change: a press is not lost to the silver ticking up
+		var key := _shop_state()
 		if key != _shop_key:
 			_shop_key = key
 			_build_shop()
+		elif _shop_l != null and is_instance_valid(_shop_l):
+			_shop_l.text = _shop_line()
 
 func open_shop() -> void:
 	if not Coop.pvp or co.phase != "play":
 		return
-	_shop_key = ""
+	_shop_key = _shop_state()
 	tab.visible = false
 	_build_shop()
 	shop.visible = true
@@ -440,6 +545,18 @@ func _table_into(v: VBoxContainer) -> void:
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		v.add_child(l)
 
+## what the shop shows depends on: what is bought, whether this hero may buy, and which things the silver reaches
+func _shop_state() -> String:
+	var pv: Pvp = co.pv
+	var k := "%s|%s|" % [str(pv.bought), pv.at_shop()]
+	for it in Pvp.ITEMS:
+		k += "1" if int(Game.state["silver"]) >= int(it["cost"]) else "0"
+	return k
+
+func _shop_line() -> String:
+	var can := co.pv.at_shop()
+	return "银两 %d　·　%s" % [int(Game.state["silver"]), "可以购买" if can else "回到泉水或倒下时才能购买"]
+
 func _build_shop() -> void:
 	for c in shop.get_children():
 		c.queue_free()
@@ -449,28 +566,34 @@ func _build_shop() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	var can := pv.at_shop()
-	var s: Label = ui.label("银两 %d　·　%s" % [int(Game.state["silver"]), "可以购买" if can else "回到泉水或倒下时才能购买"], 22, ui.TEXT if can else Color(1.0, 0.7, 0.55))
-	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	s.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	v.add_child(s)
+	_shop_l = ui.label(_shop_line(), 22, ui.TEXT if can else Color(1.0, 0.7, 0.55))
+	_shop_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_shop_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	v.add_child(_shop_l)
 	var g := GridContainer.new()
-	g.columns = 2
+	g.columns = 3
 	g.add_theme_constant_override("h_separation", 10)
 	g.add_theme_constant_override("v_separation", 8)
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(g)
+	var first: Button
 	for i in Pvp.ITEMS.size():
 		var it: Dictionary = Pvp.ITEMS[i]
 		var has: bool = it["id"] in pv.bought
 		var b: Button = ui.button("%s　%s\n%s" % [str(it["n"]), "已购" if has else "%d 两" % int(it["cost"]), str(it["tx"])], func():
 			if co.pv.buy(i):
-				_shop_key = "", 20, Vector2(300, 70))
+				_shop_key = "", 19, Vector2(286, 66))
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		b.disabled = has or not can or int(Game.state["silver"]) < int(it["cost"])
+		if has:
+			b.modulate = Color(0.7, 0.95, 0.75)
+		elif first == null and not b.disabled:
+			first = b
 		g.add_child(b)
 	var back: Button = ui.button("回到战场", func(): shop.visible = false, 26, Vector2(300, 60))
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(back)
+	(first if first else back).grab_focus.call_deferred()
 
 # ---------------------------------------------------------------- the end of a fight
 func _build_result() -> void:
@@ -490,6 +613,17 @@ func _build_result() -> void:
 		ps.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_res_box.add_child(ps)
 		_table_into(_res_box)
+		var best: Array = co.pv.best()
+		if not best.is_empty():
+			var bl: Label = ui.label("本场最佳　%s（%s）　击倒 %d · 倒下 %d" % [str(best[0]), str(best[1]) if str(best[1]) != "" else "未选门派", int(best[3]), int(best[4])], 24, ui.GOLD)
+			bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			bl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			_res_box.add_child(bl)
+		var sx: Dictionary = co.pv.stat
+		var ml: Label = ui.label("你这一局　伤敌 %d · 击倒弟子 %d · 破楼 %d · 得银 %d 两" % [int(sx["dmg"]), int(sx["cs"]), int(sx["tw"]), int(sx["gold"])], 22)
+		ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ml.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		_res_box.add_child(ml)
 		var pf: Button
 		if co.host and co.connected():
 			pf = ui.button("再战一场", co.again, 30, big)

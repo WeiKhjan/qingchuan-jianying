@@ -48,7 +48,7 @@ func _box(id: String) -> VBoxContainer:
 
 func _refresh() -> void:
 	if ui.state == "coop":
-		var k := "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [co.phase, co.room, co.host, co.map, co.peers.keys(), msg, versus, co.side, co.pv.n]
+		var k := "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [co.phase, co.room, co.host, co.map, co.peers.keys(), msg, versus, co.side, co.pv.n] + str(co.pv.diff)
 		for id in co.peers:
 			k += str(co.peers[id].get("name", "")) + str(co.peers[id].get("lv", 1)) + str(co.peers[id].get("side", -1))
 		if k != _key:
@@ -151,8 +151,16 @@ func _build_room() -> void:
 						co.pv.n = co.pv.n % 3 + 1
 						_key = ""
 						_refresh(), "gold")
-					bn.custom_minimum_size = Vector2(200, 42)
+					bn.custom_minimum_size = Vector2(160, 42)
 					row.append(bn)
+					# how strong the heroes played by the game are
+					var bd: Button = ui._btn("电脑：%s" % str(Pvp.DIFF[co.pv.diff].n), func():
+						A.sfx("ui")
+						co.pv.diff = (co.pv.diff + 1) % Pvp.DIFF.size()
+						_key = ""
+						_refresh(), "gold")
+					bd.custom_minimum_size = Vector2(160, 42)
+					row.append(bd)
 					row.append(ui._btn("开战", func():
 						A.sfx("ui")
 						co.start(), "big"))
@@ -193,7 +201,12 @@ func _build_result() -> void:
 	var t := int(co.run_t)
 	if Coop.pvp:
 		v.add_child(ui._lbl("用时 %d:%02d" % [t / 60, t % 60], 14, Color("#ffe9b8")))
+		var best: Array = co.pv.best()
+		if not best.is_empty():
+			v.add_child(ui._lbl("本场最佳　%s（%s）　击倒 %d · 倒下 %d" % [str(best[0]), str(best[1]) if str(best[1]) != "" else "未入门派", int(best[3]), int(best[4])], 16, Color("#ffe27a")))
 		ui.pvp_ui.table_into(v)
+		var sx: Dictionary = co.pv.stat
+		v.add_child(ui._lbl("你这一局　伤敌 %d · 击倒弟子 %d · 破楼 %d · 得银 %d 两" % [int(sx.dmg), int(sx.cs), int(sx.tw), int(sx.gold)], 14, Color("#fff4dc")))
 	else:
 		v.add_child(ui._lbl("撑到第 %d 波 · 用时 %d:%02d · 同道 %d 人" % [co.wave, t / 60, t % 60, co.count()], 15, Color("#ffe9b8")))
 	var bs := []
