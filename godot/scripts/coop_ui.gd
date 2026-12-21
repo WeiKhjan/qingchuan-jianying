@@ -22,6 +22,11 @@ var _msg_l: Label
 var _msg := ""
 var _shown := ""
 var _res_key := ""
+var versus := false             # the lobby is for 门派争锋
+var shop: ColorRect             # 门派争锋: the shop, and the table of the fight
+var tab: ColorRect
+var feed_l: Label
+var _shop_key := ""
 
 func setup(u, c: Coop) -> void:
 	ui = u
@@ -46,6 +51,13 @@ func setup(u, c: Coop) -> void:
 	lobby = _screen(0.95)
 	result = _screen(0.72)
 	reward = _screen(0.5)
+	shop = _screen(0.6)
+	tab = _screen(0.6)
+	feed_l = ui.label("", 20, Color(1.0, 0.95, 0.8))
+	feed_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	feed_l.position = Vector2(14, 430)
+	feed_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(feed_l)
 	co.offered.connect(_build_reward)
 	co.changed.connect(refresh)
 	co.said.connect(func(t):
@@ -68,10 +80,12 @@ func _screen(alpha: float) -> ColorRect:
 
 ## Anything here that should keep the hero still and the pointer free.
 func blocks() -> bool:
-	return lobby.visible or result.visible or reward.visible
+	return lobby.visible or result.visible or reward.visible or shop.visible or tab.visible
 
 ## From the title screen.
-func open() -> void:
+func open(vs := false) -> void:
+	versus = vs
+	_shown = ""
 	_msg = ""
 	lobby.visible = true
 	refresh()
@@ -79,9 +93,13 @@ func open() -> void:
 func refresh() -> void:
 	var key := "%s|%d|%d|%s|%s" % [co.phase, co.my_id, co.host_id, str(co.peers.keys()), co.map]
 	for id in co.peers:
-		key += "|" + str(co.peers[id].get("lv", 1))
+		key += "|" + str(co.peers[id].get("lv", 1)) + "," + str(co.peers[id].get("side", -1))
+	key += "|%d|%d" % [co.side, co.pv.n]
 	if co.phase in ["play", "over"]:
 		lobby.visible = false
+	if not Coop.pvp:
+		shop.visible = false
+		tab.visible = false
 	if lobby.visible and key != _shown:
 		_shown = key
 		_build_lobby()
@@ -100,14 +118,14 @@ func _build_lobby() -> void:
 		c.queue_free()
 	_box = ui.centre_box(lobby, 14)
 	var big := Vector2(360, 68)
-	var t: Label = ui.label("同道共战", 64, ui.GOLD)
+	var t: Label = ui.label("门派争锋" if versus else "同道共战", 64, ui.GOLD)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_child(t)
 	if co.phase in ["off", "connecting"]:
-		var s: Label = ui.label("两到四位好友，各带自己的侠客，同守十二波强敌。", 24, ui.DIM)
+		var s: Label = ui.label("两派对垒：一条兵线，各有箭楼与大殿。选定门派，升级学招，攻破对面大殿者胜。" if versus else "两到四位好友，各带自己的侠客，同守十二波强敌。", 24, ui.DIM)
 		s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_box.add_child(s)
-		var s2: Label = ui.label("同道共战不计入存档。", 22, ui.DIM)
+		var s2: Label = ui.label("一对一、二对二、三对三，空位由电脑补上。不计入存档。" if versus else "同道共战不计入存档。", 22, ui.DIM)
 		s2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_box.add_child(s2)
 		var row := HBoxContainer.new()
@@ -117,7 +135,7 @@ func _build_lobby() -> void:
 		_name_in = _field(co.my_name, "侠客", 12, 240)
 		row.add_child(_name_in)
 		_box.add_child(row)
-		var mk: Button = ui.button("开一个房间", func(): co.create(_name_now()), 30, big)
+		var mk: Button = ui.button("开一个房间", func(): co.create(_name_now(), versus), 30, big)
 		mk.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_box.add_child(mk)
 		var row2 := HBoxContainer.new()
@@ -130,9 +148,9 @@ func _build_lobby() -> void:
 				var cp := _code_in.caret_column
 				_code_in.text = up
 				_code_in.caret_column = cp)
-		_code_in.text_submitted.connect(func(_tx): co.join(_code_in.text, _name_now()))
+		_code_in.text_submitted.connect(func(_tx): co.join(_code_in.text, _name_now(), versus))
 		row2.add_child(_code_in)
-		row2.add_child(ui.button("加入", func(): co.join(_code_in.text, _name_now()), 30, Vector2(150, 68)))
+		row2.add_child(ui.button("加入", func(): co.join(_code_in.text, _name_now(), versus), 30, Vector2(150, 68)))
 		_box.add_child(row2)
 		_msg_l = ui.label("正在连接…" if co.phase == "connecting" else _msg, 24, Color(1.0, 0.8, 0.55))
 		_msg_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -147,7 +165,7 @@ func _build_lobby() -> void:
 	code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	code.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED if not Lang.en else Node.AUTO_TRANSLATE_MODE_INHERIT
 	_box.add_child(code)
-	var tip: Label = ui.label("把房号告诉好友：好友在「同道共战」里输入房号就能进来。", 22, ui.DIM)
+	var tip: Label = ui.label("把房号告诉好友：好友在「门派争锋」里输入房号就能进来。" if versus else "把房号告诉好友：好友在「同道共战」里输入房号就能进来。", 22, ui.DIM)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_child(tip)
 	var list := VBoxContainer.new()
@@ -166,12 +184,35 @@ func _build_lobby() -> void:
 			line += Lang.t("　· 房主")
 		if id == co.my_id:
 			line += Lang.t("（你）")
+		if versus:
+			var sd: int = co.side if id == co.my_id else int(co.peers[id].get("side", -1))
+			line += "　" + (Pvp.TEAM[sd] if sd >= 0 else "随意")
 		var l: Label = ui.label(line, 28, ui.GOLD if id == co.my_id else ui.TEXT)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		list.add_child(l)
 	var first: Button
-	if co.host:
+	if versus:
+		var sb: Button = ui.button("我要站：%s" % (Pvp.TEAM[co.side] if co.side >= 0 else "随意"), func():
+			co.side = (co.side + 2) % 3 - 1
+			co._send_me(-1)
+			_shown = ""
+			refresh(), 28, big)
+		sb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		sb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		_box.add_child(sb)
+	if co.host and versus:
+		var nb: Button = ui.button("人数：%d 对 %d" % [co.pv.n, co.pv.n], func():
+			co.pv.n = co.pv.n % 3 + 1
+			_shown = ""
+			refresh(), 28, big)
+		nb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		nb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		_box.add_child(nb)
+		first = ui.button("开战（空位由电脑补上）", co.start, 32, big)
+		first.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_box.add_child(first)
+	elif co.host:
 		var mp: Button = ui.button(Lang.t("战场：%s") % Lang.t(str(Coop.MAP_NAMES[co.map])), func():
 			co.map = Coop.MAPS[(Coop.MAPS.find(co.map) + 1) % Coop.MAPS.size()]
 			_shown = ""
@@ -226,6 +267,8 @@ func _build_party() -> void:
 	var ids: Array = co.peers.keys()
 	ids.append(co.my_id)
 	ids.sort()
+	if Coop.pvp:
+		ids = ids.filter(func(id): return co.pv.team_of(id) == co.pv.team)
 	if ids == _rows.keys() and _head_l:
 		return
 	for c in _party_v.get_children():
@@ -245,6 +288,14 @@ func _build_party() -> void:
 		b.custom_minimum_size = Vector2(170, 10)
 		_party_v.add_child(b)
 		_rows[id] = [l, b]
+	if Coop.pvp:
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 6)
+		for r in [["回城", func(): co.pv.start_recall()], ["商铺", open_shop], ["战绩", open_tab]]:
+			var pb: Button = ui.button(str(r[0]), r[1], 20, Vector2(74, 44))
+			pb.focus_mode = Control.FOCUS_NONE
+			hb.add_child(pb)
+		_party_v.add_child(hb)
 	var out: Button = ui.button("离开", func(): co.leave(), 20, Vector2(110, 44))
 	out.focus_mode = Control.FOCUS_NONE
 	_party_v.add_child(out)
@@ -254,6 +305,10 @@ func _process(_dt: float) -> void:
 		down_l.visible = false
 		return
 	var W = Game.world
+	feed_l.visible = Coop.pvp
+	if Coop.pvp:
+		_pvp_tick()
+		return
 	if _head_l:
 		var left: int = W.alive() if W else 0
 		var h := Lang.t("第 %d / %d 波") % [co.wave, Coop.WAVES]
@@ -283,12 +338,173 @@ func _process(_dt: float) -> void:
 	if dead:
 		down_l.text = Lang.t("你倒下了 · 同道撑过这一波，你便起身")
 
+# ---------------------------------------------------------------- 门派争锋 on screen
+func _pvp_tick() -> void:
+	var W = Game.world
+	var pv: Pvp = co.pv
+	var st := Game.state
+	if _head_l:
+		var sc: Array = pv.score()
+		var tt := int(pv.t)
+		var lv := int(st["lv"])
+		var h := "%s %d : %d %s　%d:%02d" % [Pvp.TEAM[0], sc[0], sc[1], Pvp.TEAM[1], tt / 60, tt % 60]
+		h += "\n%s · 修为 %d" % [Pvp.TEAM[pv.team], lv]
+		if lv < Pvp.MAX_LV:
+			h += "（%d/%d）" % [int(st["xp"]), Pvp.need(lv)]
+		h += "　银两 %d" % int(st["silver"])
+		h += "\n房号 %s" % co.room
+		if co.ping_ms >= 0:
+			h += " · 延迟 %dms" % co.ping_ms
+		_head_l.text = h
+	for id in _rows:
+		var b: ProgressBar = _rows[id][1]
+		var l: Label = _rows[id][0]
+		var f := 0.0
+		var gone := false
+		if id == co.my_id:
+			f = float(st["hp"]) / maxf(1.0, float(st["mhp"]))
+			gone = W != null and W.hero.dead
+		else:
+			var g := co.ghost(id)
+			if g:
+				f = float(g.hp) / maxf(1.0, float(g.max_hp))
+				gone = g.dead
+		b.value = clampf(f, 0.0, 1.0) * b.max_value
+		l.modulate = Color(0.55, 0.55, 0.55) if gone else Color.WHITE
+	var lines := []
+	for ln in pv.feed:
+		lines.append(str(ln[0]))
+	var notes := []
+	for k in pv.buffs:
+		notes.append("%s %d" % ["虎胆" if k == "atk" else "回春", int(ceil(pv.buffs[k]))])
+	if float(pv.cc["stun"]) > 0.0:
+		notes.append("受制")
+	if float(pv.cc["slow"]) > 0.0:
+		notes.append("迟缓")
+	if W and W.hero and pv.in_bush(W.hero.global_position) >= 0:
+		notes.append("隐于草丛")
+	if not notes.is_empty():
+		lines.append("　".join(notes))
+	feed_l.text = "\n".join(lines)
+	feed_l.position.y = party.position.y + party.size.y + 10.0
+	var dead: bool = W != null and W.hero != null and W.hero.dead and co.phase == "play"
+	down_l.visible = (dead or pv.recall >= 0.0 or co.choosing_sect) and co.phase == "play"
+	if dead:
+		down_l.text = "你倒下了 · %d 息后在泉水重生" % maxi(0, int(ceil(pv.dead_t)))
+	elif pv.recall >= 0.0:
+		down_l.text = "回城 %.1f" % pv.recall
+	elif co.choosing_sect:
+		down_l.text = "%d 息内选定门派" % maxi(0, int(ceil(pv._pick_t)))
+	if shop.visible:
+		var key := "%d|%s|%s" % [int(st["silver"]), str(pv.bought), pv.at_shop()]
+		if key != _shop_key:
+			_shop_key = key
+			_build_shop()
+
+func open_shop() -> void:
+	if not Coop.pvp or co.phase != "play":
+		return
+	_shop_key = ""
+	tab.visible = false
+	_build_shop()
+	shop.visible = true
+
+func open_tab() -> void:
+	if not Coop.pvp:
+		return
+	shop.visible = false
+	for c in tab.get_children():
+		c.queue_free()
+	var v: VBoxContainer = ui.centre_box(tab, 10)
+	var t: Label = ui.label("战绩", 44, ui.GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	_table_into(v)
+	var back: Button = ui.button("回到战场", func(): tab.visible = false, 26, Vector2(300, 60))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(back)
+	tab.visible = true
+	back.grab_focus.call_deferred()
+
+func _table_into(v: VBoxContainer) -> void:
+	var last := -1
+	for r in co.pv.table():
+		if int(r[5]) != last:
+			last = int(r[5])
+			var hd: Label = ui.label("%s　击倒 %d" % [Pvp.TEAM[last], co.pv.score()[last]], 26, Pvp.TCOL[last].lightened(0.4))
+			hd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			hd.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			v.add_child(hd)
+		var l: Label = ui.label("%s　%s　修为 %d　击倒 %d　倒下 %d" % [str(r[0]), str(r[1]) if str(r[1]) != "" else "未选门派", int(r[2]), int(r[3]), int(r[4])], 22, ui.GOLD if r[6] else ui.TEXT)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		v.add_child(l)
+
+func _build_shop() -> void:
+	for c in shop.get_children():
+		c.queue_free()
+	var pv: Pvp = co.pv
+	var v: VBoxContainer = ui.centre_box(shop, 10)
+	var t: Label = ui.label("商铺", 44, ui.GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var can := pv.at_shop()
+	var s: Label = ui.label("银两 %d　·　%s" % [int(Game.state["silver"]), "可以购买" if can else "回到泉水或倒下时才能购买"], 22, ui.TEXT if can else Color(1.0, 0.7, 0.55))
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	s.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	v.add_child(s)
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 8)
+	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(g)
+	for i in Pvp.ITEMS.size():
+		var it: Dictionary = Pvp.ITEMS[i]
+		var has: bool = it["id"] in pv.bought
+		var b: Button = ui.button("%s　%s\n%s" % [str(it["n"]), Lang.t("已购") if has else Lang.t("%d 两") % int(it["cost"]), str(it["tx"])], func():
+			if co.pv.buy(i):
+				_shop_key = "", 20, Vector2(300, 70))
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		b.disabled = has or not can or int(Game.state["silver"]) < int(it["cost"])
+		g.add_child(b)
+	var back: Button = ui.button("回到战场", func(): shop.visible = false, 26, Vector2(300, 60))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(back)
+
 # ---------------------------------------------------------------- the end of a fight
 func _build_result() -> void:
 	for c in result.get_children():
 		c.queue_free()
 	_res_box = ui.centre_box(result, 14)
 	var big := Vector2(340, 68)
+	if Coop.pvp:
+		shop.visible = false
+		tab.visible = false
+		var pt: Label = ui.label("胜" if co.won else "败", 72, ui.GOLD if co.won else Color(0.95, 0.45, 0.35))
+		pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_res_box.add_child(pt)
+		var tt := int(co.run_t)
+		var ps: Label = ui.label("%s · 用时 %d:%02d" % [co.why if co.why != "" else "这一局到此为止", tt / 60, tt % 60], 26)
+		ps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ps.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		_res_box.add_child(ps)
+		_table_into(_res_box)
+		var pf: Button
+		if co.host and co.connected():
+			pf = ui.button("再战一场", co.again, 30, big)
+			pf.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			_res_box.add_child(pf)
+		elif co.connected():
+			var pw: Label = ui.label("等房主再开一局…", 24, ui.DIM)
+			pw.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_res_box.add_child(pw)
+		var po: Button = ui.button("离开", func(): co.leave(), 28, big)
+		po.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_res_box.add_child(po)
+		result.visible = true
+		(pf if pf else po).grab_focus.call_deferred()
+		return
 	var t: Label = ui.label(co.why if co.why != "" else ("大获全胜" if co.won else "同道尽数倒下"), 56, ui.GOLD if co.won else Color(0.95, 0.45, 0.35))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_res_box.add_child(t)
@@ -318,6 +534,29 @@ func _build_result() -> void:
 ## On a keyboard the number keys take a reward (the cards show the numbers).
 func _unhandled_key_input(ev: InputEvent) -> void:
 	var k := ev as InputEventKey
+	if k != null and k.pressed and not k.echo and Coop.pvp and co.phase == "play" and not reward.visible and not lobby.visible:
+		# 门派争锋: B goes home, N opens the shop, T the table
+		var hit := true
+		match k.keycode:
+			KEY_B: co.pv.start_recall()
+			KEY_N:
+				if shop.visible:
+					shop.visible = false
+				else:
+					open_shop()
+			KEY_T:
+				if tab.visible:
+					tab.visible = false
+				else:
+					open_tab()
+			KEY_ESCAPE:
+				hit = shop.visible or tab.visible
+				shop.visible = false
+				tab.visible = false
+			_: hit = false
+		if hit:
+			get_viewport().set_input_as_handled()
+			return
 	if k == null or not k.pressed or k.echo or not reward.visible or co.choosing_sect:
 		return
 	var i := int(k.keycode) - KEY_1
@@ -393,7 +632,7 @@ func _build_sects() -> void:
 	var t: Label = ui.label("选择门派", 44, ui.GOLD)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var s: Label = ui.label("带着该门派的入门武学上阵", 24)
+	var s: Label = ui.label("只用本门三式：一级、三级、五级各学一式" if Coop.pvp else "带着该门派的入门武学上阵", 24)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
 	var vp := get_viewport().get_visible_rect().size
@@ -408,9 +647,9 @@ func _build_sects() -> void:
 	v.add_child(g)
 	var first: Button
 	for sec in Coop.sects():
-		var art := str(Game.sects["arts"][sec][0])
+		var art := str(Pvp.KIT[sec][0]) if Coop.pvp else str(Game.sects["arts"][sec][0])
 		var b := RewardCard.new().setup({"kind": "sect", "icon_id": art, "title": Lang.t(sec),
-			"tag": Lang.t(str(Game.skills[art]["n"])), "col": ui.SECT_COL.get(sec, ui.GOLD)})
+			"tag": (Pvp.ROLE[sec] + " · " + str(Game.skills[art]["n"])) if Coop.pvp else Lang.t(str(Game.skills[art]["n"])), "col": ui.SECT_COL.get(sec, ui.GOLD)})
 		b.custom_minimum_size = Vector2(bw, bh)
 		b.pressed.connect(func():
 			Sfx.play("ui")
@@ -418,7 +657,7 @@ func _build_sects() -> void:
 		g.add_child(b)
 		if first == null:
 			first = b
-	var n: Label = ui.label("第一波开始前未选，自动加入武当。", 20, ui.DIM)
+	var n: Label = ui.label("十二息内未选，随意加入一派。" if Coop.pvp else "第一波开始前未选，自动加入武当。", 20, ui.DIM)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(n)
 	reward.visible = true

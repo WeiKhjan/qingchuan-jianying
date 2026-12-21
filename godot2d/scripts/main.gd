@@ -865,7 +865,7 @@ func unload() -> void:
 	for c in area_root.get_children():
 		c.queue_free()
 	P.orb = null
-	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; PROJ = []; TELE = []; ORBS = []; FIRES = []
+	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; ALL = EN; PROJ = []; TELE = []; ORBS = []; FIRES = []
 	LIGHTS = []; LABELS = []; SHAPES = []; TALL = []; TUFTS = []; DELAY = []
 	AV = {"c": [], "seg": []}
 	fight = null
@@ -889,18 +889,21 @@ func load_area(id: String, from = null, peek := false) -> void:
 	if G.U:
 		G.U.upd_wbtn()
 	unload()
-	var A: Dictionary = D.AREAS[id]
+	var A: Dictionary = Pvp.AREA if id == Pvp.MAP else D.AREAS[id]
 	AREA = A
 	AREA_ID = id
 	if not peek:
 		G.S.area = id
 	modul.color = Saga.tint(MODUL.get(id, Color.WHITE), id)
-	var r := rng([11, 22, 33, 44, 55, 66, 77, 88, 99, 110, 121, 132, 143, 154][D.AREA_ORDER.find(id)])
-	call("build_" + id, r)
-	landmark = preload("res://scripts/landmark.gd").new()
-	landmark.place(id)
-	ents.add_child(landmark)
-	TALL.append(landmark)
+	var r := rng(909 if id == Pvp.MAP else [11, 22, 33, 44, 55, 66, 77, 88, 99, 110, 121, 132, 143, 154][D.AREA_ORDER.find(id)])
+	if id == Pvp.MAP:
+		coop.pv.build(r)
+	else:
+		call("build_" + id, r)
+		landmark = preload("res://scripts/landmark.gd").new()
+		landmark.place(id)
+		ents.add_child(landmark)
+		TALL.append(landmark)
 	for ex in A.exits:
 		if not co:
 			gate(ex)
@@ -1232,6 +1235,8 @@ func upd_cam(rdt: float) -> void:
 		cam_wx = fx
 		cam_wz = fz
 	var zoom := ZB * (1.0 + cam_punch * 0.06)
+	if Coop.pvp:
+		zoom *= 0.8                 # 门派争锋 is watched from further off
 	var off := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * s
 	if cam_w > 0.002:
 		var k := cam_w * cam_w * (3 - 2 * cam_w)
@@ -1357,7 +1362,8 @@ func coop_play(map: String) -> void:
 	G.U.build_skills()
 	load_area(map)
 	coop.arena_ready()
-	G.U.banner(str(D.AREAS[map].name), "同道共战 · 共 %d 波" % Coop.WAVES)
+	if not Coop.pvp:
+		G.U.banner(str(D.AREAS[map].name), "同道共战 · 共 %d 波" % Coop.WAVES)
 
 ## 同道共战 is over: the saved game comes back just as it was.
 func coop_exit() -> void:
@@ -1453,13 +1459,16 @@ func _process(delta: float) -> void:
 			FXK = 0.0
 			upd_poison(dt)
 			upd_orbs(dt)
-			for i in range(EN.size() - 1, -1, -1):
-				if i >= EN.size():
+			for i in range(ALL.size() - 1, -1, -1):
+				if i >= ALL.size():
 					continue
-				var e: Dictionary = EN[i]
+				var e: Dictionary = ALL[i]
 				if upd_enemy(e, dt):
-					e.ch.queue_free()
-					EN.remove_at(i)
+					if is_instance_valid(e.ch) and not e.has("keep_ch"):
+						e.ch.queue_free()
+					ALL.remove_at(i)
+					if not is_same(ALL, EN):
+						EN.erase(e)
 			separate()
 			upd_proj(dt)
 			upd_delay(dt)

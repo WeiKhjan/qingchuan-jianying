@@ -48,6 +48,9 @@ const ARTS := {
 	"xingyu": ["poison", 5.0, 0.3, 1.0],
 	"jili": ["bleed", 3.0, 0.2, 1.0],
 	"hanfeng": ["chill", 4.0, 0.0, 1.0],
+	"duanlang": ["break", 5.0, 0.0, 1.0],
+	"hengsao": ["chill", 2.0, 0.0, 1.0],
+	"chuanlin": ["break", 4.0, 0.0, 1.0],
 	# weapons, on heavy blows only
 	"blade": ["bleed", 3.5, 0.25, 0.35],
 	"talon": ["bleed", 3.5, 0.25, 0.35],
@@ -58,7 +61,8 @@ const ARTS := {
 ## Arts whose own code applies their status (so the table above leaves them out):
 ## 太极拳 L10 and 裂石拳 L10 daze, 般若梵音 and 蝎尾钩 daze, 寒月凝霜 freezes,
 ## 寒星毒掌 and 星砂毒雾 poison.
-const OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison", "lianhua": "stun", "binghe": "freeze"}
+const OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison", "lianhua": "stun", "binghe": "freeze",
+	"xiewei": "poison", "dubao": "stun", "zuibu": "stun", "binglao": "freeze"}
 
 static var _mats := {}
 

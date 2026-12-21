@@ -676,6 +676,71 @@ func _build_mountain() -> void:
 	_plants(36, ["grass_medium_01", "grass_medium_02", "fern_02"])
 	_motes(Color(1.0, 0.9, 0.65), 90, 7.0)
 
+# ---------------------------------------------------------------- 争锋台 (门派争锋, see pvp.gd)
+## One lane from west to east: each side's spring, hall and two towers. Rock walls part
+## the lane from the woods, which hold four camps and, in the north, the steles of 守碑剑魄.
+func _build_pvlane() -> void:
+	display_name = "争锋台"
+	subtitle = "两派对垒 · 破其大殿者胜"
+	landmark = Node3D.new()         # the stele over the 剑魄's ground
+	landmark.position = Vector3(Pvp.LORD[0], 0, Pvp.LORD[1] - 4.5)
+	add_child(landmark)
+	var sm := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.0, 2.6, 0.4)
+	bm.material = Kit.mat("stele")
+	sm.mesh = bm
+	sm.position.y = 1.3
+	landmark.add_child(sm)
+	spawn = Vector3(-Pvp.X_HOME, 0.1, 0)
+	spawn_yaw = PI * 0.5
+	mood = {"top": Color(0.35, 0.5, 0.75), "horizon": Color(0.97, 0.9, 0.88), "sun": Color(1.0, 0.92, 0.8), "sun_e": 2.6, "fog": Color(0.92, 0.9, 0.92), "fog_d": 0.004, "amb": 1.25, "mode": "gong", "root": 261.6}
+	var b := _floor("g_mountain")
+	_path(b, -31, 0, 31, 0, 6.5)
+	_path(b, 0, -7, 0, -22, 3.0)
+	_path(b, 0, 7, 0, 20, 3.0)
+	for s in [-1.0, 1.0]:
+		_plane(b, "floor", Rect2(s * Pvp.X_BASE - 4.6, -4.0, 9.2, 8.0), 0.05)
+		b.cyl("glow_cyan" if s < 0 else "glow_fire", Vector3(s * Pvp.X_HOME, 0.03, 0), 3.2, 0.04, 20)
+		b.cyl("stone", Vector3(s * Pvp.X_HOME, 0.0, 0), 3.6, 0.05, 20)
+		_avoid.append([s * Pvp.X_BASE, 0, 8.0])
+		_avoid.append([s * Pvp.X_HOME, 0, 6.0])
+		for x in [Pvp.X_OUT, Pvp.X_IN]:
+			b.cyl("stone", Vector3(s * x, 0.0, Pvp.TOWER_Z), 2.1, 0.06, 14)
+			_avoid.append([s * x, Pvp.TOWER_Z, 3.0])
+		for z in [-7.5, 7.5]:
+			var x := 5.5
+			while x <= 21.5:
+				_rock(b, "rock", Vector3(s * x, 0, z + rng.randf_range(-0.4, 0.4)), rng.randf_range(1.1, 1.5))
+				Kit.solid_cyl(self, Vector3(s * x, 0, z), 1.05, 2.0)
+				_avoid.append([s * x, z, 1.6])
+				x += 1.9
+	for c in Pvp.CAMPS:
+		b.cyl("dirt_dark", Vector3(c[0], 0.0, c[1]), 3.4, 0.05, 16)
+		_fire(b, c[0], c[1] - 2.6)
+		_avoid.append([c[0], c[1], 5.0])
+	b.cyl("valley_slate", Vector3(Pvp.LORD[0], 0.0, Pvp.LORD[1]), 4.8, 0.06, 18)
+	for q in [[-4.5, -27.0, 0.3], [4.5, -27.0, -0.3]]:
+		b.box("stele", Vector3(q[0], 1.3, q[1]), Vector3(1.0, 2.6, 0.4), Basis(Vector3.UP, q[2]))
+	_avoid.append([Pvp.LORD[0], Pvp.LORD[1], 7.0])
+	_avoid.append([0, 0, 9.0])
+	_done(b, "Ground", false)
+	# tall grass a hero can hide in
+	var g := Kit.Batch.new()
+	for bu in Pvp.BUSH:
+		_avoid.append([bu[0], bu[1], bu[2] + 0.6])
+		for i in 22:
+			var an := i * 2.4
+			var rr: float = sqrt(i / 22.0) * bu[2]
+			var hh := rng.randf_range(1.0, 1.5)
+			g.lathe("bamboo_g" if i % 3 else "pine", Vector3(bu[0] + cos(an) * rr, 0, bu[1] + sin(an) * rr * 0.85),
+				[Vector2(0.02, 0), Vector2(0.55, 0.12 * hh), Vector2(0.42, 0.7 * hh), Vector2(0.03, hh)], 6)
+	_done(g, "Bushes", false)
+	_cones(64, 12, 48, "pine")
+	_rocks(8, 24, 46)
+	_plants(30, ["grass_medium_01", "grass_medium_02", "fern_02"])
+	_motes(Color(1.0, 0.9, 0.65), 60, 7.0)
+
 # ---------------------------------------------------------------- 黑水泽
 func _build_marsh() -> void:
 	display_name = "黑水泽"

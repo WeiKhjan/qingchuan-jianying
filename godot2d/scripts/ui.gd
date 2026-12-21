@@ -111,8 +111,14 @@ var endR: RichTextLabel
 var topfx: Control
 var coop_ui: Control          # 同道共战: the room, the party's health, the result
 var bCoop: Button
+var bVs: Button
+var pvp_ui: Control
 var VIG_T: GradientTexture2D
 var OV_T: GradientTexture2D
+
+## an art whose picture is not on the sheet yet shows the plain blow
+func _ik(k: String) -> String:
+	return k if Icons.CELLS.has(k) else "attack"
 
 func _ready() -> void:
 	W = G.W
@@ -138,6 +144,10 @@ func _ready() -> void:
 		coop_ui.set_script(preload("res://scripts/coop_ui.gd"))
 		add_child(coop_ui)
 		coop_ui.setup(self)
+		pvp_ui = Control.new()
+		pvp_ui.set_script(preload("res://scripts/pvp_ui.gd"))
+		add_child(pvp_ui)
+		pvp_ui.setup(self)
 	topfx = Control.new()
 	topfx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	topfx.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -485,7 +495,8 @@ func _build_overlays() -> void:
 	start_note = _lbl("", 15, GOLD)
 	v.add_child(start_note)
 	bCoop = _btn("同道共战（联机）", func(): coop_ui.open(), "alt")
-	_btns(v, [bCont, restore_btn, start_btn, cancel_btn, bCoop])
+	bVs = _btn("门派争锋（对战）", func(): coop_ui.open(true), "alt")
+	_btns(v, [bCont, restore_btn, start_btn, cancel_btn, bCoop, bVs])
 	title_help = _lbl("", 13, Color(1, 1, 1, 0.78))
 	v.add_child(title_help)
 	# a newly learned art
@@ -600,6 +611,7 @@ func show_title() -> void:
 	}.get(G.save_issue, "")
 	start_note.visible = not start_note.text.is_empty()
 	bCoop.visible = coop_ui != null and W.coop.url != ""
+	bVs.visible = bCoop.visible
 	show_ov("title")
 
 func show_ov(id: String) -> void:
@@ -615,6 +627,8 @@ func show_ov(id: String) -> void:
 		"coop": state = "coop"
 		"coopres": state = "coopres"
 		"coopm": state = "coopm"
+		"pvshop": state = "pvshop"
+		"pvtab": state = "pvtab"
 		"coopr": state = "coopr"
 		_: state = "play"
 	_end_touches()
@@ -639,7 +653,7 @@ func show_lesson(k: String) -> void:
 	lessonV.add_child(_lbl(head, 14, Color("#f3dfb2")))
 	var title := HBoxContainer.new()
 	title.alignment = BoxContainer.ALIGNMENT_CENTER
-	title.add_child(Icons.icon(k, 54))
+	title.add_child(Icons.icon(_ik(k), 54))
 	title.add_child(_h1(str(D.SK[k].n), 46))
 	lessonV.add_child(title)
 	var bb := ""
@@ -769,7 +783,7 @@ func _slot_tile(i: int) -> Button:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
 	if k != "":
-		v.add_child(Icons.icon(k, 44))
+		v.add_child(Icons.icon(_ik(k), 44))
 	var n := Label.new()
 	n.text = (str(D.SK[k].n) if k != "" else "空位") if coarse else ("〔" + slot_keys[i] + "〕 " + (str(D.SK[k].n) if k != "" else "空位"))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -798,7 +812,7 @@ func _drag_art(c: Control, k: String, slot: int) -> void:
 		func(_at: Vector2):
 			if k == "":
 				return null
-			c.set_drag_preview(Icons.icon(k, 54))
+			c.set_drag_preview(Icons.icon(_ik(k), 54))
 			return {"art": k},
 		func(_at: Vector2, data) -> bool:
 			return data is Dictionary and data.has("art") and str(data["art"]) != k and (slot >= 0 or k != ""),
@@ -870,7 +884,7 @@ func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> C
 	if pic != "":
 		var title := HBoxContainer.new()
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.add_child(Icons.icon(pic, 34))
+		title.add_child(Icons.icon(_ik(pic), 34))
 		title.add_child(_rt(bb))
 		parts[0] = title
 	return _li(parts, btn)
@@ -1519,7 +1533,7 @@ func key(k: int) -> bool:
 			close_menu()
 		elif state == "map" and (k == KEY_ESCAPE or k == KEY_M):
 			close_map()
-		elif state == "coopm" and k == KEY_ESCAPE:
+		elif state in ["coopm", "pvshop", "pvtab"] and k == KEY_ESCAPE:
 			hide_ov()
 		elif state == "coop" and k == KEY_ESCAPE and W.coop.phase == "off":
 			show_title()
@@ -2051,6 +2065,8 @@ func _draw_topr(a: float) -> void:
 		_ib(topr.wep, "", a)
 		Icons.paint_swap(self, G.wc_cur(), topr.wep.get_center(), 36, a)
 		ax = topr.wep.position.x - 8
+	if Coop.pvp:
+		return                      # 门派争锋 keeps no 正邪 and no hour
 	# alignment
 	var w := 124.0
 	var r2 := Rect2(ax - w, topr.menu.position.y + 7, w, 30)
@@ -2133,6 +2149,23 @@ func _draw_mini(a: float) -> void:
 		var rr := 4.5 if big else 3.4 if el else 2.3
 		draw_circle(p, rr + 1, Color(0, 0, 0, a), true, -1, true)
 		draw_circle(p, rr, Color(col, a), true, -1, true)
+	if Coop.pvp:
+		for e in W.ALL:
+			if e.dead or not e.has("uk"):
+				continue
+			var st: bool = e.uk == "struct"
+			if not st and not e.get("ally", false):
+				continue
+			var pc := Color("#4aa0ff") if int(e.tm) == 0 else Color("#ff5a4a")
+			var pq := C + Vector2(e.x, e.z) * k
+			if st:
+				draw_rect(Rect2(pq - Vector2(4, 4), Vector2(8, 8)), Color(0, 0, 0, a))
+				draw_rect(Rect2(pq - Vector2(3, 3), Vector2(6, 6)), Color(pc, a))
+			else:
+				draw_circle(pq, 2.3, Color(pc, a), true, -1, true)
+		for g in W.coop.ghosts():
+			if not g.dead and not g.get("hid", false):
+				draw_circle(C + Vector2(g.x, g.z) * k, 3.4, Color(Color("#ff8a7a") if g.get("foe", false) else Color("#8ad0ff"), a), true, -1, true)
 	var pp: Vector2 = C + Vector2(W.P.x, W.P.z) * k
 	var f: float = W.P.face
 	var dir := Vector2(sin(f), cos(f))
@@ -2413,9 +2446,11 @@ func _draw_world_text() -> void:
 				_ctext(self, FC, "处决", pe.x, pe.y, 24, Color("#ffe27a"), 6, Color(0.25, 0.08, 0, 0.9))
 	if Coop.on:
 		for g in W.coop.ghosts():
+			if g.get("hid", false):
+				continue
 			var pg: Vector2 = W.to_screen(g.x, 2.6, g.z)
 			if view.has_point(pg):
-				_ctext(self, FB, g.name, pg.x, pg.y, 12, Color("#b8ffcf") if not g.dead else Color(1, 1, 1, 0.5), 4, Color(0.05, 0.08, 0.06, 0.9))
+				_ctext(self, FB, g.name, pg.x, pg.y, 12, (Color("#ffb8a8") if g.get("foe", false) else Color("#b8ffcf")) if not g.dead else Color(1, 1, 1, 0.5), 4, Color(0.05, 0.08, 0.06, 0.9))
 	for n in W.NPCS:
 		var sc := float(n.look.get("scale", 1.0))
 		var p: Vector2 = W.to_screen(n.x, 2.55 * sc, n.z)
@@ -2551,7 +2586,7 @@ func _draw_controls(a: float) -> void:
 			draw_circle(sb.c, sb.r + 9 + pu * 3, Color(ac, (0.16 + 0.14 * pu) * a))
 			draw_arc(sb.c, sb.r + 6, -PI * 0.5, -PI * 0.5 + TAU * ar / W.AO_GAP, 48, Color(ac, a), 4, true)
 			_tm(FC, "奥义", sb.c - Vector2(0, sb.r + 16), int(15 * sm), Color(ac, a), 4)
-		Icons.paint(self, k, sb.c, sb.r * 1.76, a * (0.46 if low else 1.0), on)
+		Icons.paint(self, _ik(k), sb.c, sb.r * 1.76, a * (0.46 if low else 1.0), on)
 		if bs.g != "":
 			Icons.followup(self, FB, sb.c, sb.r, bs.g, a)
 		if bs.pulse:

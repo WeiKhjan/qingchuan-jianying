@@ -1,0 +1,1318 @@
+class_name Pvp
+extends Node
+## 门派争锋: two sides of one to three heroes fight along one lane. Each side has two
+## 箭楼 and a 大殿; 弟子 march out in waves; the side whose 大殿 falls loses. With two
+## or three a side the woods open: four camps and, in the north, 守碑剑魄.
+##
+## It rides on 同道共战's room (coop.gd). The host's game runs every unit that is not
+## a player: 弟子, towers, camps and the heroes played by the game. Each game judges
+## the blows that land on its own hero. A hero's blow on another player's hero is
+## judged by the striker and sent; the one struck may still dodge it.
+##
+## The 3D game keeps the same rules and the same numbers (godot/scripts/pvp.gd).
+
+const MAP := "pvlane"
+const Struct := preload("res://scripts/pvp_struct.gd")
+const AREA := {"name": "争锋台", "sub": "两派对垒 · 破其大殿者胜", "ground": 0x8a9a6a, "edge": 0x6a7a52, "sky": [0x9ab8d8, 0xf0e6c8], "fog": 0xe0e8d8,
+	"mode": "gong", "root": 261.6, "hemi": 0.85, "sun": 0.9, "start": [0, 0], "exits": []}
+const TEAM := ["青龙", "赤凤"]
+const TCOL := [0x4aa0ff, 0xff5a4a]
+const X_OUT := 8.0              # the outer tower, the inner tower, the hall, the spring
+const X_IN := 17.0
+const X_BASE := 26.0
+const X_HOME := 30.5
+const TOWER_Z := -3.4           # towers stand beside the lane, not in it
+const TOWER_R := 7.5
+const HERO_MUL := 0.8           # a hero's blow on a hero
+const MAX_LV := 10
+const KIT_LV := [1, 3, 5]
+## the three arts of each sect in a match (nine sects teach two in the story; their third is made for the match)
+const KIT := {"武当": ["palm", "liuyun", "chunyang"], "少林": ["fuhu", "bell", "fanyin"], "峨眉": ["fly", "qingying", "hanyue"],
+	"血蝎教": ["claw", "xiegou", "xiewei"], "怒涛刀堂": ["tide", "juanchao", "duanlang"], "杨家枪": ["star", "qianxing", "hengsao"],
+	"恒山": ["chun", "lian", "yunxia"], "星宿": ["dupalm", "duwu", "dubao"], "华山": ["guajian", "luoyan", "chuanlin"],
+	"丐帮": ["lianhua", "pofeng", "zuibu"], "唐门": ["xingyu", "jili", "huixuan"], "昆仑": ["hanfeng", "binghe", "binglao"]}
+const ROLE := {"武当": "游斗", "少林": "肉盾", "峨眉": "远攻", "血蝎教": "毒斗", "怒涛刀堂": "重刀", "杨家枪": "长枪",
+	"恒山": "辅助", "星宿": "毒术", "华山": "刺客", "丐帮": "棍斗", "唐门": "暗器", "昆仑": "控场"}
+## whose blows a game-played hero of each sect borrows
+const BOT_K := {"武当": "he", "少林": "liaochen", "峨眉": "gu", "血蝎教": "liu", "怒涛刀堂": "huo", "杨家枪": "yang",
+	"恒山": "he", "星宿": "liu", "华山": "gu", "丐帮": "ge", "唐门": "tangqi", "昆仑": "nie"}
+const BOT_WEP := {"武当": "sword", "少林": "staff", "峨眉": "twin", "血蝎教": "claw", "怒涛刀堂": "glaive", "杨家枪": "spear",
+	"恒山": "sword", "星宿": "claw", "华山": "sword", "丐帮": "staff", "唐门": "twin", "昆仑": "blade"}
+const BOT_NAMES := ["阿青", "石破", "小鱼", "铁心", "云溪", "霜刀"]
+const ITEMS := [
+	{"id": "i_atk1", "n": "磨剑石", "tx": "攻击 +6", "cost": 180, "atk": 6},
+	{"id": "i_atk2", "n": "百炼精钢", "tx": "攻击 +14", "cost": 420, "atk": 14},
+	{"id": "i_hp1", "n": "护心镜", "tx": "气血 +70", "cost": 170, "hp": 70},
+	{"id": "i_hp2", "n": "金丝软甲", "tx": "气血 +160 · 防御 +3", "cost": 430, "hp": 160, "def": 3},
+	{"id": "i_spd", "n": "踏云靴", "tx": "移动加快一成", "cost": 200, "spd": 1.1},
+	{"id": "i_cdr", "n": "凝神玉佩", "tx": "招式调息快一成半", "cost": 300, "cdr": 0.85},
+	{"id": "i_qi", "n": "聚气丹", "tx": "内力 +50", "cost": 160, "qi": 50},
+	{"id": "i_ls", "n": "嗜血符", "tx": "伤敌时回复其一成气血", "cost": 360, "steal": 0.1},
+]
+const CAMPS := [[-13, -17], [13, -17], [-13, 17], [13, 17]]
+const LORD := [0, -25]
+const BUSH := [[0, -10.5, 3.0], [0, 10.5, 3.0], [-15, -10, 2.6], [15, 10, 2.6], [15, -10, 2.6], [-15, 10, 2.6]]
+const REW := {"pvm": [16, 12], "pvr": [16, 12], "pvh": [34, 26], "camp": [28, 22], "lord": [120, 100], "struct": [60, 90]}
+const U := 16.0
+
+static var ED := {
+	"pvm": {"n": "弟子", "hp": 44, "sp": 3.4, "xp": 0, "atks": [{"ty": "arc", "r": 2.4, "a": 110, "w": 0.55, "d": 8, "rec": 0.6}]},
+	"pvr": {"n": "暗器弟子", "hp": 30, "sp": 3.4, "xp": 0, "atks": [{"ty": "wave", "len": 9, "wd": 1, "w": 0.6, "d": 8, "rec": 0.9, "n": 1}]},
+	"pvh": {"n": "护法", "hp": 112, "sp": 3.0, "xp": 0, "armor": 1, "poise": 45, "scale": 1.3,
+		"atks": [{"ty": "arc", "r": 2.9, "a": 120, "w": 0.8, "d": 14, "rec": 0.9}, {"ty": "slam", "r": 3.2, "w": 1, "d": 16, "rec": 1.1}]},
+	"pvtower": {"n": "箭楼", "hp": 480, "sp": 0, "xp": 0, "struct": "tower", "scale": 2.6, "atks": []},
+	"pvbase": {"n": "大殿", "hp": 960, "sp": 0, "xp": 0, "struct": "base", "scale": 4.2, "atks": []},
+	"pvhero": {"n": "侠客", "hp": 100, "sp": 0, "xp": 0, "atks": []},
+}
+
+var W                           # main.gd
+var co: Coop
+var team := 0                   # this hero's side
+var n := 1                      # heroes a side
+var slots := {}                 # hero number -> {"id", "name", "tm", "bot", "sect", "lv", "k", "d", "xp", "e", "rt"}
+var t := 0.0                    # the match clock
+var over := false
+var win_team := -1
+var structs := {}               # "0o" (side, outer/inner/base) -> the unit
+var wave_t := 0.0
+var wave_n := 0
+var emp := [0, 0]               # strengthened waves each side still has coming
+var camp_t := [0.0, 0.0, 0.0, 0.0]
+var camp_up := [false, false, false, false]
+var lord_t := 180.0
+var lord_e = null
+var mute := false               # units made here are not announced over the wire
+var cdr := 1.0                  # what this hero has bought
+var spd := 1.0
+var steal := 0.0
+var bought: Array = []
+var cc := {"stun": 0.0, "imm": 0.0, "slow": 0.0, "brk": 0.0, "dots": []}
+var dead_t := 0.0
+var recall := -1.0
+var last_by := -1
+var last_t := -99.0
+var _from := -1                 # the hero whose blow is being applied
+var buffs := {}                 # "atk" / "regen" -> seconds left
+var _think_t := 0.0
+var _snap_t := 0.0
+var _gold_t := 0.0
+var _pick_t := 12.0
+var feed: Array = []            # [text, time] lines of who felled whom
+
+static func ensure_ed() -> void:
+	if ED.has("pvlord"):
+		return
+	var lord: Dictionary = D.ED["jianpo"].duplicate(true)
+	lord.atks = lord.atks.filter(func(a): return a.ty != "summon")
+	lord.n = "守碑剑魄"
+	ED["pvlord"] = lord
+	for sec in BOT_K:
+		var row: Dictionary = D.ED[BOT_K[sec]].duplicate(true)
+		row.erase("boss")
+		row.erase("float")
+		row.atks = row.atks.filter(func(a): return a.ty in ["arc", "charge", "wave", "blast", "slam"])
+		row.n = sec
+		row.sp = 4.6
+		row.scale = 1.0
+		row.armor = 1
+		row.poise = 55
+		row.xp = 0
+		ED["pvbot_" + sec] = row
+
+static func need(lv: int) -> int:
+	return 40 + 35 * lv
+
+static func sgn(tm: int) -> float:
+	return -1.0 if tm == 0 else 1.0
+
+func _hyp(a: float, b: float) -> float:
+	return sqrt(a * a + b * b)
+
+# ---------------------------------------------------------------- before the match
+## The host lays out the sides: players where they asked to be if there is room,
+## and heroes played by the game in the places left over.
+func plan() -> Dictionary:
+	var humans := [[co.my_id, co.my_name, co.side]]
+	for id in co.peers:
+		humans.append([id, str(co.peers[id].name), int(co.peers[id].get("side", -1))])
+	humans.sort_custom(func(a, b): return a[0] < b[0])
+	var cnt := [0, 0]
+	var rows := []
+	for h in humans:
+		var s: int = h[2]
+		if s < 0 or cnt[s] >= n:
+			s = 0 if cnt[0] <= cnt[1] else 1
+		if cnt[s] >= n:
+			s = 1 - s
+		if cnt[s] >= n:
+			continue                # more players than places: this one only watches
+		cnt[s] += 1
+		rows.append([h[0], h[1], s, 0, ""])
+	var secs: Array = KIT.keys()
+	secs.shuffle()
+	var bi := 0
+	for s in 2:
+		while cnt[s] < n:
+			cnt[s] += 1
+			rows.append([10 + bi, BOT_NAMES[bi % BOT_NAMES.size()], s, 1, secs[bi % secs.size()]])
+			bi += 1
+	return {"n": n, "sl": rows}
+
+func begin(o: Dictionary) -> void:
+	ensure_ed()
+	n = int(o.get("n", 1))
+	slots.clear()
+	for r in o.get("sl", []):
+		var id := int(r[0])
+		slots[id] = {"id": id, "name": str(r[1]), "tm": int(r[2]), "bot": int(r[3]) == 1, "sect": str(r[4]), "lv": 1, "k": 0, "d": 0, "xp": 0, "e": null, "rt": 0.0}
+	team = int(slots.get(co.my_id, {}).get("tm", 0))
+	t = 0.0
+	over = false
+	win_team = -1
+	structs.clear()
+	wave_t = 15.0
+	wave_n = 0
+	emp = [0, 0]
+	camp_t = [20.0, 20.0, 20.0, 20.0]
+	camp_up = [false, false, false, false]
+	lord_t = 180.0
+	lord_e = null
+	cdr = 1.0
+	spd = 1.0
+	steal = 0.0
+	bought.clear()
+	cc = {"stun": 0.0, "imm": 0.0, "slow": 0.0, "brk": 0.0, "dots": []}
+	dead_t = 0.0
+	recall = -1.0
+	last_by = -1
+	last_t = -99.0
+	buffs.clear()
+	feed.clear()
+	_pick_t = 12.0
+	_think_t = 0.0
+
+func team_of(id: int) -> int:
+	return int(slots.get(id, {}).get("tm", -1))
+
+func home(tm: int, i := 0) -> Vector2:
+	return Vector2(sgn(tm) * X_HOME, (i % 3 - 1) * 1.8)
+
+# ---------------------------------------------------------------- the ground
+func build(_r: Callable) -> void:
+	W.path(-31, 0, 31, 0, 6.5, 0xc8bc9a)
+	for s in [-1.0, 1.0]:
+		W.shape_ell(s * X_BASE, 0, 6.5, 5.2, 0xd8ccaa, 1)
+		W.shape_ell(s * X_HOME, 0, 3.6, 3.6, 0x9ad8c8 if s < 0 else 0xe8b8a0, 1)
+		W.light(s * X_HOME, 0, 0.6, 3.2, TCOL[0 if s < 0 else 1], {"a": 0.35, "core": 0.8, "f": 2.0, "fa": 0.1})
+		W.col_c(s * X_BASE, 0, 2.6)
+		for x in [X_OUT, X_IN]:
+			W.shape_ell(s * x, TOWER_Z, 2.4, 1.8, 0xb8ac8a, 1)
+			W.col_c(s * x, TOWER_Z, 1.2)
+		# the rock walls between the lane and the woods, open at the middle and by each hall
+		for z in [-7.5, 7.5]:
+			var x := 5.5
+			while x <= 21.5:
+				var sc: float = W.rand(1.1, 1.5)
+				W.prop("rock", s * x, z + W.rand(-0.4, 0.4), {"s": sc, "c": 0x8a8a84, "sy": W.rand(0.8, 1.05)})
+				W.col_c(s * x, z, 1.05)
+				x += 1.9
+	W.path(0, -7, 0, -22, 3.0, 0xb4ac8c)
+	W.path(0, 7, 0, 20, 3.0, 0xb4ac8c)
+	for c in CAMPS:
+		W.shape_ell(c[0], c[1], 3.6, 2.8, 0x7a8456, 1)
+		W.fire(c[0], c[1] - 2.6)
+	W.shape_ell(LORD[0], LORD[1], 5.0, 3.8, 0x6a7088, 1)
+	for q in [[-4.5, -27], [4.5, -27], [0, -29.5]]:
+		W.stele(q[0], q[1], 2.6, 0.0)
+	for b in BUSH:
+		W.shape_ell(b[0], b[1], b[2], b[2] * 0.8, 0x4a6a3a, 1)
+		for i in 26:
+			var an := float(i) * 2.4
+			var rr := sqrt(float(i) / 26.0) * float(b[2])
+			W.TUFTS.append([b[0] + cos(an) * rr, b[1] + sin(an) * rr * 0.8, 1.7, D.col([0x3e6a34, 0x4a7a3c, 0x356030][i % 3])])
+	W.AV.c.append_array([[0, 0, 9], [-X_BASE, 0, 9], [X_BASE, 0, 9], [0, -25, 7]])
+	W.AV.seg.append([-31, 0, 31, 0, 8.0])
+	for c in CAMPS:
+		W.AV.c.append([c[0], c[1], 5.0])
+	W.pines(_r, 46, 30, 48)
+	W.round_trees(_r, 16, 21, 33, [0x4a7a3c, 0x5a8a44, 0x3e6a34])
+	W.grass(_r, 260, 3, 44, [0x7a9a52, 0x6a8a48, 0x8aa85c])
+	W.LABELS.append({"x": -X_BASE, "z": 0, "y": 6.4, "t": TEAM[0], "c": Color("#bfe2ff"), "cal": true})
+	W.LABELS.append({"x": X_BASE, "z": 0, "y": 6.4, "t": TEAM[1], "c": Color("#ffd0c4"), "cal": true})
+
+## coop.gd: the ground is built and the other players' heroes stand on it.
+func arena() -> void:
+	W.ALL = []
+	W.EN = []
+	var mine := 0
+	for id in slots:
+		if id == co.my_id:
+			break
+		if team_of(id) == team:
+			mine += 1
+	var at := home(team, mine)
+	W.P.x = at.x
+	W.P.z = at.y
+	W.P.face = PI * 0.5 if team == 0 else -PI * 0.5
+	W._sync_p()
+	mute = true
+	for tm in 2:
+		var s := sgn(tm)
+		_struct("pvtower", tm, "o", s * X_OUT, TOWER_Z, 1200)
+		_struct("pvtower", tm, "i", s * X_IN, TOWER_Z, 1500)
+		_struct("pvbase", tm, "b", s * X_BASE, 0.0, 2400)
+	for id in co.peers:
+		_puppet(id)
+	mute = false
+	if co.host:
+		for id in slots:
+			if slots[id].bot:
+				_spawn_bot(id)
+	if G.U:
+		G.U.banner("门派争锋", "%s · %d 对 %d" % [TEAM[team], n, n])
+
+func _struct(k: String, tm: int, sid: String, x: float, z: float, hp: int) -> void:
+	var e: Dictionary = W.spawn_enemy(k, x, z, {"uk": "struct", "tm": tm, "quiet": true, "mhp": hp, "pv": {"sid": sid}})
+	e.nid = 900 + tm * 3 + ["o", "i", "b"].find(sid)
+	e.remote = not co.host
+	e.rad = 1.3 if k == "pvtower" else 2.6
+	e.sgm = 1e12
+	e.acd = 1.0
+	e.ramp = 0
+	e.focus = -1
+	e.focus_t = 0.0
+	e.ch.hpc = D.col(TCOL[tm])
+	co.ents[e.nid] = e
+	structs[str(tm) + sid] = e
+
+## A player of the other side, as something this hero can strike.
+func _puppet(id: int) -> void:
+	var g = co.ghost(id)
+	if g == null or not slots.has(id):
+		return
+	g.foe = team_of(id) != team
+	g.hid = false
+	g.ch.hpc = Color(0.92, 0.3, 0.24) if g.foe else Color(0.42, 0.78, 1.0)
+	if not g.foe:
+		return
+	var e: Dictionary = W.spawn_enemy("pvhero", g.x, g.z, {"uk": "hero", "tm": team_of(id), "quiet": true, "pv": {"pid": id}})
+	e.ch.queue_free()
+	e.ch = g.ch
+	e.keep_ch = true
+	e.nid = 800 + id
+	e.remote = true
+	e.sgm = 1e12
+	e.d.n = str(slots[id].name)
+
+func drop_puppet(id: int) -> void:
+	for e in W.ALL:
+		if e.get("uk", "") == "hero" and int(e.get("pid", -1)) == id:
+			e.gone = true
+
+# ---------------------------------------------------------------- units over the wire
+func sp_extra(e: Dictionary, o: Dictionary) -> void:
+	o["uk"] = e.uk
+	o["tm"] = e.tm
+	o["pv"] = e.get("pvo", {})
+
+func sp_opts(o: Dictionary) -> Dictionary:
+	var pvd: Dictionary = o.get("pv", {}) if o.get("pv") is Dictionary else {}
+	var r := {"uk": str(o["uk"]), "tm": int(o["tm"]), "pv": pvd, "quiet": true, "mhp": int(o["mh"])}
+	var lk = look_of(str(o["k"]), int(o["tm"]), pvd)
+	if lk != null:
+		r["look"] = lk
+	return r
+
+func look_of(k: String, tm: int, pvd: Dictionary):
+	if k in ["pvm", "pvr", "pvh"]:
+		var c: int = TCOL[tm]
+		return {"robe": c, "trim": 0xf0e8d8, "sash": 0x2a2a30, "hair": 0x15110e, "wep": "sword" if k == "pvm" else ("twin" if k == "pvr" else "glaive"), "scale": 1.3 if k == "pvh" else 0.92}
+	if k.begins_with("pvbot_"):
+		var sec := k.substr(6)
+		var lk := {"robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": BOT_WEP.get(sec, "sword"), "skin": 0xe2b892, "hair": 0x15110e}
+		lk.merge(G.SECT_LOOK.get(sec, {}), true)
+		lk["scarf"] = TCOL[tm]
+		return lk
+	if k == "pvlord":
+		return D.LOOK.get("jianpo", {})
+	return null
+
+## combat.gd made a unit (here, or as a copy of the host's): what a match adds to it.
+func spawned(e: Dictionary) -> void:
+	e.ut = null
+	e.acd = 0.6
+	e.ac = 0
+	e.at = 0
+	e.ap = 0.0
+	e.sgm = maxf(e.sgm, 1.0)
+	match str(e.uk):
+		"minion":
+			var heavy: bool = e.k == "pvh"
+			e.rng = 5.5 if e.k == "pvr" else 1.5
+			e.aspd = 1.3 if e.k == "pvr" else 1.1
+			e.pd = (22.0 if heavy else (12.0 if e.k == "pvr" else 9.0)) * float(e.get("mul", 1.0))
+		"bot":
+			e.rng = 1.7
+			e.aspd = 0.9
+			e.mode = "push"
+			e.base_atks = ED[e.k].atks.duplicate(true)
+			_bot_level(e, int(e.get("lv", 1)), true)
+			var sl: Dictionary = slots.get(int(e.get("sl", -1)), {})
+			if not sl.is_empty():
+				sl.e = e
+				e.d.n = str(sl.name)
+		"camp", "lord":
+			e.rng = 2.0
+			e.aspd = 1.2
+			e.pd = 14.0
+			if e.uk == "lord":
+				lord_e = e
+
+func _bot_level(e: Dictionary, lv: int, fresh := false) -> void:
+	e.lv = lv
+	var mh := 260 + 45 * (lv - 1)
+	var mul := 0.5 + 0.06 * (lv - 1)
+	e.hp = mh if fresh else mini(mh, int(e.hp) + (mh - int(e.mhp)))
+	e.mhp = mh
+	e.sgm = mh * 0.6
+	e.pd = 10.0 + 3.0 * (lv - 1)
+	for i in e.d.atks.size():
+		if e.d.atks[i].has("d"):
+			e.d.atks[i].d = int(round(float(e.base_atks[i].d) * mul))
+
+# ---------------------------------------------------------------- every frame, every game
+func tick(dt: float) -> void:
+	if W == null or over:
+		return
+	t += dt
+	var P: Dictionary = W.P
+	var S: Dictionary = G.S
+	if co.choosing_sect:
+		_pick_t -= dt
+		if _pick_t <= 0.0:
+			var ks: Array = KIT.keys()
+			co.pick_sect(ks[randi() % ks.size()])
+	for k in ["stun", "imm", "slow", "brk"]:
+		cc[k] = maxf(0.0, float(cc[k]) - dt)
+	if W.player_ch:
+		W.player_ch.stun = cc.stun
+		W.player_ch.modulate.a = 0.6 if in_bush(P.x, P.z) >= 0 else 1.0
+	for k in buffs.keys():
+		buffs[k] -= dt
+		if buffs[k] <= 0.0:
+			buffs.erase(k)
+			if k == "atk":
+				S.atk = int(S.atk) - 4
+	if P.dead:
+		recall = -1.0
+		cc.dots.clear()
+		dead_t -= dt
+		if dead_t <= 0.0:
+			_respawn()
+	else:
+		for i in range(cc.dots.size() - 1, -1, -1):
+			var d: Dictionary = cc.dots[i]
+			d.t -= dt
+			d.tk -= dt
+			if d.tk <= 0.0:
+				d.tk = 0.5
+				_from = int(d.by)
+				_direct(d.dps * 0.5, 0x8aff4a)
+				_from = -1
+			if d.t <= 0.0 or P.dead:
+				cc.dots.remove_at(i)
+		var hm := home(team)
+		var at_home := _hyp(P.x - hm.x, P.z) < 4.6
+		if at_home and not P.dead:
+			S.hp = minf(S.mhp, float(S.hp) + float(S.mhp) * 0.12 * dt)
+			S.qi = minf(S.mqi, float(S.qi) + float(S.mqi) * 0.15 * dt)
+		if buffs.has("regen"):
+			S.hp = minf(S.mhp, float(S.hp) + float(S.mhp) * 0.02 * dt)
+		var eh := home(1 - team)
+		if _hyp(P.x - eh.x, P.z) < 5.0 and not P.dead:
+			_direct(45.0 * dt, 0xffe08a)        # the other side's spring burns
+		if recall >= 0.0:
+			if W.move_vec()[2] > 0.2 or W.busy() or P.atk >= 0:
+				recall = -1.0
+			else:
+				recall -= dt
+				if int(recall * 2.0) != int((recall + dt) * 2.0):
+					W.shock_base(P.x, P.z, 1.6 + (4.0 - recall) * 0.3, TCOL[team], 0.4, 0.08)
+				if recall <= 0.0:
+					recall = -1.0
+					P.x = hm.x
+					P.z = hm.y
+					W.cam_snap = true
+					W.shock(P.x, P.z, 3.0, TCOL[team], 0.5)
+					W.sfx("lvl")
+	_gold_t -= dt
+	if _gold_t <= 0.0:
+		_gold_t = 1.0
+		S.silver = int(S.silver) + 2
+	for g in co.ghosts():
+		if not g.has("foe"):
+			continue
+		g.hid = bool(g.foe) and _hidden_from(g.x, g.z, P.x, P.z)
+		if is_instance_valid(g.ch):
+			g.ch.visible = not g.hid
+	for i in range(feed.size() - 1, -1, -1):
+		feed[i][1] -= dt
+		if feed[i][1] <= 0.0:
+			feed.remove_at(i)
+
+func in_bush(x: float, z: float) -> int:
+	for i in BUSH.size():
+		if _hyp(x - BUSH[i][0], z - BUSH[i][1]) < BUSH[i][2]:
+			return i
+	return -1
+
+## is someone at (x, z) out of sight of a watcher at (wx, wz)?
+func _hidden_from(x: float, z: float, wx: float, wz: float) -> bool:
+	var b := in_bush(x, z)
+	return b >= 0 and in_bush(wx, wz) != b and _hyp(x - wx, z - wz) > 4.0
+
+## combat.gd: is this hero held fast (stunned, frozen, sealed)?
+func held(_dt: float) -> bool:
+	if cc.stun <= 0.0:
+		return false
+	W.IN.atkP = false
+	W.IN.skP = -1
+	W.IN.dodgeP = false
+	W.P.atk = -1
+	return true
+
+func speed_k() -> float:
+	return spd * (0.7 if cc.slow > 0.0 else 1.0)
+
+func start_recall() -> void:
+	if W.P.dead or over or recall >= 0.0:
+		return
+	recall = 4.0
+	W.toast("回城中…别动，四息之后回到泉水", 2.0)
+
+func at_shop() -> bool:
+	var hm := home(team)
+	return W.P.dead or _hyp(W.P.x - hm.x, W.P.z) < 6.5
+
+func buy(i: int) -> bool:
+	if i < 0 or i >= ITEMS.size():
+		return false
+	var it: Dictionary = ITEMS[i]
+	var S: Dictionary = G.S
+	if it.id in bought or int(S.silver) < int(it.cost) or not at_shop():
+		return false
+	S.silver = int(S.silver) - int(it.cost)
+	bought.append(it.id)
+	S.atk = int(S.atk) + int(it.get("atk", 0))
+	S.bhp = int(S.bhp) + int(it.get("hp", 0))
+	S.bdef = int(S.get("bdef", 0)) + int(it.get("def", 0))
+	S.bqi = int(S.bqi) + int(it.get("qi", 0))
+	spd *= float(it.get("spd", 1.0))
+	cdr *= float(it.get("cdr", 1.0))
+	steal += float(it.get("steal", 0.0))
+	G.recalc()
+	S.hp = mini(int(S.mhp), int(S.hp) + int(it.get("hp", 0)))
+	A.sfx("coin")
+	W.toast("购得「%s」" % str(it.n), 2.0)
+	return true
+
+# ---------------------------------------------------------------- this hero: sect, levels, harm
+## coop.gd: the sect is chosen. The hero starts with its first art.
+func picked(sec: String) -> void:
+	G.S.origin = sec
+	G.learn(str(KIT[sec][0]))
+	if slots.has(co.my_id):
+		slots[co.my_id].sect = sec
+
+func gain(xp: int, gold: int) -> void:
+	var S: Dictionary = G.S
+	S.silver = int(S.silver) + gold
+	if gold > 0 and not W.P.dead:
+		W.num(W.P.x, 2.4, W.P.z, "+%d两" % gold, "g")
+	if int(S.lv) >= MAX_LV:
+		return
+	S.xp = int(S.xp) + xp
+	var up := false
+	while int(S.lv) < MAX_LV and int(S.xp) >= need(int(S.lv)):
+		S.xp = int(S.xp) - need(int(S.lv))
+		S.lv = int(S.lv) + 1
+		S.bhp = int(S.bhp) + 22
+		S.atk = int(S.atk) + 3
+		up = true
+	if not up:
+		return
+	G.recalc()
+	S.hp = mini(int(S.mhp), int(S.hp) + 40)
+	var kit: Array = KIT.get(co.sect, [])
+	for i in kit.size():
+		if int(S.lv) >= KIT_LV[i] and not G.has(str(kit[i])):
+			G.learn(str(kit[i]))
+	for k in (S.known as Array) + [G.wc_cur()]:
+		S.sl[k] = {"lv": mini(10, int(S.lv)), "xp": 0}
+	if slots.has(co.my_id):
+		slots[co.my_id].lv = int(S.lv)
+	if G.U:
+		G.U.build_skills()
+	W.sfx("lvl")
+	W.num(W.P.x, 2.9, W.P.z, "修为 %d" % int(S.lv), "t")
+	W.shock(W.P.x, W.P.z, 4.0, 0xffe08a, 0.5)
+	co._send_me(-1)
+
+## combat.gd: this hero took a blow. src is the enemy that dealt it, if one did.
+func was_hurt(src) -> void:
+	recall = -1.0
+	var by := _from
+	if by < 0 and src != null and str(src.get("uk", "")) == "bot":
+		by = int(src.get("sl", -1))
+	if by >= 0:
+		last_by = by
+		last_t = t
+
+## harm that no dodge turns aside (a tower's bolt, poison, the other side's spring)
+func _direct(dmg: float, col: int) -> void:
+	var S: Dictionary = G.S
+	var P: Dictionary = W.P
+	if P.dead:
+		return
+	dmg = dmg * 100.0 / (100.0 + G.DEF() * 5) * (1.2 if cc.brk > 0.0 else 1.0)
+	S.hp = float(S.hp) - dmg
+	if dmg >= 1.0:
+		W.num(P.x, 2.1, P.z, int(dmg), "p")
+		W.burst(P.x, 1.0, P.z, 6, col, 3, {"life": 0.4, "gr": 1})
+	was_hurt(null)
+	if S.hp <= 0:
+		S.hp = 0
+		P.dead = true
+		P.dt = 0.0
+		P.atk = -1
+		P.cast = null
+		P.charge = null
+		i_fell()
+
+## combat.gd: this hero is down.
+func i_fell() -> void:
+	var by := last_by if t - last_t < 10.0 else -1
+	dead_t = minf(20.0, 4.0 + 1.6 * float(G.S.lv))
+	cc = {"stun": 0.0, "imm": 0.0, "slow": 0.0, "brk": 0.0, "dots": []}
+	var o := {"t": "pk", "by": by, "lv": int(G.S.lv)}
+	co.send(o)
+	_rx_pk(co.my_id, o)
+
+func _respawn() -> void:
+	co._revive_me()
+	G.S.hp = int(G.S.mhp)
+	G.S.qi = int(G.S.mqi)
+	var hm := home(team)
+	W.P.x = hm.x
+	W.P.z = hm.y
+	W.P.inv = 2.0
+	W.cam_snap = true
+	last_by = -1
+
+func _rx_pk(who: int, o: Dictionary) -> void:
+	var by := int(o.get("by", -1))
+	if slots.has(who):
+		slots[who].d += 1
+	if slots.has(by):
+		slots[by].k += 1
+		_feed("%s 击倒了 %s" % [str(slots[by].name), str(slots.get(who, {}).get("name", "?"))])
+		var lv := int(o.get("lv", 1))
+		if by == co.my_id:
+			gain(40 + 12 * lv, 60)
+			W.sfx("kill")
+		elif co.host and slots[by].bot:
+			_bot_gain(by, 40 + 12 * lv)
+	elif slots.has(who):
+		_feed("%s 倒下了" % str(slots[who].name))
+
+func _feed(s: String) -> void:
+	feed.append([s, 5.0])
+	if feed.size() > 4:
+		feed.pop_front()
+
+# ---------------------------------------------------------------- hero against hero
+## combat.gd, by way of coop.gd: this hero's blow landed on another player's hero.
+func struck_hero(e: Dictionary, n_: int, heavy: bool, sk: String) -> void:
+	co.send({"t": "ph", "v": int(e.pid), "n": n_, "x": snappedf(W.P.x, 0.01), "z": snappedf(W.P.z, 0.01), "hv": heavy, "sk": sk})
+	_leech(n_)
+
+func _leech(n_: int) -> void:
+	if steal > 0.0 and not W.P.dead:
+		G.S.hp = minf(G.S.mhp, float(G.S.hp) + n_ * steal)
+
+func afflict_hero(e: Dictionary, k: String, sec: float, dps: float) -> void:
+	if Coop.rx:
+		return
+	co.send({"t": "pa", "v": int(e.pid), "k": k, "s": snappedf(sec, 0.01), "d": snappedf(dps, 0.01)})
+
+func _rx_ph(from: int, o: Dictionary) -> void:
+	var v := int(o.get("v", -1))
+	if co.host:
+		_tower_notice(from, v)
+	if v != co.my_id or W.P.dead:
+		return
+	_from = from
+	W.hurt_src = null
+	W.hurt_p(float(o["n"]) * HERO_MUL * (1.2 if cc.brk > 0.0 else 1.0), float(o["x"]), float(o["z"]))
+	_from = -1
+
+func _rx_pa(from: int, o: Dictionary) -> void:
+	if int(o.get("v", -1)) != co.my_id or W.P.dead or W.P.inv > 0.3:
+		return
+	var k := str(o.get("k", ""))
+	var sec := float(o.get("s", 0.0))
+	var P: Dictionary = W.P
+	match k:
+		"freeze", "seal", "stun":
+			if cc.imm <= 0.0:
+				cc.stun = clampf(sec * 0.5, 0.4, 1.5)
+				cc.imm = cc.stun + 3.0
+				W.num(P.x, 2.6, P.z, {"freeze": "冰封", "seal": "封穴", "stun": "眩晕"}[k], "t")
+				P.cast = null
+				P.charge = null
+			else:
+				W.num(P.x, 2.6, P.z, "抵抗", "t")
+		"chill":
+			cc.slow = maxf(cc.slow, minf(sec, 3.0))
+		"break":
+			cc.brk = maxf(cc.brk, minf(sec, 4.0))
+		"poison", "burn", "bleed":
+			if cc.dots.size() < 3:
+				cc.dots.append({"t": minf(sec, 4.0), "dps": float(o.get("d", 0.0)) * 0.35, "tk": 0.5, "by": from})
+
+# ---------------------------------------------------------------- what comes in
+func msg(mt: String, from: int, o: Dictionary) -> bool:
+	match mt:
+		"ph":
+			_rx_ph(from, o)
+		"pa":
+			_rx_pa(from, o)
+		"pk":
+			_rx_pk(from, o)
+		"ts":
+			_rx_shot(o)
+		"bl":
+			var e = co.ents.get(int(o.get("e", -1)))
+			if e != null and not e.dead and e.has("base_atks"):
+				_bot_level(e, int(o["lv"]))
+			if slots.has(int(o.get("sl", -1))):
+				slots[int(o["sl"])].lv = int(o["lv"])
+		"pvo":
+			_over(int(o.get("w", -1)))
+		"emp":
+			if W and int(o.get("tm", -1)) == team:
+				gain(120, 100)
+			_feed("%s 降服了守碑剑魄，下两波弟子势不可挡" % TEAM[int(o.get("tm", 0))])
+		_:
+			return false
+	return true
+
+func rx_snap(o: Dictionary) -> void:
+	t = float(o.get("ck", t))
+	for r in o.get("es", []):
+		if r.size() < 11:
+			continue
+		var e = co.ents.get(int(r[0]))
+		if e == null or e.dead:
+			continue
+		if int(r[9]) != int(e.get("ac", 0)):
+			e.ac = int(r[9])
+			e.ap = 0.3
+			var u = co.ents.get(int(r[10]))
+			if u != null:
+				_swing_fx(e, u)
+
+func snapshot() -> void:
+	var es := []
+	for e in W.ALL:
+		if e.dead or int(e.get("nid", 0)) == 0 or e.get("uk", "") == "hero":
+			continue
+		es.append([e.nid, snappedf(e.x, 0.01), snappedf(e.z, 0.01), snappedf(e.face, 0.01), e.hp, snappedf(e.sg, 0.1),
+			snappedf(e.daze, 0.05), 1 if e.st == "wind" else 0, int(e.get("tg", -1)), int(e.get("ac", 0)), int(e.get("at", 0))])
+	co.send({"t": "s", "es": es, "ck": snappedf(t, 0.1)})
+
+# ---------------------------------------------------------------- a unit falls
+## Every game hears of it: who gains from it, and what follows.
+func on_die(e: Dictionary, by: int) -> void:
+	if not e.has("uk"):
+		return
+	var uk := str(e.uk)
+	var P: Dictionary = W.P
+	var near: bool = not P.dead and _hyp(P.x - e.x, P.z - e.z) < 13.0
+	var r: Array = REW.get(str(e.k), REW.get(uk, [0, 0]))
+	match uk:
+		"bot":
+			var sid := int(e.get("sl", -1))
+			var lv := int(e.get("lv", 1))
+			r = [40 + 12 * lv, 60]
+			if slots.has(sid):
+				slots[sid].d += 1
+				slots[sid].e = null
+				slots[sid].rt = minf(20.0, 4.0 + 1.6 * lv)
+				if slots.has(by):
+					slots[by].k += 1
+					_feed("%s 击倒了 %s" % [str(slots[by].name), str(slots[sid].name)])
+		"struct":
+			_feed("%s的%s被攻破" % [TEAM[int(e.tm)], str(e.d.n)])
+			W.shake(1.0)
+			W.sfx("boom")
+			near = true
+			if str(e.get("sid", "")) == "b" and co.host:
+				_finish(1 - int(e.tm))
+		"lord":
+			lord_e = null
+			if co.host:
+				lord_t = 180.0
+				var tm := team_of(by)
+				if tm >= 0:
+					emp[tm] += 2
+					co.send({"t": "emp", "tm": tm})
+					msg("emp", co.my_id, {"tm": tm})
+		"camp":
+			if by == co.my_id:
+				if float(e.get("hz", 0.0)) < 0.0:
+					if not buffs.has("atk"):
+						G.S.atk = int(G.S.atk) + 4
+					buffs["atk"] = 45.0
+					W.toast("虎胆：攻击提升，持续四十五息", 2.5)
+				else:
+					buffs["regen"] = 45.0
+					W.toast("回春：气血缓缓回复，持续四十五息", 2.5)
+	if int(e.tm) != team and uk != "lord":
+		if by == co.my_id:
+			gain(int(r[0]), int(r[1]))
+		elif near:
+			gain(int(r[0]), int(int(r[1]) * 0.4))
+	if co.host:
+		for id in slots:
+			var sl: Dictionary = slots[id]
+			if not sl.bot or sl.e == null or sl.e.dead or int(sl.tm) == int(e.tm):
+				continue
+			if id == by or _hyp(sl.e.x - e.x, sl.e.z - e.z) < 13.0 or uk == "struct":
+				_bot_gain(id, int(r[0]))
+
+func _bot_gain(id: int, xp: int) -> void:
+	var sl: Dictionary = slots[id]
+	sl.xp += xp
+	var up := false
+	while int(sl.lv) < MAX_LV and int(sl.xp) >= need(int(sl.lv)):
+		sl.xp -= need(int(sl.lv))
+		sl.lv += 1
+		up = true
+	if up and sl.e != null and not sl.e.dead:
+		_bot_level(sl.e, int(sl.lv))
+		co.send({"t": "bl", "e": sl.e.nid, "lv": int(sl.lv), "sl": id})
+
+func _finish(w: int) -> void:
+	co.send({"t": "pvo", "w": w})
+	_over(w)
+
+func _over(w: int) -> void:
+	if over:
+		return
+	over = true
+	win_team = w
+	co.won = w == team
+	co.why = "%s 攻破了对面的大殿" % TEAM[w] if w >= 0 else ""
+	co.run_t = t
+	co._over_local(co.won)
+
+# ---------------------------------------------------------------- the host: waves, camps, towers
+func host_tick(dt: float) -> void:
+	if over:
+		return
+	_snap_t -= dt
+	if _snap_t <= 0.0:
+		_snap_t = 1.0 / Coop.SNAP_HZ
+		snapshot()
+	_think_t -= dt
+	if _think_t <= 0.0:
+		_think_t = 0.3
+		for e in W.ALL:
+			if not e.dead and e.has("uk") and not e.uk in ["struct", "hero"]:
+				_think(e)
+	wave_t -= dt
+	if wave_t <= 0.0:
+		wave_t = 25.0
+		_wave()
+	if n >= 2:
+		for i in CAMPS.size():
+			if camp_up[i]:
+				var left := false
+				for e in W.ALL:
+					if not e.dead and e.get("uk", "") == "camp" and int(e.get("ci", -1)) == i:
+						left = true
+						break
+				if not left:
+					camp_up[i] = false
+					camp_t[i] = 45.0
+			else:
+				camp_t[i] -= dt
+				if camp_t[i] <= 0.0:
+					_camp(i)
+		if lord_e == null:
+			lord_t -= dt
+			if lord_t <= 0.0:
+				lord_t = 9e9
+				W.spawn_enemy("pvlord", LORD[0], LORD[1], {"uk": "lord", "tm": -1, "mhp": 1900 + 350 * n, "dmg_mul": 0.8,
+					"look": D.LOOK.get("jianpo", {}), "pv": {"hx": LORD[0], "hz": LORD[1]}})
+				_feed("守碑剑魄在北边林中现身")
+				co.send({"t": "said", "s": "守碑剑魄在北边林中现身"})
+	for id in slots:
+		var sl: Dictionary = slots[id]
+		if sl.bot and sl.e == null:
+			sl.rt -= dt
+			if sl.rt <= 0.0:
+				_spawn_bot(id)
+
+func _wave() -> void:
+	wave_n += 1
+	var live := 0
+	for e in W.ALL:
+		if not e.dead and e.get("uk", "") == "minion":
+			live += 1
+	if live > 30:
+		return
+	for tm in 2:
+		var ks := ["pvm", "pvm", "pvr"]
+		if wave_n % 3 == 0:
+			ks.append("pvh")
+		var mul := 1.0 + 0.07 * (wave_n - 1)
+		if emp[tm] > 0:
+			emp[tm] -= 1
+			ks.append("pvh")
+			mul *= 1.5
+		var s := sgn(tm)
+		for i in ks.size():
+			var k: String = ks[i]
+			var lz: float = [-1.4, 1.4, -2.6, 2.6, 0.7][i % 5]
+			var hp := int(round(float(ED[k].hp) * 2.5 * mul))
+			W.spawn_enemy(k, s * (X_BASE - 3.5) + s * i * 0.9, lz, {"uk": "minion", "tm": tm, "quiet": true, "mhp": hp, "dmg_mul": mul,
+				"look": look_of(k, tm, {}), "pv": {"lz": lz, "mul": mul}})
+
+func _camp(i: int) -> void:
+	camp_up[i] = true
+	var c: Array = CAMPS[i]
+	var mul := 1.0 + t / 300.0
+	for j in 2:
+		var k: String = ["brute", "bandit"][j]
+		W.spawn_enemy(k, c[0] + (j * 2 - 1) * 1.4, c[1], {"uk": "camp", "tm": -1, "quiet": true, "mhp": int(round(float(D.ED[k].hp) * 2.5 * mul)), "dmg_mul": mul,
+			"pv": {"ci": i, "hx": c[0] + (j * 2 - 1) * 1.4, "hz": c[1]}})
+
+func _spawn_bot(id: int) -> void:
+	var sl: Dictionary = slots[id]
+	var at := home(int(sl.tm), id)
+	var k := "pvbot_" + str(sl.sect)
+	W.spawn_enemy(k, at.x, at.y, {"uk": "bot", "tm": int(sl.tm), "quiet": true, "mhp": 260 + 45 * (int(sl.lv) - 1),
+		"look": look_of(k, int(sl.tm), {}), "pv": {"sl": id, "lv": int(sl.lv), "lz": (id % 3 - 1) * 1.6}})
+
+## the human heroes of the sides other than tm that are standing, as [id, where]
+func _heroes(tm: int) -> Array:
+	var r := []
+	if team != tm and not W.P.dead and slots.has(co.my_id):
+		r.append([co.my_id, W.P])
+	for g in co.ghosts():
+		if not g.dead and slots.has(int(g.id)) and team_of(int(g.id)) != tm:
+			r.append([int(g.id), g])
+	return r
+
+func hero_at(id: int):
+	if id == co.my_id:
+		return W.P
+	return co.ghost(id)
+
+## coop.gd: the one a unit is after, as combat.gd wants it.
+func target_of(e: Dictionary) -> Dictionary:
+	var id := int(e.get("tg", -1))
+	if id >= 0:
+		var h = hero_at(id)
+		if h != null:
+			return h
+	return {"x": e.x, "z": float(e.z) + 0.01, "dead": false}
+
+func _guarded(e: Dictionary) -> bool:
+	var tm := str(int(e.tm))
+	match str(e.get("sid", "")):
+		"i":
+			return structs.has(tm + "o") and not structs[tm + "o"].dead
+		"b":
+			return structs.has(tm + "i") and not structs[tm + "i"].dead
+	return false
+
+## the standing tower or hall of side tm that covers (x, z), or null
+func _tower_over(tm: int, x: float, z: float):
+	for sid in ["o", "i", "b"]:
+		var s = structs.get(str(tm) + sid)
+		if s != null and not s.dead and _hyp(s.x - x, s.z - z) < TOWER_R + 0.5:
+			return s
+	return null
+
+func _allies_near(tm: int, x: float, z: float, r: float) -> int:
+	var c := 0
+	for u in W.ALL:
+		if not u.dead and u.get("uk", "") == "minion" and int(u.tm) == tm and _hyp(u.x - x, u.z - z) < r:
+			c += 1
+	return c
+
+## Who a unit goes for: e.tg a player's hero, or e.ut another unit, or neither.
+func _think(e: Dictionary) -> void:
+	var uk := str(e.uk)
+	var tm := int(e.tm)
+	e.tg = -1
+	if e.ut != null and e.ut.dead:
+		e.ut = null
+	if uk in ["camp", "lord"]:
+		e.ut = null
+		var hx := float(e.get("hx", e.x))
+		var hz := float(e.get("hz", e.z))
+		var bd := 9.0 if uk == "camp" else 11.0
+		for h in _heroes(-2):
+			var d := _hyp(h[1].x - hx, h[1].z - hz)
+			if d < bd:
+				bd = d
+				e.tg = h[0]
+		return
+	if uk == "bot":
+		if e.hp < e.mhp * 0.3:
+			e.mode = "back"
+		elif e.mode == "back" and e.hp >= e.mhp * 0.9:
+			e.mode = "push"
+		if e.mode == "back":
+			e.ut = null
+			return
+	var reach := 9.0 if uk == "bot" else 6.5
+	# another unit first
+	var bu = null
+	var bud := reach
+	for u in W.ALL:
+		if u.dead or not u.has("uk") or int(u.tm) == tm or int(u.tm) < 0 or u.uk in ["struct", "hero"]:
+			continue
+		var d := _hyp(u.x - e.x, u.z - e.z)
+		if d < bud:
+			bud = d
+			bu = u
+	var bh := -1
+	var bhd := reach if uk == "bot" else 5.0
+	for h in _heroes(tm):
+		var a: Dictionary = h[1]
+		if _hidden_from(a.x, a.z, e.x, e.z):
+			continue
+		var d := _hyp(a.x - e.x, a.z - e.z)
+		if uk == "bot":
+			var tw = _tower_over(1 - tm, a.x, a.z)
+			if tw != null and _allies_near(tm, tw.x, tw.z, TOWER_R) == 0:
+				continue            # not under their tower without 弟子 to draw its bolts
+		if d < bhd:
+			bhd = d
+			bh = h[0]
+	if uk == "bot" and bh >= 0 and (bu == null or bhd < bud + 2.0):
+		e.tg = bh
+		e.ut = null
+		return
+	if bu != null:
+		e.ut = bu
+		return
+	if bh >= 0:
+		e.tg = bh
+		e.ut = null
+		return
+	# a tower or the hall, when nothing else is in the way
+	e.ut = null
+	for sid in ["o", "i", "b"]:
+		var s = structs.get(str(1 - tm) + sid)
+		if s == null or s.dead or _guarded(s):
+			continue
+		if _hyp(s.x - e.x, s.z - e.z) - s.rad < reach:
+			if uk != "bot" or _allies_near(tm, s.x, s.z, TOWER_R) > 0:
+				e.ut = s
+		break
+
+## combat.gd: a unit of the host's that is free to act. True when this moved it.
+func drive(e: Dictionary, dt: float) -> bool:
+	if int(e.get("tg", -1)) >= 0:
+		return false                # a player's hero: it fights as any foe does
+	var ch = e.ch
+	var uk := str(e.uk)
+	var sp: float = float(e.d.sp) * e.spk
+	if e.ap > 0.0:
+		e.ap -= dt
+		ch.act = {"ty": "slash", "p": clampf(1.0 - e.ap / 0.3, 0.0, 1.0), "dir": 1}
+	var u = e.ut
+	if u != null and not u.dead:
+		var dx: float = u.x - e.x
+		var dz: float = u.z - e.z
+		var d := _hyp(dx, dz)
+		e.face = W.turn(e.face, atan2(dx, dz), dt * 8.0)
+		if d - float(u.rad) - float(e.rad) > float(e.rng):
+			_step(e, dx / d, dz / d, sp, dt)
+		else:
+			e.acd -= dt
+			if e.acd <= 0.0:
+				e.acd = e.aspd
+				_unit_hit(e, u)
+		return true
+	var gx: float = e.x
+	var gz: float = e.z
+	match uk:
+		"minion":
+			gx = -sgn(int(e.tm)) * X_BASE
+			gz = float(e.get("lz", 0.0))
+		"camp", "lord":
+			gx = float(e.get("hx", e.x))
+			gz = float(e.get("hz", e.z))
+			if _hyp(gx - e.x, gz - e.z) < 1.0:
+				e.hp = mini(e.mhp, int(e.hp) + int(ceil(e.mhp * 0.1 * dt)))
+		"bot":
+			var tm := int(e.tm)
+			if e.mode == "back":
+				var hm := home(tm)
+				gx = hm.x
+				gz = hm.y
+				if _hyp(gx - e.x, gz - e.z) < 3.5:
+					e.hp = mini(e.mhp, int(e.hp) + int(ceil(e.mhp * 0.14 * dt)))
+			else:
+				gx = _front(tm)
+				gz = float(e.get("lz", 0.0))
+	# a hall stands in the middle of the road: walk round it
+	for hs in [-1.0, 1.0]:
+		var hx: float = hs * X_BASE
+		if (float(e.x) - hx) * (gx - hx) < 0.0 and absf(float(e.x) - hx) < 7.0:
+			var sd := signf(float(e.get("lz", 0.0)))
+			if sd == 0.0:
+				sd = 1.0 if int(e.get("nid", 0)) % 2 == 0 else -1.0
+			gx = hx + signf(gx - hx) * 1.5
+			gz = sd * 4.6
+	var ddx := gx - float(e.x)
+	var ddz := gz - float(e.z)
+	var dd := _hyp(ddx, ddz)
+	if dd > 0.6:
+		e.face = W.turn(e.face, atan2(ddx, ddz), dt * 8.0)
+		_step(e, ddx / dd, ddz / dd, sp, dt)
+	return true
+
+func _step(e: Dictionary, dx: float, dz: float, sp: float, dt: float) -> void:
+	e.x += dx * sp * dt
+	e.z += dz * sp * dt
+	e.ch.mv = clampf(sp / 4.0, 0.0, 1.0)
+
+## how far along the lane a game-played hero of side tm dares to stand
+func _front(tm: int) -> float:
+	var s := -sgn(tm)                # the way this side marches
+	var lead := -INF
+	for u in W.ALL:
+		if not u.dead and u.get("uk", "") == "minion" and int(u.tm) == tm:
+			lead = maxf(lead, float(u.x) * s)
+	var stop := X_BASE
+	for sid in ["o", "i", "b"]:
+		var st = structs.get(str(1 - tm) + sid)
+		if st != null and not st.dead:
+			stop = float(st.x) * s - TOWER_R - 1.5
+			break
+	if lead > -INF:
+		return s * minf(lead - 1.5, X_BASE)
+	return s * minf(stop, 0.0)
+
+func _unit_hit(e: Dictionary, u: Dictionary) -> void:
+	var dmg: float = e.pd
+	if u.uk == "struct":
+		if _guarded(u):
+			return
+		dmg *= 1.6 if e.k == "pvh" else 1.0
+	e.ac = int(e.ac) + 1
+	e.at = int(u.get("nid", 0))
+	e.ap = 0.3
+	_swing_fx(e, u)
+	u.hp = int(u.hp) - maxi(1, int(round(dmg)))
+	u.flash = 0.1
+	u.hpshow = true
+	if u.hp <= 0:
+		u.last_by = int(e.get("sl", -1)) if e.uk == "bot" else -1
+		u.last_sk = ""
+		W.kill_enemy(u, u.uk == "minion")
+
+func _swing_fx(e: Dictionary, u: Dictionary) -> void:
+	if _hyp(W.P.x - e.x, W.P.z - e.z) > 22.0:
+		return
+	if float(e.get("rng", 1.5)) > 3.0:
+		_bolt(e.x, 1.2, e.z, u.x, 1.0, u.z, TCOL[int(e.tm)] if int(e.tm) >= 0 else 0xffffff)
+	else:
+		W.slash(e.x, e.z, atan2(u.x - e.x, u.z - e.z), 0.5, 1.6, 1.6, 0xfff0c8, 0.9, 0.14, 0)
+	W.sparks(u.x, 1.0, u.z, 4, 0xfff0c8, 6, 0, 0)
+
+func _bolt(x: float, y: float, z: float, tx: float, ty: float, tz: float, col: int) -> void:
+	for i in 7:
+		var k := float(i) / 6.0
+		W.burst(lerpf(x, tx, k), lerpf(y, ty, k), lerpf(z, tz, k), 1, col, 0.6, {"life": 0.16 + k * 0.1, "gr": 0, "sx": 0.6})
+
+# ---------------------------------------------------------------- towers and the hall
+## combat.gd: units that are not ordinary foes. -1: not one; 0: done for this frame; 1: remove it.
+func pre(e: Dictionary, dt: float) -> int:
+	match str(e.uk):
+		"hero":
+			return _pre_puppet(e, dt)
+		"struct":
+			var ch = e.ch
+			e.kx = 0.0
+			e.kz = 0.0
+			e.stun = 0.0
+			e.fx = {}
+			e.daze = 0.0
+			e.sg = 0.0
+			e.flash -= dt
+			e.iv = 1.0 if _guarded(e) else 0.0
+			ch.guard = e.iv > 0.0
+			if e.dead:
+				e.dt += dt
+				ch.dead = minf(1.0, e.dt * 2.0)
+				ch.hp = -1.0
+				return 0
+			if co.host and not over:
+				_tower(e, dt)
+			ch.position = Vector2(e.x * U, e.z * U)
+			ch.flash = 0.85 if e.flash > 0 else 0.0
+			ch.hp = maxf(0.0, float(e.hp) / float(e.mhp))
+			return 0
+	return -1
+
+func _pre_puppet(e: Dictionary, dt: float) -> int:
+	var g = co.ghost(int(e.pid))
+	if g == null or e.get("gone", false):
+		e.dead = true
+		return 1
+	e.x = g.x
+	e.z = g.z
+	e.face = g.face
+	e.hp = maxi(1, int(g.hp))
+	e.mhp = maxi(1, int(g.mh))
+	e.dead = bool(g.dead) or bool(g.get("hid", false))
+	e.kx = 0.0
+	e.kz = 0.0
+	e.stun = 0.0
+	e.daze = 0.0
+	e.sg = 0.0
+	e.fx = {}
+	e.flash -= dt
+	if is_instance_valid(g.ch):
+		g.ch.flash = 0.85 if e.flash > 0 else 0.0
+	return 0
+
+func _tower(e: Dictionary, dt: float) -> void:
+	e.acd -= dt
+	e.focus_t -= dt
+	if e.acd > 0.0:
+		return
+	var tm := int(e.tm)
+	var R := TOWER_R if e.k == "pvtower" else 6.5
+	var tu = null
+	var th := -1
+	if e.focus_t > 0.0:
+		var h = hero_at(int(e.focus))
+		if h != null and not h.dead and _hyp(h.x - e.x, h.z - e.z) < R:
+			th = int(e.focus)
+	if th < 0:
+		var bd := R
+		for u in W.ALL:
+			if u.dead or not u.has("uk") or int(u.tm) == tm or int(u.tm) < 0 or u.uk in ["struct", "hero"]:
+				continue
+			var d := _hyp(u.x - e.x, u.z - e.z)
+			if d < bd:
+				bd = d
+				tu = u
+		if tu == null:
+			bd = R
+			for h in _heroes(tm):
+				var d := _hyp(h[1].x - e.x, h[1].z - e.z)
+				if d < bd:
+					bd = d
+					th = h[0]
+	if tu == null and th < 0:
+		e.ramp = 0
+		e.acd = 0.2
+		return
+	e.acd = 1.15
+	e.ch.shot = 0.3
+	if tu != null:
+		e.ramp = 0
+		co.send({"t": "ts", "e": e.nid, "u": tu.nid})
+		_bolt(e.x, 3.0, e.z, tu.x, 1.0, tu.z, 0xffe08a)
+		tu.hp = int(tu.hp) - (52 if tu.uk == "bot" else 36)
+		tu.flash = 0.1
+		if tu.hp <= 0:
+			tu.last_by = -1
+			tu.last_sk = ""
+			W.kill_enemy(tu, tu.uk == "minion")
+	else:
+		var dmg := 34.0 * (1.0 + 0.35 * mini(3, int(e.ramp)))
+		e.ramp = int(e.ramp) + 1
+		var o := {"t": "ts", "e": e.nid, "v": th, "n": snappedf(dmg, 0.1)}
+		co.send(o)
+		_rx_shot(o)
+
+func _rx_shot(o: Dictionary) -> void:
+	var e = co.ents.get(int(o.get("e", -1)))
+	if e == null:
+		return
+	if is_instance_valid(e.ch) and not co.host:
+		e.ch.shot = 0.3
+	if o.has("u"):
+		var u = co.ents.get(int(o["u"]))
+		if u != null and not co.host:
+			_bolt(e.x, 3.0, e.z, u.x, 1.0, u.z, 0xffe08a)
+		return
+	var v := int(o.get("v", -1))
+	var h = hero_at(v)
+	if h == null:
+		return
+	_bolt(e.x, 3.0, e.z, h.x, 1.0, h.z, 0xffe08a)
+	if v == co.my_id and not W.P.dead:
+		W.sfx("hurt")
+		_direct(float(o.get("n", 30.0)), 0xffe08a)
+
+## the host: a hero struck another under a tower, and the tower turns on the striker
+func _tower_notice(from: int, v: int) -> void:
+	var a = hero_at(from)
+	var b = hero_at(v)
+	if a == null or b == null:
+		return
+	var s = _tower_over(team_of(v), b.x, b.z)
+	if s != null and _hyp(a.x - s.x, a.z - s.z) < TOWER_R:
+		s.focus = from
+		s.focus_t = 4.0
+
+# ---------------------------------------------------------------- the table of the fight
+## rows for the score table: [name, sect, level, felled, fallen, side, mine]
+func table() -> Array:
+	var r := []
+	for id in slots:
+		var sl: Dictionary = slots[id]
+		var sec := str(sl.sect)
+		var lv := int(sl.lv)
+		if id == co.my_id:
+			sec = co.sect
+			lv = int(G.S.lv)
+		elif co.peers.has(id):
+			sec = str(co.peers[id].get("sect", sec))
+			lv = int(co.peers[id].get("lv", lv))
+		r.append([str(sl.name) + ("（托管）" if sl.bot else ""), sec, lv, int(sl.k), int(sl.d), int(sl.tm), id == co.my_id])
+	r.sort_custom(func(a, b): return a[5] < b[5] if a[5] != b[5] else a[3] > b[3])
+	return r
+
+func score() -> Array:
+	var s := [0, 0]
+	for id in slots:
+		s[int(slots[id].tm)] += int(slots[id].k)
+	return s
+
+## a player left: the game plays their hero from here on
+func left(id: int) -> void:
+	drop_puppet(id)
+	if not slots.has(id) or over:
+		return
+	var sl: Dictionary = slots[id]
+	if sl.bot:
+		return
+	sl.bot = true
+	if str(sl.sect) == "":
+		sl.sect = "武当"
+	sl.e = null
+	sl.rt = 3.0

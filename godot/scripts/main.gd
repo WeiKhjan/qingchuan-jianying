@@ -12,6 +12,7 @@ const AREAS := {
 	"cliff": "res://scripts/wild_area.gd",
 	"huashan": "res://scripts/wild_area.gd", "beggar": "res://scripts/wild_area.gd",
 	"tang": "res://scripts/wild_area.gd", "kunlun": "res://scripts/wild_area.gd",
+	"pvlane": "res://scripts/wild_area.gd",        # 门派争锋
 }
 ## The look of the sky, sun and haze when an area does not say otherwise.
 const MOOD := {"top": Color(0.26, 0.4, 0.64), "horizon": Color(0.93, 0.74, 0.55), "sun": Color(1.0, 0.8, 0.6), "sun_e": 2.6,
@@ -228,12 +229,14 @@ func coop_play(map_id: String) -> void:
 	hero.cds = {}
 	while moving:
 		await get_tree().process_frame
+	rig.top = Coop.pvp
 	await go(map_id, "")
 	if Coop.on:
 		coop.arena_ready()
 
 ## Leaving the friends: the save is read back, and play goes on where it was.
 func coop_exit() -> void:
+	rig.top = false
 	if not Game.load_game():
 		Game.state = Game.fresh()
 		Game.recalc()

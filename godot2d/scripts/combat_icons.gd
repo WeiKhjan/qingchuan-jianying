@@ -11,8 +11,9 @@ const CELLS := {
 	"liuyun": 16, "chunyang": 17, "fuhu": 18, "fanyin": 19, "qingying": 20, "hanyue": 21, "xiegou": 22, "juanchao": 23,
 	"qianxing": 24, "guajian": 25, "luoyan": 26, "lianhua": 27, "pofeng": 28, "xingyu": 29, "jili": 30, "hanfeng": 31,
 	"binghe": 32, "attack": 33, "dodge": 34, "salve": 35, "swap": 36, "focus_foe": 37, "unlock": 38, "talk": 39,
-	"w_sword": 40, "w_blade": 41, "w_glaive": 42, "w_spear": 43, "w_staff": 44, "w_twin": 45, "w_talon": 46, "g_body": 47,
-	"g_head": 48, "g_acc": 49,
+	"xiewei": 40, "duanlang": 41, "hengsao": 42, "yunxia": 43, "dubao": 44, "chuanlin": 45, "zuibu": 46, "huixuan": 47,
+	"binglao": 48, "w_sword": 49, "w_blade": 50, "w_glaive": 51, "w_spear": 52, "w_staff": 53, "w_twin": 54, "w_talon": 55,
+	"g_body": 56, "g_head": 57, "g_acc": 58,
 }
 
 static func region(id: String) -> Rect2:

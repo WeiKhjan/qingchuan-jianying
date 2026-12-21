@@ -56,6 +56,9 @@ const CAST := {
 	"hanyue": [0.75, "Sword_Light_C"], "xiegou": [0.85, "OverhandThrow"], "juanchao": [0.95, "Sword_Regular_C"], "qianxing": [0.8, "Spear_Thrust_A"],
 	"guajian": [0.55, "Spear_Lunge"], "luoyan": [1.05, "Sword_Aerial_A"], "lianhua": [0.9, "Sword_Regular_C"], "pofeng": [1.1, "Sword_Heavy_A"],
 	"xingyu": [0.45, "OverhandThrow"], "jili": [0.5, "OverhandThrow"], "hanfeng": [0.55, "Sword_Heavy_B"], "binghe": [0.8, "Sword_GroundPound"],
+	"xiewei": [0.5, "Spear_Lunge"], "duanlang": [0.75, "Sword_Heavy_B"], "hengsao": [0.7, "Sword_Regular_C"], "yunxia": [0.7, "Spell_Simple_Shoot"],
+	"dubao": [0.7, "Sword_GroundPound"], "chuanlin": [0.4, "Spear_Lunge"], "zuibu": [1.0, "Sword_Heavy_D"], "huixuan": [0.45, "OverhandThrow"],
+	"binglao": [0.6, "Spell_Simple_Shoot"],
 }
 
 ## The clip for each blow of each weapon's combo (Animation Library 2, and the
@@ -698,7 +701,7 @@ func hurt(dmg: float, src: Vector3) -> void:
 		Game.state_changed.emit()
 		return
 	st["hp"] = float(st["hp"]) - dmg
-	invulnerable = 0.55
+	invulnerable = 0.25 if Coop.pvp else 0.55
 	Fx.number(W, top, str(int(dmg)), Color(1, 0.4, 0.35), 80)
 	W.shake(0.5)
 	W.hitstop(0.07)
@@ -749,11 +752,29 @@ func hurt(dmg: float, src: Vector3) -> void:
 		else:
 			st["hp"] = 0.0
 			dead = true
-			W.slowmo(1.2, 0.3)
+			if not Coop.pvp:
+				W.slowmo(1.2, 0.3)
 			W.fight = {}
 			cur_anim = ""
 			_play("Death01", 0.08)
+			if Coop.pvp:
+				Coop.I.pv.i_fell()
 	Game.state_changed.emit()
+
+## 门派争锋: felled by harm no dodge turns aside (a tower's bolt, poison).
+func fall() -> void:
+	if dead:
+		return
+	Game.state["hp"] = 0.0
+	_interrupt_art()
+	atk = -1
+	dashing = {}
+	roll = 0.0
+	down = 0.0
+	stagger = 0.0
+	dead = true
+	cur_anim = ""
+	_play("Death01", 0.08)
 
 ## The body flushes red for an instant when struck.
 func _red_flash() -> void:
@@ -918,6 +939,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 			"lie", "fanyin": invulnerable = 0.55
 			"chunyang": invulnerable = 0.5
 			"guajian": invulnerable = 0.5
+			"chuanlin": invulnerable = 0.4
 			"lianhua": cast["d"] = 1.15 if L >= 5 else 0.9
 			"juanchao": cast["tk"] = 0.12
 			"qianxing": cast["nn"] = 16 if L >= 10 else 12 if L >= 5 else 8
@@ -1293,6 +1315,140 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					var h: float = round(tot * (0.4 if L >= 10 else 0.25) * (1.0 + 1.2 * (1.0 - float(st["hp"]) / maxf(1.0, float(st["mhp"])))))
 					st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h)
 					Fx.number(W, p + Vector3(0, 2.2, 0), "+%d" % int(h), Color(0.5, 1.0, 0.6), 56)
+		"xiewei":
+			var cx := Color(0.85, 0.2, 0.42)
+			if t < 0.22:
+				mv = f * 20.0
+			elif not C["f"]:
+				C["f"] = true
+				Sfx.play("thrust")
+				Fx.beam(W, p - f * 0.8, facing, 3.6, 0.45, cx, 0.3, 1.1)
+				Fx.burst(W, p + f * 1.6 + Vector3(0, 1.0, 0), 16, Color(0.55, 1.0, 0.3), 6.0, 0.5)
+				for e in _lane_hit(p - f * 0.8, f, 3.6, 0.9, 2.0 * m, 5.0, true, k, cx):
+					if e is Enemy and not e.dead:
+						e.poison(A * 0.4 * m, 4.0)
+						e.afflict("stun", 0.6)
+		"duanlang":
+			if not C["f"] and pr >= 0.42:
+				C["f"] = true
+				var cd2 := Color(0.4, 0.76, 1.0)
+				Sfx.play("swing")
+				Sfx.play("boom")
+				W.shake(0.4)
+				Fx.slash(W, p, facing, 3.4, 2.4, cd2, 0.25)
+				_proj(facing, 16.0, 0.66, 1.6, 2.4 * m, cd2, k, {"w": 3.4, "len": 1.2, "kb": 13.0, "pos": p + f * 1.2 + Vector3(0, 0.9, 0)})
+		"hengsao":
+			if not C["f"] and pr >= 0.4:
+				C["f"] = true
+				var ch := Color(1.0, 0.82, 0.5)
+				Sfx.play("swing_heavy")
+				W.shake(0.4)
+				Fx.slash(W, p, facing, 4.6, PI, ch, 0.26)
+				Fx.slash(W, p, facing, 3.4, PI, Color(1.0, 0.95, 0.8), 0.2)
+				_cone_hit(4.6, 0.0, 2.2 * m, 12.0, true, k, ch, true, 0.07)
+		"yunxia":
+			if not C["f"] and pr >= 0.45:
+				C["f"] = true
+				var cy := Color(1.0, 0.72, 0.85)
+				var c0 := p
+				var mh := float(st["mhp"])
+				Sfx.play("bell")
+				Fx.disc(W, c0, 3.6, cy, 4.0, 0.2)
+				for i in 8:
+					W.delay(0.5 * i + 0.05, func():
+						if dead or not is_inside_tree():
+							return
+						Fx.ring(W, c0, 3.6, cy, 0.35)
+						_ring_hit(c0, 3.6, 0.35 * m, 1.0, false, k, cy)
+						if World._d2(global_position, c0) < 3.6:
+							_heal_in(round(mh * 0.03)))
+				_aid(k, L, 1.0, cy)
+		"dubao":
+			if not C["f"] and t >= 0.35:
+				C["f"] = true
+				var cb := Color(0.62, 0.34, 0.9)
+				Sfx.play("boom")
+				W.shake(0.6)
+				Fx.ring(W, p, 4.2, cb, 0.5)
+				Fx.burst(W, p + Vector3(0, 0.6, 0), 34, Color(0.5, 0.95, 0.3), 9.0, 0.8)
+				for e in W.targets():
+					var dv9: Vector3 = e.global_position - p
+					dv9.y = 0.0
+					if dv9.length() > 4.2 + e.hit_radius or not W._clear_sight(e):
+						continue
+					var sick: bool = e is Enemy and (e.fx.has("poison") or float(e.pv.get("psn", 0.0)) > W.now)
+					W.hit(e, A * (3.0 if sick else 1.8) * m, 6.0, dv9.normalized() if dv9.length() > 0.01 else f, sick, {"col": cb, "hs": 0.06, "sk": k})
+					if sick and e is Enemy and not e.dead:
+						e.afflict("stun", 0.8)
+						Fx.number(W, e.global_position + Vector3(0, 2.6, 0), "毒发", Color(0.6, 1.0, 0.35), 64)
+		"chuanlin":
+			if not C["f"] and t >= 0.08:
+				C["f"] = true
+				var cc2 := Color(0.7, 0.85, 1.0)
+				var d7: float = maxf(0.0, W.clear_distance(p, f, 7.0) - 0.5)
+				Sfx.play("swing")
+				Fx.beam(W, p, facing, d7, 0.5, cc2, 0.3, 1.0)
+				Fx.burst(W, p + Vector3(0, 1.0, 0), 14, cc2, 5.0, 0.4)
+				_lane_hit(p, f, d7, 1.0, 2.2 * m, 2.0, true, k, cc2)
+				global_position = p + f * d7
+				Fx.burst(W, global_position + Vector3(0, 1.0, 0), 14, cc2, 5.0, 0.4)
+		"zuibu":
+			var cz := Color(0.95, 0.72, 0.36)
+			var ph2 := fmod(t, 0.3)
+			if t < 0.9 and ph2 < 0.2:
+				mv = f * 11.0
+				model.position.y = sin(ph2 / 0.2 * PI) * 0.5
+			else:
+				model.position.y = 0.0
+			if int(C["n"]) < 3 and t >= int(C["n"]) * 0.3 + 0.21:
+				C["n"] = int(C["n"]) + 1
+				var fin: bool = int(C["n"]) == 3
+				var cz2 := p + f * 0.8
+				_strike("Sword_Heavy_D", 0.04, 2.4)
+				Sfx.play("boom" if fin else "swing")
+				W.shake(0.6 if fin else 0.25)
+				Fx.ring(W, cz2, 2.4, cz, 0.35)
+				for e in _ring_hit(cz2, 2.4, (1.5 if fin else 0.9) * m, 10.0 if fin else 4.0, fin, k, cz):
+					if fin and e is Enemy and not e.dead:
+						e.afflict("stun", 0.8)
+		"huixuan":
+			if not C["f"] and pr >= 0.4:
+				C["f"] = true
+				var cx2 := Color(0.78, 0.66, 1.0)
+				var far: float = W.clear_distance(p, f, 10.0)
+				var dm2 := 1.3 * m
+				Sfx.play("thrust")
+				_proj(facing, 20.0, maxf(0.05, (far - 1.0) / 20.0), 0.9, dm2, cx2, k, {"w": 1.4, "len": 1.4, "kb": 1.5})
+				var tip := p + f * far + Vector3(0, 1.0, 0)
+				W.delay(maxf(0.05, (far - 1.0) / 20.0) + 0.02, func():
+					if dead or not is_inside_tree():
+						return
+					var back: Vector3 = global_position + Vector3(0, 1.0, 0) - tip
+					back.y = 0.0
+					if back.length() < 0.5:
+						return
+					Sfx.play("swing")
+					W.add_proj({"pos": tip, "dir": back.normalized(), "sp": 20.0, "l": back.length() / 20.0, "r": 0.9, "own": "p", "dmg": Game.attack() * dm2, "col": cx2, "sk": k, "w": 1.4, "len": 1.4, "far": true, "kb": 1.5}))
+		"binglao":
+			if not C["f"] and pr >= 0.35:
+				C["f"] = true
+				var ci := Color(0.62, 0.86, 1.0)
+				var c1 := p + f * minf(5.5, W.clear_distance(p, f, 5.5))
+				c1.y = p.y
+				Sfx.play("bell")
+				Fx.disc(W, c1, 3.0, ci, 0.7, 0.25)
+				Fx.ring(W, c1, 3.0, ci, 0.7)
+				W.delay(0.7, func():
+					if not is_inside_tree():
+						return
+					Sfx.play("boom")
+					W.shake(0.5)
+					Fx.ring(W, c1, 3.0, Color(0.9, 0.97, 1.0), 0.4)
+					Fx.burst(W, c1 + Vector3(0, 0.3, 0), 30, ci, 9.0, 0.8, 2.0)
+					for e in _ring_hit(c1, 3.0, 2.0 * m, 2.0, true, k, ci):
+						if e is Enemy and not e.dead:
+							e.afflict("freeze", 1.0)
+							e.afflict("chill", 3.0))
 		"lie":
 			model.position.y = sin(pr / 0.55 * PI) * 0.9 if pr < 0.55 else 0.0
 			if not C["f"] and pr >= 0.55:
@@ -1794,6 +1950,13 @@ func aided(k: String, L: int, pw: float, by: String) -> void:
 		"chun":
 			var pct := 0.4 if L >= 10 else 0.3 if L >= 5 else 0.25
 			_heal_in(round(mhp * pct * (1.0 + (pw - 1.0) * 0.7)))
+		"yunxia":
+			# the ring's healing, for an ally who was standing by when it was laid
+			var r3 := {"t": 4.0, "per": mhp * 0.06, "half": false}
+			if regen.is_empty() or float(regen["t"]) * float(regen["per"]) < 4.0 * float(r3["per"]):
+				regen = r3
+				reg_t = 0.0
+			col = Color(1.0, 0.72, 0.85)
 		"gui":
 			var pct2 := 0.5 if L >= 10 else 0.4 if L >= 5 else 0.3
 			var r2 := {"t": 3.0, "per": mhp * pct2 / 3.0, "half": L >= 10}
@@ -2170,7 +2333,7 @@ func _physics_process(rdt: float) -> void:
 			aim = atan2(bearing.x, bearing.z) if bearing.length_squared() > 0.16 else facing
 		facing = lerp_angle(facing, aim, 1.0 - exp(-dt * 18.0))
 		var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.05
-		var sp := w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0)
+		var sp := w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0)
 		mv = w.normalized() * sp
 		if guarding:
 			_play("Sword_Idle", 0.15)

@@ -11,6 +11,8 @@ const U := 16.0
 
 var P := {}
 var EN: Array = []
+var ALL: Array = EN        # every unit; EN holds the ones this hero can strike (门派争锋 has allies too)
+var hurt_src = null         # the enemy whose blow is landing on the hero now
 var PROJ: Array = []
 var TELE: Array = []
 var ORBS: Array = []
@@ -591,7 +593,7 @@ func strike_fx(C: Dictionary, Mv: Dictionary, hi: int) -> void:
 				sword_wave()
 
 func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o := {}) -> int:
-	if e.dead or e.get("iv", 0.0) > 0:
+	if e.dead or e.get("iv", 0.0) > 0 or (e.get("ally", false) and not o.get("net", false)):
 		return 0
 	heavy = G.truthy(heavy)
 	var kb0 := kb
@@ -765,6 +767,12 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 func poison_e(e: Dictionary, dps: float, t: float, bod := false) -> void:
 	if e.dead:
 		return
+	if e.get("uk", "") == "hero":
+		e.pzn = now + minf(t, 4.0)       # their game keeps the poison; this is for 万蛊噬心
+		Coop.I.pv.afflict_hero(e, "poison", t, dps)
+		return
+	if e.get("uk", "") == "struct":
+		return
 	if Coop.on:
 		Coop.I.afflicted(e, "poison", t, dps, bod)
 	var o = e.fx.get("poison")
@@ -903,6 +911,8 @@ func _wall_slam(e: Dictionary) -> void:
 
 ## 拼招: a swing thrown as the foe's blow lands knocks it aside
 func try_clash(e: Dictionary) -> bool:
+	if e.get("ally", false):
+		return false
 	if P.dead or P.roll > 0 or now - P.swT > 0.26 or not in_view(e):
 		return false
 	var dx: float = e.x - P.x
@@ -1427,9 +1437,11 @@ const FX_ARTS := {
 	"spear": ["break", 5.0, 0.0, 0.35], "staff": ["stun", 0.8, 0.0, 0.35],
 	"guajian": ["bleed", 4.0, 0.3, 1.0], "luoyan": ["break", 5.0, 0.0, 0.5], "pofeng": ["break", 6.0, 0.0, 0.4],
 	"xingyu": ["poison", 5.0, 0.3, 1.0], "jili": ["bleed", 3.0, 0.2, 1.0], "hanfeng": ["chill", 4.0, 0.0, 1.0],
+	"duanlang": ["break", 6.0, 0.0, 1.0], "chuanlin": ["break", 4.0, 0.0, 1.0],
 }
 ## arts whose own code applies their status
-const FX_OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison", "lianhua": "stun", "binghe": "freeze"}
+const FX_OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison", "lianhua": "stun", "binghe": "freeze",
+	"xiewei": "poison", "hengsao": "chill", "dubao": "stun", "zuibu": "stun", "binglao": "stun"}
 const FX_TX := {
 	"freeze": "冰冻：动弹不得；这时重击可以碎冰，伤害大增。",
 	"seal": "点穴：被定在原地，动弹不得。",
@@ -1471,6 +1483,11 @@ func _fx_pop(e: Dictionary, k: String) -> void:
 
 func afflict(e: Dictionary, k: String, sec: float, dps := 0.0) -> void:
 	if e.dead or sec <= 0:
+		return
+	if e.get("uk", "") == "hero":
+		Coop.I.pv.afflict_hero(e, k, sec, dps)
+		return
+	if e.get("uk", "") == "struct":
 		return
 	if k == "poison":
 		poison_e(e, dps, sec)
@@ -1601,7 +1618,7 @@ func fx_dmg(e: Dictionary, amt: float, cls: String) -> bool:
 	return false
 
 func upd_status(dt: float) -> void:
-	for e in EN.duplicate():
+	for e in ALL.duplicate():
 		if e.dead:
 			continue
 		if e.immune > 0:
@@ -1841,6 +1858,8 @@ func check_level() -> void:
 func hurt_p(dmg: float, sx: float, sz: float) -> void:
 	if P.dead:
 		return
+	if hurt_src != null and hurt_src.get("ally", false):
+		return                  # 门派争锋: a blow from this hero's own side
 	var S: Dictionary = G.S
 	if P.inv > 0:
 		if P.roll > 0 and not P.perf:
@@ -1886,7 +1905,9 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 			sfx("bell")
 			return
 	S.hp -= int(dmg)
-	P.inv = 0.55
+	P.inv = 0.22 if Coop.pvp else 0.55
+	if Coop.pvp:
+		Coop.I.pv.was_hurt(hurt_src)
 	num(P.x, 2.1, P.z, int(dmg), "p")
 	if G.U:
 		G.U.vig = 1.0
@@ -1915,6 +1936,8 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 			return
 		S.hp = 0
 		P.dead = true
+		if Coop.pvp:
+			Coop.I.pv.i_fell()
 		if not Coop.on:
 			Saga.count("deaths")
 		P.dt = 0.0
@@ -2076,6 +2099,37 @@ func use_skill(i: int, pw := -1.0) -> void:
 		"jili": c.d = 0.5
 		"hanfeng": c.d = 0.55
 		"binghe": c.d = 0.8
+		# ---- 门派争锋 third arts
+		"xiewei": c.d = 0.5
+		"duanlang": c.d = 0.7
+		"hengsao": c.d = 0.7
+		"yunxia": c.d = 0.6
+		"dubao": c.d = 0.7
+		"chuanlin":
+			# a blink: the blade passes along the line and the hero is already at its end
+			c.d = 0.3
+			P.inv = maxf(P.inv, 0.3)
+			var bx := sin(P.face)
+			var bz := cos(P.face)
+			var far := 0.0
+			while far < 7.0 and not blocked(P.x, P.z, P.x + bx * (far + 0.5), P.z + bz * (far + 0.5)):
+				far += 0.5
+			var col9 := 0xc7e0ff
+			ghost(col9)
+			slash(P.x, P.z, P.face, 0.4, far + 0.6, 0.24, col9, 1.1, 0.22, 0)
+			burst(P.x + bx * far * 0.5, 1.0, P.z + bz * far * 0.5, 24, col9, 6, {"life": 0.4, "gr": 0, "dx": bx * 10, "dz": bz * 10})
+			sfx("swing"); sfx("thrust")
+			_line_hit(P.x, P.z, P.face, far, 0.9, 2.2 * G.sk_mul("chuanlin") * _lv_mul(L), 3, {"col": col9, "hs": 0.04, "sk": "chuanlin"})
+			P.x += bx * far
+			P.z += bz * far
+		"zuibu": c.d = 1.05
+		"huixuan": c.d = 0.45
+		"binglao":
+			c.d = 0.9
+			c.cx = P.x + sin(P.face) * 5.5
+			c.cz = P.z + cos(P.face) * 5.5
+			fx_lo.add({"k": "haz", "x": c.cx, "z": c.cz, "r": 3.0, "col": D.col(0xa8e0ff), "l": 0.7})
+			shock_base(c.cx, c.cz, 3.0, 0xa8e0ff, 0.7)
 	if not c.is_empty():
 		P.cast = c
 		if k in ["star", "tide", "xiegou"]:
@@ -2271,6 +2325,10 @@ func sk_aura(k: String, L: int) -> void:
 			num(P.x, 3.1, P.z, "化境", "t")
 	FXK = k0
 
+## the third arts of 门派争锋 grow by steps: more at the fifth level, more again at the tenth
+func _lv_mul(L: int) -> float:
+	return 1.3 if L >= 10 else (1.15 if L >= 5 else 1.0)
+
 ## hit every enemy within R of (x, z)
 ## Heal the hero by h; healing past full becomes 护体真气.
 func _heal_in(h: int) -> void:
@@ -2311,6 +2369,12 @@ func aided(k: String, L: int, pw: float, by: String) -> void:
 			if P.buf == null or float(P.buf.atk) <= float(b.atk):
 				P.buf = b
 			col = 0xffd860
+		"yunxia":
+			var r3 := {"t": 4.0, "per": mhp * 0.06, "half": false}
+			if P.regen == null or float(P.regen.t) * float(P.regen.per) < 4.0 * float(r3.per):
+				P.regen = r3
+				P.regT = 0.0
+			col = 0xffc8e0
 		"bell":
 			# the bell itself stays on its caster; allies get a skin of 真气 for as long
 			var w := int(round(mhp * (0.3 if L >= 5 else 0.2)))
@@ -2339,7 +2403,8 @@ func _ring_hit(x: float, z: float, R: float, mul: float, kb: float, heavy: bool,
 const CAST_POSE := {"arc": "slash", "palm": "palm", "tide": "heavy", "star": "thrust", "bell": "cast", "fly": "palm", "claw": "slash", "lie": "cast",
 	"xuan": "spin", "zhi": "thrust", "gui": "cast", "chun": "cast", "lian": "cast", "dupalm": "palm", "duwu": "palm", "liuyun": "spin",
 	"chunyang": "thrust", "fuhu": "palm", "fanyin": "cast", "qingying": "slash", "hanyue": "spin", "xiegou": "thrust", "juanchao": "spin", "qianxing": "thrust",
-	"guajian": "thrust", "luoyan": "heavy", "lianhua": "spin", "pofeng": "thrust", "xingyu": "throw", "jili": "throw", "hanfeng": "heavy", "binghe": "smash"}
+	"guajian": "thrust", "luoyan": "heavy", "lianhua": "spin", "pofeng": "thrust", "xingyu": "throw", "jili": "throw", "hanfeng": "heavy", "binghe": "smash",
+	"xiewei": "thrust", "duanlang": "heavy", "hengsao": "spin", "yunxia": "cast", "dubao": "palm", "chuanlin": "thrust", "zuibu": "smash", "huixuan": "throw", "binglao": "cast"}
 
 ## An art as a string of body moves: [ends at (share of the cast), pose, side]. Each move
 ## runs its own stance, wind-up, strike and recovery, timed to when the art's blows land.
@@ -2366,6 +2431,14 @@ const ART_SEQ := {
 	"jili": [[0.3, "wind", 1], [1.0, "throw", 1]],
 	"hanfeng": [[0.25, "wind", 1], [1.0, "heavy", 1]],
 	"binghe": [[1.0, "smash", 1]],
+	"xiewei": [[0.44, "wind", 1], [1.0, "thrust", 1]],
+	"duanlang": [[0.25, "wind", 1], [1.0, "heavy", 1]],
+	"hengsao": [[0.3, "wind", 1], [1.0, "spin", 1]],
+	"yunxia": [[1.0, "pray", 1]],
+	"dubao": [[0.4, "wind", 1], [1.0, "palm", 1]],
+	"zuibu": [[0.33, "smash", 1], [0.66, "smash", -1], [1.0, "smash", 1]],
+	"huixuan": [[0.3, "wind", 1], [1.0, "throw", 1]],
+	"binglao": [[0.7, "pray", 1], [1.0, "smash", 1]],
 }
 
 func art_pose(k: String, p: float, c: Dictionary) -> Dictionary:
@@ -3135,6 +3208,150 @@ func upd_cast(dt: float, m: Array) -> void:
 							hit_e(e, G.ATK() * 0.9 * mm, 2, fx, fz, i == n3, {"col": col, "hs": 0.02, "sk": "binghe"})
 							if not e.dead:
 								afflict(e, "freeze", 1.6))
+		# ---- 门派争锋: the third art of the nine sects that had two
+		"xiewei":
+			var col := 0xff4a6a
+			if C.t < 0.22:
+				P.x += fx * 20.5 * dt
+				P.z += fz * 20.5 * dt
+				P.ghT -= dt
+				if P.ghT <= 0:
+					P.ghT = 0.04; ghost(col)
+			elif not C.f:
+				C.f = true
+				var mm: float = G.sk_mul("xiewei") * _lv_mul(L)
+				sfx("thrust"); shake(0.35); hitstop(0.05)
+				slash(P.x, P.z, P.face, 0.5, 3.6, 0.5, col, 1.1, 0.16, 0)
+				burst(P.x + fx * 2, 1.1, P.z + fz * 2, 18, 0x8aff4a, 8, {"life": 0.4, "gr": 0, "dx": fx * 9, "dz": fz * 9})
+				var dps: float = G.ATK() * 0.45 * G.sk_mul("xiewei")
+				_line_hit(P.x, P.z, P.face, 3.6, 0.8, 2.0 * mm, 5, {"col": col, "hs": 0.06, "sk": "xiewei"}, func(e):
+					poison_e(e, dps, 4)
+					afflict(e, "stun", 0.6))
+		"duanlang":
+			if not C.f and pr >= 0.45:
+				C.f = true
+				var col := 0x8ad8ff
+				sfx("swing_heavy"); sfx("boom"); shake(0.5); punch(0.6)
+				slash(P.x, P.z, P.face, 0.6, 4.2, 2.4, col, 1.0, 0.26, 0)
+				burst(P.x + fx * 1.5, 0.6, P.z + fz * 1.5, 30, col, 9, {"life": 0.5, "gr": 0, "dx": fx * 12, "dz": fz * 12})
+				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 16.0, "l": 11.0 / 16.0, "r": 1.6, "own": "p", "kb": 16, "hv": true,
+					"dmg": G.ATK() * 2.4 * G.sk_mul("duanlang") * _lv_mul(L), "col": col, "sk": "duanlang", "y": 0.7,
+					"vis": {"t": "sector", "r0": 1.2, "r1": 2.4, "ang": 2.0}})
+		"hengsao":
+			if not C.f and pr >= 0.4:
+				C.f = true
+				var col := 0xe8f0ff
+				sfx("swing_heavy"); shake(0.45); punch(0.5); hitstop(0.05)
+				slash(P.x, P.z, P.face, 0.8, 4.6, PI, col, 1.1, 0.26, 1.2)
+				burst(P.x + fx * 2.2, 1.0, P.z + fz * 2.2, 26, col, 9, {"life": 0.45, "gr": 0, "dx": fx * 8, "dz": fz * 8})
+				for e in _cone_hit(4.6, PI * 0.5, 2.2 * G.sk_mul("hengsao") * _lv_mul(L), 12, true, {"col": col, "hs": 0.06, "sk": "hengsao"}):
+					afflict(e, "chill", 2.0)
+		"yunxia":
+			if not C.f and pr >= 0.5:
+				C.f = true
+				var col := 0xffc8e0
+				var zx: float = P.x
+				var zz: float = P.z
+				var mm: float = 0.35 * G.sk_mul("yunxia") * _lv_mul(L)
+				sfx("bell"); flash(0.1)
+				shock_base(zx, zz, 3.6, col, 0.6); shock_base(zx, zz, 2.0, 0xffffff, 0.3)
+				fx_lo.add({"k": "haz", "x": zx, "z": zz, "r": 3.6, "col": D.col(col), "l": 4.0})
+				_aid("yunxia", L, 1.0, col)
+				for i in 8:
+					later(0.5 * (i + 1), func():
+						if P.dead:
+							return
+						shock_base(zx, zz, 3.6, col, 0.3)
+						burst(zx + rand(-2.5, 2.5), 0.3, zz + rand(-2.5, 2.5), 6, col, 3, {"life": 0.6, "gr": 2, "up": 3})
+						if hyp(P.x - zx, P.z - zz) < 3.6:
+							_heal_in(maxi(1, int(round(G.S.mhp * 0.03))))
+						_ring_hit(zx, zz, 3.6, mm, 0, false, {"col": col, "hs": 0.0, "sk": "yunxia"}))
+		"dubao":
+			if not C.f and C.t >= 0.35:
+				C.f = true
+				var col := 0x9aff5a
+				var mm: float = G.sk_mul("dubao") * _lv_mul(L)
+				sfx("boom"); shake(0.6); punch(0.6); flash(0.15)
+				shock(P.x, P.z, 4.2, col, 0.45); shock(P.x, P.z, 2.2, 0xffffff, 0.3)
+				burst(P.x, 0.8, P.z, 46, col, 10, {"life": 0.6, "gr": 1})
+				for e in EN.duplicate():
+					if e.dead:
+						continue
+					var dx: float = e.x - P.x
+					var dz: float = e.z - P.z
+					var d := hyp(dx, dz)
+					if d > 4.2 + e.rad or blocked(P.x, P.z, e.x, e.z):
+						continue
+					var sick: bool = e.fx.has("poison") or float(e.get("pzn", 0.0)) > now
+					hit_e(e, G.ATK() * (3.0 if sick else 1.8) * mm, 9, dx / maxf(d, 0.001), dz / maxf(d, 0.001), sick, {"col": col, "hs": 0.06, "sk": "dubao"})
+					if sick and not e.dead:
+						num(e.x, 2.7 * sc_of(e), e.z, "毒发", "t")
+						afflict(e, "stun", 0.8)
+		"chuanlin":
+			pass                      # done in one step as the art begins
+		"zuibu":
+			var col := 0xe0b860
+			var seg := 0.35
+			var st: float = C.t - float(C.n) * seg
+			if C.n < 3:
+				if st < 0.2:
+					P.x += fx * 11 * dt
+					P.z += fz * 11 * dt
+					player_ch.lift = sin(st / 0.2 * PI) * 0.7
+				elif st >= 0.22:
+					player_ch.lift = 0.0
+					C.n += 1
+					var last: bool = C.n == 3
+					var mm: float = (1.5 if last else 0.9) * G.sk_mul("zuibu") * _lv_mul(L)
+					sfx("boom" if last else "thump"); shake(0.6 if last else 0.3)
+					shock(P.x, P.z, 2.4, col, 0.35); crack(P.x, P.z, 1.8 if last else 1.2)
+					burst(P.x, 0.3, P.z, 16, 0xc8a070, 7, {"life": 0.5, "gr": -8, "up": 5})
+					for e in EN.duplicate():
+						if e.dead:
+							continue
+						var dx: float = e.x - P.x
+						var dz: float = e.z - P.z
+						var d := hyp(dx, dz)
+						if d > 2.4 + e.rad or blocked(P.x, P.z, e.x, e.z):
+							continue
+						hit_e(e, G.ATK() * mm, 10 if last else 3, dx / maxf(d, 0.001), dz / maxf(d, 0.001), last, {"col": col, "hs": 0.06 if last else 0.02, "sk": "zuibu"})
+						if last and not e.dead:
+							afflict(e, "stun", 0.8)
+		"huixuan":
+			if not C.f and pr >= 0.4:
+				C.f = true
+				var col := 0xb890ff
+				sfx("thrust"); sfx("swing")
+				proj({"x": P.x + fx * 0.8, "z": P.z + fz * 0.8, "dx": fx, "dz": fz, "sp": 20.0, "l": 9.0 / 20.0, "r": 0.9, "own": "p", "kb": 2, "ret": true,
+					"dmg": G.ATK() * 1.3 * G.sk_mul("huixuan") * _lv_mul(L), "col": col, "sk": "huixuan", "y": 1.1,
+					"vis": {"t": "sector", "r0": 0.2, "r1": 1.0, "ang": 5.6}})
+		"binglao":
+			if not C.f and C.t >= 0.7:
+				C.f = true
+				var col := 0xa8e0ff
+				var cx: float = C.cx
+				var cz: float = C.cz
+				sfx("boom"); shake(0.6); punch(0.6); buzz(40)
+				shock(cx, cz, 3.0, col, 0.45); crack(cx, cz, 2.2)
+				for i in 7:
+					var a := i * TAU / 6.0
+					var rr := 0.0 if i == 6 else 1.9
+					fx_hi.add({"k": "spike", "x": cx + cos(a) * rr, "z": cz + sin(a) * rr, "h": rand(1.8, 2.6), "col": D.col(0xd8f4ff), "l": 1.0})
+				burst(cx, 0.4, cz, 30, col, 8, {"life": 0.6, "gr": -6, "up": 6})
+				for e in EN.duplicate():
+					if e.dead:
+						continue
+					var dx: float = e.x - cx
+					var dz: float = e.z - cz
+					var d := hyp(dx, dz)
+					if d > 3.0 + e.rad or blocked(P.x, P.z, e.x, e.z):
+						continue
+					hit_e(e, G.ATK() * 2.0 * G.sk_mul("binglao") * _lv_mul(L), 2, dx / maxf(d, 0.001), dz / maxf(d, 0.001), true, {"col": col, "hs": 0.05, "sk": "binglao"})
+					if not e.dead:
+						afflict(e, "stun", 1.0)
+						later(1.0, func():
+							if not e.dead:
+								afflict(e, "chill", 2.0))
 	if P.cast != null and C.t >= C.d:
 		P.cast = null
 		player_ch.lift = 0.0
@@ -3216,6 +3433,14 @@ func upd_player(dt: float) -> void:
 	ch.dead = 0.0
 	if P.exe != null:
 		upd_exec(dt)
+		return
+	if Coop.pvp and Coop.I.pv.held(dt):
+		P.x += P.kx * dt
+		P.z += P.kz * dt
+		P.kx *= exp(-dt * 8)
+		P.kz *= exp(-dt * 8)
+		collide(P, 0.5)
+		_sync_p()
 		return
 	var m := move_vec()
 	if P.buf:
@@ -3369,7 +3594,7 @@ func upd_player(dt: float) -> void:
 	elif m[2] > 0.05:
 		if locked == null:
 			P.face += ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 18))
-		var wsp := 6.6 * (0.5 if float(P.get("slowT", 0.0)) > 0 else 1.0)
+		var wsp := 6.6 * (0.5 if float(P.get("slowT", 0.0)) > 0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0)
 		P.x += m[0] * wsp * dt
 		P.z += m[1] * wsp * dt
 		ch.mv = m[2]
@@ -3439,8 +3664,8 @@ func collide(o: Dictionary, rad: float) -> void:
 
 # ---- enemies ---------------------------------------------------------------------------
 func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
-	var d: Dictionary = D.ED[k].duplicate(true)
-	var look: Dictionary = D.LOOK.get(k, {})
+	var d: Dictionary = (Pvp.ED[k] if Pvp.ED.has(k) else D.ED[k]).duplicate(true)
+	var look: Dictionary = o.get("look", D.LOOK.get(k, {}))
 	if o.get("elite"):
 		d.n = "精英·" + d.n
 		d.hp = int(round(d.hp * 3))
@@ -3459,9 +3684,11 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 			if a.has("d"):
 				a.d = int(round(a.d * float(o.get("dmg_mul", 1.0))))
 	var ch := Node2D.new()
-	ch.set_script(Chara)
+	ch.set_script(Pvp.Struct if d.has("struct") else Chara)
 	ents.add_child(ch)
-	if d.get("scorp"):
+	if d.has("struct"):
+		ch.setup(str(d.struct), int(o.get("tm", 0)))
+	elif d.get("scorp"):
 		ch.setup({"col": 0x9a2e2e}, true, float(o.get("scale", 1.0)))
 	else:
 		var lk := look.duplicate()
@@ -3478,6 +3705,8 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	# Foes take a real fight to bring down; the 气绝 bar is what opens them to a finisher.
 	var isb: bool = G.truthy(d.get("boss", 0))
 	e.hp = int(round(d.hp * (HP_BOSS if isb else HP_MOB)))
+	if o.has("mhp"):
+		e.hp = int(o.mhp)
 	e.mhp = e.hp
 	e.sg = 0.0
 	e.sgm = e.mhp * (0.22 if isb else (0.45 if e.elite else 0.6))
@@ -3509,8 +3738,22 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		burst(x, 1.2, z, 30, tc, 6, {"life": 0.8, "gr": 0})
 		shock(x, z, 2.6, tc, 0.5)
 		toast("「" + d.n + "」现身 · " + TRAIT[e.trait][2], 4)
-	burst(x, 1, z, 14, 0xaee6ff if e.spar else 0xb48cff, 4, {"life": 0.5, "gr": 2})
-	EN.append(e)
+	if o.has("uk"):
+		# 门派争锋: a lane unit, tower or hero of one side
+		e.uk = str(o.uk)
+		e.tm = int(o.get("tm", -1))
+		e.pvo = o.get("pv", {})
+		e.merge(e.pvo)
+		e.ally = Coop.pvp and e.tm >= 0 and e.tm == Coop.I.pv.team
+		e.hpshow = true
+		if not d.has("struct"):
+			ch.hpc = Color(0.42, 0.78, 1.0) if e.ally else Color(0.92, 0.3, 0.24)
+	if not o.get("quiet", false):
+		burst(x, 1, z, 14, 0xaee6ff if e.spar else 0xb48cff, 4, {"life": 0.5, "gr": 2})
+	if not e.get("ally", false):
+		EN.append(e)
+	if not is_same(ALL, EN):
+		ALL.append(e)
 	_sync_e(e)
 	if Coop.on:
 		Coop.I.spawned(e)
@@ -3613,8 +3856,14 @@ func pick_atk(e: Dictionary, d: float):
 
 ## returns true when a dead enemy has finished falling and can be removed
 func upd_enemy(e: Dictionary, dt: float) -> bool:
+	if not is_instance_valid(e.ch):
+		return true                 # another player's hero whose figure left with them
 	var ch: Node2D = e.ch
 	var sc := sc_of(e)
+	if e.has("uk") and Coop.pvp:
+		var pr: int = Coop.I.pv.pre(e, dt)
+		if pr >= 0:
+			return pr == 1
 	if e.fx.has("freeze") or e.fx.has("seal"):
 		# held fast: the pose stays as it was
 		e.stun = maxf(e.stun, 0.05)
@@ -3695,7 +3944,9 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.dash = null
 				_sync_e(e)
 				return false
+			hurt_src = e
 			hurt_p(Dd.dmg, e.x, e.z)
+			hurt_src = null
 		burst(e.x, 0.4, e.z, 1, 0xd8c8a8, 2, {"life": 0.3, "gr": 1})
 		if Dd.t <= 0:
 			e.dash = null
@@ -3704,9 +3955,16 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		collide(e, e.rad)
 		_sync_e(e)
 		return false
+	if e.has("uk") and not remote and e.st == "chase" and Coop.pvp and Coop.I.pv.drive(e, dt):
+		collide(e, e.rad)
+		_sync_e(e)
+		return false
 	match e.st:
 		"chase" when remote:
 			_follow(e, dt)
+			if float(e.get("ap", 0.0)) > 0.0:
+				e.ap -= dt
+				ch.act = {"ty": "slash", "p": clampf(1.0 - e.ap / 0.3, 0.0, 1.0), "dir": 1}
 		"chase":
 			e.cd -= dt
 			e.face = turn(e.face, want, dt * (5.0 if boss else 7.0))
@@ -3787,6 +4045,11 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	return false
 
 func exec_atk(e: Dictionary, a: Dictionary) -> void:
+	hurt_src = e
+	_exec_atk(e, a)
+	hurt_src = null
+
+func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 	clear_tele(e)
 	var fx := sin(e.face)
 	var fz := cos(e.face)
@@ -3854,7 +4117,7 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 					sfx("swing")
 					for i in 10:
 						var an: float = TAU * (i + v * 0.5) / 10.0
-						proj({"x": e.x + sin(an), "z": e.z + cos(an), "dx": sin(an), "dz": cos(an), "sp": 9.5, "l": 1.5, "r": 0.9, "own": "e", "dmg": a.d,
+						proj({"x": e.x + sin(an), "z": e.z + cos(an), "dx": sin(an), "dz": cos(an), "sp": 9.5, "l": 1.5, "r": 0.9, "own": "e", "src": e, "dmg": a.d,
 							"col": 0x7ae8ff if gh else 0xff5a3a, "vis": {"t": "sector", "r0": 0.7, "r1": 1.2, "ang": 1.5}}))
 			shake(0.5)
 		"slam":
@@ -3886,7 +4149,7 @@ func exec_atk(e: Dictionary, a: Dictionary) -> void:
 				var an: float = e.face + (i - (n - 1) / 2.0) * 0.35
 				var dx := sin(an)
 				var dz := cos(an)
-				proj({"x": e.x + dx, "z": e.z + dz, "dx": dx, "dz": dz, "sp": 12.0, "l": 1.3, "r": 1.1, "own": "e", "dmg": a.d,
+				proj({"x": e.x + dx, "z": e.z + dz, "dx": dx, "dz": dz, "sp": 12.0, "l": 1.3, "r": 1.1, "own": "e", "src": e, "dmg": a.d,
 					"col": 0x7ae8ff if D.LOOK.get(e.k, {}).get("ghost", false) else 0xff7a5a, "vis": {"t": "sector", "r0": 0.9, "r1": 1.5, "ang": 1.7}})
 			sfx("swing")
 		"summon":
@@ -3924,6 +4187,14 @@ func upd_proj(dt: float) -> void:
 				q.dx /= n
 				q.dz /= n
 			q.sp = minf(30, q.sp + 30 * dt)
+		if q.get("back"):
+			# 回旋镖 on its way home
+			var hd := hyp(P.x - q.x, P.z - q.z)
+			if hd < 0.9 or P.dead:
+				PROJ.remove_at(i)
+				continue
+			q.dx = (P.x - q.x) / hd
+			q.dz = (P.z - q.z) / hd
 		var nx: float = q.x + q.dx * q.sp * dt
 		var nz: float = q.z + q.dz * q.sp * dt
 		if blocked(q.x, q.z, nx, nz):
@@ -3937,7 +4208,7 @@ func upd_proj(dt: float) -> void:
 					continue
 				if hyp(e.x - q.x, e.z - q.z) < q.r + e.rad and not blocked(q.x, q.z, e.x, e.z):
 					q.hit[e.id] = true
-					hit_e(e, q.dmg, 3 if q.get("once") else 9, q.dx, q.dz, false, {"col": q.col, "hs": 0.02 if q.get("once") else 0.05, "sk": q.get("sk")})
+					hit_e(e, q.dmg, q.get("kb", 3 if q.get("once") else 9), q.dx, q.dz, q.get("hv", false), {"col": q.col, "hs": 0.02 if q.get("once") else 0.05, "sk": q.get("sk")})
 					if q.get("emp") == "唐门" and not e.dead:
 						poison_e(e, G.ATK() * 0.4, 4)
 					if q.get("once"):
@@ -3947,13 +4218,21 @@ func upd_proj(dt: float) -> void:
 			if randf() < 0.6:
 				burst(q.x, 1, q.z, 1, q.col, 1, {"life": 0.3, "gr": 0, "sx": 0.8})
 		elif hyp(P.x - q.x, P.z - q.z) < q.r + 0.4 and not blocked(q.x, q.z, P.x, P.z):
+			hurt_src = q.get("src")
 			hurt_p(q.dmg, q.x - q.dx, q.z - q.dz)
+			hurt_src = null
 			q.l = 0
 		if q.l <= 0:
-			PROJ.remove_at(i)
+			if q.get("ret") and q.own == "p":
+				q.ret = false
+				q.back = true
+				q.hit = {}
+				q.l = 1.5
+			else:
+				PROJ.remove_at(i)
 
 func separate() -> void:
-	var L: Array = EN.filter(func(e): return not e.dead)
+	var L: Array = ALL.filter(func(e): return not e.dead and not e.d.has("struct") and e.get("uk", "") != "hero")
 	for i in L.size():
 		var a: Dictionary = L[i]
 		for j in range(i + 1, L.size()):
