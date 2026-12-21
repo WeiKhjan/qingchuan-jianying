@@ -1094,7 +1094,7 @@ func aid(k: String, L: int, pw: float, x: float, z: float, col: int) -> void:
 			W.burst(g.x, 1.0, g.z, 18, col, 4, {"life": 0.7, "gr": 2, "up": 2})
 
 func _rx_aid(from: int, o: Dictionary) -> void:
-	if W == null or W.P.dead:
+	if W == null or W.P.dead or (pvp and pv.team_of(from) != pv.team):
 		return
 	if Vector2(float(W.P.x) - float(o["x"]), float(W.P.z) - float(o["z"])).length() > AID_R:
 		return

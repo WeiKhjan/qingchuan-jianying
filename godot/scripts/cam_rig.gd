@@ -13,6 +13,7 @@ var cam: Camera3D
 var dragging := false
 var trauma := 0.0        # screen shake, fades by itself
 var cine := {}            # a cinematic cut in progress: {mid, t, d, side}
+var top := false          # 门派争锋: a high, fixed view of the lane
 
 func _ready() -> void:
 	# Once for every save made before the widest view became the default.
@@ -68,7 +69,7 @@ func set_dist(v: float) -> void:
 	Game.state["camd"] = dist
 
 func look(delta: Vector2) -> void:
-	if Game.world and Game.world.focused():
+	if top or (Game.world and Game.world.focused()):
 		return
 	delta *= Game.sens()
 	if Game.state.get("invy", false):
@@ -108,7 +109,10 @@ func _process(dt: float) -> void:
 		if kz != 0.0:
 			set_dist(dist + kz * 4.0 * dt)
 	var foe: Enemy = Game.world.focused() if Game.world else null
-	var framing: bool = foe != null and cine.is_empty() and not Game.world.busy
+	var framing: bool = foe != null and cine.is_empty() and not Game.world.busy and not top
+	if top:
+		yaw = lerp_angle(yaw, 0.0, 1.0 - exp(-6.0 * dt))
+		pitch = lerpf(pitch, -1.02, 1.0 - exp(-6.0 * dt))
 	if framing:
 		var to := foe.global_position - target.global_position
 		# When a roll crosses the enemy, avoid a one-frame 180 degree turn.
@@ -133,7 +137,7 @@ func _process(dt: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	cam.fov = lerpf(cam.fov, 58.0 if vs.x >= vs.y else 82.0, 1.0 - exp(-6.0 * dt))
 	# Keep both fighters in frame at close zoom without changing the saved distance.
-	var reach := maxf(dist, 5.2 + clampf(foe.sc - 1.0,0.0,1.25)) if framing else dist
+	var reach := maxf(dist, 5.2 + clampf(foe.sc - 1.0,0.0,1.25)) if framing else (15.0 if top else dist)
 	arm.spring_length = lerpf(arm.spring_length, reach, 1.0 - exp(-6.0 * dt))
 	if not cine.is_empty():
 		cine["t"] += dt / maxf(0.05, Engine.time_scale)

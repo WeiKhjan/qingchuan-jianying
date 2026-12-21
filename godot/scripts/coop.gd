@@ -34,6 +34,7 @@ static var I: Coop
 const AID_R := 8.0                # 回春手, 归元诀, 金莲护法 and 金钟罩 reach allies this near
 static var rx := false          # applying what came over the wire: do not send it back
 static var depth := 0           # inside a status that sets off another: send only the first
+static var pvp := false         # the fight is 门派争锋: two sides against each other (pvp.gd)
 
 signal changed                  # who is in the room, or what the room is doing
 signal said(text: String)
@@ -69,9 +70,15 @@ var _queue: Array = []
 var offer: Array = []           # this hero's choices after the last wave
 var choosing_sect := false      # the fight has begun and this hero has not picked a sect
 var sect := ""
+var vs := false                 # this room is for 门派争锋
+var side := -1                  # the side this player asked for (-1: either)
+var pv: Pvp
 
 func _init() -> void:
 	I = self
+	pv = Pvp.new()
+	pv.co = self
+	add_child(pv)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--coop="):
@@ -86,6 +93,7 @@ func _exit_tree() -> void:
 	if I == self:
 		on = false
 		host = false
+		pvp = false
 
 # ---------------------------------------------------------------- the room
 static func new_code() -> String:
@@ -94,10 +102,12 @@ static func new_code() -> String:
 		s += CODE_CHARS[randi() % CODE_CHARS.length()]
 	return s
 
-func create(nm: String) -> void:
+func create(nm: String, versus := false) -> void:
+	vs = versus
 	_open(new_code(), nm)
 
-func join(code: String, nm: String) -> void:
+func join(code: String, nm: String, versus := false) -> void:
+	vs = versus
 	code = code.strip_edges().to_upper()
 	if code.length() != 4:
 		said.emit("房号是四个字母或数字")
@@ -128,7 +138,7 @@ func _open(code: String, nm: String) -> void:
 	ws.inbound_buffer_size = 1 << 18
 	ws.outbound_buffer_size = 1 << 18
 	var q := "?name=" + my_name.uri_encode() if my_name != "" else ""
-	var err := ws.connect_to_url("%s/room/3d-%s%s" % [url, room, q])
+	var err := ws.connect_to_url("%s/room/%s-%s%s" % [url, "3v" if vs else "3d", room, q])
 	if err != OK:
 		ws = null
 		said.emit("连不上同道房间")
@@ -152,6 +162,7 @@ func close() -> void:
 	host = false
 	phase = "off"
 	ping_ms = -1
+	side = -1
 	changed.emit()
 
 func count() -> int:
@@ -231,9 +242,11 @@ func _msg(o: Dictionary) -> void:
 			if phase == "play" and was_host:
 				why = "房主离开了，这一局到此为止"
 				_over_local(false)
+			elif pvp and phase == "play":
+				pv.left(id2)
 			changed.emit()
 		"full", "started":
-			said.emit("房间已满（最多四人）" if t == "full" else "这个房间已经开打了")
+			said.emit(("房间已满（最多六人）" if vs else "房间已满（最多四人）") if t == "full" else "这个房间已经开打了")
 			close()
 		"pong":
 			ping_ms = Time.get_ticks_msec() - int(o.get("c", 0))
@@ -243,13 +256,15 @@ func _msg(o: Dictionary) -> void:
 				var p: Dictionary = peers[from]
 				p["look"] = o.get("look", {})
 				p["lv"] = int(o.get("lv", 1))
+				p["side"] = int(o.get("sd", -1))
+				p["sect"] = str(o.get("sc", ""))
 				if p.get("ghost") and is_instance_valid(p["ghost"]):
 					p["ghost"].dress(p["look"])
 				changed.emit()
 		"start":
 			if from == host_id:
 				map = str(o.get("map", "mountain"))
-				_start_play()
+				_start_play(o)
 		"p":
 			var g := ghost(from)
 			if g:
@@ -273,10 +288,17 @@ func _play_msg(t: String, from: int, o: Dictionary) -> void:
 	var e: Enemy = ents.get(int(o.get("e", -1)))
 	if e != null and not is_instance_valid(e):
 		e = null
+	if pvp and pv.msg(t, from, o):
+		return
 	match t:
+		"said":
+			said.emit(str(o.get("s", "")))
 		"sp":
 			if not host:
-				_rx_spawn(o)
+				if o.has("uk"):
+					pv.rx_spawn(o)
+				else:
+					_rx_spawn(o)
 		"wd":
 			if e and not e.dead and e.remote:
 				e.target = who(int(o.get("tg", -1)))
@@ -290,10 +312,14 @@ func _play_msg(t: String, from: int, o: Dictionary) -> void:
 		"s":
 			if not host:
 				_rx_snap(o)
+				if pvp:
+					pv.rx_snap(o)
 		"die":
 			if e and not e.dead:
+				if pvp:
+					pv.on_die(e, int(o.get("by", -1)))
 				rx = true
-				W.kill_enemy(e)
+				W.kill_enemy(e, pvp and int(o.get("by", -1)) != my_id)
 				rx = false
 			if int(o.get("by", -1)) == my_id and Game.skills.has(str(o.get("sk", ""))) and main and main.hero:
 				main.hero.refund(str(o["sk"]))
@@ -367,7 +393,7 @@ func _drop_ghost(id: int) -> void:
 		peers[id].erase("ghost")
 
 func _send_me(to: int) -> void:
-	var o := {"t": "me", "look": Looks.hero_look(), "lv": int(Game.state.get("lv", 1))}
+	var o := {"t": "me", "look": Looks.hero_look(), "lv": int(Game.state.get("lv", 1)), "sd": side, "sc": sect}
 	if to >= 0:
 		o["to"] = to
 	send(o)
@@ -377,12 +403,20 @@ func _send_me(to: int) -> void:
 func start() -> void:
 	if not host or not connected():
 		return
-	send({"t": "start", "map": map})
-	_start_play()
+	var o := {"t": "start", "map": map}
+	if vs:
+		o["pv"] = pv.plan()
+	send(o)
+	_start_play(o)
 
-func _start_play() -> void:
+func _start_play(o := {}) -> void:
 	phase = "play"
 	on = true
+	pvp = vs and o.get("pv") is Dictionary
+	if pvp:
+		map = Pvp.MAP
+		pv.main = main
+		pv.begin(o["pv"])
 	wave = 0
 	live = false
 	won = false
@@ -416,6 +450,8 @@ func arena_ready() -> void:
 	var h: Actor = W.hero
 	h.global_position = _start_spot(my_id)
 	_send_me(-1)
+	if pvp:
+		pv.arena()
 	_arena = true
 	if sect == "":
 		choosing_sect = true
@@ -427,6 +463,8 @@ func arena_ready() -> void:
 	changed.emit()
 
 func _start_spot(id: int) -> Vector3:
+	if pvp:
+		return pv.home(pv.team_of(id), id)
 	var A = Game.world.area
 	var c: Vector3 = A.entry_point("")
 	var side := Vector3(cos(A.entry_yaw("")), 0, -sin(A.entry_yaw("")))
@@ -453,6 +491,7 @@ func end_play() -> void:
 		return
 	on = false
 	host = false
+	pvp = false
 	phase = "off" if ws == null else "lobby"
 	ents.clear()
 	_arena = false
@@ -486,6 +525,8 @@ func _tick(dt: float) -> void:
 	if phase != "play":
 		return
 	run_t += dt
+	if pvp and _arena:
+		pv.tick(dt)
 	if host and _arena:
 		_host_tick(dt)
 
@@ -498,6 +539,9 @@ func _send_hero(h) -> void:
 
 func _host_tick(dt: float) -> void:
 	var W = Game.world
+	if pvp:
+		pv.host_tick(dt)
+		return
 	_snap_t -= dt
 	if _snap_t <= 0.0:
 		_snap_t = 1.0 / SNAP_HZ
@@ -677,6 +721,8 @@ func _cleared() -> void:
 # ---------------------------------------------------------------- the sect, at the start
 ## Sects a hero can start in (each has a first art).
 static func sects() -> Array:
+	if pvp:
+		return Pvp.KIT.keys()
 	return (Game.sects["arts"] as Dictionary).keys().filter(func(sec): return Game.skills.has(Game.sects["arts"][sec][0]))
 
 ## The hero joins a sect and brings its first art into the fight.
@@ -685,7 +731,10 @@ func pick_sect(sec: String) -> void:
 		return
 	choosing_sect = false
 	sect = sec
-	Game.learn(str(Game.sects["arts"][sec][0]))
+	if pvp:
+		pv.picked(sec)
+	else:
+		Game.learn(str(Game.sects["arts"][sec][0]))
 	# The fight's hero wears that sect's body and clothes (this state is never saved).
 	Game.state["origin"] = sec
 	Game.look_changed.emit()
@@ -822,8 +871,11 @@ func spawned(e: Enemy) -> void:
 			return
 		e.nid = _next_e
 		_next_e += 1
-		send({"t": "sp", "e": e.nid, "k": e.kind, "x": snappedf(e.global_position.x, 0.01), "z": snappedf(e.global_position.z, 0.01),
-			"ry": snappedf(e.rotation.y, 0.01), "el": e.elite, "trt": e.trt, "mh": e.max_hp, "sgm": e.sgm})
+		var o := {"t": "sp", "e": e.nid, "k": e.kind, "x": snappedf(e.global_position.x, 0.01), "z": snappedf(e.global_position.z, 0.01),
+			"ry": snappedf(e.rotation.y, 0.01), "el": e.elite, "trt": e.trt, "mh": e.max_hp, "sgm": e.sgm}
+		if pvp:
+			pv.sp_extra(e, o)
+		send(o)
 	ents[e.nid] = e
 
 func _rx_spawn(o: Dictionary) -> void:
@@ -851,6 +903,8 @@ func struck(e: Enemy, n: int, kb: float, dir: Vector3, heavy: bool, pb: float, s
 		return
 	e.last_by = my_id
 	e.last_sk = sk
+	if pvp:
+		pv.leech(n)
 	send({"t": "hit", "e": e.nid, "n": n, "kb": snappedf(kb, 0.01), "dx": snappedf(dir.x, 0.01), "dz": snappedf(dir.z, 0.01), "hv": heavy, "pb": snappedf(pb, 0.01), "sk": sk, "cr": crit, "ex": exe})
 
 func _rx_hit(e: Enemy, from: int, o: Dictionary) -> void:
@@ -875,7 +929,7 @@ func _rx_hit(e: Enemy, from: int, o: Dictionary) -> void:
 	e.last_sk = str(o.get("sk", ""))
 	if e.hp <= 0:
 		if host:
-			W.kill_enemy(e)
+			W.kill_enemy(e, pvp)
 		else:
 			e.hp = 1
 
@@ -884,6 +938,8 @@ func fell(e: Enemy) -> void:
 	if on and host and not e.remote and e.nid != 0:
 		send({"t": "die", "e": e.nid, "by": e.last_by, "sk": e.last_sk})
 		ents.erase(e.nid)
+		if pvp:
+			pv.on_die(e, e.last_by)
 
 ## enemy.gd: a status taken hold on this side.
 func afflicted(e: Enemy, k: String, sec: float, dps: float, bd = null) -> void:
@@ -934,7 +990,7 @@ func aid(k: String, L: int, pw: float, at: Vector3, col: Color) -> void:
 func _rx_aid(from: int, o: Dictionary) -> void:
 	var W = Game.world
 	var h = W.hero if W else null
-	if h == null or h.dead:
+	if h == null or h.dead or (pvp and pv.team_of(from) != pv.team):
 		return
 	if _flat(h.global_position - Vector3(float(o["x"]), 0, float(o["z"]))) > AID_R:
 		return

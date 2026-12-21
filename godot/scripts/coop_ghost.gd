@@ -17,6 +17,9 @@ var _to := Vector3.ZERO          # where their game last put them
 var _face_to := 0.0
 var _seen := false
 var _look_key := ""
+var foe := false                # 门派争锋: of the other side
+var hid := false                # in the grass, out of this hero's sight
+var _flinch_t := 0.0
 const BAR_Y := 2.32
 
 func setup(id: int, name_s: String) -> void:
@@ -121,7 +124,17 @@ func state(o: Dictionary) -> void:
 		if a != cur and a != "":
 			play(a, 0.1, float(o.get("s", 1.0)))
 	bar_fg.region_rect = Rect2(0, 0, Enemy.BAR_W * clampf(float(hp) / max_hp, 0.0, 1.0), Enemy.BAR_H)
-	label.modulate = Color(0.6, 0.6, 0.6) if dead else Color(0.72, 0.95, 1.0)
+	label.modulate = Color(0.6, 0.6, 0.6) if dead else (Color(1.0, 0.66, 0.6) if foe else Color(0.72, 0.95, 1.0))
+
+## 门派争锋: friend or foe, by the colour of the name and the bar.
+func side(is_foe: bool) -> void:
+	foe = is_foe
+	label.modulate = Color(1.0, 0.66, 0.6) if foe else Color(0.72, 0.95, 1.0)
+	bar_fg.texture = Enemy.bar_tex("foe", Color(0.86, 0.2, 0.16)) if foe else Enemy.bar_tex("ally", Color(0.36, 0.86, 0.5))
+
+## this hero's blow landed on them
+func flinch() -> void:
+	_flinch_t = 0.1
 
 func fwd() -> Vector3:
 	return Vector3(sin(facing), 0, cos(facing))
@@ -137,3 +150,6 @@ func _process(dt: float) -> void:
 	facing = lerp_angle(facing, _face_to, minf(1.0, dt * 14.0))
 	if model:
 		model.rotation.y = facing
+		if _flinch_t > 0.0:
+			_flinch_t -= dt
+			model.position.x = randf_range(-0.05, 0.05) if _flinch_t > 0.0 else 0.0

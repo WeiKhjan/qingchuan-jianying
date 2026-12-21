@@ -11,7 +11,7 @@ const LANDMARK_NAMES := {
 	"town": "七星灯井", "bamboo": "狼首寨门", "mountain": "太极天门", "marsh": "金蝎钩月",
 	"valley": "断霜剑碑", "dock": "赤风舟", "temple": "五层宝塔", "firefly": "流萤莲台",
 	"cave": "紫玉峰", "cliff": "鬼面关", "huashan": "双剑门", "beggar": "酒仙宝瓶",
-	"tang": "千机盘", "kunlun": "六出雪花"
+	"tang": "千机盘", "kunlun": "六出雪花", "pvlane": "剑魄碑"
 }
 const AREA_NAMES := {"town": "青川镇", "bamboo": "竹海", "dock": "临江渡", "mountain": "武当山", "temple": "少林寺", "marsh": "黑水泽", "firefly": "峨眉后山", "valley": "断碑谷", "cave": "试剑洞", "cliff": "鬼哭崖", "huashan": "华山", "beggar": "破庙", "tang": "唐家堡", "kunlun": "昆仑雪岭"}
 # Where each place sits on the world map (columns, rows).
@@ -664,6 +664,7 @@ func _process(dt: float) -> void:
 	if show_fps:
 		fps_label.text = "%d FPS  ·  P95 %.1f ms" % [roundi(Q.fps), Q.p95_ms]
 	var ct := Game.stat_get("t")
+	clock.visible = not Coop.pvp
 	if ct != _clock_s or _clock_lang != Lang.code():
 		_clock_lang = Lang.code()
 		_clock_s = ct
@@ -809,7 +810,7 @@ class Overlay extends Control:
 					draw_polyline(corner, Color(0.02, 0.09, 0.1, 0.9), 7.0, true)
 					draw_polyline(corner, Color("abffe6"), 3.0, true)
 			for e in W.enemies:
-				if not is_instance_valid(e) or e.dead:
+				if not is_instance_valid(e) or e.dead or (Coop.pvp and e.uk != "hero" and e.uk != "bot"):
 					continue
 				var p: Vector3 = e.global_position + Vector3(0, 1, 0)
 				var sp := cam.unproject_position(p)
@@ -1032,9 +1033,31 @@ class Overlay extends Control:
 			if is_instance_valid(n):
 				var hot: bool = n.mark.is_valid() and n.mark.call()
 				draw_circle(at.call(n.global_position), 4.0 if hot else 3.0, Color(1.0, 0.85, 0.3) if hot else Color(0.9, 0.9, 0.9, 0.8))
-		for e in W.enemies:
-			if is_instance_valid(e) and not e.dead:
-				draw_circle(at.call(e.global_position), 3.5, Color(1.0, 0.3, 0.22))
+		if Coop.pvp and Coop.I:
+			# 门派争锋: both sides in their colours; towers square, heroes large
+			var pv: Pvp = Coop.I.pv
+			var P: Vector3 = main.hero.global_position
+			for e in pv.live():
+				if e.dead:
+					continue
+				var mine: bool = e.tm == pv.team
+				if not mine and e.uk != "struct" and pv._hidden_from(e.global_position, P):
+					continue
+				var col: Color = Pvp.TCOL[e.tm] if e.tm >= 0 else Color(0.85, 0.8, 0.6)
+				var q2: Vector2 = at.call(e.global_position)
+				if e.uk == "struct":
+					draw_rect(Rect2(q2 - Vector2(5, 5), Vector2(10, 10)), col)
+					draw_rect(Rect2(q2 - Vector2(5, 5), Vector2(10, 10)), Color(0, 0, 0, 0.7), false, 1.5)
+				else:
+					draw_circle(q2, 4.5 if e.uk in ["hero", "bot", "lord"] else 2.2, col)
+			for id in Coop.I.peers:
+				var g = Coop.I.ghost(id)
+				if g != null and is_instance_valid(g) and not g.foe and not g.dead:
+					draw_circle(at.call(g.global_position), 4.5, Pvp.TCOL[pv.team])
+		else:
+			for e in W.enemies:
+				if is_instance_valid(e) and not e.dead:
+					draw_circle(at.call(e.global_position), 3.5, Color(1.0, 0.3, 0.22))
 		if not wp.is_empty():
 			var wq: Vector2 = at.call(wp["pos"])
 			draw_arc(wq, 7.0 + 3.0 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)), 0, TAU, 20, Color(1.0, 0.84, 0.36), 2.0, true)
@@ -1939,7 +1962,7 @@ func _build_map() -> void:
 	map_ov.add_child(map_draw)
 
 func open_map() -> void:
-	if blocking() and not menu.visible:
+	if (blocking() and not menu.visible) or Coop.pvp:      # no leaving a match by the map
 		return
 	menu.visible = false
 	for c in map_ov.get_children():
@@ -2113,6 +2136,7 @@ func show_title(confirm := false) -> void:
 			v.add_child(button("取消", func(): show_title(), 26, big))
 	if not newer and not unreadable and main.coop and main.coop.url != "":
 		v.add_child(button("同道共战（联机）", func(): coop_ui.open(), 30, big))
+		v.add_child(button("门派争锋（对战）", func(): coop_ui.open(true), 30, big))
 	v.add_child(button("画质：" + Q.NAMES[Q.level], func():
 		Q.cycle()
 		show_title(), 30, big))

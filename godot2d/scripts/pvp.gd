@@ -1076,7 +1076,7 @@ func drive(e: Dictionary, dt: float) -> bool:
 	# a hall stands in the middle of the road: walk round it
 	for hs in [-1.0, 1.0]:
 		var hx: float = hs * X_BASE
-		if (float(e.x) - hx) * (gx - hx) < 0.0:
+		if (float(e.x) - hx) * (gx - hx) < 0.0 and absf(float(e.x) - hx) < 7.0:
 			var sd := signf(float(e.get("lz", 0.0)))
 			if sd == 0.0:
 				sd = 1.0 if int(e.get("nid", 0)) % 2 == 0 else -1.0

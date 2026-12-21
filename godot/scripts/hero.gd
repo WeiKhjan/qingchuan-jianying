@@ -698,7 +698,7 @@ func hurt(dmg: float, src: Vector3) -> void:
 		Game.state_changed.emit()
 		return
 	st["hp"] = float(st["hp"]) - dmg
-	invulnerable = 0.55
+	invulnerable = 0.25 if Coop.pvp else 0.55
 	Fx.number(W, top, str(int(dmg)), Color(1, 0.4, 0.35), 80)
 	W.shake(0.5)
 	W.hitstop(0.07)
@@ -749,11 +749,29 @@ func hurt(dmg: float, src: Vector3) -> void:
 		else:
 			st["hp"] = 0.0
 			dead = true
-			W.slowmo(1.2, 0.3)
+			if not Coop.pvp:
+				W.slowmo(1.2, 0.3)
 			W.fight = {}
 			cur_anim = ""
 			_play("Death01", 0.08)
+			if Coop.pvp:
+				Coop.I.pv.i_fell()
 	Game.state_changed.emit()
+
+## 门派争锋: felled by harm no dodge turns aside (a tower's bolt, poison).
+func fall() -> void:
+	if dead:
+		return
+	Game.state["hp"] = 0.0
+	_interrupt_art()
+	atk = -1
+	dashing = {}
+	roll = 0.0
+	down = 0.0
+	stagger = 0.0
+	dead = true
+	cur_anim = ""
+	_play("Death01", 0.08)
 
 ## The body flushes red for an instant when struck.
 func _red_flash() -> void:
@@ -2170,7 +2188,7 @@ func _physics_process(rdt: float) -> void:
 			aim = atan2(bearing.x, bearing.z) if bearing.length_squared() > 0.16 else facing
 		facing = lerp_angle(facing, aim, 1.0 - exp(-dt * 18.0))
 		var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.05
-		var sp := w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0)
+		var sp := w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0)
 		mv = w.normalized() * sp
 		if guarding:
 			_play("Sword_Idle", 0.15)

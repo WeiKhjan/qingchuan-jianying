@@ -92,6 +92,13 @@ var net_ry := 0.0
 var net_anim := ""
 var last_by := -1           # who struck it last
 var last_sk := ""
+# 门派争锋 (pvp.gd): what kind of unit this is, whose, and what it is after
+var uk := ""                # minion, bot, camp, lord, struct, hero; "" outside a match
+var tm := -1
+var ally := false           # of this hero's side: his blows pass it by, and its blows pass him by
+var pv := {}
+var ut: Enemy               # the unit it is after
+var tgid := -1              # the player's hero it is after
 const DOWN_T := 1.35
 const RISE_T := 0.5
 static var _flash_mat: StandardMaterial3D
@@ -799,7 +806,9 @@ func _fire_volley() -> void:
 	if radial:
 		col = WARN
 		Fx.ring(Game.world, volley.origin, 3.0, col, 0.35)
+	Pvp.cur = self
 	volley.release(Game.world, float(a.d), col)
+	Pvp.cur = null
 	Sfx.play("swing")
 	clear_tele()
 
@@ -875,12 +884,18 @@ func _physics_process(dt: float) -> void:
 		body.position.y = absf(sin(W.now * 9.0 + position.x)) * 0.04
 	var sidestep := false
 	var move := Vector3.ZERO
+	var driven := false
+	if uk != "" and Coop.pvp and not remote and stun <= 0.0 and hook.is_empty() and dash.is_empty() and st == "chase":
+		var mv = Coop.I.pv.drive(self, dt)
+		if mv != null:
+			move = mv
+			driven = true
 	var hero: Actor = foe()
 	var to := hero.global_position - global_position
 	to.y = 0.0
 	var dist := to.length()
 	var want := atan2(to.x, to.z)
-	if not hook.is_empty():
+	if not hook.is_empty() or driven:
 		pass
 	elif stun > 0.0:
 		stun -= dt
@@ -916,10 +931,12 @@ func _physics_process(dt: float) -> void:
 		var md := World._d2(me.global_position, global_position)
 		if not dash["hit"] and not me.dead and md < 1.1 + hit_radius and W._clear_sight(self):
 			dash["hit"] = true
-			if Brawl.try_clash(self):
+			if not ally and Brawl.try_clash(self):
 				dash = {}
 				return
+			Pvp.cur = self
 			W.hurt_hero(float(dash["dmg"]), global_position)
+			Pvp.cur = null
 		if dash["t"] <= 0.0:
 			dash = {}
 			st = "rec"
@@ -1109,7 +1126,20 @@ func _attack_clip() -> String:
 	_last_cut = available.pick_random() if not available.is_empty() else "Sword_Regular_A"
 	return _last_cut
 
+## Health was lost to something other than a hero's blow (门派争锋: a unit, a tower).
+func struck_show() -> void:
+	if bar_fg:
+		bar_bg.visible = true
+		bar_fg.visible = true
+		bar_lag.visible = true
+	_flash_t = maxf(_flash_t, 0.0)
+
 func _exec() -> void:
+	Pvp.cur = self
+	_exec2()
+	Pvp.cur = null
+
+func _exec2() -> void:
 	var W = Game.world
 	if volley == null:
 		clear_tele()
@@ -1127,7 +1157,7 @@ func _exec() -> void:
 			Sfx.play("swing")
 			var met := false
 			if dist < float(a["r"]) + 0.45 and W._clear_sight(self) and (dist < 0.5 or to.normalized().dot(f) >= cos(deg_to_rad(float(a["a"])) * 0.5)):
-				met = Brawl.try_clash(self)
+				met = not ally and Brawl.try_clash(self)
 				if not met:
 					W.hurt_hero(dmg, global_position)
 			if met:

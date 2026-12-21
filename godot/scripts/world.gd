@@ -509,6 +509,8 @@ func _spawn_orb(at: Vector3) -> void:
 	_orbs.append({"n": mi, "t": 0.0})
 
 func hurt_hero(dmg: float, src: Vector3) -> void:
+	if Coop.pvp and not Coop.I.pv.lands():
+		return                  # a friend's blow
 	hero.hurt(dmg, src)
 
 ## a short cinematic moment: the camera cuts in low and close, bars slide on, the move is named
@@ -569,6 +571,8 @@ func _blocked(start: Vector3, end: Vector3) -> bool:
 const PROJECTILE_MARGIN := 0.4
 
 func add_proj(q: Dictionary) -> void:
+	if Pvp.cur != null:
+		q["src"] = Pvp.cur
 	var dir: Vector3 = q["dir"]
 	# Bolts begin ahead of the hand. Check this first metre as well as
 	# each swept segment, including the gap between bolt and victim.
@@ -825,8 +829,12 @@ func _projs_tick(dt: float) -> void:
 						q["l"] = 0.0
 						break
 		elif _d2(hero.global_position, pos) < float(q["r"]) + PROJECTILE_MARGIN and not _blocked(pos, hero.global_position + Vector3.UP):
-			hurt_hero(float(q["dmg"]), pos - dir)
-			q["l"] = 0.0
+			var by = q.get("src")
+			Pvp.cur = by if by != null and is_instance_valid(by) else null
+			if not (Pvp.cur != null and Pvp.cur.ally):
+				hurt_hero(float(q["dmg"]), pos - dir)
+				q["l"] = 0.0
+			Pvp.cur = null
 		if q["l"] <= 0.0:
 			node.queue_free()
 			_projs.remove_at(i)
@@ -848,7 +856,7 @@ func _clouds_tick(dt: float) -> void:
 func _separate() -> void:
 	var L: Array[Enemy] = []
 	for e in enemies:
-		if not e.dead:
+		if not e.dead and e.uk != "struct" and e.uk != "hero":
 			L.append(e)
 	for i in L.size():
 		var a := L[i]

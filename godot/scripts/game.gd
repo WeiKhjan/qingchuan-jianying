@@ -347,7 +347,7 @@ func sk_mul(k: String) -> float:
 	return 1.0 + (slv(k) - 1) * 0.1 + zc
 
 func sk_cd(k: String) -> float:
-	return float(skills[k]["cd"]) * (1.0 - (slv(k) - 1) * 0.035) * pow(0.9, Saga.boon_n("jifeng"))
+	return float(skills[k]["cd"]) * (1.0 - (slv(k) - 1) * 0.035) * pow(0.9, Saga.boon_n("jifeng")) * (Coop.I.pv.cdr if Coop.pvp else 1.0)
 
 func sk_q(k: String) -> int:
 	return int(round(float(skills[k]["q"]) * (1.0 - (slv(k) - 1) * 0.03)))
