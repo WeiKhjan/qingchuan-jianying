@@ -35,7 +35,7 @@ const SECT_COL := {"武当": Color("8fd0c0"), "少林": Color("f0c060"), "峨眉
 	"怒涛刀堂": Color("6ab0ff"), "杨家枪": Color("ff9a5a"), "恒山": Color("b8a0f0"), "星宿": Color("9ad06a"),
 	"华山": Color("8ab8ff"), "丐帮": Color("d8b060"), "唐门": Color("b080ff"), "昆仑": Color("a8e0ff")}
 const JH_COL := Color("9fd8ff")
-const SLOT_GLYPH := {"wep": "兵", "body": "衣", "head": "冠", "acc": "佩"}
+const SLOT_GLYPH := {"wep": "w_sword", "body": "g_body", "head": "g_head", "acc": "g_acc"}   # pictures in the icon sheet
 
 var root: Control
 var stats: Control
@@ -931,7 +931,10 @@ class Overlay extends Control:
 				Color(col, 0.1 if dim else 0.32), Color("14202a"), Color("080e18"))
 			draw_rect(r.grow(-4), Color(col, 0.23), false, 1.0)
 			HudBar.diamond(self, r.position + Vector2(slot * 0.5, slot + 1), 4.0, rim)
-			Icons.paint(self, icon, r.get_center() + Vector2(1, 1), slot * 0.9, 0.46 if dim else (0.3 if i > n and Coop.pvp else 1.0))
+			if icon == "swap" and not Coop.pvp:
+				Icons.paint_swap(self, Game.wc_cur(), r.get_center() + Vector2(1, 1), slot * 0.9, 0.46 if dim else 1.0)
+			else:
+				Icons.paint(self, icon, r.get_center() + Vector2(1, 1), slot * 0.9, 0.46 if dim else (0.3 if i > n and Coop.pvp else 1.0))
 			if i > n and Coop.pvp:
 				var rt: String = Lang.t("回城")
 				var rw := font.get_string_size(rt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
@@ -1370,7 +1373,7 @@ func _art_glyph(k: String) -> String:
 	if k == "roll":
 		return "dodge"
 	if Game.weapon_classes.has(k):
-		return str(Game.weapon_classes[k]["n"])
+		return Icons.weapon(k) if Icons.weapon(k) != "" else str(Game.weapon_classes[k]["n"])
 	return k
 
 ## How far an art is toward its next level, 0..1 (1 at the top level).
@@ -1549,7 +1552,7 @@ func _art_detail() -> void:
 ## The seal character for an item: a weapon shows its kind (剑, 刀 ...).
 func _item_glyph(it: Dictionary) -> String:
 	if it.get("s", "") == "wep":
-		return str(Game.weapon_classes[str(it.get("look", {}).get("wep", "sword"))]["n"])
+		return _art_glyph(str(it.get("look", {}).get("wep", "sword")))
 	return str(SLOT_GLYPH.get(str(it.get("s", "")), "物"))
 
 ## Fills the detail panel for the item picked in the 装备 tab.

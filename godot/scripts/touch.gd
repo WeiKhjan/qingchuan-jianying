@@ -213,7 +213,10 @@ func _draw() -> void:
 				a = 0.92
 				c_in = c_in.lightened(0.35)
 		HudBar.orb(self, c, r, rim, c_in, c_out, on, a)
-		Icons.paint(self, icon, c, r * 1.7, a, on)
+		if icon == "swap":
+			Icons.paint_swap(self, Game.wc_cur(), c, r * 1.7, a, on)
+		else:
+			Icons.paint(self, icon, c, r * 1.7, a, on)
 		if not bs.is_empty():
 			if bs.g != "":
 				Icons.followup(self, font, c, r, Lang.t(bs.g))

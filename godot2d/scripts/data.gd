@@ -8,8 +8,8 @@ const GEN := preload("res://scripts/data_gen.gd")
 const CLUE = GEN.CLUE
 const EVD = GEN.EVD
 const EVT = GEN.EVT
-const SK = GEN.SK
-const SECT = GEN.SECT
+var SK: Dictionary = GEN.SK.duplicate(true)
+var SECT: Dictionary = GEN.SECT.duplicate(true)
 const SECT_ART = GEN.SECT_ART
 const SECT_LV = GEN.SECT_LV
 const SECT_LV0 = GEN.SECT_LV0
@@ -39,7 +39,7 @@ const MIST = GEN.MIST
 const TINT = GEN.TINT
 const ENDS = GEN.ENDS
 var COMBOS: Dictionary = GEN.COMBOS.duplicate(true)
-const SKCOL = GEN.SKCOL
+var SKCOL: Dictionary = GEN.SKCOL.duplicate(true)
 const WPOS = GEN.WPOS
 
 const AR := 34.0          # arena radius, in world units
@@ -73,6 +73,26 @@ func _init() -> void:
 		{"d": 0.30, "h": 0.12, "dm": 0.80, "kb": 4, "ang": 130, "r": 2.4},
 		{"d": 0.34, "h": 0.13, "dm": 0.90, "kb": 5, "ang": 150, "r": 2.4},
 		{"d": 0.56, "h": 0.28, "dm": 2.00, "kb": 12, "ang": 100, "r": 3.0, "hv": 1, "fin": 1}]
+	# 门派争锋: the third art of the nine sects that teach two (same names, numbers and
+	# text as godot/data/skills.json). "pv" marks them as arts of the match only: they are
+	# in SECT, so they join their sect's 奥义, but not in SECT_ART, so no master teaches them.
+	var third := {
+		"xiewei": ["血蝎教", "蝎尾刺", "蝎", 20, 7, 0xff4a6a, "血蝎教毒功。身形一矮疾窜而出，指爪如蝎尾般直刺身前，中者毒发麻痹，片刻动弹不得。"],
+		"duanlang": ["怒涛刀堂", "断浪斩", "浪", 24, 8, 0x8ad8ff, "怒涛刀堂刀法。大刀横斩，一道刀浪贴地推出，贯穿一线敌人并将其远远推开，破其护体。"],
+		"hengsao": ["杨家枪", "横扫千军", "扫", 20, 7, 0xe8f0ff, "杨家枪枪法。长枪抡圆横扫身前半圈，枪杆所过之处敌人尽数扫退，步履迟滞。"],
+		"yunxia": ["恒山", "云霞剑阵", "霞", 26, 12, 0xffc8e0, "恒山剑法。以剑气在脚下布成一圈云霞，阵中的自己人气血缓缓回复，闯阵的敌人被剑气不断割伤。"],
+		"dubao": ["星宿", "万蛊噬心", "蛊", 24, 9, 0x9aff5a, "星宿毒功。催动内力震出一圈毒劲；已经中毒的敌人毒性立时发作，伤得更重，并被震得动弹不得。"],
+		"chuanlin": ["华山", "穿林步", "穿", 18, 6, 0xc7e0ff, "华山身法。人随剑走，一闪穿过身前敌人，沿途一剑带过，破其护体，自己已在数丈之外。"],
+		"zuibu": ["丐帮", "醉步连环", "醉", 22, 8, 0xe0b860, "丐帮棍法。脚下踉跄似醉，连进三步，每一步都是一记砸地的重棍，最后一棍砸得敌人眼冒金星。"],
+		"huixuan": ["唐门", "回旋镖", "镖", 20, 6, 0xb890ff, "唐门暗器。一枚弯刃旋飞而出，贯穿一线敌人，飞到尽头又折回手中，来回各伤一次。"],
+		"binglao": ["昆仑", "寒冰牢", "牢", 26, 10, 0xa8e0ff, "昆仑寒功。一掌遥按，身前地面寒气凝聚，片刻后冰牢拔地而起，把圈里的敌人冻在原地。"],
+	}
+	for k in third:
+		var a: Array = third[k]
+		SECT[k] = a[0]
+		SK[k] = {"n": a[1], "g": a[2], "q": a[3], "cd": a[4], "tx": a[6], "pv": true}
+		SKCOL[k] = a[5]
+		SKM[k] = "第五重：威力更大　第十重：威力再增，调息更快"
 	for i in COMBOS.talon.size():
 		var step: Dictionary = COMBOS.talon[i]
 		step.mv = "talon" + str(i)

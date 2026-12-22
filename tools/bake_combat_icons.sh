@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The two games export independently. Keep the same transparent 8x5 sheet
+# The two games export independently. Keep the same transparent 8x8 sheet
 # and renderer in each project. Edit the renderer in godot/ and run this.
 set -euo pipefail
 cd "$(dirname "$0")/.."

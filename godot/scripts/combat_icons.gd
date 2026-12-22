@@ -1,6 +1,7 @@
 extends RefCounted
 ## Shared with godot2d by tools/bake_combat_icons.sh. The key is always the
-## skill or action ID, independent of language, slot and equipped weapon.
+## skill or action ID, independent of language, slot and equipped weapon;
+## w_<weapon class> and g_<gear slot> picture the things in the bag.
 
 const SHEET := preload("res://assets/ui/combat_icons.png")
 const CELL := 128
@@ -10,6 +11,9 @@ const CELLS := {
 	"liuyun": 16, "chunyang": 17, "fuhu": 18, "fanyin": 19, "qingying": 20, "hanyue": 21, "xiegou": 22, "juanchao": 23,
 	"qianxing": 24, "guajian": 25, "luoyan": 26, "lianhua": 27, "pofeng": 28, "xingyu": 29, "jili": 30, "hanfeng": 31,
 	"binghe": 32, "attack": 33, "dodge": 34, "salve": 35, "swap": 36, "focus_foe": 37, "unlock": 38, "talk": 39,
+	"xiewei": 40, "duanlang": 41, "hengsao": 42, "yunxia": 43, "dubao": 44, "chuanlin": 45, "zuibu": 46, "huixuan": 47,
+	"binglao": 48, "w_sword": 49, "w_blade": 50, "w_glaive": 51, "w_spear": 52, "w_staff": 53, "w_twin": 54, "w_talon": 55,
+	"g_body": 56, "g_head": 57, "g_acc": 58,
 }
 
 static func region(id: String) -> Rect2:
@@ -24,6 +28,19 @@ static func paint(canvas: CanvasItem, id: String, center: Vector2, width: float,
 	var src := region(id)
 	canvas.draw_texture_rect_region(SHEET, Rect2(pos + Vector2(0, width * 0.04), extent), src, Color(0.02, 0.035, 0.08, alpha * 0.9))
 	canvas.draw_texture_rect_region(SHEET, Rect2(pos, extent), src, Color(1, 1, 1, alpha))
+
+## The picture of a weapon class (sword, blade, spear...) or "" when there is none.
+static func weapon(cls: String) -> String:
+	return "w_" + cls if CELLS.has("w_" + cls) else ""
+
+## The weapon-swap button: the weapon in hand, with small swap arrows in a corner.
+static func paint_swap(canvas: CanvasItem, cls: String, center: Vector2, width: float, alpha := 1.0, pressed := false) -> void:
+	var w := weapon(cls)
+	if w == "":
+		paint(canvas, "swap", center, width, alpha, pressed)
+		return
+	paint(canvas, w, center - Vector2(width, width) * 0.05, width * 0.92, alpha, pressed)
+	paint(canvas, "swap", center + Vector2(width, width) * 0.3, width * 0.42, alpha, pressed)
 
 ## A short second-press cue sits below the picture while the move is available.
 static func followup(canvas: CanvasItem, font: Font, center: Vector2, radius: float, word: String, alpha := 1.0) -> void:

@@ -116,6 +116,10 @@ var pvp_ui: Control
 var VIG_T: GradientTexture2D
 var OV_T: GradientTexture2D
 
+## an art whose picture is not on the sheet yet shows the plain blow
+func _ik(k: String) -> String:
+	return k if Icons.CELLS.has(k) else "attack"
+
 func _ready() -> void:
 	W = G.W
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -649,7 +653,7 @@ func show_lesson(k: String) -> void:
 	lessonV.add_child(_lbl(head, 14, Color("#f3dfb2")))
 	var title := HBoxContainer.new()
 	title.alignment = BoxContainer.ALIGNMENT_CENTER
-	title.add_child(Icons.icon(k, 54))
+	title.add_child(Icons.icon(_ik(k), 54))
 	title.add_child(_h1(str(D.SK[k].n), 46))
 	lessonV.add_child(title)
 	var bb := ""
@@ -779,7 +783,7 @@ func _slot_tile(i: int) -> Button:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
 	if k != "":
-		v.add_child(Icons.icon(k, 44))
+		v.add_child(Icons.icon(_ik(k), 44))
 	var n := Label.new()
 	n.text = (str(D.SK[k].n) if k != "" else "空位") if coarse else ("〔" + slot_keys[i] + "〕 " + (str(D.SK[k].n) if k != "" else "空位"))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -808,7 +812,7 @@ func _drag_art(c: Control, k: String, slot: int) -> void:
 		func(_at: Vector2):
 			if k == "":
 				return null
-			c.set_drag_preview(Icons.icon(k, 54))
+			c.set_drag_preview(Icons.icon(_ik(k), 54))
 			return {"art": k},
 		func(_at: Vector2, data) -> bool:
 			return data is Dictionary and data.has("art") and str(data["art"]) != k and (slot >= 0 or k != ""),
@@ -876,10 +880,11 @@ func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> C
 		var oth: Array = D.SECT_ART[sect].filter(func(x): return x != k).map(func(x): return "「" + G.sk_name(x) + "」")
 		var A: Array = W.AO[sect]
 		parts.append("[font_size=12][color=#%06x]◆ 连招 · 与%s四秒内先后使出，后一招化为奥义·%s：%s[/color][/font_size]" % [int(A[2]), esc("、".join(oth)), A[0], esc(A[3])])
-	if D.SK.has(k):
+	var pic: String = k if D.SK.has(k) else Icons.weapon(k) if D.WC.has(k) else ""
+	if pic != "":
 		var title := HBoxContainer.new()
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.add_child(Icons.icon(k, 34))
+		title.add_child(Icons.icon(_ik(pic), 34))
 		title.add_child(_rt(bb))
 		parts[0] = title
 	return _li(parts, btn)
@@ -1040,7 +1045,7 @@ func render_menu() -> void:
 					if id != cur:
 						bb += _cmp(id, cur)
 					var iid: String = id
-					fl.add_child(_eqbtn(bb, id == cur, func(): A.sfx("ui"); G.equip(iid); render_menu()))
+					fl.add_child(_eqbtn(bb, id == cur, func(): A.sfx("ui"); G.equip(iid); render_menu(), item_icon(it)))
 				if sl == "head" or sl == "acc":
 					var ssl := sl
 					fl.add_child(_eqbtn("[b]不戴[/b]\n[font_size=11]无加成[/font_size]", cur == null or cur == "", func(): A.sfx("ui"); G.unequip(ssl); render_menu()))
@@ -1137,9 +1142,16 @@ func render_menu() -> void:
 			add.call(_rt(hint("配乐：Kevin MacLeod（incompetech.com），以 CC BY 4.0 授权使用。音效取自 OpenGameArt 的 CC0 素材。")))
 	_layout_ov()
 
-func _eqbtn(bb: String, on: bool, cb: Callable) -> Button:
+## The picture for a piece of gear: its weapon class, or its slot.
+func item_icon(it: Dictionary) -> String:
+	if str(it.get("s", "")) == "wep":
+		var w := Icons.weapon(str(it.get("look", {}).get("wep", "sword")))
+		return w if w != "" else "w_sword"
+	return "g_" + str(it.get("s", ""))
+
+func _eqbtn(bb: String, on: bool, cb: Callable, icon := "") -> Button:
 	var b := _btn("", cb)
-	b.custom_minimum_size = Vector2(124, 54)
+	b.custom_minimum_size = Vector2(176 if icon != "" else 124, 54)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if on:
 		b.add_theme_stylebox_override("normal", _sb(Color(0.94, 0.72, 0.29, 0.2), GOLD, 1, 10))
@@ -1148,6 +1160,15 @@ func _eqbtn(bb: String, on: bool, cb: Callable) -> Button:
 	var r := _rt(bb, 14)
 	r.set_anchors_preset(Control.PRESET_FULL_RECT)
 	r.offset_left = 8
+	if icon != "":
+		var ic := Icons.icon(icon, 40)
+		ic.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+		ic.offset_left = 5
+		ic.offset_right = 45
+		ic.offset_top = -20
+		ic.offset_bottom = 20
+		b.add_child(ic)
+		r.offset_left = 50
 	r.offset_top = 5
 	r.offset_right = -6
 	r.offset_bottom = -4
@@ -2042,7 +2063,7 @@ func _draw_topr(a: float) -> void:
 	var ax: float = topr.alg_x
 	if G.owned_weps().size() > 1:
 		_ib(topr.wep, "", a)
-		Icons.paint(self, "swap", topr.wep.get_center(), 36, a)
+		Icons.paint_swap(self, G.wc_cur(), topr.wep.get_center(), 36, a)
 		ax = topr.wep.position.x - 8
 	if Coop.pvp:
 		return                      # 门派争锋 keeps no 正邪 and no hour
@@ -2565,7 +2586,7 @@ func _draw_controls(a: float) -> void:
 			draw_circle(sb.c, sb.r + 9 + pu * 3, Color(ac, (0.16 + 0.14 * pu) * a))
 			draw_arc(sb.c, sb.r + 6, -PI * 0.5, -PI * 0.5 + TAU * ar / W.AO_GAP, 48, Color(ac, a), 4, true)
 			_tm(FC, "奥义", sb.c - Vector2(0, sb.r + 16), int(15 * sm), Color(ac, a), 4)
-		Icons.paint(self, k, sb.c, sb.r * 1.76, a * (0.46 if low else 1.0), on)
+		Icons.paint(self, _ik(k), sb.c, sb.r * 1.76, a * (0.46 if low else 1.0), on)
 		if bs.g != "":
 			Icons.followup(self, FB, sb.c, sb.r, bs.g, a)
 		if bs.pulse:

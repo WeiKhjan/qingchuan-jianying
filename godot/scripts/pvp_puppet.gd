@@ -50,10 +50,13 @@ func struck_show() -> void:
 	pass
 
 func afflict(k: String, sec: float, dps := 0.0) -> void:
+	if k == "poison":
+		pv["psn"] = Game.world.now + sec          # 万蛊噬心 asks whether they are poisoned
 	if not dead and Coop.pvp:
 		Coop.I.pv.afflict_hero(int(pv["pid"]), k, sec, dps)
 
 func poison(dps: float, sec: float, _burst_on_death := false) -> void:
+	pv["psn"] = Game.world.now + sec
 	if not dead and Coop.pvp:
 		Coop.I.pv.afflict_hero(int(pv["pid"]), "poison", sec, dps)
 
