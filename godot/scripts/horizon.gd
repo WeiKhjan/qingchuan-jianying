@@ -16,8 +16,7 @@ static func build(area: GameArea) -> void:
 	tree.cyl("deadwood",Vector3.ZERO,0.14,4.4,6)
 	for i in 4:
 		var r := 1.48 - 0.25*i
-		tree.lathe("pine" if not winter else "snow_pine",Vector3.UP * (1.05 + i * 1.03),
-			[Vector2(0.05,0.18),Vector2(r,0),Vector2(0.71*r,0.5),Vector2(0.12,2.4)],8)
+		_spray(tree, "pine" if not winter else "snow_pine", Vector3.UP * (0.95 + i * 1.03), r, 2.3, i)
 	var forest := MultiMesh.new()
 	forest.transform_format = MultiMesh.TRANSFORM_3D
 	forest.mesh = tree.build()
@@ -57,20 +56,24 @@ static func _pagoda(b: Kit.Batch, base: Vector3, floors: int) -> void:
 			b.cyl("lacquer",direction*r+Vector3.UP*y,0.16,2.65,6)
 			var face := Basis(Vector3.UP,-a-PI/8.0)
 			b.box("wood",face.x * (r*0.926) + Vector3.UP*(y+1.58),Vector3(0.09,1.32,r*0.45),face)
-			for j in 4:
-				var edge := []
-				var normals := []
-				for k in [0,1,2,3]:
-					var t := (j + (1.0 if k in [1,2] else 0.0))*0.25
-					var f := 0.0 if k < 2 else 1.0
-					var side := direction.lerp(direction.rotated(Vector3.UP,-PI*0.25), t)
-					var lift := pow(absf(t*2.0 - 1.0),3.0) * (1.0-f)
-					edge.append(side * (r+1.8+lift*0.35 - f*2.24) + Vector3.UP*(y+2.34+f*1.12+lift*0.54))
-					normals.append((Vector3.UP+side*0.47).normalized())
-				b.quad("roof",edge,normals,[Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN])
+		b.eaves("roof", Vector3.UP * (y + 2.3), 8, r - 0.45, r + 1.75, 1.2, 0.0, 0.62, 0.0, "", 4, 3, "")
 	var top := Vector3.UP * (2.55 + floors*3.18)
 	b.lathe("roof",top,[Vector2(3.1-floors*0.265,0),Vector2(0.2,2.65)],8)
 	b.cyl("bronze",top+Vector3.UP*2.6,0.095,2.2)
 	for i in 4:
 		b.cyl("gold",top+Vector3.UP*(2.8+i*0.35),0.45-i*0.07,0.11)
 	b.xf = Transform3D.IDENTITY
+
+## One skirt of a distant fir: boughs of uneven length that droop at the tips.
+static func _spray(b: Kit.Batch, key: String, c: Vector3, r: float, h: float, turn: int) -> void:
+	var n := 14
+	var crown := c + Vector3.UP * h
+	for i in n:
+		var pts := []
+		for k in 2:
+			var j := i + k
+			var a := TAU * j / n + turn * 0.7
+			var out := r * (1.0 if j % 2 == 0 else 0.62) * (0.86 + 0.14 * sin(j * 5.1 + turn))
+			pts.append(c + Vector3(cos(a) * out, -0.28 * r if j % 2 == 0 else 0.1, sin(a) * out))
+		var nn: Vector3 = ((pts[0] + pts[1]) * 0.5 - c).normalized() + Vector3.UP * 0.45
+		b.quad(key, [pts[0], pts[1], crown, crown], [nn, nn, nn, nn], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])

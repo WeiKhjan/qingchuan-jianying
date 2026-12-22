@@ -487,7 +487,11 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 	var br := _bind_index(skin, skel, "thigh_r")
 	var cl := _bind_index(skin, skel, "calf_l")
 	var cr := _bind_index(skin, skel, "calf_r")
-	var segs := 40
+	var segs := 44 if Q.is_mobile else 68
+	# Folds hang from the sash and open toward the hem: broad ones, with a finer set between.
+	var fold_at := func(a: float, t: float) -> float:
+		var broad := sin(a * 9.0 + 0.5 * t + 0.6 * sin(a * 2.0))
+		return (signf(broad) * pow(absf(broad), 0.75) * 0.8 + 0.3 * sin(a * 19.0 + 1.3)) / 1.1
 	# Close row pairs give both trim bands a sharp edge.
 	var ts := [0.0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.82, 0.845, 0.85, 0.87, 0.875, 0.93, 0.935, 1.0]
 	var rows := ts.size()
@@ -499,15 +503,19 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 	for r in rows:
 		var t: float = ts[r]
 		var y := lerpf(y0, y1, t)
-		var rx := lerpf(0.175, 0.29, pow(t, 0.8))
-		var rz := lerpf(0.13, 0.22, pow(t, 0.8))
+		var rx := lerpf(0.172, 0.268, pow(t, 0.9))
+		var rz := lerpf(0.13, 0.208, pow(t, 0.9))
+		var deep := 0.004 + 0.021 * pow(t, 0.85)
 		var row := []
 		for s in segs + 1:
 			# Leave a small gap at the front centre so the hem parts when walking.
 			var gap := 0.18 * t
 			var a := lerpf(-PI + gap * 0.5, PI - gap * 0.5, float(s) / segs) + PI * 0.5
-			var fold := sin(a * 10.0 + 0.55 * t)
-			var pleat := fold * 0.015 * t
+			var fold: float = fold_at.call(a, t)
+			var pleat := fold * deep
+			# The way the cloth faces, folds and all, so light and shade follow each pleat.
+			var turn: float = (fold_at.call(a + 0.03, t) - fold_at.call(a - 0.03, t)) / 0.06 * deep / (rx + pleat)
+			var face := Vector3(cos(a) * rz + sin(a) * turn * rz, 0.03, sin(a) * rx - cos(a) * turn * rx).normalized()
 			var x := cos(a) * (rx + pleat)
 			var z := sin(a) * (rz + pleat) - 0.03
 			var p := Vector3(x, y, z)
@@ -515,7 +523,7 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 			var wl := clampf(0.5 + 0.5 * side, 0.0, 1.0)
 			var leg := smoothstep(0.0, 0.55, t)
 			var low := smoothstep(0.55, 1.0, t) * 0.5
-			var c := robe.darkened((0.18 - fold * 0.1) * t)
+			var c := robe.darkened(clampf(0.16 - fold * 0.2, 0.0, 0.4) * (0.3 + 0.7 * t))
 			# The overlapping panel and piping follow the weighted pleats.
 			if z < -0.095 and absf(x) < 0.074 + t * 0.039:
 				c = c.darkened(0.24)
@@ -527,7 +535,7 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 				c = trim
 			if apron.a > 0.0 and z > 0.05 and absf(x) < 0.16 and r < rows - 3:
 				c = apron
-			row.append([p, Vector3(cos(a), 0.15, sin(a)).normalized(), Vector2(float(s) / segs * 3.0, t * 2.0), c,
+			row.append([p, face, Vector2(float(s) / segs * 3.0, t * 2.0), c,
 				PackedInt32Array([bp, bl, br, cl if x > 0.0 else cr]),
 				PackedFloat32Array([1.0 - leg, leg * wl * (1.0 - low), leg * (1.0 - wl) * (1.0 - low), leg * low])])
 		verts.append(row)

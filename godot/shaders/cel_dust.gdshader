@@ -6,7 +6,7 @@ shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
 
 uniform vec4 col : source_color = vec4(0.72, 0.66, 0.56, 1.0);
-uniform float opacity = 0.9;
+uniform float opacity = 0.72;
 
 varying float seed;
 varying float life;
@@ -45,5 +45,6 @@ void fragment() {
 	// Cooling: the colour greys and cools as it hangs in the air.
 	c = mix(c, vec3(dot(c, vec3(0.33))) * vec3(0.92, 0.95, 1.05), age * 0.5);
 	ALBEDO = c;
-	ALPHA = opacity * COLOR.a;
+	// A soft rim: the puff thins into the air instead of ending like cut paper.
+	ALPHA = opacity * COLOR.a * smoothstep(edge, edge - 0.3, r) * smoothstep(0.0, 0.16, hole - (age * 1.15 - 0.3));
 }

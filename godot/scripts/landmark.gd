@@ -71,7 +71,7 @@ func _rod(key: String, a: Vector3, end: Vector3, r: float, tip: float) -> void:
 	var keep := b.xf
 	b.xf = Transform3D(Basis(Quaternion(Vector3.UP, (end - a).normalized())), a)
 	b.lathe(key, Vector3.ZERO, [Vector2(0, 0), Vector2(r, 0), Vector2(tip, a.distance_to(end)),
-		Vector2(0, a.distance_to(end))], 8)
+		Vector2(0, a.distance_to(end))], 8 if maxf(r, tip) < 0.5 else 40)
 	b.xf = keep
 
 func _lanterns() -> void:
@@ -83,11 +83,16 @@ func _lanterns() -> void:
 		if i < 6:
 			_rod("gold", Vector3(0, 2, 0), p + Vector3.UP * 1.35, 0.055, 0.036)
 			b.cyl("gold", p + Vector3.UP * r, 0.022, 1.35 - r)
-		b.lathe("paper_red", p, [Vector2(0, -r), Vector2(r * 0.7, -r), Vector2(r, -r * 0.4),
-			Vector2(r, r * 0.4), Vector2(r * 0.7, r), Vector2(0, r)], 12)
+		# A ribbed silk drum: round in the belly, gathered at the hoops.
+		var belly := []
+		for j in 13:
+			var f := j / 12.0 * 2.0 - 1.0
+			belly.append(Vector2(r * (0.66 + 0.36 * sqrt(maxf(0.0, 1.0 - f * f))) * (1.0 if j % 2 else 0.965), f * r))
+		b.lathe("paper_red", p, belly, 22)
 		for sign_y in [-1, 1]:
 			b.cyl("gold", p + Vector3.UP * (sign_y * r - 0.065), r * 0.73, 0.13)
-		b.cyl("glow_warm", p - Vector3.UP * r * 0.08, r * 1.01, 0.16 * r, 12)
+		for s in [-0.5, 0.0, 0.5]:
+			b.cyl("gold", p + Vector3.UP * (s * r - 0.014), r * (1.03 if s == 0.0 else 0.985), 0.028, 22)
 		b.cyl("lacquer", p - Vector3.UP * (r + 0.39), 0.05, 0.39)
 	b.lathe("gold", Vector3.UP * 3.55, [Vector2(0.41, 0), Vector2(0.16, 0.21), Vector2(0.01, 0.7)], 8)
 
@@ -195,14 +200,10 @@ func _pagoda() -> void:
 			b.box("wood", c + Vector3.UP * 0.84 + axes.z * 0.11, Vector3(0.073, 0.96, 0.06), axes)
 			var corner := c + axes.x * 1.63 * k
 			b.cyl("lacquer", corner, 0.11, 1.56, 8)
-			var tip := p + (axes.x + axes.z) * (2.74 * k) + Vector3.UP * 1.9
-			_rod("gold", corner + Vector3.UP * 1.48, tip, 0.13, 0.04)
+			var tip := p + (axes.x + axes.z).normalized() * (3.62 * k + 0.24) + Vector3.UP * 1.98
 			b.cyl("gold", tip - Vector3.UP * 0.43, 0.021, 0.43)
 			b.lathe("bronze", tip, [Vector2(0.13, -0.58), Vector2(0.074, -0.45), Vector2(0, -0.39)], 8)
-		b.xf = Transform3D(Basis(Vector3.UP, PI / 4), p)
-		b.lathe("roof", Vector3.ZERO, [Vector2(0, 1.43), Vector2(3.64 * k, 1.48),
-			Vector2(3.64 * k, 1.59), Vector2(2.23 * k, 1.84), Vector2(k, 2.22)], 4)
-		b.xf = Transform3D.IDENTITY
+		b.eaves("roof", p, 4, 1.5 * k, 3.62 * k, 2.3, 1.5, 0.55, PI / 4, "roof", 8, 4)
 	b.lathe("gold", Vector3.UP * 9.84, [Vector2(0.91, 0), Vector2(0.28, 0.57), Vector2(0.05, 2.52)], 8)
 	for i in 6:
 		b.cyl("gold", Vector3.UP * (10.49 + 0.22 * i), 0.49 - 0.057 * i, 0.085)
@@ -221,18 +222,27 @@ func _lotus() -> void:
 		var p := Vector3(0, 0.05, 3.06).rotated(Vector3.UP, i * TAU / 12)
 		b.cyl("glow_cyan", p, 0.094, 0.06, 6)
 
+## A cut crystal from a along dir, h tall and r wide.
+func _shard(key: String, a: Vector3, dir: Vector3, h: float, r: float, turn := 0.0) -> void:
+	var y := dir.normalized()
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	b.xf = Transform3D(Basis(x, y, x.cross(y)) * Basis(Vector3.UP, turn), a)
+	b.lathe(key, Vector3.ZERO, [Vector2(r * 0.7, 0), Vector2(r, h * 0.28), Vector2(r * 0.84, h * 0.74), Vector2(0.01, h)], 6, 1.0, true)
+	b.xf = Transform3D.IDENTITY
+
 func _geode() -> void:
-	b.lathe("rock_dark", Vector3.ZERO, [Vector2(2.1, 0), Vector2(1.68, 1.26), Vector2(0.76, 2.91)], 7)
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 41
+	b.crag("rock_dark", Vector3(0, -0.2, 0), 2.3, 2.6, dice, 9, 4, 0.55, 0.2)
 	for i in 9:
 		var a := TAU * i / 9
 		var dir := Vector3(sin(a), 0, cos(a))
-		var h := 3.3 + i % 3
-		_rod("ice", dir * 0.85, dir * 2.38 + Vector3.UP * h, 0.49, 0.37)
-		_rod("glow_blue", dir * 2.38 + Vector3.UP * h, dir * 2.92 + Vector3.UP * (h + 1.31), 0.37, 0.01)
-	b.lathe("ice", Vector3.ZERO, [Vector2(0.3, 2.38), Vector2(1.19, 4.47), Vector2(0.88, 7.33)], 6)
-	b.lathe("glow_purple", Vector3.ZERO, [Vector2(0.88, 7.31), Vector2(0, 9.25)], 6)
-	for i in 3:
-		b.cyl("bronze", Vector3.UP * (4.5 + 0.32 * i), 1.29 - 0.029 * i, 0.096, 6)
+		var h := 3.6 + (i * 5 % 9) * 0.34
+		_shard("crys_purple" if i % 3 == 1 else "crys_blue", dir * 0.8 + Vector3.UP * 0.7, dir * (0.42 + 0.16 * (i % 2)) + Vector3.UP, h, 0.46, i * 0.4)
+		_shard("crys_blue", dir.rotated(Vector3.UP, 0.33) * 1.55 + Vector3.UP * 0.4, dir.rotated(Vector3.UP, 0.33) * 1.1 + Vector3.UP, 1.5 + i % 2 * 0.5, 0.25, i)
+	_shard("crys_blue", Vector3.UP * 1.2, Vector3.UP, 7.9, 1.02)
+	_shard("crys_purple", Vector3(0.7, 1.6, 0.5), Vector3(0.16, 1, 0.12), 5.1, 0.56, 0.5)
+	_shard("crys_purple", Vector3(-0.6, 1.6, -0.6), Vector3(-0.14, 1, -0.16), 5.6, 0.52, 0.9)
 
 func _swords() -> void:
 	for s: float in [-1.0, 1.0]:

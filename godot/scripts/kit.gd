@@ -48,9 +48,11 @@ const MATS := {
 	"g_beggar": ["forrest_ground_01", 3.0, Color(0.6, 0.58, 0.4), -1.0],
 	"g_tang": ["forrest_ground_01", 3.0, Color(0.36, 0.48, 0.34), -1.0],
 	"g_kunlun": ["forrest_ground_01", 3.0, Color(1.5, 1.55, 1.65), 0.7],
-	"snow": ["", 1.0, Color(0.93, 0.95, 0.98), 0.8],
+	"snow": ["", 1.0, Color(0.82, 0.88, 0.96), 0.8],
 	"snow_pine": ["", 1.0, Color(0.72, 0.8, 0.82), 0.9],
 	"ice": ["", 1.0, Color(0.66, 0.84, 0.95), 0.15],
+	"f_rock": ["stone_wall", 2.0, Color(0.32, 0.32, 0.36), -1.0],   # the floor of cave and cliff
+	"moss": ["forrest_ground_01", 1.6, Color(0.42, 0.58, 0.3), -1.0],
 	"dirt": ["forrest_ground_01", 2.2, Color(0.95, 0.82, 0.6), -1.0],
 	"dirt_dark": ["forrest_ground_01", 2.2, Color(0.42, 0.42, 0.36), -1.0],
 	"rock": ["stone_wall", 2.0, Color(0.62, 0.62, 0.64), -1.0],
@@ -71,6 +73,9 @@ const MATS := {
 	"flag_blue": ["", 1.0, Color(0.14, 0.31, 0.48), 0.95],
 	"bronze": ["", 1.0, Color(0.72, 0.54, 0.23), 0.4],
 	"statue": ["stone_wall", 2.0, Color(0.8, 0.79, 0.76), -1.0],
+	"crys_blue": ["", 1.0, Color(0.3, 0.66, 0.95), 0.12],
+	"crys_green": ["", 1.0, Color(0.3, 0.86, 0.56), 0.12],
+	"crys_purple": ["", 1.0, Color(0.62, 0.36, 0.95), 0.12],
 	"glow_fire": ["", 1.0, Color(1.0, 0.5, 0.16), 1.0],
 	"glow_purple": ["", 1.0, Color(0.75, 0.3, 1.0), 1.0],
 	"glow_blue": ["", 1.0, Color(0.62, 0.95, 1.0), 1.0],
@@ -143,6 +148,15 @@ static func mat(key: String) -> Material:
 			m.backlight = Color(1, 0.6, 0.3)
 		"bronze":
 			m.metallic = 0.8
+		"crys_blue", "crys_green", "crys_purple", "ice":
+			# Cut faces catch the light; the glow comes from inside and stays below white.
+			m.metallic_specular = 0.9
+			m.rim_enabled = true
+			m.rim = 0.7
+			m.rim_tint = 0.4
+			m.emission_enabled = true
+			m.emission = d[2]
+			m.emission_energy_multiplier = 0.1 if key == "ice" else 0.38
 		"water", "water_dark":
 			m.metallic = 0.25
 			m.metallic_specular = 0.8
@@ -210,16 +224,28 @@ class Batch:
 			quad(key, pts, [nn, nn, nn, nn], uvs)
 
 	## Surface of revolution around local Y at c; profile = [Vector2(radius, y)].
-	func lathe(key: String, c: Vector3, profile: Array, seg := 12, uv_scale := 1.0) -> void:
+	## Gentle bends in the profile are shaded round, sharp ones stay creased; `flat` cuts
+	## every face like a gem.
+	func lathe(key: String, c: Vector3, profile: Array, seg := 12, uv_scale := 1.0, flat := false) -> void:
 		var t := Kit.tile(key) * uv_scale
 		var lens := [0.0]
 		for j in range(1, profile.size()):
 			lens.append(lens[j - 1] + (profile[j] - profile[j - 1]).length())
+		var face: Array[Vector2] = []                  # outward in (r, y), one a band
+		for j in profile.size() - 1:
+			var dj: Vector2 = profile[j + 1] - profile[j]
+			face.append(Vector2(dj.y, -dj.x).normalized())
 		for j in profile.size() - 1:
 			var a: Vector2 = profile[j]
 			var bb: Vector2 = profile[j + 1]
-			var d := bb - a
-			var n2 := Vector2(d.y, -d.x).normalized()   # outward in (r, y)
+			var n2 := face[j]
+			var na := n2
+			var nb := n2
+			if not flat:
+				if j > 0 and n2.dot(face[j - 1]) > 0.6:
+					na = (n2 + face[j - 1]).normalized()
+				if j < face.size() - 1 and n2.dot(face[j + 1]) > 0.6:
+					nb = (n2 + face[j + 1]).normalized()
 			for i in seg:
 				var a0 := TAU * i / seg
 				var a1 := TAU * (i + 1) / seg
@@ -227,12 +253,128 @@ class Batch:
 				var dir1 := Vector3(cos(a1), 0, sin(a1))
 				var p := [c + dir0 * a.x + Vector3.UP * a.y, c + dir1 * a.x + Vector3.UP * a.y,
 					c + dir1 * bb.x + Vector3.UP * bb.y, c + dir0 * bb.x + Vector3.UP * bb.y]
-				var n0 := (dir0 * n2.x + Vector3.UP * n2.y).normalized()
-				var n1 := (dir1 * n2.x + Vector3.UP * n2.y).normalized()
+				var dm := (dir0 + dir1).normalized()
+				var d0 := dm if flat else dir0
+				var d1 := dm if flat else dir1
+				var ns := [d0 * na.x + Vector3.UP * na.y, d1 * na.x + Vector3.UP * na.y, d1 * nb.x + Vector3.UP * nb.y, d0 * nb.x + Vector3.UP * nb.y]
 				var circ := TAU * maxf(maxf(a.x, bb.x), 0.05)
 				var uv := [Vector2(circ * i / seg, -lens[j]) / t, Vector2(circ * (i + 1) / seg, -lens[j]) / t,
 					Vector2(circ * (i + 1) / seg, -lens[j + 1]) / t, Vector2(circ * i / seg, -lens[j + 1]) / t]
-				quad(key, p, [n0, n1, n1, n0], uv)
+				quad(key, p, ns, uv)
+
+	## A block of living rock: broken faces, ledges and leaning strata. `top` is how wide
+	## its crown is against its foot; `rough` how far the faces break in and out.
+	## A cap key (snow, moss) lies on the ledges that face the sky.
+	func crag(key: String, c: Vector3, r: float, h: float, rnd: RandomNumberGenerator, seg := 8, rings := 5, top := 0.35, rough := 0.22, cap := "") -> void:
+		var t := Kit.tile(key)
+		var rows := []
+		var ph := rnd.randf() * TAU
+		var fins: Array[float] = []
+		for i in seg:
+			fins.append(1.0 + rnd.randf_range(-rough, rough))
+		var drift := Vector3.ZERO
+		for j in rings + 1:
+			var f := float(j) / rings
+			var row := []
+			# Strata: some layers stand proud, the next is cut back.
+			var ledge := 1.0 + (rough * 0.55 if j % 2 else -rough * 0.35) * (1.0 if j > 0 and j < rings else 0.0)
+			var rr := r * lerpf(1.0, top, pow(f, 1.25)) * ledge
+			drift += Vector3(rnd.randf_range(-1, 1), 0, rnd.randf_range(-1, 1)) * r * 0.09
+			for i in seg:
+				var a := ph + TAU * (i + rnd.randf_range(-0.2, 0.2)) / seg
+				var q: float = rr * fins[i] * rnd.randf_range(0.93, 1.07)
+				var y := h * f * (1.0 if j < rings else rnd.randf_range(0.9, 1.04)) + (h * 0.045 * rnd.randf_range(-1, 1) if j > 0 else 0.0)
+				row.append(c + drift + Vector3(cos(a) * q, y, sin(a) * q))
+			rows.append(row)
+		var crown := Vector3.ZERO
+		for p: Vector3 in rows[rings]:
+			crown += p / seg
+		crown.y += r * top * 0.25
+		for j in rings + 1:
+			for i in seg:
+				var i1 := (i + 1) % seg
+				if j == rings:
+					_facet(cap if cap == "snow" else key, rows[j][i], rows[j][i1], crown, t)
+					continue
+				var a0: Vector3 = rows[j][i]
+				var a1: Vector3 = rows[j][i1]
+				var b1: Vector3 = rows[j + 1][i1]
+				var b0: Vector3 = rows[j + 1][i]
+				var up := absf((a1 - a0).cross(b0 - a0).normalized().y)
+				var kk := cap if cap != "" and up > 0.74 and j > 0 else key
+				if (i + j) % 2:
+					_facet(kk, a0, a1, b1, t)
+					_facet(kk, a0, b1, b0, t)
+				else:
+					_facet(kk, a0, a1, b0, t)
+					_facet(kk, a1, b1, b0, t)
+
+	## One flat triangle of rock facing away from the ground's middle, textured by its own plane.
+	func _facet(key: String, p: Vector3, q: Vector3, s: Vector3, t: float) -> void:
+		var n := (q - p).cross(s - p).normalized()
+		var u := n.cross(Vector3.UP)
+		u = u.normalized() if u.length() > 0.05 else Vector3.RIGHT
+		var v := n.cross(u)
+		var st := _st(key)
+		var wn := (xf.basis * n).normalized()
+		# rows run anticlockwise seen from above, so this order faces outwards
+		for w: Vector3 in [p, q, s]:
+			st.set_normal(-wn)
+			st.set_uv(Vector2(w.dot(u), w.dot(v)) / t)
+			st.add_vertex(xf * w)
+
+	## A curved roof over an n-sided plan: it sweeps down from (r_in, y_in) to (r_out, y_out)
+	## and its corners turn up by lift. Radii are to the corners. rib: a ridge down each hip.
+	func eaves(key: String, c: Vector3, n: int, r_in: float, r_out: float, y_in: float, y_out: float, lift: float, phase := 0.0, rib := "", cols := 6, rows := 4, under := "wood") -> void:
+		var t := Kit.tile(key)
+		for s in n:
+			var c0 := Vector3(cos(phase + TAU * s / n), 0, sin(phase + TAU * s / n))
+			var c1 := Vector3(cos(phase + TAU * (s + 1) / n), 0, sin(phase + TAU * (s + 1) / n))
+			var side := (c0 + c1).normalized()
+			var grid := []
+			for i in cols + 1:
+				var u := float(i) / cols
+				var e := pow(absf(u * 2.0 - 1.0), 3.5)
+				var line := []
+				for j in rows + 1:
+					var f := float(j) / rows
+					var p := c0.lerp(c1, u) * (lerpf(r_in, r_out, f) + lift * 0.45 * e * f * f)
+					p.y = lerpf(y_out, y_in, pow(1.0 - f, 1.6)) + lift * e * pow(f, 2.4)
+					line.append(c + p)
+				grid.append(line)
+			for i in cols:
+				for j in rows:
+					var q := [grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]]
+					var nn: Vector3 = ((q[2] as Vector3) - q[0]).cross((q[3] as Vector3) - q[1]).normalized()
+					if nn.y < 0.0:
+						nn = -nn
+					var along := c1 - c0
+					var uv := []
+					for w: Vector3 in q:
+						uv.append(Vector2((w - c).dot(along.normalized()), (w - c).dot(side)) / t)
+					quad(key, q, [nn, nn, nn, nn], uv)
+					if under != "":
+						var dn := Vector3(0, -0.07, 0)
+						quad(under, [q[0] + dn, q[1] + dn, q[2] + dn, q[3] + dn], [-nn, -nn, -nn, -nn], uv)
+				if under != "":
+					var a: Vector3 = grid[i][rows]
+					var b: Vector3 = grid[i + 1][rows]
+					quad(under, [a + Vector3(0, 0.03, 0), b + Vector3(0, 0.03, 0), b + Vector3(0, -0.14, 0), a + Vector3(0, -0.14, 0)], [side, side, side, side], [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN])
+			if rib != "":
+				var w := clampf(r_out * 0.022, 0.035, 0.09)
+				for j in rows:
+					rod(rib, (grid[0][j] as Vector3) + Vector3.UP * w * 0.5, (grid[0][j + 1] as Vector3) + Vector3.UP * w * 0.5, w, w, 5)
+				var tip: Vector3 = grid[0][rows]
+				rod(rib, tip + Vector3.UP * w * 0.5, tip + c0 * w * 3.0 + Vector3.UP * w * 5.0, w, w * 0.25, 5)
+
+	## A round bar from a to b.
+	func rod(key: String, a: Vector3, b: Vector3, r0: float, r1: float, seg := 6) -> void:
+		var y := (b - a).normalized()
+		var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+		var old := xf
+		xf = old * Transform3D(Basis(x, y, x.cross(y)), a)
+		lathe(key, Vector3.ZERO, [Vector2(0, 0), Vector2(r0, 0), Vector2(r1, a.distance_to(b)), Vector2(0, a.distance_to(b))], seg)
+		xf = old
 
 	## Cylinder helper.
 	func cyl(key: String, c: Vector3, r: float, h: float, seg := 10) -> void:

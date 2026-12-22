@@ -129,6 +129,110 @@ func oell(pos: Vector2, rx: float, ry: float, c: Color) -> void:
 func shadow(rx: float, ry := -1.0) -> void:
 	ell(Vector2(0, 0), rx, ry if ry > 0 else rx * 0.45, Color(0, 0, 0, 0.25))
 
+# ---- many small coloured triangles, sent to the screen in one go ---------------------
+var _tp := PackedVector2Array()
+var _tc := PackedColorArray()
+
+func tri(a: Vector2, b: Vector2, c: Vector2, col: Color) -> void:
+	_tp.append(a); _tp.append(b); _tp.append(c)
+	_tc.append(col); _tc.append(col); _tc.append(col)
+
+## corners in order round the shape; `lo` colours the first two, `hi` the last two
+func quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, lo: Color, hi: Color) -> void:
+	for v in [a, b, c, a, c, d]:
+		_tp.append(v)
+	for v in [lo, lo, hi, lo, hi, hi]:
+		_tc.append(v)
+
+## a slim leaf or blade from `a` along `v`
+func blade(a: Vector2, v: Vector2, w: float, c: Color) -> void:
+	var n := Vector2(-v.y, v.x).normalized() * w * 0.5
+	var m := a + v * 0.38
+	tri(a, m - n, m + n, c.darkened(0.12))
+	tri(m - n, a + v, m + n, c)
+
+func flush() -> void:
+	if _tp.is_empty():
+		return
+	var idx := PackedInt32Array()
+	idx.resize(_tp.size())
+	for i in _tp.size():
+		idx[i] = i
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, _tp, _tc)
+	_tp = PackedVector2Array()
+	_tc = PackedColorArray()
+
+## snow and ice maps use very pale tints: what is underneath stays rock or needles
+static func pale(c: Color) -> bool:
+	return c.v > 0.7 and c.s < 0.22
+
+## A tiled roof: the sides sweep in to the ridge, the eave turns up at its corners.
+## `we`/`wr` are the half widths at the eave and the ridge, `ye`/`yt` their heights.
+func roof(we: float, ye: float, wr: float, yt: float, c: Color, lift := 7.0, beasts := true) -> void:
+	var at := func(u: float, f: float) -> Vector2:
+		return Vector2(u * (wr + (we - wr) * pow(1.0 - f, 1.55)), lerpf(ye, yt, f) - lift * pow(absf(u), 3.5) * (1.0 - f) * (1.0 - f))
+	var rim := PackedVector2Array()
+	for i in 25:
+		rim.append(at.call(-1.0 + i / 12.0, 0.0) + Vector2(0, 2.4))
+	for i in 9:
+		rim.append(at.call(1.0, i / 8.0))
+	for i in 9:
+		rim.append(at.call(-1.0, 1.0 - i / 8.0))
+	var o := Geometry2D.offset_polygon(rim, OW, Geometry2D.JOIN_ROUND)
+	if o.size() == 1:
+		cpoly(o[0], OL)
+		aa(o[0])
+	# the painted board under the tiles, then the tiles in rolls and courses
+	for i in 24:
+		var a: Vector2 = at.call(-1.0 + i / 12.0, 0.0)
+		var b: Vector2 = at.call(-1.0 + (i + 1) / 12.0, 0.0)
+		quad(a + Vector2(0, 2.4), b + Vector2(0, 2.4), b, a, C(0x6a2a20), C(0x8e3a2a))
+	var rolls := maxi(5, int(we * 2.0 / 4.6))
+	var rows := maxi(3, int(absf(ye - yt) / 4.6))
+	for i in rolls:
+		for j in rows:
+			var f0 := float(j) / rows
+			var f1 := float(j + 1) / rows
+			for part in [[0.0, 0.3, -0.3], [0.3, 0.52, 0.17], [0.52, 1.0, 0.0]]:
+				var u0: float = -1.0 + 2.0 * (i + part[0]) / rolls
+				var u1: float = -1.0 + 2.0 * (i + part[1]) / rolls
+				var glow: float = part[2] + 0.1 - 0.22 * (float(i) / rolls) - 0.08 * f0
+				var tone := c.lightened(glow) if glow > 0.0 else c.darkened(-glow)
+				quad(at.call(u0, f0), at.call(u1, f0), at.call(u1, f1), at.call(u0, f1), tone.lightened(0.07), tone.darkened(0.2))
+	for i in rolls:
+		var q: Vector2 = at.call(-1.0 + 2.0 * (i + 0.41) / rolls, 0.0) + Vector2(0, 0.5)
+		for j in 6:
+			tri(q, q + Vector2.from_angle(j * TAU / 6) * 2.0, q + Vector2.from_angle((j + 1) * TAU / 6) * 2.0, c.darkened(0.45))
+			tri(q, q + Vector2.from_angle(j * TAU / 6) * 1.2, q + Vector2.from_angle((j + 1) * TAU / 6) * 1.2, c.lightened(0.24))
+	flush()
+	var cap := c.darkened(0.22)
+	for s in [-1.0, 1.0]:
+		var hip := PackedVector2Array()
+		for i in 9:
+			hip.append(at.call(s * 0.985, 1.0 - i / 8.0))
+		hip.append(hip[8] + Vector2(s * 3.2, -3.4))
+		draw_polyline(hip, OL, 4.4, true)
+		draw_polyline(hip, cap, 2.6, true)
+		draw_polyline(hip, cap.lightened(0.22), 0.8, true)
+		if beasts:
+			for i in 3:
+				draw_circle((hip[7] as Vector2).lerp(hip[4], i * 0.3) + Vector2(0, -2.2), 1.3, OL)
+				draw_circle((hip[7] as Vector2).lerp(hip[4], i * 0.3) + Vector2(-0.2, -2.5), 0.8, c.lightened(0.3))
+	var top := PackedVector2Array()
+	var low := PackedVector2Array()
+	for i in 13:
+		var u := -1.0 + i / 6.0
+		var y := yt - 2.0 * pow(absf(u), 3.0)
+		top.append(Vector2(u * (wr + 1.0), y - 4.0))
+		low.append(Vector2(u * (wr + 1.0), y + 1.0))
+	low.reverse()
+	top.append_array(low)
+	opoly(top, cap)
+	if beasts:
+		for s in [-1.0, 1.0]:
+			var e := Vector2(s * wr, yt - 4.0)
+			opoly(PackedVector2Array([e + Vector2(-3.0 * s, 1), e + Vector2(-2.6 * s, -4), e + Vector2(0.5 * s, -8.5), e + Vector2(5.0 * s, -9.0), e + Vector2(2.2 * s, -6.2), e + Vector2(3.4 * s, -2), e + Vector2(3.0 * s, 1)]), cap)
+
 func h01(i: int) -> float:
 	var s := sin(float(i) * 12.9898 + float(p.get("seed", 0)) * 78.233) * 43758.5453
 	return s - floor(s)
@@ -208,70 +312,193 @@ func _tree() -> void:
 func _pine() -> void:
 	var s: float = p.get("s", 1.0)
 	var cc := C(p.get("c", 0x3a6046))
+	var snow := pale(cc)
+	if snow:
+		cc = C(0x55787c).lerp(cc, 0.18)
 	shadow(14 * s, 6 * s)
 	orect(Rect2(-2 * s, up(1.0 * s), 4 * s, -up(1.0 * s)), C(0x5a3a2a))
-	var tiers := [[0.6, 1.75], [1.5, 1.4], [2.3, 1.0], [3.0, 0.6]]
+	var tiers := [[0.6, 1.75], [1.4, 1.45], [2.15, 1.12], [2.85, 0.76]]
 	for i in tiers.size():
-		var tr: Array = tiers[i]
-		var y0 := up(tr[0] * s)
-		var w: float = tr[1] * s * U * 0.85
+		var y0 := up(tiers[i][0] * s)
+		var w: float = tiers[i][1] * s * U * 0.85
 		var top := y0 + up(1.5 * s)
-		opoly(PackedVector2Array([Vector2(-w, y0), Vector2(w, y0), Vector2(0, top)]), cc.darkened(0.1 * (3 - i)))
-		cpoly(PackedVector2Array([Vector2(-w * 0.15, y0 - 1), Vector2(w * 0.85, y0 - 1), Vector2(0, top + 2)]), cc.lightened(0.12))
+		var body := cc.darkened(0.09 * (3 - i))
+		# boughs droop and curl at their tips, so the skirt is a row of points
+		var n := 7 - i
+		var rim := PackedVector2Array([Vector2(0, top)])
+		for j in 4:
+			var f := (j + 1) / 5.0
+			rim.append(Vector2(w * pow(f, 1.35) * 0.96, lerpf(top, y0, f)))
+		var hem := []
+		for j in n + 1:
+			var u := 1.0 - 2.0 * j / n
+			hem.append(Vector2(u * w, y0 + 1.5 - 2.4 * u * u + (h01(j + i * 9) - 0.5) * 1.6))
+		for j in n + 1:
+			rim.append(hem[j])
+			if j < n:
+				rim.append((hem[j] as Vector2).lerp(hem[j + 1], 0.5) - Vector2(0, 3.2 * s))
+		for j in 4:
+			var f := 1.0 - (j + 1) / 5.0
+			rim.append(Vector2(-w * pow(f, 1.35) * 0.96, lerpf(top, y0, f)))
+		var o := Geometry2D.offset_polygon(rim, OW, Geometry2D.JOIN_ROUND)
+		if o.size() == 1:
+			cpoly(o[0], OL)
+			aa(o[0])
+		var heart := Vector2(0, lerpf(top, y0, 0.55))
+		for j in rim.size():
+			var e0 := rim[j]
+			var e1 := rim[(j + 1) % rim.size()]
+			var tone := body.darkened(0.08 if e0.x + e1.x < 0.0 else 0.26)
+			quad(e0, e1, heart, heart, tone, body.darkened(0.2))
+		# strokes of needles from the trunk out, bright on the side of the sun
+		for j in 26 - i * 4:
+			var u := h01(j * 3 + i * 31) * 2.0 - 1.0
+			var f := 0.24 + 0.7 * h01(j * 5 + i * 17)
+			var q := Vector2(u * w * pow(f, 1.35) * 0.72, lerpf(top, y0 - 3, f))
+			var c := body.lightened(0.13 - 0.12 * u) if u < 0.35 else body.darkened(0.04)
+			blade(q, Vector2(u * 6.5, 4.2) * s, 3.0 * s, c)
+		if snow:
+			for j in n:
+				var a: Vector2 = Vector2(0, top).lerp(hem[j], 0.62)
+				var b: Vector2 = Vector2(0, top).lerp(hem[j + 1], 0.62)
+				var g := Color(0.97, 0.99, 1.0).darkened(0.02 + 0.15 * (1.0 - float(j) / n))
+				tri(Vector2(0, top), a, b, g)
+				tri(a, (hem[j] as Vector2).lerp(hem[j + 1], 0.5) - Vector2(0, 5.2 * s), b, g)
+		flush()
 
 func _bamboo() -> void:
 	var n: int = p.get("n", 8)
 	shadow(26, 9)
+	var order := []
 	for i in n:
-		var ox := (h01(i) - 0.5) * 40
-		var oz := (h01(i + 20) - 0.5) * 14
+		order.append([(h01(i + 20) - 0.5) * 14, i])
+	order.sort()
+	for row in order:
+		var i: int = row[1]
 		var hh: float = lerpf(p.get("h0", 3.2), p.get("h1", 4.8), h01(i + 40)) * U * H
 		var c := C([0x6f9a48, 0x7aa656, 0x5f8a40, 0x8aa860][i % 4])
-		var lean := (h01(i + 60) - 0.5) * 6
-		var b := Vector2(ox, oz)
-		var tp := b + Vector2(lean, -hh)
-		draw_line(b, tp, OL, 2 + OW * 2, true)
-		draw_line(b, tp, c, 2)
-		draw_line(b + Vector2(-0.5, 0), tp + Vector2(-0.5, 0), c.lightened(0.25), 0.6)
-		var seg := int(hh / 9)
-		for j in seg:
-			var q := b.lerp(tp, float(j + 1) / (seg + 1))
-			draw_line(q - Vector2(1.5, 0), q + Vector2(1.5, 0), c.darkened(0.35), 1)
-		for j in 2:
-			var lq := b.lerp(tp, 0.7 + j * 0.25)
-			var lc := C([0x5a9644, 0x6aa24e, 0x4e8a3e][(i + j) % 3])
-			var dir := 1.0 if (i + j) % 2 else -1.0
-			cpoly(PackedVector2Array([lq, lq + Vector2(dir * 9, 2), lq + Vector2(dir * 4, 4)]), lc)
-			cpoly(PackedVector2Array([lq, lq + Vector2(-dir * 7, -1), lq + Vector2(-dir * 3, 3)]), lc.darkened(0.15))
+		var b := Vector2((h01(i) - 0.5) * 40, row[0])
+		var bend := (h01(i + 60) - 0.5) * 12
+		var cane := PackedVector2Array()
+		for j in 7:
+			var f := j / 6.0
+			cane.append(b + Vector2(bend * f * f, -hh * f))
+		draw_polyline(cane, OL, 4.6, true)
+		draw_polyline(cane, c.darkened(0.12), 2.8, true)
+		var side := PackedVector2Array()
+		for q in cane:
+			side.append(q + Vector2(-0.6, 0))
+		draw_polyline(side, c.lightened(0.24), 1.0, true)
+		for j in range(1, 6):
+			draw_line(cane[j] - Vector2(1.9, 0), cane[j] + Vector2(1.9, 0), c.darkened(0.45), 0.9)
+			draw_line(cane[j] + Vector2(-1.5, 0.9), cane[j] + Vector2(1.0, 0.9), c.lightened(0.35), 0.6)
+		# sprays of long leaves hanging from the upper joints, dark ones behind
+		for pass_ in 2:
+			for j in 4:
+				var q: Vector2 = cane[3 + j]
+				var way := 1.0 if (i + j) % 2 else -1.0
+				for l in 5:
+					var a := (0.12 + l * 0.29 + h01(i * 7 + j * 3 + l) * 0.25) * (way if l < 4 else -way)
+					var v := Vector2(sin(a) * 1.25, 0.35 + 0.65 * absf(cos(a)) - 0.55 * float(l == 4)) * (8.5 + 5.0 * h01(i + j * 5 + l * 11))
+					var lc := C([0x5a9644, 0x6fae50, 0x4e8a3e][(i + j + l) % 3])
+					if pass_ == 0:
+						blade(q + Vector2(0.4, 1.0), v * 1.1, 4.0, OL.lerp(lc, 0.35))
+					else:
+						blade(q, v, 2.6, lc.lightened(0.1 if v.x < 0 else 0.0))
+			flush()
 
 func _dead() -> void:
 	var s: float = p.get("s", 1.0)
-	var c := C(0x3e3430)
+	var c := C(0x4a3e3a)
 	shadow(10 * s, 4 * s)
-	var top := Vector2(p.get("lean", 0.0) * 6, up(3.2 * s))
-	draw_line(Vector2.ZERO, top, OL, 4 * s + OW * 2, true)
-	draw_line(Vector2.ZERO, top, c, 4 * s)
-	for i in 4:
-		var q: Vector2 = Vector2.ZERO.lerp(top, 0.45 + i * 0.15)
-		var dir := 1.0 if i % 2 else -1.0
-		var e := q + Vector2(dir * (8 + h01(i) * 6) * s, -(5 + h01(i + 5) * 6) * s)
-		draw_line(q, e, OL, 1.5 + OW * 2, true)
-		draw_line(q, e, c, 1.5)
+	var top := Vector2(p.get("lean", 0.0) * 9, up(3.4 * s))
+	# [from, bend, to, width at the root, width at the tip]
+	var limbs := [[Vector2(0, 1), Vector2(-top.x * 0.5 + 2, top.y * 0.45), top, 5.2 * s, 1.1 * s]]
+	for i in 5:
+		var f := 0.36 + i * 0.13
+		var q := _on(limbs[0], f)
+		var way := 1.0 if (i + int(p.get("lean", 0.0) > 0)) % 2 else -1.0
+		var ln := (15.0 - i * 1.7 + h01(i) * 5) * s
+		var e := q + Vector2(way * ln * 0.85, -ln * (0.45 + 0.4 * h01(i + 5)))
+		var limb := [q, q + Vector2(way * ln * 0.55, -ln * 0.08), e, (2.7 - i * 0.3) * s, 0.7 * s]
+		limbs.append(limb)
+		for j in 2:
+			var g := _on(limb, 0.5 + j * 0.28)
+			limbs.append([g, g + Vector2(way * 2.0, -3.0) * s, g + Vector2(way * (3.5 - 6.0 * j), -7.5 + j) * s, 1.3 * s, 0.4 * s])
+	for x in [-1.0, 1.0]:
+		limbs.append([Vector2(x, -4 * s), Vector2(x * 3 * s, -1), Vector2(x * 6.5 * s, 1.5), 3.2 * s, 0.8 * s])
+	for ink in [true, false]:
+		for l in limbs:
+			var a: Vector2 = l[0]
+			for i in 7:
+				var b := _on(l, (i + 1) / 7.0)
+				var w0 := lerpf(l[3], l[4], i / 7.0) * 0.5
+				var w1 := lerpf(l[3], l[4], (i + 1) / 7.0) * 0.5
+				if ink:
+					w0 += 1.1; w1 += 1.1
+				var m := (b - a).normalized().orthogonal()
+				if m.x > 0: m = -m
+				quad(a + m * w0, a - m * w0, b - m * w1, b + m * w1, OL if ink else c, OL if ink else c)
+				if not ink:
+					quad(a + m * w0, a + m * w0 * 0.2, b + m * w1 * 0.2, b + m * w1, c.lightened(0.2), c.lightened(0.2))
+				a = b
+		flush()
+
+func _on(l: Array, f: float) -> Vector2:
+	return (l[0] as Vector2).lerp(l[1], f).lerp((l[1] as Vector2).lerp(l[2], f), f)
+
+## Broken stone: the outline is fanned from a few inner points and every face
+## takes its light from the way it leans, so it reads as cut planes.
+func facets(rim: PackedVector2Array, core: Array, c: Color) -> void:
+	var o := Geometry2D.offset_polygon(rim, OW, Geometry2D.JOIN_ROUND)
+	if o.size() == 1:
+		cpoly(o[0], OL)
+		aa(o[0])
+	cpoly(rim, c.darkened(0.12))
+	var n := rim.size()
+	for i in n:
+		var a := rim[i]
+		var b := rim[(i + 1) % n]
+		var mid := (a + b) * 0.5
+		var k0: Vector2 = core[0]
+		for q in core:
+			if mid.distance_squared_to(q) < mid.distance_squared_to(k0):
+				k0 = q
+		var way := (mid - k0).normalized()
+		var glow := way.dot(Vector2(-0.6, -0.8)) * 0.2 + (h01(i + 50) - 0.5) * 0.07
+		tri(a, b, k0, c.lightened(glow) if glow > 0 else c.darkened(-glow * 1.5))
+	flush()
 
 func _rock() -> void:
 	var s: float = p.get("s", 1.0)
 	var c := C(p.get("c", 0x8a9080))
-	shadow(13 * s, 5 * s)
+	var snow := pale(c)
+	if snow:
+		c = C(0x8296aa)
+	shadow(14 * s, 5.5 * s)
+	var tall_: float = p.get("sy", 1.0) * 0.95
 	var pts := PackedVector2Array()
 	for i in 9:
 		var a := PI + PI * i / 8.0
-		var r := (11 + h01(i) * 4) * s
-		pts.append(Vector2(cos(a) * r, sin(a) * r * 0.85 * p.get("sy", 1.0) + 2))
-	opoly(pts, c)
-	cpoly(PackedVector2Array([pts[2] + Vector2(1, 1), pts[3] + Vector2(1, 2), pts[4] + Vector2(0, 3), pts[5] + Vector2(-2, 4), Vector2(0, -2 * s)]), c.lightened(0.15))
-	draw_line(pts[0], pts[8], c.darkened(0.3), 1)
-	draw_line(Vector2(2 * s, -6 * s), Vector2(5 * s, -2 * s), c.darkened(0.35), 0.8)
-	draw_line(Vector2(5 * s, -2 * s), Vector2(4 * s, 1 * s), c.darkened(0.35), 0.8)
+		var r := (10.5 + h01(i) * 4.5) * s
+		pts.append(Vector2(cos(a) * r, sin(a) * r * tall_ + 1.5))
+	pts.append(Vector2(6 * s, 3.4 * s))
+	pts.append(Vector2(-5 * s, 3.8 * s))
+	var hub := Vector2((h01(12) - 0.4) * 5 * s, -5.5 * s * tall_)
+	facets(pts, [hub, hub + Vector2(-5.5, 1.5) * s], c)
+	draw_polyline(PackedVector2Array([hub, hub + Vector2(1.6, 3.2) * s, hub + Vector2(0.6, 6.0) * s]), c.darkened(0.4), 0.8, true)
+	# what has settled on top: snow in the cold, moss anywhere green
+	var green := c.g > c.b and c.v > 0.42
+	var cap := Color(0.96, 0.98, 1.0) if snow else (C(0x7d9a52) if green else c.lightened(0.25))
+	if snow or green:
+		for i in range(2, 6):
+			var dip := Vector2(0, (2.4 + h01(i + 20) * 2.6) * s)
+			quad(pts[i], pts[i + 1], pts[i + 1] + dip, pts[i] + dip * 0.8, cap, cap.darkened(0.12))
+		flush()
+	for i in 5:
+		var q := Vector2((h01(i + 30) - 0.5) * 22 * s, (3.6 + h01(i + 40)) * s)
+		blade(q, Vector2(h01(i + 33) * 3 - 1.5, -4.2 * s), 1.5, cap.darkened(0.28 if not snow else 0.02))
+	flush()
 
 ## a cluster of glowing cave crystals (the light itself is a separate soft glow)
 func _crystal() -> void:
@@ -292,17 +519,64 @@ func _crystal() -> void:
 ## a stalagmite: a tall, worn stone tooth rising from the cave floor
 func _spire() -> void:
 	var c := C(p.get("c", 0x3e3c4a))
+	var snow := pale(c)
+	if snow:
+		c = C(0x7f93ab).lerp(c, 0.15)
 	var hh: float = p.get("h", 6.0) * U * H
 	var w: float = p.get("w", 1.4) * U
-	var k := (h01(3) - 0.5) * w * 0.5
-	shadow(w * 1.1, w * 0.4)
-	var pts := PackedVector2Array([Vector2(-w, 0), Vector2(-w * 0.82, -hh * 0.3), Vector2(-w * 0.45 + k * 0.5, -hh * 0.72), Vector2(k, -hh),
-		Vector2(w * 0.32 + k * 0.6, -hh * 0.78), Vector2(w * 0.7, -hh * 0.35), Vector2(w, 0)])
-	opoly(pts, c)
-	cpoly(PackedVector2Array([Vector2(w * 0.15, 0), Vector2(w * 0.1 + k * 0.4, -hh * 0.6), Vector2(k, -hh * 0.97), Vector2(w * 0.32 + k * 0.6, -hh * 0.78), Vector2(w * 0.7, -hh * 0.35), Vector2(w * 0.95, 0)]), c.darkened(0.28))
-	for i in 3:
-		var y := -hh * (0.2 + 0.22 * i)
-		draw_line(Vector2(-w * (0.7 - 0.15 * i), y), Vector2(-w * (0.35 - 0.1 * i), y - 2), c.lightened(0.18), 0.9)
+	shadow(w * 1.15, w * 0.42)
+	# both flanks step in with the height; a crooked spine parts light from shade
+	var n := 6
+	var lf := []
+	var rt := []
+	var sp := []
+	for i in n + 1:
+		var f := float(i) / n
+		var half := w * pow(1.0 - f, 0.72)
+		var drift := (h01(3) - 0.5) * w * 0.7 * f
+		var y := -hh * f
+		lf.append(Vector2(drift - half * (0.86 + 0.28 * h01(i + 10)), y))
+		rt.append(Vector2(drift + half * (0.86 + 0.28 * h01(i + 20)), y + hh * 0.03 * float(i > 0 and i < n)))
+		sp.append(Vector2(drift + half * (h01(i + 30) - 0.35) * 0.62, y + (w * 0.1 if i == 0 else 0.0)))
+	var rim := PackedVector2Array([sp[0]])
+	for i in n:
+		rim.append(rt[i])
+	rim.append(sp[n])
+	for i in n:
+		rim.append(lf[n - 1 - i])
+	var o := Geometry2D.offset_polygon(rim, OW, Geometry2D.JOIN_ROUND)
+	if o.size() == 1:
+		cpoly(o[0], OL)
+		aa(o[0])
+	for i in n:
+		var g := 0.06 + 0.1 * h01(i + 40) + 0.05 * i / n
+		var d := 0.2 + 0.14 * h01(i + 50)
+		# each flank is split once more, so no face is a plain slab
+		var lm: Vector2 = (lf[i] as Vector2).lerp(sp[i], 0.35 + 0.3 * h01(i + 60))
+		var ln: Vector2 = (lf[i + 1] as Vector2).lerp(sp[i + 1], 0.35 + 0.3 * h01(i + 61))
+		var rm: Vector2 = (sp[i] as Vector2).lerp(rt[i], 0.35 + 0.3 * h01(i + 70))
+		var rn: Vector2 = (sp[i + 1] as Vector2).lerp(rt[i + 1], 0.35 + 0.3 * h01(i + 71))
+		quad(lf[i], lm, ln, lf[i + 1], c.lightened(g + 0.08), c.lightened(g + 0.14))
+		quad(lm, sp[i], sp[i + 1], ln, c.lightened(g * 0.4), c.lightened(g * 0.7))
+		quad(sp[i], rm, rn, sp[i + 1], c.darkened(d), c.darkened(d * 0.7))
+		quad(rm, rt[i], rt[i + 1], rn, c.darkened(d + 0.12), c.darkened(d))
+		if i > 0:
+			tri(lf[i], sp[i], lm + Vector2(0, 2.4), c.darkened(0.16))
+			if snow and i < 3:
+				# drifts caught on the ledges
+				tri(lf[i], (lf[i] as Vector2).lerp(sp[i], 0.8), lm + Vector2(0, -4.5), Color(0.95, 0.98, 1.0))
+				tri(rm, rt[i], rm.lerp(rt[i], 0.6) + Vector2(0, -3.4), Color(0.72, 0.81, 0.92))
+	if snow:
+		var k0 := 3
+		for i in range(k0, n):
+			quad(lf[i], sp[i], sp[i + 1], lf[i + 1], Color(0.95, 0.98, 1.0), Color(1, 1, 1))
+			quad(sp[i], rt[i], rt[i + 1], sp[i + 1], Color(0.7, 0.79, 0.9), Color(0.8, 0.87, 0.95))
+		# the snow line runs down the gullies in tongues
+		for i in 6:
+			var a: Vector2 = (lf[k0] as Vector2).lerp(rt[k0], i / 6.0)
+			var b: Vector2 = (lf[k0] as Vector2).lerp(rt[k0], (i + 1) / 6.0)
+			tri(a, b, (a + b) * 0.5 + Vector2(0, hh * (0.05 + 0.13 * h01(i + 80))), Color(0.93, 0.97, 1.0) if i < 3 else Color(0.7, 0.79, 0.9))
+	flush()
 
 func _reeds() -> void:
 	for i in int(p.get("n", 30)):
@@ -320,18 +594,22 @@ func _house() -> void:
 	var w: float = p.w * U
 	var dd: float = p.d * U
 	var wall := C(p.wall)
-	var roof := C(p.roof)
 	var wd := C(0x4a3426)
 	var hgt := 2.75 * U * H
 	var face: int = p.face
-	# the house's base point is its front edge; the footprint goes back by dd
-	var back := -dd
-	ell(Vector2(0, -dd * 0.4), w * 0.6, dd * 0.6, Color(0, 0, 0, 0.25))
+	ell(Vector2(0, -4), w * 0.57, 12.0, Color(0, 0, 0, 0.25))
 	# stone base
-	orect(Rect2(-w / 2 - 3, back - 2, w + 6, dd + 5), C(0x8a857a))
+	orect(Rect2(-w / 2 - 3, -hgt, w + 6, hgt + 3), C(0x8a857a))
+	for i in int(w / 13):
+		draw_line(Vector2(-w / 2 + 6 + i * 13, 0), Vector2(-w / 2 + 6 + i * 13, 3), C(0x5e5a52), 0.8)
 	# front wall
 	var wr := Rect2(-w / 2, -hgt, w, hgt)
 	orect(wr, wall)
+	# damp rising from the ground, and one timber rail along the wall
+	for i in 12:
+		var x := -w / 2 + w * i / 12.0
+		quad(Vector2(x, 0), Vector2(x + w / 12.0, 0), Vector2(x + w / 12.0, -3 - 5 * h01(i + 1)), Vector2(x, -3 - 5 * h01(i)), Color(wall.darkened(0.3), 0.55), Color(wall.darkened(0.3), 0.0))
+	flush()
 	draw_rect(Rect2(-w / 2, -hgt, w, 6), Color(0, 0, 0, 0.18))
 	draw_rect(Rect2(-w / 2, -hgt, w, 3), wall.darkened(0.2))
 	draw_rect(Rect2(w / 2 - 6, -hgt, 6, hgt), Color(0, 0, 0, 0.08))
@@ -340,51 +618,47 @@ func _house() -> void:
 	draw_rect(Rect2(-w / 2, -hgt - 2, w, 3), wd)
 	if face == 1:
 		# door, windows and lacquered pillars
-		orect(Rect2(-10, -hgt * 0.78, 20, hgt * 0.78), C(0x6a2a1e))
+		orect(Rect2(-10, -hgt * 0.78, 20, hgt * 0.78), C(0x7a2e20))
 		draw_line(Vector2(0, -hgt * 0.78), Vector2(0, 0), C(0x3a1a12), 1)
 		for sx in [-1, 1]:
-			var wx: float = sx * w * 0.3
-			orect(Rect2(wx - 7, -hgt * 0.75, 14, 11), C(0x8a6a4a))
+			# two leaves: a lattice above, a panel below, a brass ring between
+			var dr := Rect2(sx * 5.0 - 3.4, -hgt * 0.7, 6.8, hgt * 0.32)
+			draw_rect(dr, C(0xf2cf8a))
 			for j in 3:
-				draw_line(Vector2(wx - 7 + 3.5 * (j + 1), -hgt * 0.75), Vector2(wx - 7 + 3.5 * (j + 1), -hgt * 0.75 + 11), C(0x5a3a2a), 1)
-			draw_line(Vector2(wx - 7, -hgt * 0.75 + 5.5), Vector2(wx + 7, -hgt * 0.75 + 5.5), C(0x5a3a2a), 1)
+				draw_line(Vector2(dr.position.x + 1.7 * (j + 1), dr.position.y), Vector2(dr.position.x + 1.7 * (j + 1), dr.end.y), C(0x5a2418), 0.6)
+			draw_line(Vector2(dr.position.x, dr.get_center().y), Vector2(dr.end.x, dr.get_center().y), C(0x5a2418), 0.6)
+			draw_rect(dr, C(0x4a1c12), false, 0.8)
+			draw_rect(Rect2(sx * 5.0 - 3.2, -hgt * 0.27, 6.4, hgt * 0.2), C(0x5e2217), false, 0.8)
+			draw_circle(Vector2(sx * 1.7, -hgt * 0.33), 0.9, C(0xe8b84a))
+			# the couplet beside the door
+			draw_rect(Rect2(sx * 13.2 - 1.7, -hgt * 0.76, 3.4, hgt * 0.56), C(0xb8301f))
+			for j in 4:
+				draw_rect(Rect2(sx * 13.2 - 0.7, -hgt * 0.72 + j * hgt * 0.125, 1.4, 1.7), C(0x2a120c))
+		for sx in [-1, 1]:
+			var wx: float = sx * w * 0.3
+			_window(Rect2(wx - 7.5, -hgt * 0.76, 15, 12))
 			orect(Rect2(sx * (w / 2 - 4) - 2, -hgt, 4, hgt), C(0x8a2a22))
 		orect(Rect2(-13, -2, 26, 4), C(0x8a857a))
 		if p.get("sign", "") != "":
 			orect(Rect2(-18, -hgt - 1, 36, 9), C(0x2a1e16))
 	else:
 		for sx in [-1, 1]:
-			orect(Rect2(sx * w * 0.25 - 6, -hgt * 0.72, 12, 9), C(0x8a6a4a))
-	# the roof: a hipped roof seen from the front and above
-	var ry := -hgt - 3
-	var ov := 13.0
-	var rh := dd * 1.0 + 24
-	var top := ry - rh
-	var rp := PackedVector2Array([Vector2(-w / 2 - ov, ry + 4), Vector2(w / 2 + ov, ry + 4), Vector2(w * 0.32, top), Vector2(-w * 0.32, top)])
-	opoly(rp, roof)
-	# rows of curved tiles, each lit on top with a shadow under its lip
-	var rows := int(rh / 5.5)
-	for i in rows:
-		var f := float(i + 1) / (rows + 1)
-		var y := lerpf(ry + 4, top, f)
-		var hw := lerpf(w / 2 + ov, w * 0.32, f) - 2.5
-		var x := -hw + 2.5
-		var k := 0
-		while x < hw - 1.0:
-			var off := 2.3 if (i % 2) else 0.0
-			var tx := x + off
-			if tx < hw - 1.0:
-				draw_arc(Vector2(tx, y - 1.0), 2.4, 0.15, PI - 0.15, 6, roof.darkened(0.32), 0.9)
-				draw_line(Vector2(tx - 1.2, y - 2.6), Vector2(tx + 0.6, y - 2.9), roof.lightened(0.16), 0.6)
-			x += 4.6
-			k += 1
-	cpoly(PackedVector2Array([Vector2(w * 0.32, top), Vector2(w / 2 + ov, ry + 4), Vector2(w / 2 + ov - 10, ry + 4), Vector2(w * 0.32 - 3, top)]), Color(0, 0, 0, 0.14))
-	cpoly(PackedVector2Array([Vector2(-w / 2 - ov, ry + 4), Vector2(-w / 2 - ov + 6, ry + 4), Vector2(-w * 0.32 + 3, top), Vector2(-w * 0.32, top)]), roof.lightened(0.12))
-	# ridge with upturned ends
-	orect(Rect2(-w * 0.34, top - 3, w * 0.68, 4), roof.darkened(0.15))
-	for sx in [-1, 1]:
-		cpoly(PackedVector2Array([Vector2(sx * w * 0.34, top - 3), Vector2(sx * (w * 0.34 + 6), top - 8), Vector2(sx * w * 0.34, top + 1)]), roof.darkened(0.15))
-		cpoly(PackedVector2Array([Vector2(sx * (w / 2 + ov), ry + 4), Vector2(sx * (w / 2 + ov + 4), ry - 3), Vector2(sx * (w / 2 + ov - 5), ry + 2)]), roof.darkened(0.1))
+			_window(Rect2(sx * w * 0.25 - 7, -hgt * 0.74, 14, 11))
+	roof(w / 2 + 14.0, -hgt + 1.0, w * 0.31, -hgt - 27.0 - dd, C(p.roof), 8.0)
+
+## a paper window behind a timber lattice, lit from inside
+func _window(r: Rect2) -> void:
+	orect(r, C(0x6b4630))
+	var q := r.grow(-1.6)
+	draw_rect(q, C(0xf4d79a))
+	draw_rect(Rect2(q.position, Vector2(q.size.x, q.size.y * 0.4)), C(0xe2bd7c))
+	for j in 4:
+		var x := q.position.x + q.size.x * (j + 1) / 5.0
+		draw_line(Vector2(x, q.position.y), Vector2(x, q.end.y), C(0x5a3a2a), 0.7)
+	for j in 2:
+		var y := q.position.y + q.size.y * (j + 1) / 3.0
+		draw_line(Vector2(q.position.x, y), Vector2(q.end.x, y), C(0x5a3a2a), 0.7)
+	draw_rect(Rect2(r.position.x - 1.5, r.end.y, r.size.x + 3, 1.6), C(0x4a3020))
 
 func _bellp() -> void:
 	shadow(36, 14)
@@ -399,7 +673,7 @@ func _bellp() -> void:
 	draw_line(Vector2(0, -hgt + 6), Vector2(sw, -hgt + 16), C(0x4a3422), 2)
 	opoly(PackedVector2Array([Vector2(sw - 6, -hgt + 16), Vector2(sw + 6, -hgt + 16), Vector2(sw + 10, -hgt + 34), Vector2(sw - 10, -hgt + 34)]), bell_c)
 	draw_line(Vector2(sw - 9, -hgt + 30), Vector2(sw + 9, -hgt + 30), bell_c.darkened(0.3), 1)
-	opoly(PackedVector2Array([Vector2(-3.8 * U, -hgt), Vector2(3.8 * U, -hgt), Vector2(0, -hgt - 1.7 * U * H - 14)]), C(0x3a3434))
+	roof(3.7 * U, -hgt + 2, 1.5 * U, -hgt - 1.7 * U * H - 14, C(0x4a4648), 8.0)
 
 func _gate(arch: bool) -> void:
 	# two red pillars across the path, a dark beam and a tiled roof
@@ -427,11 +701,18 @@ func _gate(arch: bool) -> void:
 	var beam := C(0x2a2a30) if not arch else C(0x2a3a3a)
 	opoly(PackedVector2Array([l + by + nrm * dep * 0.6, r + by + nrm * dep * 0.6, r + by - nrm * dep * 0.6, l + by - nrm * dep * 0.6]), beam)
 	draw_line(l * 0.85 + by + Vector2(0, 7), r * 0.85 + by + Vector2(0, 7), C(0x8a2a22) if not arch else pc, 3)
-	var rl := l * 1.1 + by + Vector2(0, -4)
-	var rr := r * 1.1 + by + Vector2(0, -4)
-	var rd := dep + 3.0
-	opoly(PackedVector2Array([rl + nrm * rd, rr + nrm * rd, rr - nrm * rd + Vector2(0, -6), rl - nrm * rd + Vector2(0, -6)]), C(0x34383c))
-	cpoly(PackedVector2Array([rl - nrm * rd * 0.2 + Vector2(0, -5), rr - nrm * rd * 0.2 + Vector2(0, -5), rr - nrm * rd + Vector2(0, -6), rl - nrm * rd + Vector2(0, -6)]), C(0x4a5056))
+	# brackets between beam and eave, then the tiled roof along the line of the gate
+	draw_set_transform_matrix(Transform2D(side, Vector2(0, 1), by))
+	var span := half + 15.0
+	for i in 7:
+		var x := (i - 3) * half * 0.36
+		orect(Rect2(x - 1.6, -5.5, 3.2, 4), C(0x3f6f78) if i % 2 else C(0xb8862e))
+	roof(span, -4.0, span * 0.74, -19.0, C(0x465058) if not arch else C(0x3c5a58), 5.0)
+	orect(Rect2(-13, 0, 26, 9), C(0xc8963a))
+	draw_rect(Rect2(-11, 1.8, 22, 5.4), C(0x1e2430))
+	for i in 3:
+		draw_rect(Rect2(-7.6 + i * 6, 3.0, 3.2, 3.0), C(0xf0c860))
+	draw_set_transform(Vector2.ZERO)
 	if p.has("glow"):
 		var gc: Color = p.glow
 		ell(Vector2(0, -2), half, half * 0.35, Color(gc, 0.12 + sin(Time.get_ticks_msec() / 333.0) * 0.04))

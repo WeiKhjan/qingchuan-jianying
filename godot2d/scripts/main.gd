@@ -980,6 +980,7 @@ func _make_ground(A: Dictionary) -> void:
 	m.shader = GROUND
 	m.set_shader_parameter("c0", D.col(A.ground))
 	m.set_shader_parameter("c1", D.col(A.edge))
+	m.set_shader_parameter("snow", 1.0 if Prop.pale(D.col(A.ground)) else 0.0)
 	m.set_shader_parameter("ar", AR)
 	m.set_shader_parameter("origin", Vector2(-half, -half))
 	m.set_shader_parameter("size", Vector2(half * 2, half * 2))

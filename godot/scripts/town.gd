@@ -145,14 +145,13 @@ func _house(pos: Vector3, rot: float, w: float, d: float, floors: int, wall_key:
 	_roof_side(b, -1, y + 0.08, H, 0.0, d * 0.5 + over, w + over * 2.0, 0.55, true)
 	_gable(b, w * 0.5, y + 0.08, H, d * 0.5 + over, d * 0.5, wall_key)
 	_gable(b, -w * 0.5, y + 0.08, H, d * 0.5 + over, d * 0.5, wall_key)
-	# Ridge with raised ends.
-	var ry := y + 0.08 + H
-	b.box("roof", Vector3(0, ry + 0.1, 0), Vector3(w + over * 1.6, 0.34, 0.42))
-	b.box("iron", Vector3(0, ry + 0.3, 0), Vector3(w + over * 1.6, 0.08, 0.2))
-	for sx in [-1.0, 1.0]:
-		var ex: float = sx * (w * 0.5 + over * 0.8)
-		b.box("roof", Vector3(ex, ry + 0.42, 0), Vector3(0.36, 0.7, 0.4), Basis(Vector3.FORWARD, sx * 0.35))
-		b.box("roof", Vector3(ex - sx * 0.12, ry + 0.82, 0), Vector3(0.22, 0.4, 0.3), Basis(Vector3.FORWARD, sx * 0.9))
+	_ridge(b, y + 0.08 + H, w + over * 1.7, 1.0)
+	if Q.fine_detail():
+		# Bracket sets carry the front eave from every post.
+		var nb := maxi(2, int(round(w / 2.3)))
+		for i in nb + 1:
+			for side in [-1.0, 1.0]:
+				_bracket(b, Vector3(-w * 0.5 + i * w / nb, y - 0.2, side * (d * 0.5 + 0.2)), 0.55)
 	b.instance(root, "House")
 	# Red paper lanterns under the front eave.
 	for sx in [-1.0, 1.0]:
@@ -222,8 +221,40 @@ func _door(b: Kit.Batch, c: Vector3, bay: float) -> void:
 	b.box("wood", c + Vector3(0, dh + 0.08, 0.04), Vector3(dw + 0.3, 0.18, 0.16))
 	b.box("wood", c + Vector3(dw * 0.5 + 0.06, dh * 0.5, 0.04), Vector3(0.14, dh, 0.16))
 	b.box("wood", c + Vector3(-dw * 0.5 - 0.06, dh * 0.5, 0.04), Vector3(0.14, dh, 0.16))
+	# New-year couplets on either side and a pair of drum stones at the sill.
+	for sx in [-1.0, 1.0]:
+		b.box("flag_red", c + Vector3(sx * (dw * 0.5 + 0.24), 1.35, 0.15), Vector3(0.2, 1.5, 0.02))
+		b.box("gold", c + Vector3(sx * (dw * 0.5 + 0.24), 1.35, 0.146), Vector3(0.235, 1.54, 0.015))
+		b.box("stone_blocks", c + Vector3(sx * (dw * 0.5 + 0.3), 0.0, 0.42), Vector3(0.26, 0.24, 0.5))
+		b.rod("stone_blocks", c + Vector3(sx * (dw * 0.5 + 0.21), 0.33, 0.42), c + Vector3(sx * (dw * 0.5 + 0.39), 0.33, 0.42), 0.22, 0.22, 12)
 	# Step down to the street.
 	b.box("stone_blocks", c + Vector3(0, -0.22, 0.55), Vector3(dw + 0.6, 0.22, 0.7))
+
+## The ridge of a roof: a banded crest, a jewel in the middle and at each end a 鸱吻,
+## the fish-tailed beast that swallows the ridge and curls its tail to the sky.
+func _ridge(b: Kit.Batch, y: float, L: float, k: float) -> void:
+	b.box("roof", Vector3(0, y + 0.1 * k, 0), Vector3(L, 0.3 * k, 0.36 * k))
+	b.box("stone", Vector3(0, y + 0.28 * k, 0), Vector3(L, 0.07 * k, 0.26 * k))
+	b.box("roof", Vector3(0, y + 0.37 * k, 0), Vector3(L, 0.13 * k, 0.17 * k))
+	for sx in [-1.0, 1.0]:
+		var at := Vector3(sx * L * 0.5, y + 0.1 * k, 0)
+		var line := [Vector2(-0.42, 0.12), Vector2(-0.05, 0.3), Vector2(0.14, 0.62), Vector2(0.08, 0.98), Vector2(-0.16, 1.16), Vector2(-0.34, 1.02)]
+		var fat := [0.2, 0.25, 0.2, 0.14, 0.09, 0.03]
+		for i in 5:
+			b.rod("roof", at + Vector3(line[i].x * sx, line[i].y, 0) * k, at + Vector3(line[i + 1].x * sx, line[i + 1].y, 0) * k, fat[i] * k, fat[i + 1] * k, 6)
+		# fins along its back
+		for i in 3:
+			var q: Vector2 = line[i + 1]
+			b.rod("roof", at + Vector3(q.x * sx, q.y, 0) * k, at + Vector3((q.x + 0.34 - i * 0.05) * sx, q.y + 0.12 + i * 0.1, 0) * k, 0.07 * k, 0.01, 4)
+	b.lathe("roof", Vector3(0, y + 0.4 * k, 0), [Vector2(0.16, 0), Vector2(0.09, 0.12), Vector2(0.17, 0.27), Vector2(0.1, 0.42), Vector2(0.01, 0.62)], 8)
+
+## 斗拱: a block, two crossed arms and three small blocks that carry the eave.
+func _bracket(b: Kit.Batch, p: Vector3, s: float) -> void:
+	b.box("lacquer", p + Vector3(0, 0.05 * s, 0), Vector3(0.26, 0.14, 0.26) * s)
+	b.box("wood", p + Vector3(0, 0.18 * s, 0), Vector3(0.86, 0.13, 0.15) * s)
+	b.box("wood", p + Vector3(0, 0.18 * s, 0), Vector3(0.15, 0.13, 0.95) * s)
+	for q in [Vector3(-0.36, 0, 0), Vector3(0.36, 0, 0), Vector3(0, 0, 0.4), Vector3(0, 0, -0.4)]:
+		b.box("lacquer", p + (q + Vector3(0, 0.3, 0)) * s, Vector3(0.17, 0.12, 0.17) * s)
 
 ## One slope of a curved Chinese roof. side = +1 front, -1 back.
 ## The slope starts at z0 (ridge or wall) and runs zlen outwards, dropping H.
@@ -243,6 +274,14 @@ func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zle
 			row.append(Vector3(x, y, z))
 		top.append(row)
 	var thick := 0.16 if main else 0.1
+	# One normal a grid point, so the sweep of the roof shades as a curve.
+	var bent := []
+	for i in nx + 1:
+		var row := []
+		for j in nz + 1:
+			var n: Vector3 = ((top[mini(i + 1, nx)][j] as Vector3) - top[maxi(i - 1, 0)][j]).cross((top[i][mini(j + 1, nz)] as Vector3) - top[i][maxi(j - 1, 0)]).normalized()
+			row.append(n if n.y > 0.0 else -n)
+		bent.append(row)
 	# Arc length along the slope for UVs.
 	for i in nx:
 		var acc := 0.0
@@ -256,7 +295,7 @@ func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zle
 			if n.y < 0.0:
 				n = -n
 			var uv := [Vector2(p00.x, acc) / t_, Vector2(p10.x, acc) / t_, Vector2(p11.x, acc + seg) / t_, Vector2(p01.x, acc + seg) / t_]
-			b.quad("roof", [p00, p10, p11, p01], [n, n, n, n], uv)
+			b.quad("roof", [p00, p10, p11, p01], [bent[i][j], bent[i + 1][j], bent[i + 1][j + 1], bent[i][j + 1]], uv)
 			var dn := Vector3(0, -thick, 0)
 			b.quad("planks", [p00 + dn, p10 + dn, p11 + dn, p01 + dn], [-n, -n, -n, -n], uv)
 			acc += seg
@@ -285,14 +324,28 @@ func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zle
 				if yb.y < 0.0:
 					yb = -yb
 				b.box("roof", (pa + pb) * 0.5 + yb * 0.02, Vector3(0.11, 0.07, d.length() + 0.02), Basis(xb, yb, zb))
+				if j == nz - 1:     # 瓦当, the round tile that ends each row
+					b.rod("stone", pb - zb * 0.03, pb + zb * 0.045, 0.075 if main else 0.055, 0.075 if main else 0.055, 6)
 	# Rafter ends under the eave.
 	if main:
 		var k := int(L / 0.45)
 		for i in k:
 			var x := -L * 0.5 + 0.2 + i * (L - 0.4) / maxf(1.0, k - 1)
-			var zz := side * (z0 + zlen * 0.93)
-			var yy := y_eave - thick - 0.06 + 0.02
-			b.box("wood", Vector3(x, yy, zz - side * 0.5), Vector3(0.09, 0.09, 1.1), Basis(Vector3.RIGHT, -side * 0.12))
+			# Each rafter lies along the underside, so it climbs with the corner of the eave.
+			var e := pow(absf(x) / (L * 0.5), 5.0)
+			var ends := []
+			for f in [0.76, 0.985]:
+				ends.append(Vector3(x, y_eave + H * pow(1.0 - f, 1.55) + lift * e * pow(f, 1.6) - thick - 0.05, side * (z0 + zlen * f + 0.2 * lift * e * f)))
+			var run: Vector3 = ends[1] - ends[0]
+			var zb := run.normalized()
+			b.box("wood", (ends[0] + ends[1]) * 0.5, Vector3(0.09, 0.09, run.length()), Basis(Vector3.RIGHT, zb.cross(Vector3.RIGHT).normalized(), zb))
+		# Boards along the two verges, meeting under the ridge.
+		for i in [0, nx]:
+			for j in nz:
+				var pa: Vector3 = top[i][j]
+				var pb: Vector3 = top[i][j + 1]
+				var zb := (pb - pa).normalized()
+				b.box("wood", (pa + pb) * 0.5 - Vector3(0, 0.17, 0), Vector3(0.09, 0.32, pa.distance_to(pb) + 0.04), Basis(Vector3.RIGHT, zb.cross(Vector3.RIGHT).normalized(), zb))
 
 func _gable(b: Kit.Batch, x: float, y_eave: float, H: float, hz: float, wall_half: float, wall_key: String) -> void:
 	var nz := 8
@@ -315,6 +368,10 @@ func _gable(b: Kit.Batch, x: float, y_eave: float, H: float, hz: float, wall_hal
 	# Timber king post and tie beam on the gable.
 	b.box("wood", Vector3(x, y_eave + H * 0.45, 0), Vector3(0.2, H * 0.9, 0.2))
 	b.box("wood", Vector3(x, y_eave + 0.05, 0), Vector3(0.22, 0.22, wall_half * 2.0 + 0.2))
+	# 悬鱼: the carved fish that hangs from the peak against fire.
+	var peak := Vector3(x + signf(x) * 1.15, y_eave + H - 0.5, 0)
+	b.box("wood", peak, Vector3(0.07, 0.3, 0.3), Basis(Vector3.RIGHT, PI * 0.25))
+	b.box("wood", peak - Vector3(0, 0.36, 0), Vector3(0.06, 0.34, 0.16))
 
 # ---------------------------------------------------------------- walls
 func _walls() -> void:
@@ -341,7 +398,15 @@ func _walls() -> void:
 		b.box("lacquer", Vector3(sx * 5.3, 1.9, 19), Vector3(0.5, 3.8, 0.5))
 		b.box("stone", Vector3(sx * 5.3, 0.2, 19), Vector3(0.9, 0.4, 0.9))
 	b.box("wood", Vector3(0, 3.95, 19), Vector3(12.0, 0.4, 0.5))
-	b.box("roof", Vector3(0, 4.3, 19), Vector3(12.8, 0.25, 1.6))
+	b.box("gold", Vector3(0, 3.95, 19), Vector3(11.4, 0.07, 0.53))
+	b.xf = Transform3D(Basis.IDENTITY, Vector3(0, 0, 19))
+	for i in 9:
+		_bracket(b, Vector3(-5.3 + i * 1.325, 4.15, 0), 0.75)
+	for side in [-1, 1]:
+		_roof_side(b, side, 4.5, 0.85, 0.0, 1.55, 13.6, 0.6, false)
+	_ridge(b, 5.38, 13.0, 0.85)
+	b.xf = Transform3D.IDENTITY
+	b.box("gold", Vector3(0, 3.35, 19.1), Vector3(2.56, 0.86, 0.08))
 	b.box("lacquer", Vector3(0, 3.35, 19.1), Vector3(2.4, 0.7, 0.1))
 	b.instance(self, "Walls")
 	var sign := Label3D.new()
@@ -412,8 +477,7 @@ func _stone_lantern(p: Vector3) -> void:
 		b.box("stone", p + bs * Vector3(0.26, 1.5, 0.26), Vector3(0.1, 0.6, 0.1), bs)
 	b.box("paper", p + Vector3(0, 1.5, 0), Vector3(0.36, 0.48, 0.36))
 	# Four-sided roof with upturned tips.
-	b.lathe("stone", p + Vector3(0, 1.78, 0), [Vector2(0, 0), Vector2(0.62, 0.02), Vector2(0.66, 0.1), Vector2(0.4, 0.22),
-		Vector2(0.12, 0.42), Vector2(0.0, 0.48)], 4, 0.5)
+	b.eaves("stone", p + Vector3(0, 1.82, 0), 6, 0.07, 0.72, 0.44, 0.02, 0.15, 0.0, "", 4, 3, "stone")
 	b.lathe("stone", p + Vector3(0, 2.24, 0), [Vector2(0, 0), Vector2(0.09, 0.02), Vector2(0.12, 0.12), Vector2(0.0, 0.3)], 8)
 	b.instance(self, "StoneLantern")
 	var l := OmniLight3D.new()
@@ -488,10 +552,11 @@ func _well(p: Vector3) -> void:
 	b.cyl("dark", p + Vector3(0, 0.3, 0), 0.84, 0.02, 16)
 	for sx in [-1.0, 1.0]:
 		b.box("wood_old", p + Vector3(sx * 1.0, 1.4, 0), Vector3(0.16, 2.0, 0.16))
-	b.cyl("wood", p + Vector3(-0.95, 2.0, 0), 0.08, 1.9, 8)
-	b.box("roof", p + Vector3(0, 2.55, 0.35), Vector3(2.6, 0.1, 0.9), Basis(Vector3.RIGHT, -0.45))
-	b.box("roof", p + Vector3(0, 2.55, -0.35), Vector3(2.6, 0.1, 0.9), Basis(Vector3.RIGHT, 0.45))
-	b.box("wood", p + Vector3(0, 2.75, 0), Vector3(2.7, 0.14, 0.14))
+	b.xf = Transform3D(Basis.IDENTITY, p)
+	for side in [-1, 1]:
+		_roof_side(b, side, 2.36, 0.42, 0.0, 0.88, 2.9, 0.2, false)
+	_ridge(b, 2.8, 2.6, 0.42)
+	b.xf = Transform3D.IDENTITY
 	b.instance(self, "Well")
 	# The windlass axle lies along X.
 	var axle := MeshInstance3D.new()

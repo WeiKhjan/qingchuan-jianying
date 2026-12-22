@@ -36,6 +36,8 @@ void fragment() {
 	vec2 px = width * max(VIEWPORT_SIZE.y / 1080.0, 0.75) / VIEWPORT_SIZE;
 	float d0 = lin_depth(uv, INV_PROJECTION_MATRIX);
 	vec3 n0 = nrm(uv);
+	// Leaves say so with full roughness: a brush draws the crown, not every leaf in it.
+	bool leaf = texture(normal_tex, uv).w > 0.985;
 	float edge = 0.0;
 	vec2 offs[4] = vec2[](vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0));
 	for (int i = 0; i < 4; i++) {
@@ -46,9 +48,11 @@ void fragment() {
 		float dd = (d - d0) / max(d0, 0.1);
 		edge = max(edge, smoothstep(0.04, 0.12, dd));
 		// Creases: only strong turns, so bumpy textures do not fill with lines.
+		if (leaf) continue;
 		float nd = 1.0 - dot(n0, nrm(o));
 		edge = max(edge, smoothstep(0.55, 0.95, nd) * 0.55);
 	}
+	if (leaf) edge *= 0.4;
 	// Sky has no lines; far things fade into the mist.
 	edge *= 1.0 - smoothstep(far_fade * 0.3, far_fade, d0);
 	// A brush line is a little uneven.

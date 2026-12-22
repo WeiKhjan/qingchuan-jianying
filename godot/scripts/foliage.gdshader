@@ -5,9 +5,11 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 backlight : source_color = vec3(1.0, 0.75, 0.82);
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float sway = 0.06;
+uniform float snow = 0.0;        // snow lying on what faces the sky
 
 // COLOR.r = baked ambient occlusion, COLOR.g = how much this vertex sways.
 varying float ao;
+varying float skyward;
 
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -17,15 +19,27 @@ void vertex() {
 	VERTEX.z += cos(t * 0.8 + 1.3) * sway * k * 0.6;
 	VERTEX.y += sin(t * 1.7) * sway * k * 0.15;
 	ao = COLOR.r;
+	skyward = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
 }
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
+	// Leaves that hang in front of the lens thin out, so a tree never hides the fight.
+	// The pattern is as coarse as a needle, so it reads as gaps and not as noise.
+	if (!IN_SHADOW_PASS) {
+		vec2 px = floor(FRAGCOORD.xy * 0.5);
+		float gap = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+		if (smoothstep(1.4, 5.2, -VERTEX.z) < gap) discard;
+	}
 	ALBEDO = c.rgb * tint * mix(0.55, 1.0, ao);
+	if (snow > 0.0) {
+		float lie = smoothstep(0.62, 0.95, skyward * 0.55 + (1.0 - UV.y) * 0.5 + (c.g - 0.4) * 1.1);
+		ALBEDO = mix(ALBEDO, vec3(0.66, 0.74, 0.86), lie * snow);
+	}
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
-	ROUGHNESS = 0.78;
+	ROUGHNESS = 1.0;             // also tells the ink pass this is foliage (see ink_post)
 	SPECULAR = 0.3;
 	BACKLIGHT = backlight * 0.6 * ao;
 	AO = ao;

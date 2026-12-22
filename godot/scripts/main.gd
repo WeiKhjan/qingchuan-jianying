@@ -326,6 +326,9 @@ func _apply_mood() -> void:
 		var sky_color: Color = m["top"]
 		area.ridges.set_shader_parameter("haze", fog.lerp(m["horizon"], 0.24))
 		area.ridges.set_shader_parameter("ink", sky_color.lerp(Color("163734"), 0.58).darkened(0.5 if m["night"] else 0.0))
+	var glow := (m["sun"] as Color).lerp(m["horizon"], 0.45)
+	var lit := clampf(0.16 + float(m["sun_e"]) * 0.33, 0.2, 1.0)
+	Fx.air = Color(glow.r * lit, glow.g * lit, glow.b * lit)
 	env.fog_light_color = m["fog"]
 	env.fog_density = m["fog_d"]
 	env.volumetric_fog_albedo = (m["fog"] as Color).lightened(0.2)
@@ -484,7 +487,8 @@ void fragment() {
 	// Fade toward the rim of the dome so the clouds melt into the horizon haze.
 	float rim = 1.0 - smoothstep(0.2, 0.5, length(UV - vec2(0.5)));
 	ALBEDO = mix(shade, lit, smoothstep(0.35, 0.9, b));
-	ALPHA = d * rim * 0.85;
+	// The camera sees 400 m; thin out well before that, or the sheet ends in a ruled line.
+	ALPHA = d * rim * 0.85 * (1.0 - smoothstep(190.0, 380.0, -VERTEX.z));
 }"""
 	var m := ShaderMaterial.new()
 	m.shader = sh
@@ -600,6 +604,15 @@ func _take_shots() -> void:
 	}
 	if wild.has(area.area_id):
 		views = wild[area.area_id]
+	# Every map: the way in as the player finds it, and its landmark (drawn only when --views names them).
+	var into := Vector3(sin(area.spawn_yaw), 0, cos(area.spawn_yaw))
+	views.append(["entry", area.spawn, area.spawn_yaw, area.spawn - into * 5.5 + Vector3.UP * 2.6, area.spawn + into * 8.0 + Vector3.UP * 1.8])
+	var crest: Node3D = area.get_node_or_null("Landmark")
+	if crest and crest.is_inside_tree():
+		var at := crest.global_position
+		var from := (Vector3(area.spawn.x, 0, area.spawn.z) - Vector3(at.x, 0, at.z)).normalized()
+		var stand := Vector3(at.x, 0, at.z) + from * 9.0
+		views.append(["crest", stand, atan2(-from.x, -from.z), stand + from * 5.0 + Vector3.UP * 2.4, at + Vector3.UP * 1.2])
 	# Views of the screen as the player sees it (HUD, a conversation, the menu).
 	views.append(["ui_hud", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_title", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
@@ -625,6 +638,8 @@ func _take_shots() -> void:
 		views.append(["ui_duel", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	if only != "":
 		views = views.filter(func(v): return v[0] in only.split(","))
+	else:
+		views = views.filter(func(v): return v[0] not in ["entry", "crest"])
 	await get_tree().process_frame
 	var cam := Camera3D.new()
 	cam.fov = 58.0

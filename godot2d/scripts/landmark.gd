@@ -315,10 +315,9 @@ func _pagoda() -> void:
 		draw_line(Vector2(0, y - hh + 4), Vector2(0, y - 1), OL, 1)
 		y -= hh
 		var rw := 2.9 * kk * U
-		opoly(PackedVector2Array([Vector2(-rw, y + 2), Vector2(rw, y + 2), Vector2(rw * 0.5, y - 8), Vector2(-rw * 0.5, y - 8)]), C(0x3a3434))
+		roof(rw, y + 2, rw * 0.52, y - 9, C(0x4c474c), 5.0, false)
 		for side in [-1, 1]:
-			var tip := Vector2(side * rw, y - 2)
-			draw_line(Vector2(side * rw * 0.57, y + 2), tip, Color("d5a650"), 2, true)
+			var tip := Vector2(side * (rw + 2.4), y - 5)
 			draw_line(tip, tip + Vector2.DOWN * 6, OL, 1)
 			ocirc(tip + Vector2.DOWN * 7, 1.6, Color("ffce6a"))
 		y -= 6

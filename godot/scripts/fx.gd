@@ -376,6 +376,10 @@ static func _flare(parent: Node, at: Vector3, col: Color, size: float) -> void:
 	tw.tween_property(m, "albedo_color:a", 0.0, 0.16).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(mi.queue_free)
 
+## How bright and what colour the air of this map is (set when its light is). Dust is drawn
+## flat, so without it a puff would shine in a cave.
+static var air := Color.WHITE
+
 ## Dust kicked up from the ground (rolls, slams, bodies falling): flat
 ## two-tone puffs, thrown more to one side than the other, that hang, drift,
 ## cool in colour and tear into holes before they go.
@@ -413,10 +417,10 @@ static func dust(parent: Node, at: Vector3, n := 6, col := Color(0.72, 0.66, 0.5
 	g.add_point(0.06, Color(1, 1, 1, 1.0))
 	p.color_ramp = g
 	var q := QuadMesh.new()
-	q.size = Vector2(0.9, 0.9)
+	q.size = Vector2(0.78, 0.78)
 	var m := ShaderMaterial.new()
 	m.shader = CEL_DUST
-	m.set_shader_parameter("col", col)
+	m.set_shader_parameter("col", Color(col.r * air.r, col.g * air.g, col.b * air.b))
 	q.material = m
 	p.mesh = q
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

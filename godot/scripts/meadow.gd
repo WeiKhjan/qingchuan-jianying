@@ -35,6 +35,9 @@ static func dress(area: Node3D, key: String) -> void:
 	if not Kit.MATS.has(key) or not key.begins_with("g_") or key == "g_kunlun":
 		return
 	var tint: Color = Kit.MATS[key][2]
+	var look: Dictionary = Terrain.LOOKS.get(area.get("area_id"), {})
+	if not look.is_empty():
+		tint = (look["g"][0] as Color).lerp(look["g"][1], 0.45).lightened(0.12)
 	var ground := Color(GROUND_AVG.r * tint.r, GROUND_AVG.g * tint.g, GROUND_AVG.b * tint.b)
 	var rng: RandomNumberGenerator = area.rng
 	var radius: float = area.radius
@@ -88,7 +91,7 @@ static func dress(area: Node3D, key: String) -> void:
 		var bs := Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(s * 1.3, s * rng.randf_range(0.8, 1.15), s * 1.3))
 		mm.set_instance_transform(i, Transform3D(bs, Vector3(p.x, 0.0, p.z)))
 	var root := ground.lerp(Color(0.3, 0.38, 0.16), 0.2)
-	var tip := ground.lightened(0.25).lerp(Color(0.68, 0.74, 0.36), 0.35)
+	var tip := ground.lightened(0.16).lerp(Color(0.56, 0.68, 0.34), 0.35)
 	_add(area, mm, root, tip, "Grass", [])
 	# Flowers in small drifts where the grass is thickest.
 	var cols: Array = FLOWERS.get(area.get("area_id"), [])
@@ -135,6 +138,7 @@ static func _add(area: Node3D, mm: MultiMesh, root: Color, tip: Color, nm: Strin
 ## Ragged earth and pebbles along both edges of every path, and a few bare patches.
 static func _edges(area: Node3D, key: String, rng: RandomNumberGenerator) -> void:
 	var b := Kit.Batch.new()
+	var blended: bool = area.splat()      # the painted ground already has soft edges and bare earth
 	for r in area.get("_roads"):
 		var a3: Vector3 = r[0]
 		var c3: Vector3 = r[1]
@@ -149,7 +153,8 @@ static func _edges(area: Node3D, key: String, rng: RandomNumberGenerator) -> voi
 			for s in [-1.0, 1.0]:
 				var p: Vector3 = a3 + dv * (t / L) + side * s * (w * 0.5 + rng.randf_range(-0.1, 0.25))
 				var rr := rng.randf_range(0.3, 0.75)
-				b.lathe("dirt", Vector3(p.x, 0.012 + rng.randf() * 0.004, p.z), [Vector2(0.02, 0), Vector2(rr, 0)], 7)
+				if not blended:
+					b.lathe("dirt", Vector3(p.x, 0.012 + rng.randf() * 0.004, p.z), [Vector2(0.02, 0), Vector2(rr, 0)], 7)
 				if rng.randf() < 0.45:
 					var q: Vector3 = p + side * s * rng.randf_range(0.2, 0.7) + dv / L * rng.randf_range(-0.4, 0.4)
 					_pebble(b, q, rng.randf_range(0.06, 0.17), rng)
@@ -162,7 +167,7 @@ static func _edges(area: Node3D, key: String, rng: RandomNumberGenerator) -> voi
 		var c := Vector3(cos(a) * d, 0, sin(a) * d)
 		if not area.call("_meadow_free", c.x, c.z, 1.5):
 			continue
-		for k in rng.randi_range(3, 5):
+		for k in (0 if blended else rng.randi_range(3, 5)):
 			var o := c + Vector3(rng.randf_range(-1.4, 1.4), 0, rng.randf_range(-1.0, 1.0))
 			b.lathe("dirt", Vector3(o.x, 0.008 + k * 0.002, o.z), [Vector2(0.02, 0), Vector2(rng.randf_range(0.8, 1.8), 0)], 9)
 		for k in rng.randi_range(2, 4):

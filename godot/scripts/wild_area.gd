@@ -8,6 +8,8 @@ const BambooCamp := preload("res://scripts/bamboo_camp.gd")
 var _avoid: Array = []          # [x, z, radius]: keep scattered things out of here
 var _roads: Array = []          # [a, b, width]
 var _ground_key := ""           # the area's ground material
+var _paint: Array = []          # [a, b, width, paved]: paths for the painted ground
+var _floors: Array = []         # Rect2 of old paving for the painted ground
 var _rects: Array = []          # paved floors (Rect2) that grass must not grow through
 var camp_gate: Transform3D
 var flagship: Node3D
@@ -28,6 +30,7 @@ func build() -> void:
 	radius = 34.0
 	centre = Vector3.ZERO
 	call("_build_" + area_id)
+	_lay_ground()
 	for e in exits:
 		_avoid.append([e["pos"].x, e["pos"].z, 5.0])
 	_hills()
@@ -58,9 +61,33 @@ func _floor(key: String) -> Kit.Batch:
 	return b
 
 func _plane(b: Kit.Batch, key: String, r: Rect2, y: float) -> void:
-	super._plane(b, key, r, y)
 	if key != _ground_key:
 		_rects.append(r.grow(0.4))
+		if key in ["floor", "stone"] and splat():
+			_floors.append(r)
+			return
+	super._plane(b, key, r, y)
+
+## Every wild map but the bamboo sea, which has its own forest floor, wears one painted sheet.
+func splat() -> bool:
+	return Terrain.LOOKS.has(area_id)
+
+func _lay_ground() -> void:
+	var mi := get_node_or_null("Ground") as MeshInstance3D
+	if mi == null or not splat():
+		return
+	var bare: Array = []
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash("bare" + area_id)
+	for i in 9:
+		var a := dice.randf_range(0, TAU)
+		var c := Vector3(cos(a), 0, sin(a)) * dice.randf_range(6.0, minf(radius, 33.0))
+		for j in 3:
+			bare.append([c + Vector3(dice.randf_range(-1.6, 1.6), 0, dice.randf_range(-1.2, 1.2)), dice.randf_range(0.5, 1.6)])
+	var sheet := Terrain.material(area_id, _paint, _floors, bare)
+	for i in mi.mesh.get_surface_count():
+		if mi.mesh.surface_get_material(i) == Kit.mat(_ground_key):
+			mi.set_surface_override_material(i, sheet)
 
 ## Whether grass or flowers may grow at (x, z): clear of things, paths and paved floors.
 func _meadow_free(x: float, z: float, margin: float, _edge := false) -> bool:
@@ -110,7 +137,10 @@ func _path(b: Kit.Batch, x0: float, z0: float, x1: float, z1: float, w: float, k
 	var a := Vector3(x0, 0, z0)
 	var c := Vector3(x1, 0, z1)
 	var d := c - a
-	b.box(key, (a + c) * 0.5 + Vector3(0, 0.02, 0), Vector3(d.length() + w * 0.5, 0.04, w), Basis(Vector3.UP, atan2(-d.z, d.x)))
+	if splat():
+		_paint.append([a, c, w, key == "stone"])
+	else:
+		b.box(key, (a + c) * 0.5 + Vector3(0, 0.02, 0), Vector3(d.length() + w * 0.5, 0.04, w), Basis(Vector3.UP, atan2(-d.z, d.x)))
 	_roads.append([a, c, w])
 
 func _free(x: float, z: float, margin := 0.6) -> bool:
@@ -148,99 +178,32 @@ func _trees(n: int, rmin: float, rmax: float, kinds: Array) -> void:
 		_tree(Vector3(x, 0, z), kinds[rng.randi() % kinds.size()])
 		_avoid.append([x, z, 1.6]), 1.2)
 
-## Simple conifers and bare trunks, merged into one mesh.
+const NEEDLES := {"pine": Color(0.62, 0.8, 0.62), "teal": Color(0.46, 0.76, 0.78), "autumn": Color(1.7, 0.86, 0.36), "snow_pine": Color(0.5, 0.68, 0.66)}
+
+## A forest of pines and firs, or of bare trees, merged into one mesh of wood and one of needles.
 func _cones(n: int, rmin: float, rmax: float, leaf: String, bare := false) -> void:
 	var b := Kit.Batch.new()
+	var grown := Flora.new(b)
 	_scatter(n, rmin, rmax, func(x, z):
-		var h := rng.randf_range(4.5, 8.0)
+		var h := rng.randf_range(4.8, 8.4)
+		var roll := rng.randf()
 		var p := Vector3(x, 0, z)
+		var out := Vector2(x, z).length()
+		var far := out > radius + 3.0 or (Q.is_mobile and out > 20.0)
 		if bare:
-			var lean := Vector3(rng.randf_range(-0.2, 0.2), 1, rng.randf_range(-0.2, 0.2)).normalized()
-			_stick(b, "deadwood", p, p + lean * h * 0.7, 0.22, 0.06)
-			for k in 3:
-				var at := p + lean * h * rng.randf_range(0.3, 0.6)
-				var an := rng.randf_range(0, TAU)
-				_stick(b, "deadwood", at, at + Vector3(cos(an), rng.randf_range(0.4, 0.9), sin(an)) * rng.randf_range(0.9, 1.8), 0.09, 0.02)
+			grown.dead(p, h, "deadwood", far)
+		elif not far and not Q.is_mobile and leaf == "pine" and roll < 0.14:
+			# the odd broadleaf (not on phones: each is its own mesh)
+			_tree(p, "broad")
+		elif roll < 0.5:
+			grown.fir(p, h * 1.25, far)
 		else:
-			# Not every tree the same: umbrella pines, tall tiered pines, and the odd
-			# broadleaf near the paths (not on phones: each is its own mesh).
-			var far := rmin >= radius
-			var roll := rng.randf()
-			if not far and not Q.is_mobile and leaf == "pine" and roll < 0.14 and Vector2(x, z).length() < radius:
-				_tree(p, "broad")
-			elif roll < 0.5:
-				_tiered(b, p, h * rng.randf_range(1.05, 1.3), leaf, far)
-			else:
-				_pine(b, p, h, leaf, far)
-		if Vector2(x, z).length() < radius + 2.0:
+			grown.pine(p, h, far)
+		if out < radius + 2.0:
 			Kit.solid_cyl(self, p, 0.3, 2.5)
 		_avoid.append([x, z, 1.2]), 1.0)
 	_done(b, "Conifers")
-
-## A pine as Chinese landscape painters draw it: a crooked trunk with a few limbs
-## reaching sideways, each ending in a flat, layered pad of needles.
-func _pine(b: Kit.Batch, p: Vector3, h: float, leaf: String, far: bool) -> void:
-	var snow := leaf == "snow_pine"
-	var needles := "pine" if snow else leaf
-	var lean := Vector3(rng.randf_range(-0.25, 0.25), 1, rng.randf_range(-0.25, 0.25)).normalized()
-	var kink := lean + Vector3(rng.randf_range(-0.3, 0.3), 0.2, rng.randf_range(-0.3, 0.3))
-	var mid := p + lean * h * 0.45
-	var top := mid + kink.normalized() * h * 0.5
-	_stick(b, "bark", p, mid, 0.26, 0.17, 6)
-	_stick(b, "bark", mid - lean * 0.1, top, 0.18, 0.05, 6)
-	var pads := [[top + Vector3(0, 0.15, 0), rng.randf_range(1.0, 1.4)]]
-	var limbs := 2 if far else rng.randi_range(3, 4)
-	var ang := rng.randf_range(0, TAU)
-	for k in limbs:
-		ang += TAU / limbs + rng.randf_range(-0.5, 0.5)
-		var t := lerpf(0.45, 0.85, float(k) / maxf(1, limbs - 1)) + rng.randf_range(-0.05, 0.05)
-		var at := p.lerp(mid, minf(t * 2.0, 1.0)) if t < 0.5 else mid.lerp(top, (t - 0.5) * 2.0)
-		var reach := h * rng.randf_range(0.22, 0.34) * (1.15 - t * 0.5)
-		var end := at + Vector3(cos(ang) * reach, rng.randf_range(0.2, 0.7), sin(ang) * reach)
-		if not far:
-			_stick(b, "bark", at, end, 0.09, 0.035, 4)
-		pads.append([end, reach * rng.randf_range(0.75, 1.0) + 0.5])
-	var old := b.xf
-	for pd in pads:
-		var c: Vector3 = pd[0]
-		var r: float = pd[1]
-		var th := r * rng.randf_range(0.34, 0.44)
-		# Each pad is a clump of two or three soft lumps, flattened, turned and tipped a
-		# little, so it reads as a cloud of needles and not as a plate.
-		var lumps := 1 if far else (3 if r > 1.3 else 2)
-		var spin := rng.randf_range(0, TAU)
-		for j in lumps:
-			var rr := r * (0.78 if j == 0 else rng.randf_range(0.5, 0.62))
-			var tt := th * (1.0 if j == 0 else 0.8)
-			var off := Vector3.ZERO if j == 0 else Vector3(cos(spin + j * 2.3), 0, sin(spin + j * 2.3)) * r * 0.5 + Vector3(0, rng.randf_range(-0.12, 0.2) * th, 0)
-			var basis := Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12)) * Basis.from_scale(Vector3(1.0, 1.0, rng.randf_range(0.65, 0.85)))
-			b.xf = old * Transform3D(basis, c + off - Vector3(0, tt * 0.35, 0))
-			b.lathe(needles, Vector3.ZERO, [Vector2(0.02, 0), Vector2(rr * 0.8, 0.02), Vector2(rr, tt * 0.3), Vector2(rr * 0.72, tt * 0.78), Vector2(rr * 0.28, tt), Vector2(0.02, tt * 1.02)], 6 if far else 7)
-			if snow:
-				b.lathe("snow_pine", Vector3(0, tt * 0.66, 0), [Vector2(rr * 0.8, 0), Vector2(rr * 0.45, tt * 0.4), Vector2(0.02, tt * 0.48)], 6 if far else 7)
-	b.xf = old
-
-## A tall pine with tiers of needle pads, broad at the bottom and small at
-## the top, for a different silhouette from the umbrella pine.
-func _tiered(b: Kit.Batch, p: Vector3, h: float, leaf: String, far: bool) -> void:
-	var snow := leaf == "snow_pine"
-	var needles := "pine" if snow else leaf
-	var lean := Vector3(rng.randf_range(-0.08, 0.08), 1, rng.randf_range(-0.08, 0.08)).normalized()
-	var top := p + lean * h
-	_stick(b, "bark", p, top, 0.22, 0.04, 6)
-	var tiers := 3 if far else rng.randi_range(4, 5)
-	var old := b.xf
-	for k in tiers:
-		var f := 0.28 + 0.64 * k / float(tiers - 1)
-		var c := p.lerp(top, f)
-		var r := lerpf(2.3, 0.7, float(k) / (tiers - 1)) * rng.randf_range(0.85, 1.1) * h / 8.0
-		var th := r * 0.6
-		var off := Vector3(rng.randf_range(-0.15, 0.15), 0, rng.randf_range(-0.15, 0.15)) * r
-		b.xf = old * Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis.from_scale(Vector3(1.0, 1.0, rng.randf_range(0.8, 1.0))), c + off - Vector3(0, th * 0.4, 0))
-		b.lathe(needles, Vector3.ZERO, [Vector2(0.02, 0), Vector2(r * 0.85, 0.02), Vector2(r, th * 0.25), Vector2(r * 0.6, th * 0.7), Vector2(0.02, th)], 6 if far else 7)
-		if snow:
-			b.lathe("snow_pine", Vector3(0, th * 0.55, 0), [Vector2(r * 0.75, 0), Vector2(r * 0.4, th * 0.3), Vector2(0.02, th * 0.45)], 6 if far else 7)
-	b.xf = old
+	grown.leaves(self, NEEDLES.get(leaf, Color.WHITE), 0.82 if leaf == "snow_pine" else 0.0)
 
 func _stick(b: Kit.Batch, key: String, a: Vector3, c: Vector3, r0: float, r1: float, seg := 5) -> void:
 	var dir := c - a
@@ -286,13 +249,12 @@ func _bamboo(n: int, rmin: float, rmax: float) -> void:
 	var fm := MeshInstance3D.new()
 	fm.mesh = st.commit()
 	if area_id == "bamboo":
-		var green := leaf_mat.duplicate() as ShaderMaterial
-		green.set_shader_parameter("tint", Color("588952"))
-		green.set_shader_parameter("backlight", Color("486c34"))
+		var green := _foliage_mat("res://assets/gen/bamboo.png", Color("486c34"))
+		green.set_shader_parameter("tint", Color("8fb878"))
 		green.set_shader_parameter("sway", 0.16)
 		fm.material_override = green
 	else:
-		fm.material_override = leaf_mat
+		fm.material_override = _foliage_mat("res://assets/gen/bamboo.png", Color(0.42, 0.58, 0.28))
 	fm.name = "BambooLeaves"
 	add_child(fm)
 
@@ -307,10 +269,82 @@ func _rocks(n: int, rmin: float, rmax: float, key := "rock") -> void:
 	_done(b, "Rocks")
 
 func _rock(b: Kit.Batch, key: String, p: Vector3, s: float) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(Vector2i(roundi(p.x * 16.0), roundi(p.z * 16.0)))
+	var cap := "snow" if area_id == "kunlun" else "moss" if key == "rock" and s > 0.8 and area_id != "beggar" else ""
+	if s < 0.35:
+		b.crag(key, p - Vector3(0, s * 0.3, 0), s, s * 1.3, dice, 5, 2, 0.6, 0.12)
+	else:
+		b.crag(key, p - Vector3(0, s * 0.2, 0), s * 1.05, s * dice.randf_range(0.95, 1.35), dice, 10, 4, dice.randf_range(0.42, 0.6), 0.14, cap)
+
+## A stele snapped off by some old blow: a slab on its plinth with a torn top edge, a
+## faded panel where the writing was, and the piece it lost lying beside it.
+func _broken_stele(b: Kit.Batch, p: Vector3, h: float, yaw: float, lean: float) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(Vector2i(roundi(p.x * 16.0), roundi(p.z * 16.0)))
 	var old := b.xf
-	b.xf = Transform3D(Basis(Vector3(rng.randf_range(-0.3, 0.3), 1, rng.randf_range(-0.3, 0.3)).normalized(), rng.randf_range(0, TAU)).scaled(Vector3(1, rng.randf_range(0.6, 1.1), rng.randf_range(0.7, 1.0))), p)
-	b.lathe(key, Vector3(0, -0.2 * s, 0), [Vector2(0.02, 0), Vector2(0.85 * s, 0.1 * s), Vector2(1.0 * s, 0.55 * s), Vector2(0.7 * s, 1.0 * s), Vector2(0.02, 1.2 * s)], 6)
+	var stand := Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, lean), p)
+	b.xf = old * stand
+	b.box("stele", Vector3(0, 0.08, 0), Vector3(1.75, 0.42, 0.85))
+	b.box("stele", Vector3(0, 0.33, 0), Vector3(1.55, 0.12, 0.66))
+	var n := 6
+	var cut: Array[float] = []
+	var slope := dice.randf_range(-0.5, 0.5)
+	for i in n + 1:
+		cut.append(h + slope * (float(i) / n - 0.5) * 1.6 + dice.randf_range(-0.16, 0.16))
+	for i in n:
+		var x0 := -0.68 + 1.36 * i / n
+		var x1 := -0.68 + 1.36 * (i + 1) / n
+		var uv := [Vector2(x0, 0) / 2.4, Vector2(x1, 0) / 2.4, Vector2(x1, -h) / 2.4, Vector2(x0, -h) / 2.4]
+		for s in [-0.2, 0.2]:
+			var nn := Vector3(0, 0, signf(s))
+			b.quad("stele", [Vector3(x0, 0.3, s), Vector3(x1, 0.3, s), Vector3(x1, cut[i + 1], s), Vector3(x0, cut[i], s)], [nn, nn, nn, nn], uv)
+		b.quad("rock", [Vector3(x0, cut[i], -0.2), Vector3(x1, cut[i + 1], -0.2), Vector3(x1, cut[i + 1], 0.2), Vector3(x0, cut[i], 0.2)], [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], uv)
+	for q in [[-0.68, 0], [0.68, n]]:
+		var nn := Vector3(signf(q[0]), 0, 0)
+		b.quad("stele", [Vector3(q[0], 0.3, -0.2), Vector3(q[0], 0.3, 0.2), Vector3(q[0], cut[q[1]], 0.2), Vector3(q[0], cut[q[1]], -0.2)], [nn, nn, nn, nn], [Vector2.ZERO, Vector2(0.16, 0), Vector2(0.16, -h / 2.4), Vector2(0, -h / 2.4)])
+	if h > 1.7:
+		var low := h - 0.55
+		for s in [-1.0, 1.0]:
+			b.box("rock_dark", Vector3(0, 0.45 + low * 0.45, s * 0.2), Vector3(0.94, low * 0.78, 0.02))
+			for c in 3:
+				for r in int(low / 0.36):
+					if dice.randf() < 0.72:
+						b.box("stele", Vector3(-0.28 + c * 0.28, 0.72 + r * 0.29, s * 0.212), Vector3(dice.randf_range(0.1, 0.16), dice.randf_range(0.03, 0.15), 0.012))
 	b.xf = old
+	var fall := Basis(Vector3.UP, yaw + 0.6) * Vector3(1.35, 0, 0.5)
+	b.crag("stele", p + fall - Vector3(0, 0.08, 0), 0.42, 0.42, dice, 6, 2, 0.7, 0.2)
+
+## A yard wall that has half fallen: courses of different height, a few coping tiles
+## left on top and its own rubble at the foot.
+func _ruin(b: Kit.Batch, p: Vector3, sx: float, sz: float, h: float) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(Vector2i(roundi(p.x * 16.0), roundi(p.z * 16.0)))
+	var along := Vector3.RIGHT if sx > sz else Vector3.BACK
+	var L := maxf(sx, sz)
+	var n := int(L / 0.55)
+	var step := L / n
+	var top := h
+	for i in n:
+		var end := minf(i, n - 1 - i)
+		top = clampf(top + dice.randf_range(-0.5, 0.45), h * 0.45, h * 1.05)
+		var tall := top * (0.62 if end < 1 else 1.0)
+		var c := p + along * (-L * 0.5 + step * (i + 0.5))
+		var size := Vector3(step + 0.01, tall, 0.6) if sx > sz else Vector3(0.6, tall, step + 0.01)
+		b.box("plaster_old", c + Vector3(0, tall * 0.5, 0), size)
+		if tall > h * 0.88:
+			b.box("roof", c + Vector3(0, tall + 0.05, 0), size * Vector3(1, 0, 1) + (Vector3(0, 0.12, 0.28) if sx > sz else Vector3(0.28, 0.12, 0)))
+		elif dice.randf() < 0.55:
+			b.crag("plaster_old", c + Vector3(0, tall - 0.06, 0), 0.26, dice.randf_range(0.16, 0.34), dice, 5, 2, 0.6, 0.2)
+		if dice.randf() < 0.4:
+			var out := (Vector3.BACK if sx > sz else Vector3.RIGHT) * (1.0 if dice.randf() < 0.5 else -1.0)
+			b.crag("plaster_old", c + out * dice.randf_range(0.45, 0.8) - Vector3(0, 0.05, 0), dice.randf_range(0.12, 0.26), dice.randf_range(0.14, 0.3), dice, 5, 2, 0.6, 0.2)
+
+## A pillar or wall of rock with broken faces and ledges.
+func _cliff(b: Kit.Batch, p: Vector3, r: float, h: float, top := 0.3, key := "rock_dark", cap := "") -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(Vector2i(roundi(p.x * 16.0), roundi(p.z * 16.0)))
+	b.crag(key, p - Vector3(0, 0.4, 0), r, h, dice, 9, clampi(int(h / 1.3), 4, 9), top, 0.2, cap)
 
 func _plants(n: int, ids: Array) -> void:
 	_scatter(n, 4.0, 40.0, func(x, z):
@@ -321,7 +355,29 @@ func _pool(b: Kit.Batch, x: float, z: float, r: float, key := "water") -> void:
 	_avoid.append([x, z, r])
 
 func _glow(b: Kit.Batch, key: String, p: Vector3, r: float) -> void:
-	b.lathe(key, p - Vector3(0, r, 0), [Vector2(0.01, 0), Vector2(r * 0.8, r * 0.5), Vector2(r, r), Vector2(r * 0.8, r * 1.5), Vector2(0.01, r * 2.0)], 8)
+	var prof := []
+	var n := 8 if r > 0.2 else 5
+	for i in n + 1:
+		var a := PI * i / n
+		prof.append(Vector2(maxf(0.004, sin(a) * r), -cos(a) * r))
+	b.lathe(key, p, prof, 14 if r > 0.2 else 8)
+
+## A cluster of cut crystals: one tall point and smaller ones leaning away from it.
+func _crystal(b: Kit.Batch, key: String, p: Vector3, r: float, h: float, spurs: int) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(Vector2i(roundi(p.x * 16.0), roundi(p.z * 16.0)))
+	var old := b.xf
+	for i in spurs + 1:
+		var a := TAU * i / maxi(1, spurs) + dice.randf_range(-0.4, 0.4)
+		var out := Vector3(cos(a), 0, sin(a))
+		var size := 1.0 if i == 0 else dice.randf_range(0.35, 0.62)
+		var tilt := dice.randf_range(0.0, 0.14) if i == 0 else dice.randf_range(0.35, 0.7)
+		var foot := p if i == 0 else p + out * r * 0.8
+		b.xf = old * Transform3D(Basis(Vector3.UP.cross(out).normalized(), tilt) * Basis(Vector3.UP, dice.randf() * TAU), foot - Vector3(0, 0.1, 0))
+		var q := r * lerpf(size, 1.0, 0.25)
+		var tall := h * size
+		b.lathe(key, Vector3.ZERO, [Vector2(q * 0.75, 0), Vector2(q, tall * 0.3), Vector2(q * 0.86, tall * 0.72), Vector2(0.01, tall)], 6, 1.0, true)
+	b.xf = old
 
 func _lamp(p: Vector3, col: Color, energy := 1.6, rng_m := 7.0) -> void:
 	var l := OmniLight3D.new()
@@ -388,16 +444,37 @@ func _hall(x: float, z: float, w: float, d: float, wall: String, label := "", ro
 	if label != "":
 		_sign(label, Vector3(x, 3.1, z) + Basis(Vector3.UP, rot) * Vector3(0, 0, d * 0.5 + 0.75), rot, 90)
 
+## A 牌坊: red posts on stone drums, two beams with the name board between them, brackets
+## and a curved tile roof.
 func _gate(b: Kit.Batch, c: Vector3, along_x: bool, half: float, text: String) -> void:
+	var rot := 0.0 if along_x else PI * 0.5
+	var old := b.xf
+	b.xf = old * Transform3D(Basis(Vector3.UP, rot), c)
 	for s in [-1.0, 1.0]:
 		var p: Vector3 = c + (Vector3(s * half, 0, 0) if along_x else Vector3(0, 0, s * half))
-		b.cyl("lacquer", p, 0.34, 4.4, 12)
+		var q := Vector3(s * half, 0, 0)
+		b.lathe("stone", q, [Vector2(0.56, 0), Vector2(0.56, 0.2), Vector2(0.62, 0.36), Vector2(0.56, 0.54), Vector2(0.38, 0.62), Vector2(0, 0.62)], 14)
+		b.cyl("lacquer", q + Vector3(0, 0.5, 0), 0.3, 4.0, 14)
+		for y in [0.72, 3.1]:
+			b.cyl("bronze", q + Vector3(0, y, 0), 0.325, 0.09, 14)
+		# braces under the lower beam
+		b.box("wood", q + Vector3(-s * 0.55, 3.0, 0), Vector3(0.95, 0.16, 0.2), Basis(Vector3.BACK, s * 0.6))
 		Kit.solid_cyl(self, p, 0.45, 4.0)
-	var sz := Vector3(half * 2.0 + 2.0, 0.5, 0.7) if along_x else Vector3(0.7, 0.5, half * 2.0 + 2.0)
-	b.box("roof", c + Vector3(0, 4.55, 0), sz + Vector3(0.6, 0, 0.6) * 0.5)
-	b.box("wood", c + Vector3(0, 4.2, 0), sz)
-	b.box("lacquer", c + Vector3(0, 3.8, 0), sz * Vector3(0.82, 0.6, 0.82))
-	_sign(text, c + Vector3(0, 5.3, 0), 0.0 if along_x else PI * 0.5, 150)
+	var span := half * 2.0
+	b.box("lacquer", Vector3(0, 3.4, 0), Vector3(span + 1.0, 0.36, 0.34))
+	b.box("gold", Vector3(0, 3.4, 0), Vector3(span + 0.7, 0.07, 0.37))
+	b.box("wood", Vector3(0, 4.42, 0), Vector3(span + 1.5, 0.3, 0.46))
+	b.box("gold", Vector3(0, 3.93, 0), Vector3(3.3, 0.82, 0.1))
+	b.box("dark", Vector3(0, 3.93, 0), Vector3(3.14, 0.68, 0.14))
+	var sets := int(span / 0.8)
+	for i in sets + 1:
+		_bracket(b, Vector3(lerpf(-half, half, float(i) / sets), 4.57, 0), 0.62)
+	for side in [-1, 1]:
+		_roof_side(b, side, 4.86, 0.72, 0.0, 1.3, span + 3.0, 0.5, false)
+	_ridge(b, 5.6, span + 2.6, 0.7)
+	b.xf = old
+	for face in [0.0, PI]:
+		_sign(text, c + Vector3(0, 3.93, 0) + Basis(Vector3.UP, rot + face) * Vector3(0, 0, 0.06), rot + face, 112)
 
 func _motes(col: Color, amount: int, h: float, glow := true, fall := 0.0) -> void:
 	var gp := GPUParticles3D.new()
@@ -444,9 +521,20 @@ func _statue(x: float, z: float, face: float) -> void:
 	var b := Kit.Batch.new()
 	b.cyl("stone", Vector3(x, 0, z), 0.55, 0.9, 10)
 	b.xf = Transform3D(Basis(Vector3.UP, face), Vector3(x, 0.9, z))
-	b.box("statue", Vector3(0, 0.55, 0), Vector3(0.5, 1.1, 0.3))
-	b.lathe("statue", Vector3(0, 1.12, 0), [Vector2(0.02, 0), Vector2(0.17, 0.08), Vector2(0.18, 0.22), Vector2(0.02, 0.36)], 8)
-	b.box("statue", Vector3(0, 0.75, 0.2), Vector3(0.62, 0.14, 0.14))
+	# A robed swordsman, hands folded on the pommel of a grounded sword.
+	var flat := b.xf
+	b.xf = flat * Transform3D(Basis.from_scale(Vector3(1.0, 1.0, 0.78)), Vector3.ZERO)
+	b.lathe("statue", Vector3.ZERO, [Vector2(0.42, 0), Vector2(0.4, 0.06), Vector2(0.31, 0.4), Vector2(0.23, 0.78), Vector2(0.25, 0.86), Vector2(0.24, 0.92), Vector2(0.3, 1.18), Vector2(0.27, 1.34), Vector2(0.1, 1.42), Vector2(0.085, 1.5), Vector2(0, 1.5)], 14)
+	b.xf = flat
+	b.lathe("statue", Vector3(0, 1.47, 0.02), [Vector2(0.05, 0), Vector2(0.115, 0.07), Vector2(0.135, 0.17), Vector2(0.12, 0.26), Vector2(0.06, 0.32), Vector2(0.03, 0.34), Vector2(0.065, 0.39), Vector2(0.05, 0.45), Vector2(0, 0.47)], 12)
+	b.box("statue", Vector3(0, 0.89, 0), Vector3(0.52, 0.07, 0.42))
+	for s in [-1.0, 1.0]:
+		b.rod("statue", Vector3(0.27 * s, 1.27, 0), Vector3(0.36 * s, 0.98, 0.14), 0.1, 0.11, 8)
+		b.rod("statue", Vector3(0.36 * s, 0.98, 0.14), Vector3(0.05 * s, 0.98, 0.37), 0.11, 0.065, 8)
+		b.rod("statue", Vector3(0.24 * s, 0.98, 0.26), Vector3(0.22 * s, 0.6, 0.27), 0.1, 0.05, 6)
+	b.box("statue", Vector3(0, 0.46, 0.38), Vector3(0.09, 0.92, 0.03))
+	b.box("statue", Vector3(0, 0.9, 0.38), Vector3(0.27, 0.05, 0.07))
+	b.rod("statue", Vector3(0, 0.9, 0.38), Vector3(0, 1.08, 0.38), 0.03, 0.035, 6)
 	b.xf = Transform3D.IDENTITY
 	_done(b, "Statue")
 	Kit.solid_cyl(self, Vector3(x, 0, z), 0.7, 2.0)
@@ -500,10 +588,10 @@ func _build_cave() -> void:
 	radius = 31.0
 	spawn = Vector3(0, 0.1, 24)
 	spawn_yaw = PI
-	mood = {"top": Color(0.02, 0.02, 0.05), "horizon": Color(0.06, 0.07, 0.12), "sun": Color(0.5, 0.6, 1.0), "sun_e": 0.35, "amb": 1.5,
+	mood = {"top": Color(0.02, 0.02, 0.05), "horizon": Color(0.06, 0.07, 0.12), "sun": Color(0.5, 0.6, 1.0), "sun_e": 0.55, "amb": 2.4,
 		"fog": Color(0.05, 0.06, 0.1), "fog_d": 0.006, "mode": "yu", "root": 174.6, "dark": false, "night": true}
 	_ex(0, 29, "bamboo", "竹海")
-	var b := _floor("rock_dark")
+	var b := _floor("f_rock")
 	for p in [[0, 30, 0, 14, 3.2], [0, 14, -11, -3, 3.0], [0, 14, 11, -3, 3.0], [-11, -3, 0, -19, 3.0], [11, -3, 0, -19, 3.0]]:
 		_path(b, p[0], p[1], p[2], p[3], p[4], "dirt_dark")
 	# The cave wall: a ring of great stone teeth, and pillars between the chambers.
@@ -512,12 +600,12 @@ func _build_cave() -> void:
 		var r := 30.0 + rng.randf_range(-1.0, 1.5)
 		var p := Vector3(cos(a) * r, 0, sin(a) * r)
 		var h := rng.randf_range(7.0, 13.0)
-		b.lathe("rock_dark", p, [Vector2(0.02, -0.5), Vector2(3.4, 0.0), Vector2(2.8, h * 0.5), Vector2(1.2, h * 0.85), Vector2(0.02, h)], 7)
+		_cliff(b, p, 3.5, h, 0.4)
 	for q in [[0, 4, 2.2], [-19, 8, 1.8], [19, 8, 1.8], [-20, -14, 2.0], [20, -14, 2.0], [0, -8, 1.6], [-6, 22, 1.4], [6, 22, 1.4]]:
 		var p2 := Vector3(q[0], 0, q[1])
 		var h2 := rng.randf_range(8.0, 12.0)
 		if p2.z != 4: # The central pillar carries the crystal crown.
-			b.lathe("rock_dark", p2, [Vector2(0.02, -0.3), Vector2(q[2], 0.0), Vector2(q[2] * 0.6, h2 * 0.5), Vector2(q[2] * 0.9, h2)], 7)
+			_cliff(b, p2, q[2], h2, 0.75)
 		Kit.solid_cyl(self, p2, q[2] * 0.9, 4.0)
 		_avoid.append([q[0], q[1], q[2] + 1.0])
 	# Glowing crystals mark each chamber: blue outside, green in the middle, purple at the heart.
@@ -526,11 +614,7 @@ func _build_cave() -> void:
 			var a2 := i / 5.0 * TAU + rng.randf()
 			var cp := Vector3(c[0] + cos(a2) * 8.5, 0, c[1] + sin(a2) * 8.5)
 			var ch := rng.randf_range(0.8, 1.8)
-			var lean := Basis(Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.1, 0.4))
-			var old := b.xf
-			b.xf = Transform3D(lean, cp)
-			b.lathe(c[2], Vector3.ZERO, [Vector2(0.02, 0), Vector2(0.22, 0.15), Vector2(0.18, ch * 0.8), Vector2(0.02, ch)], 5)
-			b.xf = old
+			_crystal(b, String(c[2]).replace("glow", "crys"), cp, 0.2, ch * 1.25, 4)
 		_lamp(Vector3(c[0], 3.2, c[1]), c[3], 3.4, 18.0)
 	_lamp(Vector3(0, 3.0, 25), Color(1.0, 0.8, 0.55), 2.0, 11.0)
 	_fire(b, 3.5, 24.5)
@@ -570,7 +654,7 @@ func _build_cliff() -> void:
 	mood = {"top": Color(0.1, 0.06, 0.12), "horizon": Color(0.62, 0.22, 0.2), "sun": Color(1.0, 0.55, 0.45), "sun_e": 1.9, "amb": 1.3,
 		"fog": Color(0.3, 0.16, 0.2), "fog_d": 0.012, "mode": "yu", "root": 164.8, "dark": true}
 	_ex(0, -31, "marsh", "黑水泽")
-	var b := _floor("rock_dark")
+	var b := _floor("f_rock")
 	_path(b, 0, -32, 0, -12, 3.2, "dirt_dark")
 	_path(b, 0, -12, -5, 0, 3.0, "dirt_dark")
 	_path(b, -5, 0, 0, 12, 3.0, "dirt_dark")
@@ -581,7 +665,7 @@ func _build_cliff() -> void:
 		for sd in [-1.0, 1.0]:
 			var x: float = sd * (17.0 + rng.randf_range(-2.0, 3.0) - maxf(0.0, z) * 0.12)
 			var h := rng.randf_range(6.0, 14.0)
-			b.lathe("rock_dark", Vector3(x, 0, z), [Vector2(0.02, -0.5), Vector2(3.6, 0.0), Vector2(2.6, h * 0.5), Vector2(1.0, h * 0.85), Vector2(0.02, h)], 6)
+			_cliff(b, Vector3(x, 0, z), 3.6, h, 0.32)
 			Kit.solid_cyl(self, Vector3(x, 0, z), 3.0, 5.0)
 			_avoid.append([x, z, 4.0])
 	# The gate: two posts, a beam, torches, and white masks hung on the beam.
@@ -647,9 +731,7 @@ func _build_mountain() -> void:
 	_ex(31, -4, "temple", "少林寺 →")
 	_ex(-31, -4, "kunlun", "← 昆仑雪岭")
 	var b := _floor("g_mountain")
-	for i in 9:
-		b.box("stone", Vector3(0, 0.06, 30 - i * 4.2), Vector3(4, 0.12, 3.6))
-	_roads.append([Vector3(0, 0, 32), Vector3(0, 0, -14), 3.6])
+	_path(b, 0, 32, 0, -14, 3.8, "stone")
 	_path(b, 3, -4, 32, -4, 3.0)
 	_plane(b, "floor", Rect2(-8, -25, 16, 12), 0.05)
 	_avoid.append([0, -19, 10])
@@ -701,8 +783,11 @@ func _build_pvlane() -> void:
 	_path(b, 0, 7, 0, 20, 3.0)
 	for s in [-1.0, 1.0]:
 		_plane(b, "floor", Rect2(s * Pvp.X_BASE - 4.6, -4.0, 9.2, 8.0), 0.05)
-		b.cyl("glow_cyan" if s < 0 else "glow_fire", Vector3(s * Pvp.X_HOME, 0.03, 0), 3.2, 0.04, 20)
-		b.cyl("stone", Vector3(s * Pvp.X_HOME, 0.0, 0), 3.6, 0.05, 20)
+		# the home ring: two bands of the school's light set into a stone round
+		var home := Vector3(s * Pvp.X_HOME, 0, 0)
+		b.cyl("stone", home, 3.6, 0.05, 32)
+		for band in [[3.12, 3.24], [2.0, 2.07]]:
+			b.lathe("glow_cyan" if s < 0 else "glow_fire", home, [Vector2(band[1], 0.02), Vector2(band[1], 0.05), Vector2(band[0], 0.05), Vector2(band[0], 0.02)], 40, 1.0, true)
 		_avoid.append([s * Pvp.X_BASE, 0, 8.0])
 		_avoid.append([s * Pvp.X_HOME, 0, 6.0])
 		for x in [Pvp.X_OUT, Pvp.X_IN]:
@@ -796,14 +881,14 @@ func _build_valley() -> void:
 	_ex(0, -31, "town", "青川镇")
 	var b := _floor("g_valley")
 	_avoid.append([0, 12, 9])
-	_roads.append([Vector3(0, 0, -32), Vector3(0, 0, 8), 3.0])
+	_path(b, 0, -32, 0, 3, 3.0)
 	_avoid.append([0, 7, 8.4])
 	_seal = FrostSeal.new()
 	_seal.build(self)
 	landmark = _seal
 	_scatter(26, 6, 30, func(x, z):
 		var h := rng.randf_range(1.2, 3.6)
-		b.box("stele", Vector3(x, h * 0.5 - 0.1, z), Vector3(1.4, h, 0.45), Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis(Vector3.FORWARD, rng.randf_range(-0.25, 0.25)))
+		_broken_stele(b, Vector3(x, 0, z), h, rng.randf_range(0, TAU), rng.randf_range(-0.25, 0.25))
 		Kit.solid_cyl(self, Vector3(x, 0, z), 0.7, 2.0)
 		_avoid.append([x, z, 1.5]), 1.5)
 	_done(b, "Ground")
@@ -956,7 +1041,15 @@ func _build_temple() -> void:
 		b.cyl("lacquer", Vector3(bx + o[0], 0, bz + o[1]), 0.19, 4.4, 8)
 		Kit.solid_cyl(self, Vector3(bx + o[0], 0, bz + o[1]), 0.3, 4.0)
 	b.box("wood", Vector3(bx, 4.45, bz), Vector3(4.6, 0.3, 4.6))
-	b.lathe("roof", Vector3(bx, 4.6, bz), [Vector2(3.6, 0), Vector2(0.05, 1.7)], 4)
+	for i in 4:
+		var bs := Basis(Vector3.UP, i * PI * 0.5)
+		var old := b.xf
+		b.xf = Transform3D(bs, Vector3(bx, 0, bz))
+		for x in [-1.7, 0.0, 1.7]:
+			_bracket(b, Vector3(x, 4.55, 2.1), 0.5)
+		b.xf = old
+	b.eaves("roof", Vector3(bx, 4.8, bz), 4, 0.12, 4.3, 2.1, 0.0, 0.7, PI * 0.25, "roof", 8, 5)
+	b.lathe("gold", Vector3(bx, 6.8, bz), [Vector2(0.24, 0), Vector2(0.3, 0.14), Vector2(0.12, 0.3), Vector2(0.2, 0.46), Vector2(0.02, 0.85)], 10)
 	b.box("wood", Vector3(bx, 3.05, bz), Vector3(0.1, 0.1, 2.8))
 	# Footprint of the five-storey pagoda.
 	Kit.solid(self, Vector3(-15, 2.0, -11), Vector3(3.6, 4.0, 3.6))
@@ -1055,7 +1148,8 @@ func _build_huashan() -> void:
 	# Cliff walls of piled rock to the north, with lone pines.
 	for i in 16:
 		var x := -28.0 + i * 3.7
-		_rock(b, "rock", Vector3(x, 0, -27 + sin(i * 1.7) * 2.0), rng.randf_range(2.4, 4.2))
+		var s := rng.randf_range(2.4, 4.2)
+		_cliff(b, Vector3(x, 0, -27 + sin(i * 1.7) * 2.0), s, s * 1.7, 0.5, "rock", "moss")
 	_avoid.append_array([[-14, -27, 16], [14, -27, 16]])
 	_done(b, "Ground")
 	_hall(0, -24.5, 11, 5, "plaster", "剑气堂")
@@ -1092,12 +1186,20 @@ func _build_beggar() -> void:
 	_avoid.append([0, 0, 12])
 	# Broken walls around the temple yard.
 	for w in [[-9, -1, 0.6, 10], [9, 2, 0.6, 8], [-4, 6, 8, 0.6], [6, 6, 4, 0.6]]:
-		b.box("plaster_old", Vector3(w[0], 1.1, w[1]), Vector3(w[2], 2.2 + sin(w[0]) * 0.4, w[3]))
+		_ruin(b, Vector3(w[0], 0, w[1]), w[2], w[3], 2.2 + sin(w[0]) * 0.4)
 		Kit.solid(self, Vector3(w[0], 1.1, w[1]), Vector3(maxf(w[2], 0.8), 2.2, maxf(w[3], 0.8)))
 	# A cooking fire, straw beds and cracked jars.
 	_fire(b, 3, -3)
 	for q in [[-5, -4], [-6, -1], [-4.5, 2], [5.5, 1]]:
-		b.box("reed", Vector3(q[0], 0.09, q[1]), Vector3(1.9, 0.14, 0.9), Basis(Vector3.UP, q[0] * 0.3))
+		# a heap of straw, slept flat in the middle
+		var dice := RandomNumberGenerator.new()
+		dice.seed = hash(Vector2(q[0], q[1]))
+		var turned := Basis(Vector3.UP, q[0] * 0.3)
+		for i in 46:
+			var at := Vector3(dice.randf_range(-0.85, 0.85), dice.randf_range(0.02, 0.13), dice.randf_range(-0.4, 0.4))
+			var dir := Vector3(dice.randf_range(-1, 1), dice.randf_range(-0.05, 0.22), dice.randf_range(-0.5, 0.5)).normalized() * dice.randf_range(0.3, 0.55)
+			var a := Vector3(q[0], 0, q[1]) + turned * (at - dir * 0.5)
+			_stick(b, "reed", a, a + turned * dir, 0.018, 0.012, 3)
 	for q in [[6.5, -5], [7.2, -4.2], [-7, 4]]:
 		b.lathe("wood_old", Vector3(q[0], 0, q[1]), [Vector2(0.3, 0), Vector2(0.5, 0.5), Vector2(0.32, 0.95), Vector2(0.02, 0.95)], 10)
 		Kit.solid_cyl(self, Vector3(q[0], 0, q[1]), 0.5, 1.0)
@@ -1200,10 +1302,10 @@ func _build_kunlun() -> void:
 		var d := rng.randf_range(6.5, 9.5)
 		var p := Vector3(-12 + cos(a) * d, 0, 8 + sin(a) * d)
 		var h := rng.randf_range(1.6, 3.8)
-		b.lathe("ice", p, [Vector2(0.5, 0), Vector2(0.32, h * 0.6), Vector2(0.02, h)], 5)
+		_crystal(b, "ice", p, 0.42, h, 3)
 		Kit.solid_cyl(self, p, 0.5, 2.0)
 	for q in [[-7, -5], [7, -5], [-7, -19], [7, -19]]:
-		b.lathe("ice", Vector3(q[0], 0, q[1]), [Vector2(0.7, 0), Vector2(0.45, 2.6), Vector2(0.02, 4.4)], 6)
+		_crystal(b, "ice", Vector3(q[0], 0, q[1]), 0.5, 4.4, 4)
 		_glow(b, "glow_cyan", Vector3(q[0], 1.6, q[1]), 0.2)
 		_lamp(Vector3(q[0], 2.0, q[1]), Color(0.6, 0.85, 1.0), 1.6, 8.0)
 		Kit.solid_cyl(self, Vector3(q[0], 0, q[1]), 0.7, 3.0)
@@ -1211,7 +1313,8 @@ func _build_kunlun() -> void:
 	for i in 22:
 		var a2 := rng.randf_range(0, TAU)
 		var d2 := rng.randf_range(14, 40)
-		b.lathe("snow", Vector3(cos(a2) * d2, 0, sin(a2) * d2), [Vector2(rng.randf_range(1.5, 3.2), 0), Vector2(1.0, 0.45), Vector2(0.02, 0.7)], 9)
+		var wide := rng.randf_range(1.5, 3.2)
+		b.lathe("snow", Vector3(cos(a2) * d2, -0.03, sin(a2) * d2), [Vector2(wide, 0), Vector2(wide * 0.82, 0.1), Vector2(wide * 0.55, 0.3), Vector2(wide * 0.25, 0.42), Vector2(0.02, 0.46)], 14)
 	_done(b, "Ground")
 	_hall(0, -24, 11, 5, "plaster", "寒川阁")
 	var ok := func(): return int(F().get("kl", 0)) != 1
