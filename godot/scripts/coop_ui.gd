@@ -509,6 +509,8 @@ func _pvp_tick(dt: float) -> void:
 	var dead: bool = W != null and W.hero != null and W.hero.dead and co.phase == "play"
 	if pv.at_shop() and not shop.visible and pv.can_afford():
 		notes.append("银两够添一件装备 · %s" % ("点「商铺」" if ui.touch.visible else "按 N 进商铺"))
+	elif not dead and int(st["silver"]) >= 400 and pv.can_afford():
+		notes.append("银两 %d，回城可添装备" % int(st["silver"]))
 	if not notes.is_empty():
 		lines.append("　".join(notes))
 	feed_l.text = Lang.t("\n".join(lines))
@@ -516,6 +518,8 @@ func _pvp_tick(dt: float) -> void:
 	down_l.visible = (dead or pv.recall >= 0.0 or co.choosing_sect) and co.phase == "play"
 	if dead:
 		down_l.text = "%s · %d 息后在泉水重生" % ["被 %s 击倒" % pv.fell_by if pv.fell_by != "" else "你倒下了", maxi(0, int(ceil(pv.dead_t)))]
+		if pv.watching() != "":
+			down_l.text += "\n" + Lang.t("观战：%s") % pv.watching()
 	elif pv.recall >= 0.0:
 		down_l.text = "回城 %.1f" % pv.recall
 	elif co.choosing_sect:
@@ -563,7 +567,7 @@ func _table_into(v: VBoxContainer) -> void:
 			hd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			hd.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 			v.add_child(hd)
-		var l: Label = ui.label(Lang.t("%s　%s　修为 %d　击倒 %d　倒下 %d") % [Lang.t(str(r[0])), Lang.t(str(r[1]) if str(r[1]) != "" else "未选门派"), int(r[2]), int(r[3]), int(r[4])], 22, ui.GOLD if r[6] else ui.TEXT)
+		var l: Label = ui.label(Lang.t("%s　%s　修为 %d　击倒 %d　助攻 %d　倒下 %d") % [Lang.t(str(r[0])), Lang.t(str(r[1]) if str(r[1]) != "" else "未选门派"), int(r[2]), int(r[3]), int(r[7]), int(r[4])], 22, ui.GOLD if r[6] else ui.TEXT)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		v.add_child(l)
@@ -600,19 +604,27 @@ func _build_shop() -> void:
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(g)
 	var first: Button
+	var rec: Array = Pvp.REC.get(co.sect, [])
+	var first_rec := false
 	for i in Pvp.ITEMS.size():
 		var it: Dictionary = Pvp.ITEMS[i]
 		var has: bool = it["id"] in pv.bought
-		var b: Button = ui.button("%s　%s\n%s" % [Lang.t(str(it["n"])), Lang.t("已购") if has else Lang.t("%d 两") % int(it["cost"]), Lang.t(str(it["tx"]))], func():
+		var star: bool = it["id"] in rec
+		var b: Button = ui.button("%s%s　%s\n%s" % ["★ " if star else "", Lang.t(str(it["n"])), Lang.t("已购") if has else Lang.t("%d 两") % int(it["cost"]), Lang.t(str(it["tx"]))], func():
 			if co.pv.buy(i):
 				_shop_key = "", 19, Vector2(286, 66))
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		b.disabled = has or not can or int(Game.state["silver"]) < int(it["cost"])
 		if has:
 			b.modulate = Color(0.7, 0.95, 0.75)
-		elif first == null and not b.disabled:
-			first = b
+		elif not b.disabled and (first == null or (star and not first_rec)):
+			first = b               # the first thing the silver reaches, one that suits the sect before others
+			first_rec = star
 		g.add_child(b)
+	if not rec.is_empty():
+		var rl: Label = ui.label("★ 本门合用", 18, ui.DIM)
+		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(rl)
 	var back: Button = ui.button("回到战场", func(): shop.visible = false, 26, Vector2(300, 60))
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(back)
@@ -638,7 +650,7 @@ func _build_result() -> void:
 		_table_into(_res_box)
 		var best: Array = co.pv.best()
 		if not best.is_empty():
-			var bl: Label = ui.label(Lang.t("本场最佳　%s（%s）　击倒 %d · 倒下 %d") % [Lang.t(str(best[0])), Lang.t(str(best[1]) if str(best[1]) != "" else "未选门派"), int(best[3]), int(best[4])], 24, ui.GOLD)
+			var bl: Label = ui.label(Lang.t("本场最佳　%s（%s）　击倒 %d · 助攻 %d · 倒下 %d") % [Lang.t(str(best[0])), Lang.t(str(best[1]) if str(best[1]) != "" else "未选门派"), int(best[3]), int(best[7]), int(best[4])], 24, ui.GOLD)
 			bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			bl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 			_res_box.add_child(bl)
@@ -804,18 +816,19 @@ func _build_sects() -> void:
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(g)
 	var first: Button
+	var last := str(Game.state.get("pvsect", "")) if Coop.pvp else ""
 	for sec in Coop.sects():
 		var art := str(Pvp.KIT[sec][0]) if Coop.pvp else str(Game.sects["arts"][sec][0])
-		var b := RewardCard.new().setup({"kind": "sect", "icon_id": art, "title": Lang.t(sec),
+		var b := RewardCard.new().setup({"kind": "sect", "icon_id": art, "title": ("★ " if sec == last else "") + Lang.t(sec),
 			"tag": (Pvp.ROLE[sec] + " · " + str(Game.skills[art]["n"])) if Coop.pvp else Lang.t(str(Game.skills[art]["n"])), "col": ui.SECT_COL.get(sec, ui.GOLD)})
 		b.custom_minimum_size = Vector2(bw, bh)
 		b.pressed.connect(func():
 			Sfx.play("ui")
 			co.pick_sect(sec))
 		g.add_child(b)
-		if first == null:
-			first = b
-	var n: Label = ui.label("十二息内未选，随意加入一派。" if Coop.pvp else "第一波开始前未选，自动加入武当。", 20, ui.DIM)
+		if first == null or sec == last:
+			first = b       # the sect played last is the one at hand
+	var n: Label = ui.label(("二十息内未选，沿用上次的「%s」。" % last if Pvp.KIT.has(last) else "二十息内未选，先入武当。") if Coop.pvp else "第一波开始前未选，自动加入武当。", 20, ui.DIM)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(n)
 	reward.visible = true

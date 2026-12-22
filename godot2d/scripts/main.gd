@@ -33,6 +33,7 @@ var vp: SubViewport
 var cam: Camera2D
 var cam_zk := 0.35
 var pv_zoom := 0.8          # 门派争锋: how large the field is drawn just now
+var cam_watch = null        # 门派争锋: what the view rests on in place of the hero (an ally while down, the fallen hall)
 var world: Node2D
 var area_root: Node2D
 var ground: ColorRect
@@ -1187,7 +1188,13 @@ func go_area(to: String) -> void:
 
 # ---- camera -----------------------------------------------------------------------------------
 func upd_cam(rdt: float) -> void:
-	var tgt := Vector2(P.x * U, (P.z - (0.6 if portrait else 0.3)) * U)
+	var on: Dictionary = P
+	if cam_watch != null:
+		if cam_watch.get("dead", false):
+			cam_watch = null
+		else:
+			on = cam_watch
+	var tgt := Vector2(on.x * U, (on.z - (0.6 if portrait else 0.3)) * U)
 	if locked != null and not locked.dead:
 		var toward := Vector2(locked.x - P.x, locked.z - P.z)
 		tgt += toward.limit_length(10.0) * U * 0.38
@@ -1372,14 +1379,17 @@ func coop_play(map: String) -> void:
 func coop_exit() -> void:
 	G.U.hide_ov()
 	reset_player()
-	var pvz := int(G.S.get("pvz", 1))      # the view chosen for 门派争锋 outlives the room
+	cam_watch = null
+	var pvz := int(G.S.get("pvz", 1))      # the view chosen for 门派争锋 outlives the room, and so does the sect last played
+	var pvsect := str(G.S.get("pvsect", ""))
 	if FileAccess.file_exists(G.SAVE_PATH):
 		G.load_save()
 	else:
 		G.S = G.fresh()
 		G.recalc()
-	if int(G.S.get("pvz", 1)) != pvz:
+	if int(G.S.get("pvz", 1)) != pvz or str(G.S.get("pvsect", "")) != pvsect:
 		G.S.pvz = pvz
+		G.S.pvsect = pvsect
 		if G.has_save:
 			G.save()
 	G.U.build_skills()

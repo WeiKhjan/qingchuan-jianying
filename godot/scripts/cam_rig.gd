@@ -17,6 +17,7 @@ var top := false          # 门派争锋: a high, fixed view of the lane
 const TOP_MIN := 10.5     # how near and how far the high view can be set
 const TOP_MAX := 20.5
 var top_d := 15.0
+var watch: Node3D         # 门派争锋: what the view rests on in place of the hero (an ally while down, the fallen hall)
 
 func _ready() -> void:
 	# Once for every save made before the widest view became the default.
@@ -162,8 +163,14 @@ func _process(dt: float) -> void:
 			var turn := angle_difference(yaw, desired) * (1.0 - exp(-9.0 * dt))
 			yaw += clampf(turn, -4.5 * dt, 4.5 * dt)
 		pitch = lerpf(pitch, -0.28, 1.0 - exp(-5.0 * dt))
-	if target:
-		var tp := target.global_position + Vector3(0, 1.45, 0)
+	var on: Node3D = target
+	if watch != null:
+		if is_instance_valid(watch):
+			on = watch
+		else:
+			watch = null
+	if on:
+		var tp := on.global_position + Vector3(0, 1.45, 0)
 		if framing:
 			tp += Vector3(cos(yaw), 0, -sin(yaw)) * (0.88 if Q.is_mobile else 0.6)
 			tp.y += clampf((foe.sc - 1.0) * 0.51,0.0,0.56)

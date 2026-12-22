@@ -72,6 +72,12 @@ const LORD := [0, -25]
 const BUSH := [[0, -10.5, 3.0], [0, 10.5, 3.0], [-15, -10, 2.6], [15, 10, 2.6], [15, -10, 2.6], [-15, 10, 2.6]]
 const REW := {"pvm": [16, 12], "pvr": [16, 12], "pvh": [34, 26], "camp": [28, 22], "lord": [120, 100], "struct": [60, 90]}
 const U := 16.0
+## what each sect is best served by in the shop: marked there for one who does not know yet
+const REC := {"武当": ["i_atk1", "i_spd", "i_cdr"], "少林": ["i_hp1", "i_hp2", "i_hp3"], "峨眉": ["i_atk1", "i_cdr", "i_atk2"],
+	"血蝎教": ["i_atk1", "i_ls", "i_cdr"], "怒涛刀堂": ["i_atk1", "i_ls", "i_atk2"], "杨家枪": ["i_atk1", "i_hp1", "i_atk2"],
+	"恒山": ["i_hp1", "i_cdr", "i_qi"], "星宿": ["i_cdr", "i_qi", "i_atk1"], "华山": ["i_atk1", "i_spd", "i_atk2"],
+	"丐帮": ["i_hp1", "i_atk1", "i_ls"], "唐门": ["i_atk1", "i_cdr", "i_spd"], "昆仑": ["i_cdr", "i_qi", "i_hp1"]}
+const PICK_T := 20.0            # seconds to choose a sect; after that the last one played, or 武当
 const VIEW_Z := [0.95, 0.8, 0.68]       # how large the field is drawn: near, middle, far
 const VIEW_N := ["近", "中", "远"]
 
@@ -116,6 +122,10 @@ var calls: Array = []           # [title, line, colour] waiting to be shown larg
 var lord_left := 180.0          # seconds until 守碑剑魄 stands again (0: it stands)
 var fell_by := ""               # who felled this hero last
 var _warn_t := -99.0
+var _tw_warn := -99.0           # when this hero was last told a tower has only it to shoot
+var watch_id := -1              # the hero of this side being watched while this one is down
+var _down_for := 0.0
+var _end_t := -1.0              # the match is decided: seconds until the result is shown
 var _str_hp := {}
 var _str_t := 0.0
 var cc := {"stun": 0.0, "imm": 0.0, "slow": 0.0, "brk": 0.0, "dots": []}
@@ -128,7 +138,7 @@ var buffs := {}                 # "atk" / "regen" -> seconds left
 var _think_t := 0.0
 var _snap_t := 0.0
 var _gold_t := 0.0
-var _pick_t := 12.0
+var _pick_t := PICK_T
 var feed: Array = []            # [text, time] lines of who felled whom
 
 static func ensure_ed() -> void:
@@ -235,7 +245,20 @@ func _side_down(tm: int, also := -1) -> bool:
 
 ## A hero has fallen, in every game: the count, the runs, and what is called out.
 ## Returns what the fall is worth to the one who struck the last blow.
-func _hero_fell(vid: int, by: int, vlv: int) -> Array:
+## where a hero of the match stands (something with x and z), or null when it is down or gone
+func _hero_node(id: int):
+	var sl: Dictionary = slots.get(id, {})
+	if sl.is_empty():
+		return null
+	if sl.bot:
+		var b = sl.e
+		return b if b != null and not b.dead else null
+	if id == co.my_id:
+		return null if W.P.dead else W.P
+	var g = co.ghost(id)
+	return g if g != null and not g.get("dead", false) else null
+
+func _hero_fell(vid: int, by: int, vlv: int, ax = null, az = null) -> Array:
 	if not slots.has(vid):
 		return [0, 0]
 	var v: Dictionary = slots[vid]
@@ -252,6 +275,14 @@ func _hero_fell(vid: int, by: int, vlv: int) -> Array:
 		kl.k += 1
 		kl.ks += 1
 		kl.ds = 0
+		# those of the same side who stood by had a hand in it
+		if ax != null:
+			for id in slots:
+				if id == by or id == vid or int(slots[id].tm) != int(kl.tm):
+					continue
+				var nd = _hero_node(id)
+				if nd != null and _hyp(float(nd.x) - float(ax), float(nd.z) - float(az)) < 13.0:
+					slots[id].a += 1
 		var kn := str(kl.name)
 		var col := _tcol(int(kl.tm))
 		_feed("%s 击倒了 %s" % [kn, vn])
@@ -305,7 +336,7 @@ func begin(o: Dictionary) -> void:
 	slots.clear()
 	for r in o.get("sl", []):
 		var id := int(r[0])
-		slots[id] = {"id": id, "name": str(r[1]), "tm": int(r[2]), "bot": int(r[3]) == 1, "sect": str(r[4]), "lv": 1, "k": 0, "d": 0, "xp": 0, "e": null, "rt": 0.0, "ks": 0, "ds": 0}
+		slots[id] = {"id": id, "name": str(r[1]), "tm": int(r[2]), "bot": int(r[3]) == 1, "sect": str(r[4]), "lv": 1, "k": 0, "d": 0, "xp": 0, "e": null, "rt": 0.0, "ks": 0, "ds": 0, "a": 0}
 	team = int(slots.get(co.my_id, {}).get("tm", 0))
 	t = 0.0
 	over = false
@@ -339,7 +370,11 @@ func begin(o: Dictionary) -> void:
 	last_t = -99.0
 	buffs.clear()
 	feed.clear()
-	_pick_t = 12.0
+	_pick_t = PICK_T
+	_tw_warn = -99.0
+	watch_id = -1
+	_down_for = 0.0
+	_end_t = -1.0
 	_think_t = 0.0
 
 func team_of(id: int) -> int:
@@ -535,7 +570,16 @@ func _bot_level(e: Dictionary, lv: int, fresh := false) -> void:
 
 # ---------------------------------------------------------------- every frame, every game
 func tick(dt: float) -> void:
-	if W == null or over:
+	if W == null:
+		return
+	if over:
+		# the hall is seen to fall before the result covers it
+		if _end_t > 0.0:
+			_end_t -= dt
+			if _end_t <= 0.0:
+				W.cam_watch = null
+				co.run_t = t
+				co._over_local(co.won)
 		return
 	t += dt
 	var P: Dictionary = W.P
@@ -543,8 +587,9 @@ func tick(dt: float) -> void:
 	if co.choosing_sect:
 		_pick_t -= dt
 		if _pick_t <= 0.0:
-			var ks: Array = KIT.keys()
-			co.pick_sect(ks[randi() % ks.size()])
+			# no choice made: the sect played last, or the plainest one. Never one drawn by lot.
+			var last := str(S.get("pvsect", ""))
+			co.pick_sect(last if KIT.has(last) else "武当")
 	for k in ["stun", "imm", "slow", "brk"]:
 		cc[k] = maxf(0.0, float(cc[k]) - dt)
 	if W.player_ch:
@@ -559,10 +604,14 @@ func tick(dt: float) -> void:
 	if P.dead:
 		recall = -1.0
 		cc.dots.clear()
+		_down_for += dt
 		dead_t -= dt
 		if dead_t <= 0.0:
 			_respawn()
 	else:
+		_down_for = 0.0
+		if watch_id >= 0:
+			_watch(-1, null)
 		for i in range(cc.dots.size() - 1, -1, -1):
 			var d: Dictionary = cc.dots[i]
 			d.t -= dt
@@ -614,6 +663,11 @@ func tick(dt: float) -> void:
 	if _str_t <= 0.0:
 		_str_t = 0.5
 		_watch_structs()
+		if P.dead:
+			if n >= 2 and _down_for > 1.5:
+				_watch_ally()
+		else:
+			_tower_alone()
 	for g in co.ghosts():
 		if not g.has("foe"):
 			continue
@@ -624,6 +678,49 @@ func tick(dt: float) -> void:
 		feed[i][1] -= dt
 		if feed[i][1] <= 0.0:
 			feed.remove_at(i)
+
+func _watch(id: int, nd) -> void:
+	watch_id = id
+	W.cam_watch = nd
+
+## Down, with others of this side still standing: the view goes to the nearest of them.
+func _watch_ally() -> void:
+	var P: Dictionary = W.P
+	var best = null
+	var bid := -1
+	var bd := INF
+	for id in slots:
+		if id == co.my_id or int(slots[id].tm) != team:
+			continue
+		var nd = _hero_node(id)
+		if nd == null:
+			continue
+		var d := _hyp(float(nd.x) - float(P.x), float(nd.z) - float(P.z)) - (6.0 if id == watch_id else 0.0)   # it stays with the one it has
+		if d < bd:
+			bd = d
+			bid = id
+			best = nd
+	if bid != watch_id or best == null:
+		_watch(bid, best)
+
+## who this hero is watching while down ("" when no one)
+func watching() -> String:
+	return str(slots[watch_id].name) if watch_id >= 0 and slots.has(watch_id) else ""
+
+## Under a tower of the other side with nothing of this side for it to shoot: say so, before it costs a life.
+func _tower_alone() -> void:
+	if t - _tw_warn < 12.0:
+		return
+	var P: Dictionary = W.P
+	var tw = _tower_over(1 - team, P.x, P.z)
+	if tw == null:
+		return
+	for u in W.ALL:
+		if not u.dead and u.get("uk", "") in ["minion", "bot"] and int(u.tm) == team and _hyp(u.x - tw.x, u.z - tw.z) < TOWER_R:
+			return
+	_tw_warn = t
+	W.toast("没有弟子掩护：箭楼只射你一人", 2.5)
+	W.sfx("clang")
 
 ## This side's towers and hall: say so when a hero of the other side is at one and this hero is away.
 func _watch_structs() -> void:
@@ -708,6 +805,7 @@ func buy(i: int) -> bool:
 ## coop.gd: the sect is chosen. The hero starts with its first art.
 func picked(sec: String) -> void:
 	G.S.origin = sec
+	G.S.pvsect = sec                # remembered: next time it is the one at hand
 	G.learn(str(KIT[sec][0]))
 	if slots.has(co.my_id):
 		slots[co.my_id].sect = sec
@@ -797,12 +895,13 @@ func _respawn() -> void:
 	W.P.x = hm.x
 	W.P.z = hm.y
 	W.P.inv = 2.0
+	_watch(-1, null)
 	W.cam_snap = true
 	last_by = -1
 
 func _rx_pk(who: int, o: Dictionary) -> void:
 	var by := int(o.get("by", -1))
-	var w := _hero_fell(who, by, int(o.get("lv", 1)))
+	var w := _hero_fell(who, by, int(o.get("lv", 1)), o.get("x"), o.get("z"))
 	if who == co.my_id:
 		fell_by = str(slots[by].name) if slots.has(by) else ""
 	if not slots.has(who) or not slots.has(by):
@@ -961,7 +1060,7 @@ func on_die(e: Dictionary, by: int) -> void:
 		"bot":
 			var sid := int(e.get("sl", -1))
 			var lv := int(e.get("lv", 1))
-			r = _hero_fell(sid, by, lv)
+			r = _hero_fell(sid, by, lv, e.x, e.z)
 			share = 0.5
 			if slots.has(sid):
 				slots[sid].e = null
@@ -1059,7 +1158,15 @@ func _over(w: int, timed := false) -> void:
 	co.won = w == team
 	co.why = ("鸣金收兵 · %s 占了上风" % TEAM[w] if timed else "%s 攻破了对面的大殿" % TEAM[w]) if w >= 0 else ""
 	co.run_t = t
-	co._over_local(co.won)
+	if w < 0:
+		co._over_local(co.won)
+		return
+	# a breath before the result: the fallen hall, and what it means, in every game
+	_end_t = 1.2 if timed else 2.6
+	var hall = structs.get(str(1 - w) + "b")
+	if not timed and hall != null:
+		W.cam_watch = {"x": hall.x, "z": hall.z, "dead": false}
+	call_out("大殿告破" if not timed else "鸣金收兵", "%s 胜" % TEAM[w], _tcol(w), "boom")
 
 # ---------------------------------------------------------------- the host: waves, camps, towers
 func host_tick(dt: float) -> void:
@@ -1575,7 +1682,7 @@ func table() -> Array:
 		elif co.peers.has(id):
 			sec = str(co.peers[id].get("sect", sec))
 			lv = int(co.peers[id].get("lv", lv))
-		r.append([str(sl.name) + ("（托管）" if sl.bot else ""), sec, lv, int(sl.k), int(sl.d), int(sl.tm), id == co.my_id])
+		r.append([str(sl.name) + ("（托管）" if sl.bot else ""), sec, lv, int(sl.k), int(sl.d), int(sl.tm), id == co.my_id, int(sl.get("a", 0))])
 	r.sort_custom(func(a, b): return a[5] < b[5] if a[5] != b[5] else a[3] > b[3])
 	return r
 
@@ -1586,7 +1693,7 @@ func best() -> Array:
 	for r in table():
 		if int(r[5]) != win_team:
 			continue
-		var v := float(r[3]) * 2.0 - float(r[4]) + float(r[2]) * 0.1
+		var v := float(r[3]) * 2.0 + float(r[7]) - float(r[4]) + float(r[2]) * 0.1
 		if v > bs:
 			bs = v
 			top = r

@@ -920,7 +920,7 @@ class Overlay extends Control:
 			else:
 				icon = "swap"
 				key = Controls.hint("swap_weapon")
-				dim = Game.owned_weapons().size() < 2
+				dim = Game.owned_weapons().size() < 2 and not Coop.pvp     # in 门派争锋 the slot goes home
 			if mm and i < n and i == pick:
 				# The art the right mouse button will use: raised, with a gold frame.
 				r.position.y -= 10.0
@@ -931,7 +931,11 @@ class Overlay extends Control:
 				Color(col, 0.1 if dim else 0.32), Color("14202a"), Color("080e18"))
 			draw_rect(r.grow(-4), Color(col, 0.23), false, 1.0)
 			HudBar.diamond(self, r.position + Vector2(slot * 0.5, slot + 1), 4.0, rim)
-			Icons.paint(self, icon, r.get_center() + Vector2(1, 1), slot * 0.9, 0.46 if dim else 1.0)
+			Icons.paint(self, icon, r.get_center() + Vector2(1, 1), slot * 0.9, 0.46 if dim else (0.3 if i > n and Coop.pvp else 1.0))
+			if i > n and Coop.pvp:
+				var rt: String = Lang.t("回城")
+				var rw := font.get_string_size(rt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+				draw_string(font, r.position + Vector2((slot - rw) * 0.5, slot * 0.5 + 8), rt, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.92, 0.7))
 			if i < n and cd <= 0.0 and not dim:
 				var left := Brawl.ao_ready(hero, str(st["sk"][i]))
 				if left > 0.0:

@@ -88,10 +88,11 @@ func _build_shop() -> void:
 	g.add_theme_constant_override("v_separation", 8)
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(g)
+	var rec: Array = Pvp.REC.get(co.sect, [])
 	for i in Pvp.ITEMS.size():
 		var it: Dictionary = Pvp.ITEMS[i]
 		var own: bool = it.id in pv.bought
-		var b: Button = ui._btn("%s　%s\n%s" % [str(it.n), "已购" if own else "%d 两" % int(it.cost), str(it.tx)], func():
+		var b: Button = ui._btn("%s%s　%s\n%s" % ["★ " if it.id in rec else "", str(it.n), "已购" if own else "%d 两" % int(it.cost), str(it.tx)], func():
 			if pv.buy(i):
 				_build_shop(), "gold")
 		b.custom_minimum_size = Vector2(226, 54)
@@ -100,6 +101,8 @@ func _build_shop() -> void:
 		if own:
 			b.modulate = Color(0.7, 0.95, 0.75)
 		g.add_child(b)
+	if not rec.is_empty():
+		v.add_child(ui._lbl("★ 本门合用", 12, Color(1, 1, 1, 0.7)))
 	ui._btns(v, [ui._btn("回到战场", func(): A.sfx("ui"); ui.hide_ov(), "big")])
 	ui._layout_ov()
 
@@ -112,7 +115,7 @@ func table_into(v: VBoxContainer) -> void:
 			last = int(r[5])
 			v.add_child(ui._lbl("— %s —" % Pvp.TEAM[last], 14, Color("#bfe2ff") if last == 0 else Color("#ffd0c4")))
 		var sec := str(r[1]) if str(r[1]) != "" else "未入门派"
-		v.add_child(ui._lbl("%s　%s　%d级　击倒 %d · 倒下 %d" % [str(r[0]), sec, int(r[2]), int(r[3]), int(r[4])], 15,
+		v.add_child(ui._lbl("%s　%s　%d级　击倒 %d · 助攻 %d · 倒下 %d" % [str(r[0]), sec, int(r[2]), int(r[3]), int(r[7]), int(r[4])], 15,
 			Color("#ffe27a") if r[6] else Color("#f6efe2")))
 
 func _build_tab() -> void:
@@ -255,8 +258,12 @@ func _draw() -> void:
 		fy += 18
 	if ui.state == "play" and pv.at_shop() and pv.can_afford():
 		_t(f, "银两够添一件装备 · 点「商铺」", Vector2(x, fy + 4), 12, Color("#ffe27a"))
+	elif ui.state == "play" and not W2.P.dead and int(G.S.silver) >= 400 and pv.can_afford():
+		_t(f, "银两 %d，回城可添装备" % int(G.S.silver), Vector2(x, fy + 4), 12, Color("#ffe27a"))
 	if W2.P.dead and co.phase == "play":
 		_c(f, "%s · %d 息后在泉水重生" % ["被 %s 击倒" % pv.fell_by if pv.fell_by != "" else "你倒下了", maxi(0, int(ceil(pv.dead_t)))], mid, sz.y * 0.32, 20, Color("#ffd0c0"))
+		if pv.watching() != "":
+			_c(f, "观战：%s" % pv.watching(), mid, sz.y * 0.32 + 24.0, 14, Color("#ffe9b8"))
 	elif pv.recall >= 0.0:
 		_c(f, "回城 %.1f" % pv.recall, mid, sz.y * 0.32, 18, Color("#bfe8ff"))
 	if co.choosing_sect:

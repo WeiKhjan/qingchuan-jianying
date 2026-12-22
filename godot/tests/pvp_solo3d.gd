@@ -102,6 +102,23 @@ func _ready() -> void:
 	main.ui.coop_ui.swap_view()
 	rig.set_top(15.0)
 	ok(rig.high(), "and the high view comes back")
+	if n >= 2:
+		var ally := -1
+		var other := -1
+		for id in pv.slots:
+			if id == co.my_id:
+				continue
+			if int(pv.slots[id]["tm"]) == pv.team:
+				ally = id
+			else:
+				other = id
+		var a0 := int(pv.slots[co.my_id]["a"])
+		pv._hero_fell(other, ally, 1, W.hero.global_position)
+		ok(int(pv.slots[co.my_id]["a"]) == a0 + 1, "standing by when one of the other side falls is an assist")
+		pv._watch_ally(W.hero.global_position)
+		ok(pv.watch_id >= 0 and rig.watch != null and pv.watching() != "", "down, the view goes to one of this side (%s)" % pv.watching())
+		await clock(0.2)
+		ok(pv.watch_id < 0 and rig.watch == null, "and comes back when the hero stands")
 	# an allied 弟子 takes nothing from this hero's blade
 	var friend: Enemy = null
 	for e in pv.units:
@@ -140,8 +157,11 @@ func _ready() -> void:
 		await clock(1.0)
 	await until(func(): return pv.over, 5.0)
 	ok(pv.over and pv.win_team == pv.team, "breaking the hall wins the match")
+	ok(co.phase == "play", "the hall is seen to fall before the result covers it")
+	await until(func(): return co.phase == "over", 6.0)
 	ok(co.phase == "over", "and the match ends (%s)" % co.phase)
-	ok(pv.table().size() == n * 2, "with a table of every hero")
+	ok(pv.table().size() == n * 2 and pv.table()[0].size() == 8, "with a table of every hero, assists and all")
+	ok(str(Game.state.get("pvsect", "")) == co.sect, "the sect played is the one at hand next time")
 	_end()
 
 func _soak() -> void:

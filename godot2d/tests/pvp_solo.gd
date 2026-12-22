@@ -127,6 +127,21 @@ func _process(_dt: float) -> void:
 				G.U.pvp_ui.next_view()
 				G.U.pvp_ui.next_view()
 				ok(int(G.S.pvz) == 1, "and comes round to the middle again")
+				if n >= 2:
+					var ally := -1
+					var other := -1
+					for id in co.pv.slots:
+						if id == co.my_id:
+							continue
+						if int(co.pv.slots[id].tm) == co.pv.team:
+							ally = id
+						else:
+							other = id
+					var a0 := int(co.pv.slots[co.my_id].a)
+					co.pv._hero_fell(other, ally, 1, M.P.x, M.P.z)
+					ok(int(co.pv.slots[co.my_id].a) == a0 + 1, "standing by when one of the other side falls is an assist")
+					co.pv._watch_ally()
+					ok(co.pv.watch_id >= 0 and M.cam_watch != null and co.pv.watching() != "", "down, the view goes to one of this side (%s)" % co.pv.watching())
 				M.P.x = -Pvp.sgn(co.pv.team) * (Pvp.X_OUT - 2.0)
 				M.P.z = Pvp.TOWER_Z + 2.0
 				G.S.hp = 30.0
@@ -144,6 +159,7 @@ func _process(_dt: float) -> void:
 		4:
 			if not M.P.dead and co.pv.dead_t <= 0.0:
 				ok(absf(M.P.x - co.pv.home(co.pv.team).x) < 3.0 and G.S.hp > 0, "the hero comes back at the spring")
+				ok(M.cam_watch == null and co.pv.watch_id < 0, "and the view is the hero's again")
 				step = 5
 			elif co.pv.t > mark + 30.0:
 				ok(false, "the hero comes back (dead_t %.1f)" % co.pv.dead_t)
@@ -174,8 +190,18 @@ func _process(_dt: float) -> void:
 			wall += 1
 			if co.pv.over:
 				ok(co.pv.win_team == co.pv.team, "breaking the hall wins the match")
-				ok(co.phase == "over", "and the match ends (%s)" % co.phase)
-				ok(co.pv.table().size() == n * 2, "with a table of every hero")
+				ok(co.phase == "play" and M.cam_watch != null, "the hall is seen to fall before the result covers it")
+				wall = 0
+				step = 9
+			elif wall > 600:
+				ok(false, "the match ends")
+				_end()
+		9:
+			wall += 1
+			if co.phase == "over":
+				ok(M.cam_watch == null, "and the match ends, the view let go")
+				ok(co.pv.table().size() == n * 2 and co.pv.table()[0].size() == 8, "with a table of every hero, assists and all")
+				ok(str(G.S.get("pvsect", "")) == co.sect, "the sect played is the one at hand next time")
 				_end()
 			elif wall > 600:
 				ok(false, "the match ends")

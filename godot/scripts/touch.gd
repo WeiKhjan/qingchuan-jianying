@@ -202,7 +202,7 @@ func _draw() -> void:
 		elif nm == "swap":
 			c_in = Color(0.36, 0.3, 0.42)
 			c_out = Color(0.05, 0.04, 0.07)
-			dim = Game.owned_weapons().size() < 2
+			dim = Game.owned_weapons().size() < 2 and not Coop.pvp
 		var a := 0.45 if dim else 0.92
 		var bs := {}
 		if nm.begins_with("skill") and hero:

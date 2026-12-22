@@ -203,7 +203,7 @@ func _build_result() -> void:
 		v.add_child(ui._lbl("用时 %d:%02d" % [t / 60, t % 60], 14, Color("#ffe9b8")))
 		var best: Array = co.pv.best()
 		if not best.is_empty():
-			v.add_child(ui._lbl("本场最佳　%s（%s）　击倒 %d · 倒下 %d" % [str(best[0]), str(best[1]) if str(best[1]) != "" else "未入门派", int(best[3]), int(best[4])], 16, Color("#ffe27a")))
+			v.add_child(ui._lbl("本场最佳　%s（%s）　击倒 %d · 助攻 %d · 倒下 %d" % [str(best[0]), str(best[1]) if str(best[1]) != "" else "未入门派", int(best[3]), int(best[7]), int(best[4])], 16, Color("#ffe27a")))
 		ui.pvp_ui.table_into(v)
 		var sx: Dictionary = co.pv.stat
 		v.add_child(ui._lbl("你这一局　伤敌 %d · 击倒弟子 %d · 破楼 %d · 得银 %d 两" % [int(sx.dmg), int(sx.cs), int(sx.tw), int(sx.gold)], 14, Color("#fff4dc")))
@@ -235,14 +235,15 @@ func _build_reward() -> void:
 		g.add_theme_constant_override("v_separation", 8)
 		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(g)
+		var last := str(G.S.get("pvsect", "")) if Coop.pvp else ""
 		for sec in Coop.sects():
 			var art := str(Pvp.KIT[sec][0]) if Coop.pvp else str(D.SECT_ART[sec][0])
-			var b := _card({"kind": "sect", "icon_id": art, "title": sec, "tag": (str(Pvp.ROLE[sec]) + " · " if Coop.pvp else "") + str(D.SK[art].n), "col": _sect_col(sec)}, Vector2(bw, bh))
+			var b := _card({"kind": "sect", "icon_id": art, "title": ("★ " if sec == last else "") + sec, "tag": (str(Pvp.ROLE[sec]) + " · " if Coop.pvp else "") + str(D.SK[art].n), "col": _sect_col(sec)}, Vector2(bw, bh))
 			b.pressed.connect(func():
 				A.sfx("ui")
 				co.pick_sect(sec))
 			g.add_child(b)
-		v.add_child(_mid(ui._lbl("十二息内未选，随缘入一派。" if Coop.pvp else "第一波开始前未选，自动加入武当。", 12, Color(1, 1, 1, 0.7))))
+		v.add_child(_mid(ui._lbl(("二十息内未选，沿用上次的「%s」。" % last if Pvp.KIT.has(last) else "二十息内未选，先入武当。") if Coop.pvp else "第一波开始前未选，自动加入武当。", 12, Color(1, 1, 1, 0.7))))
 	elif Coop.on and not co.offer.is_empty():
 		v.add_child(ui._h1("第 %d 波 · 击退" % co.wave, 34))
 		v.add_child(_mid(ui._lbl("修为升至 %d 级 · 择一奖赏" % int(G.S.lv), 14, Color("#ffe9b8"))))
