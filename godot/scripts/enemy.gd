@@ -937,7 +937,8 @@ func _physics_process(dt: float) -> void:
 			Pvp.cur = self
 			W.hurt_hero(float(dash["dmg"]), global_position)
 			Pvp.cur = null
-		if dash["t"] <= 0.0:
+		# hurt_hero can strike back (e.g. the bell art's counter), which clears the dash.
+		if not dash.is_empty() and dash["t"] <= 0.0:
 			dash = {}
 			st = "rec"
 			t = float(a.get("rec", 0.6))
