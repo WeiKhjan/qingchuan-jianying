@@ -668,16 +668,35 @@ func _next_wave() -> void:
 		o["elite"] = not boss and i == 0 and not row.has("scorp") and (wave >= 8 or (wave >= 4 and randf() < 0.5) or (n >= 3 and wave >= 2))
 		var an := away + (float(i) / ks.size() - 0.5) * 2.2
 		var dist := 10.0 if row.has("boss") else randf_range(8.0, 12.0)
-		var at: Vector3 = centre + Vector3(sin(an), 0, cos(an)) * dist
-		var tmp := Node3D.new()
-		W.add_child(tmp)
-		tmp.global_position = at
-		W.keep_inside(tmp)
-		at = tmp.global_position
-		tmp.queue_free()
-		W.spawn_enemy(k, at, o)
+		W.spawn_enemy(k, _foe_spot(centre, an, dist), o)
 	send({"t": "wave", "n": wave})
 	_announce_wave()
+
+## Where a foe comes in: that far from the middle of the heroes and that way, or as near
+## to it as there is open ground one of them can see. Never in a house or behind it.
+func _foe_spot(centre: Vector3, an: float, dist: float) -> Vector3:
+	var W = Game.world
+	var heroes := _standing()
+	for i in 72:                # all the way round, then twice more, each time nearer
+		var k := i % 24
+		var turn := (0.26 * ((k + 1) / 2)) * (1.0 if k % 2 == 1 else -1.0)
+		var at: Vector3 = centre + Vector3(sin(an + turn), 0, cos(an + turn)) * dist * [1.0, 0.7, 0.4][i / 24]
+		if not W.ways.inside(at) or W.ways.solid_at(at, Ways.ROOM):
+			continue
+		for h in heroes:
+			if W.ways.open_line(at, h.global_position):
+				return at
+	var p := centre + Vector3(sin(an), 0, cos(an)) * dist
+	var tmp := Node3D.new()
+	W.add_child(tmp)
+	tmp.global_position = p
+	W.keep_inside(tmp)
+	p = tmp.global_position
+	tmp.queue_free()
+	return W.ways.open_spot(p)
+
+func _standing() -> Array:
+	return ([Game.world.hero] + peers.keys().map(func(id): return ghost(id))).filter(func(a): return a != null and not a.dead)
 
 func _mob() -> String:
 	if wave <= 2:

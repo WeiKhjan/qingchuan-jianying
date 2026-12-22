@@ -30,6 +30,8 @@ var circle_time := 0.0
 var retreat_time := 0.0
 var retreated := false
 var kvel := Vector3.ZERO    # knockback
+var way := Vector3.INF      # where to walk to get round what stands between, or INF
+var way_t := 0.0
 var dash := {}
 var fx := {}                # 属性异常 (see status.gd): kind -> {"t": seconds left, ...}
 var _ctl_immune := 0.0      # a boss shakes off stuns and freezes for a while after one ends
@@ -944,7 +946,19 @@ func _physics_process(dt: float) -> void:
 			t = float(a.get("rec", 0.6))
 	elif st == "chase":
 		cd -= dt
-		rotation.y = rotate_toward(rotation.y, want, dt * (5.0 if d.has("boss") else 7.0))
+		way_t -= dt
+		if way_t <= 0.0:
+			way_t = 0.35 + randf() * 0.1
+			if W.ways.solid_at(global_position, 0.05):
+				# whatever put it inside a wall, it could never be reached there
+				var out: Vector3 = W.ways.open_spot(global_position)
+				global_position = Vector3(out.x, 0.05, out.z)
+				kvel = Vector3.ZERO
+			way = W.ways.step(global_position, hero.global_position)
+		var head := want            # a blow is still aimed at the hero
+		if way != Vector3.INF:
+			head = atan2(way.x - global_position.x, way.z - global_position.z)
+		rotation.y = rotate_toward(rotation.y, head, dt * (5.0 if d.has("boss") else 7.0))
 		var boss := d.has("boss")
 		var agile := not boss and not scorp and not d.has("armor") and not spar
 		# A wounded fighter can disengage once without invulnerability.
@@ -975,7 +989,12 @@ func _physics_process(dt: float) -> void:
 			_wind(at, want, hero.global_position)
 		else:
 			var pref := 2.4 * sc if boss else 1.7
-			if retreat_time > 0.0 or (circle_time > 0.0 and dist < 6.0 and not scorp):
+			if way != Vector3.INF and retreat_time <= 0.0:
+				# round the wall first; there is no fighting through it
+				var ws := float(d["sp"]) * spk
+				move = fwd() * ws
+				_play("Jog_Fwd" if ws > 3.0 else "Walk", 0.2, ws / 4.0)
+			elif retreat_time > 0.0 or (circle_time > 0.0 and dist < 6.0 and not scorp):
 				sidestep = true
 				var lateral := Vector3(to.z,0,-to.x).normalized() * flank_side
 				move = lateral * 2.05 + to.normalized() * (-1.9 if retreat_time > 0.0 else clampf(dist - 2.8,-1.1,1.1))

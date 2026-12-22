@@ -741,11 +741,28 @@ func _next_wave() -> void:
 		o["elite"] = not boss and i == 0 and not G.truthy(row.get("scorp", 0)) and (wave >= 8 or (wave >= 4 and randf() < 0.5) or (n >= 3 and wave >= 2))
 		var an := away + (float(i) / ks.size() - 0.5) * 2.2
 		var dist := 10.0 if isb else randf_range(8.0, 12.0)
-		var at := {"x": centre.x + sin(an) * dist, "z": centre.y + cos(an) * dist}
-		W.collide(at, 0.8)
+		var at := _foe_spot(centre, an, dist)
 		W.spawn_enemy(k, at.x, at.z, o)
 	send({"t": "wave", "n": wave})
 	_announce_wave()
+
+## Where a foe comes in: that far from the middle of the heroes and that way, or as near
+## to it as there is open ground one of them can see. Never in a house or behind it.
+func _foe_spot(centre: Vector2, an: float, dist: float) -> Dictionary:
+	var heroes: Array = ([W.P] + ghosts()).filter(func(a): return not a.dead)
+	for i in 72:                # all the way round, then twice more, each time nearer
+		var k := i % 24
+		var turn := (0.26 * ((k + 1) / 2)) * (1.0 if k % 2 == 1 else -1.0)
+		var r: float = dist * [1.0, 0.7, 0.4][i / 24]
+		var x := centre.x + sin(an + turn) * r
+		var z := centre.y + cos(an + turn) * r
+		if Vector2(x, z).length() > W.AR - 0.8 or W.ways.solid_at(x, z, 0.8):
+			continue
+		for h in heroes:
+			if W.ways.open_line(x, z, h.x, h.z):
+				return {"x": x, "z": z}
+	var p: Vector2 = W.ways.open_spot(centre.x + sin(an) * dist, centre.y + cos(an) * dist)
+	return {"x": p.x, "z": p.y}
 
 func _mob() -> String:
 	if wave <= 2:

@@ -236,6 +236,7 @@ func move_vec() -> Array:
 
 var locked = null
 var post = null
+var ways := Ways.new(self)        # the way round what is solid on this map
 
 ## The world is a flat x/z plane. Test the entire segment, including both
 ## endpoints, so fast projectiles cannot skip thin walls between frames.
@@ -3969,7 +3970,17 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				ch.act = {"ty": "slash", "p": clampf(1.0 - e.ap / 0.3, 0.0, 1.0), "dir": 1}
 		"chase":
 			e.cd -= dt
-			e.face = turn(e.face, want, dt * (5.0 if boss else 7.0))
+			e.wayT = float(e.get("wayT", 0.0)) - dt
+			if e.wayT <= 0.0:
+				e.wayT = rand(0.35, 0.45)
+				if ways.solid_at(e.x, e.z, 0.05):
+					# whatever put it inside a wall, it could never be reached there
+					var out := ways.open_spot(e.x, e.z)
+					e.x = out.x
+					e.z = out.y
+				e.way = ways.step(e.x, e.z, F.x, F.z)
+			var way = e.get("way")        # a point to go round by, or null
+			e.face = turn(e.face, want if way == null else atan2(way.x - e.x, way.y - e.z), dt * (5.0 if boss else 7.0))
 			var agile: bool = not boss and not e.spar and not e.d.get("armor") and not ch.scorp
 			e.retreat = maxf(0, e.retreat - dt)
 			e.circle = maxf(0, e.circle - dt)
@@ -3999,7 +4010,13 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				begin_wind(e, a, want, F.x, F.z, ex)
 			else:
 				var pref := 2.4 * sc if boss else 1.7
-				if d > 0.02 and (e.retreat > 0 or (e.circle > 0 and d < 6.5)):
+				if way != null and e.retreat <= 0:
+					# round the wall first; there is no fighting through it
+					var ws: float = e.d.sp * e.spk
+					e.x += sin(e.face) * ws * dt
+					e.z += cos(e.face) * ws * dt
+					ch.mv = ws / 4.0
+				elif d > 0.02 and (e.retreat > 0 or (e.circle > 0 and d < 6.5)):
 					var dir := Vector2(dx, dz).normalized()
 					var motion := dir.orthogonal() * float(e.flank) * 2.4
 					motion += dir * (-2.1 if e.retreat > 0 else clampf(d - 2.8, -1.1, 1.1))

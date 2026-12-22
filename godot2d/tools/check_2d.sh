@@ -25,6 +25,7 @@ check production '^PRODUCTION 2D DONE: [1-9][0-9]+ checks, 0 failures$' "$engine
 check test_moves '^DONE fails=0$' "$engine" --headless --quit-after 12000
 check test_all '^DONE$' "$engine" --headless --quit-after 36000
 check pvp_arts '^PVP ARTS PASSED \(0 failed\)$' "$engine" --headless --quit-after 12000
+check test_ways '^DONE fails=0$' "$engine" --headless --quit-after 30000
 for kind in art wep enemy; do
     printf '%s runs: ' "$kind"
     grep -c "^$kind " "$work/test_all.log"

@@ -14,6 +14,7 @@ signal cinematic(mid: Vector3, sec: float, title: String, sub: String, col: Colo
 var hero: Actor
 var area: GameArea
 var enemies: Array[Enemy] = []
+var ways := Ways.new(self)        # what is solid on this map, and the way round it
 var _mus_t := 0.0
 var fight := {}                   # {"list", "on_clear", "on_fail", "spar", "boss"} while a set fight runs
 var near := 0
@@ -231,6 +232,8 @@ func spawn_enemy(k: String, at: Vector3, opts := {}) -> Enemy:
 		e.nid = int(opts["nid"])
 		e.remote = true
 	add_child(e)
+	if not e.remote:
+		at = ways.open_spot(at)      # never inside a house, where nothing could reach it
 	e.global_position = Vector3(at.x, 0.05, at.z)
 	var to := hero.global_position - e.global_position
 	e.rotation.y = atan2(to.x, to.z)

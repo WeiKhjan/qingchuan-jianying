@@ -1581,7 +1581,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 						elif L >= 10 and not e.d.has("boss"):
 							var pull: Vector3 = p - e.global_position
 							pull.y = 0.0
-							e.global_position += pull * 0.35
+							e.move_and_collide(pull * 0.35)      # not through a wall
 				if last:
 					W.shake(0.5)
 					Fx.ring(W, p, 4.0, col, 0.4)

@@ -867,6 +867,7 @@ func unload() -> void:
 	for c in area_root.get_children():
 		c.queue_free()
 	P.orb = null
+	ways.forget()
 	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; ALL = EN; PROJ = []; TELE = []; ORBS = []; FIRES = []
 	LIGHTS = []; LABELS = []; SHAPES = []; TALL = []; TUFTS = []; DELAY = []
 	AV = {"c": [], "seg": []}
