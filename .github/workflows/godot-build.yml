@@ -2,7 +2,7 @@ name: Godot - build game and screenshots
 on:
   workflow_dispatch:
   push:
-    branches: [godot, main]
+    branches: [main]
     paths: ["godot/**", ".github/workflows/godot-build.yml"]
 permissions:
   contents: write
@@ -197,9 +197,9 @@ jobs:
         with:
           name: qingchuan-godot-builds
           path: build
-      # Only builds of the godot and main branches replace the public preview; manual runs elsewhere stop at the artifact above.
+      # Only builds of the main branch replace the public preview; manual runs elsewhere stop at the artifact above.
       - name: Update the "godot-preview" pre-release
-        if: github.ref_name == 'godot' || github.ref_name == 'main'
+        if: github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -258,7 +258,7 @@ jobs:
           done
           cat build/site/d/wasm.* | gzip -dc | cmp - build/web_tmp/s3tc/index.wasm
       - name: Deploy to Cloudflare Pages
-        if: github.ref_name == 'godot' || github.ref_name == 'main'
+        if: github.ref_name == 'main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -266,7 +266,7 @@ jobs:
           command: pages deploy build/site --project-name=qingchuan-jianying-3d --branch=main --commit-dirty=true
       # The main site (qingchuan-jianying.aitomate.it.com) is the older Pages project; its production branch is "production".
       - name: Deploy to the main site
-        if: github.ref_name == 'godot' || github.ref_name == 'main'
+        if: github.ref_name == 'main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

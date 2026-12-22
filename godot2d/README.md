@@ -91,7 +91,7 @@ bash godot2d/tools/check_2d.sh --shots
 `export_presets.cfg` 里有 Windows、macOS、Linux、安卓和网页五个导出设置，导出时不带 `tools/` 和 `tests/`。
 使用兼容渲染器（GL Compatibility）。
 
-推送 2D 相关改动到 `main` 或 `claude/godot-2d` 后，`.github/workflows/godot2d-web.yml` 先执行带截图的完整检查，再运行以下任务。
+推送 2D 相关改动到 `main` 后，`.github/workflows/godot2d-web.yml` 先执行带截图的完整检查，再运行以下任务。
 
 - 打包网页版并发布到 Cloudflare Pages（https://qingchuan-jianying-2d.pages.dev）。手机上点「新的江湖」会自动全屏；
   iPhone 的 Safari 不支持网页全屏，用「添加到主屏幕」打开即是全屏。

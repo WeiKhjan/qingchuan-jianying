@@ -2,7 +2,7 @@ name: Godot 2D - web deploy and downloads
 on:
   workflow_dispatch:
   push:
-    branches: [main, claude/godot-2d]
+    branches: [main]
     paths: ["godot2d/**", ".github/workflows/godot2d-web.yml"]
 permissions:
   contents: write

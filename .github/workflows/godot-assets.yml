@@ -1,9 +1,6 @@
 name: Godot - fetch CC0 assets
 on:
   workflow_dispatch:
-  push:
-    branches: [godot]
-    paths: [godot/tools/polyhaven_manifest.json, godot/tools/fetch_polyhaven.py]
 permissions:
   contents: write
 concurrency: godot-assets
