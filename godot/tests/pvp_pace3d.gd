@@ -95,7 +95,7 @@ func _ready() -> void:
 		await get_tree().physics_frame
 		_auto(get_physics_process_delta_time())
 		_watch()
-		if shot != "" and pv.t > 40.0 + 25.0 * _shots and _shots < 4 and not main.hero.dead:
+		if shot != "" and pv.t > 40.0 + 25.0 * _shots and _shots < 7 and not main.hero.dead:
 			Engine.time_scale = 1.0
 			main.hero.touch_move = Vector2.ZERO
 			if _shots == 0:
@@ -104,11 +104,20 @@ func _ready() -> void:
 				main.ui.coop_ui.open_shop()
 			elif _shots == 2:
 				main.ui.coop_ui.open_tab()
-			for i in 14:
+			elif _shots == 4:
+				main.rig.set_top(main.rig.TOP_MIN)       # the three views: near, far, following
+			elif _shots == 5:
+				main.rig.set_top(main.rig.TOP_MAX)
+			elif _shots == 6:
+				main.ui.coop_ui.swap_view()
+			for i in (14 if _shots < 4 else 40):
 				await get_tree().process_frame
 			get_viewport().get_texture().get_image().save_png("%s%02d.png" % [shot, _shots])
 			main.ui.coop_ui.shop.visible = false
 			main.ui.coop_ui.tab.visible = false
+			if _shots == 6:
+				main.ui.coop_ui.swap_view()
+				main.rig.set_top(15.0)
 			_shots += 1
 			Engine.time_scale = ts
 		if pv.t > rep:

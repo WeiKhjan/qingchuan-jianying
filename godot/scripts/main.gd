@@ -241,9 +241,21 @@ func coop_play(map_id: String) -> void:
 ## Leaving the friends: the save is read back, and play goes on where it was.
 func coop_exit() -> void:
 	rig.top = false
+	# the view chosen for 门派争锋 is the player's, not the match's: it outlives the room
+	var view := {}
+	for k in ["pvd", "pvfree"]:
+		if Game.state.has(k):
+			view[k] = Game.state[k]
 	if not Game.load_game():
 		Game.state = Game.fresh()
 		Game.recalc()
+	var kept := false
+	for k in view:
+		if Game.state.get(k) != view[k]:
+			Game.state[k] = view[k]
+			kept = true
+	if kept and Game.has_save:
+		Game.save_game()
 	Game.state_changed.emit()
 	Game.look_changed.emit()
 	Game.skills_changed.emit()

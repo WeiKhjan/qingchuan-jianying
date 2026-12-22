@@ -87,6 +87,21 @@ func _ready() -> void:
 	var s0 := int(st["silver"])
 	h.global_position = pv.home(pv.team)
 	ok(pv.buy(0) and int(st["silver"]) < s0, "the shop sells at the spring")
+	# the view: high over the lane and set nearer or further, or following the hero
+	var rig = main.rig
+	var camd0 := float(st.get("camd", 9.0))
+	rig.set_top(99.0)
+	rig.zoom(0.8)
+	ok(rig.high() and is_equal_approx(rig.top_d, rig.TOP_MAX * 0.8) and is_equal_approx(float(st.get("camd", 9.0)), camd0), "the high view is set nearer and further, and the story's view is left alone (%.1f)" % rig.top_d)
+	rig.yaw = 0.0
+	rig.look(Vector2(200, 0))
+	ok(rig.yaw == 0.0, "the high view does not turn")
+	main.ui.coop_ui.swap_view()
+	rig.look(Vector2(200, 0))
+	ok(not rig.high() and rig.yaw != 0.0, "the view that follows the hero turns as in 同道共战")
+	main.ui.coop_ui.swap_view()
+	rig.set_top(15.0)
+	ok(rig.high(), "and the high view comes back")
 	# an allied 弟子 takes nothing from this hero's blade
 	var friend: Enemy = null
 	for e in pv.units:

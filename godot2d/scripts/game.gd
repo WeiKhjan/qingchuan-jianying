@@ -74,7 +74,7 @@ func bind_key(action: int = KEY_NONE, code: int = KEY_NONE) -> bool:
 	return true
 
 ## Settings a player keeps through a new game and through 同道共战.
-const PREFS := ["snd", "mus", "vib", "large_text", "flashes", "shake", "layout", "cine", "blood", "weather"]
+const PREFS := ["snd", "mus", "vib", "large_text", "flashes", "shake", "layout", "cine", "blood", "weather", "pvz"]
 
 ## 同道共战 starts every hero from nothing (the save is read back on leaving).
 func coop_fresh() -> void:

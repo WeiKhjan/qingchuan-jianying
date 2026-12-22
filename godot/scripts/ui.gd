@@ -446,11 +446,11 @@ func _help_text() -> void:
 	if Coop.pvp:
 		# 门派争锋: what a match needs, and nothing of the town
 		if Controls.pad:
-			help_l.text = "左摇杆 移动 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 回城 · View 商铺"
+			help_l.text = "左摇杆 移动 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 回城 · View 商铺 · 右摇杆 远近"
 		elif Controls.mouse_mode():
-			help_l.text = "WASD 移动 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · B 回城 · N 商铺 · T 战绩"
+			help_l.text = "WASD 移动 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · B 回城 · N 商铺 · T 战绩 · V 视角"
 		else:
-			help_l.text = "WASD 移动 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · B 回城 · N 商铺 · T 战绩"
+			help_l.text = "WASD 移动 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · B 回城 · N 商铺 · T 战绩 · V 视角"
 		return
 	if Controls.pad:
 		help_l.text = "左摇杆 移动 · 右摇杆 视角 · R3 锁定 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 换兵器 · A 交谈 · LB 疾跑 · View 地图 · Menu 志"
@@ -1879,6 +1879,14 @@ func _render_menu() -> void:
 				_render_menu(), 26, Vector2(250, 64)))
 			hv2.add_child(button("上下反转：" + ("开" if st.get("invy", false) else "关"), func():
 				st["invy"] = not st.get("invy", false)
+				Game.save_game()
+				_render_menu(), 26, Vector2(250, 64)))
+			# 门派争锋 is watched from on high, or with the view that follows the hero
+			hv2.add_child(button("争锋视角：" + ("跟随" if st.get("pvfree", false) else "俯视"), func():
+				if main.rig.top:
+					coop_ui.swap_view()
+				else:
+					st["pvfree"] = not st.get("pvfree", false)
 				Game.save_game()
 				_render_menu(), 26, Vector2(250, 64)))
 			_hint("配乐：Kevin MacLeod（incompetech.com），以 CC BY 4.0 授权使用。音效取自 OpenGameArt 的 CC0 素材。")

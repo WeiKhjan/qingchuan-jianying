@@ -75,10 +75,14 @@ func _process(_dt: float) -> void:
 						G.S.hp = 9999.0
 						if shots == 0:
 							co.pv.call_out("第一滴血", "试剑 击倒了 阿青", co.pv._tcol(0))
+						if shots == 1:
+							G.S.pvz = 2             # the far view
+						if shots == 3:
+							G.S.pvz = 0             # and the near one
 						if shots == 2:
 							G.U.pvp_ui.open_shop()
 					wall += 1
-					if wall > 20:
+					if wall > 40:
 						get_viewport().get_texture().get_image().save_png("%s%d.png" % [shot, shots])
 						if G.U.state != "play":
 							G.U.show_ov("")
@@ -118,6 +122,11 @@ func _process(_dt: float) -> void:
 				var s0 := int(G.S.silver)
 				M.P.x = co.pv.home(co.pv.team).x
 				ok(co.pv.buy(0) and int(G.S.silver) < s0, "the shop sells at the spring")
+				G.U.pvp_ui.next_view()
+				ok(int(G.S.pvz) == 2, "the view is set further off")
+				G.U.pvp_ui.next_view()
+				G.U.pvp_ui.next_view()
+				ok(int(G.S.pvz) == 1, "and comes round to the middle again")
 				M.P.x = -Pvp.sgn(co.pv.team) * (Pvp.X_OUT - 2.0)
 				M.P.z = Pvp.TOWER_Z + 2.0
 				G.S.hp = 30.0

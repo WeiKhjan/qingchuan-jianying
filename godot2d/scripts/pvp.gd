@@ -72,6 +72,8 @@ const LORD := [0, -25]
 const BUSH := [[0, -10.5, 3.0], [0, 10.5, 3.0], [-15, -10, 2.6], [15, 10, 2.6], [15, -10, 2.6], [-15, 10, 2.6]]
 const REW := {"pvm": [16, 12], "pvr": [16, 12], "pvh": [34, 26], "camp": [28, 22], "lord": [120, 100], "struct": [60, 90]}
 const U := 16.0
+const VIEW_Z := [0.95, 0.8, 0.68]       # how large the field is drawn: near, middle, far
+const VIEW_N := ["近", "中", "远"]
 
 static var ED := {
 	"pvm": {"n": "弟子", "hp": 44, "sp": 3.4, "xp": 0, "atks": [{"ty": "arc", "r": 2.4, "a": 110, "w": 0.55, "d": 8, "rec": 0.6}]},

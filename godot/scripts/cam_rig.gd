@@ -14,6 +14,9 @@ var dragging := false
 var trauma := 0.0        # screen shake, fades by itself
 var cine := {}            # a cinematic cut in progress: {mid, t, d, side}
 var top := false          # 门派争锋: a high, fixed view of the lane
+const TOP_MIN := 10.5     # how near and how far the high view can be set
+const TOP_MAX := 20.5
+var top_d := 15.0
 
 func _ready() -> void:
 	# Once for every save made before the widest view became the default.
@@ -21,6 +24,7 @@ func _ready() -> void:
 		Game.state["cam_wide"] = true
 		Game.state["camd"] = DMAX
 	dist = clampf(float(Game.state.get("camd", dist)), DMIN, DMAX)
+	top_d = clampf(float(Game.state.get("pvd", top_d)), TOP_MIN, TOP_MAX)
 	arm = SpringArm3D.new()
 	arm.spring_length = dist
 	arm.margin = 0.2
@@ -62,14 +66,35 @@ func cut(mid: Vector3, sec: float) -> void:
 	cine = {"mid": mid, "t": 0.0, "d": sec, "side": 1.0 if randf() < 0.5 else -1.0}
 
 func zoom(f: float) -> void:
-	set_dist(dist * f)
+	if high():
+		set_top(top_d * f)
+	else:
+		set_dist(dist * f)
 
 func set_dist(v: float) -> void:
 	dist = clampf(v, DMIN, DMAX)
 	Game.state["camd"] = dist
 
+## 门派争锋: is the lane watched from on high? The player may choose the view that
+## follows the hero, as in 同道共战, instead.
+func high() -> bool:
+	return top and not Game.state.get("pvfree", false)
+
+## how far off the high view is. It looks down more steeply the further it is.
+func set_top(v: float) -> void:
+	top_d = clampf(v, TOP_MIN, TOP_MAX)
+	Game.state["pvd"] = top_d
+
+## 门派争锋: from the high view to the one that follows the hero, or back
+func swap_view() -> void:
+	var free: bool = not Game.state.get("pvfree", false)
+	Game.state["pvfree"] = free
+	if free and target != null and "facing" in target:
+		yaw = target.facing + PI
+		pitch = -0.32
+
 func look(delta: Vector2) -> void:
-	if top or (Game.world and Game.world.focused()):
+	if high() or (Game.world and Game.world.focused()):
 		return
 	delta *= Game.sens()
 	if Game.state.get("invy", false):
@@ -89,30 +114,45 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.button_index == MOUSE_BUTTON_RIGHT:
 			dragging = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			set_dist(dist - 0.3)
+			if high():
+				set_top(top_d - 0.8)
+			else:
+				set_dist(dist - 0.3)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			set_dist(dist + 0.3)
+			if high():
+				set_top(top_d + 0.8)
+			else:
+				set_dist(dist + 0.3)
 	elif e is InputEventMouseMotion and dragging:
 		look(e.relative)
 
 func _process(dt: float) -> void:
 	var rs := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
-	if rs.length() > 0.2:
+	var hi := high()
+	if hi:
+		# the high view does not turn: the stick and the arrows bring it nearer or further
+		if absf(rs.y) > 0.3:
+			set_top(top_d + rs.y * 9.0 * dt)
+	elif rs.length() > 0.2:
 		look(rs * 600.0 * dt)
 	# Arrow keys turn and tilt the view; - and = move it out and in.
 	if not get_tree().paused:
 		var kx := Input.get_axis("cam_left", "cam_right")
 		var ky := Input.get_axis("cam_up", "cam_down")
-		if kx != 0.0 or ky != 0.0:
-			look(Vector2(kx * 420.0, ky * 300.0) * dt)
 		var kz := Input.get_axis("cam_in", "cam_out")
-		if kz != 0.0:
-			set_dist(dist + kz * 4.0 * dt)
+		if hi:
+			if ky != 0.0 or kz != 0.0:
+				set_top(top_d + clampf(ky + kz, -1.0, 1.0) * 8.0 * dt)
+		else:
+			if kx != 0.0 or ky != 0.0:
+				look(Vector2(kx * 420.0, ky * 300.0) * dt)
+			if kz != 0.0:
+				set_dist(dist + kz * 4.0 * dt)
 	var foe: Enemy = Game.world.focused() if Game.world else null
-	var framing: bool = foe != null and cine.is_empty() and not Game.world.busy and not top
-	if top:
+	var framing: bool = foe != null and cine.is_empty() and not Game.world.busy and not hi
+	if hi:
 		yaw = lerp_angle(yaw, 0.0, 1.0 - exp(-6.0 * dt))
-		pitch = lerpf(pitch, -1.02, 1.0 - exp(-6.0 * dt))
+		pitch = lerpf(pitch, -0.92 - 0.18 * inverse_lerp(TOP_MIN, TOP_MAX, top_d), 1.0 - exp(-6.0 * dt))
 	if framing:
 		var to := foe.global_position - target.global_position
 		# When a roll crosses the enemy, avoid a one-frame 180 degree turn.
@@ -137,7 +177,7 @@ func _process(dt: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	cam.fov = lerpf(cam.fov, 58.0 if vs.x >= vs.y else 82.0, 1.0 - exp(-6.0 * dt))
 	# Keep both fighters in frame at close zoom without changing the saved distance.
-	var reach := maxf(dist, 5.2 + clampf(foe.sc - 1.0,0.0,1.25)) if framing else (15.0 if top else dist)
+	var reach := maxf(dist, 5.2 + clampf(foe.sc - 1.0,0.0,1.25)) if framing else (top_d if hi else dist)
 	arm.spring_length = lerpf(arm.spring_length, reach, 1.0 - exp(-6.0 * dt))
 	if not cine.is_empty():
 		cine["t"] += dt / maxf(0.05, Engine.time_scale)

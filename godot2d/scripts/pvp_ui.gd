@@ -9,6 +9,7 @@ var bar: HBoxContainer
 var _shop_key := ""
 var _tab_key := ""
 var _shop_l: Label
+var _view_b: Button
 var _call: Array = []           # what is called out large just now: [title, line, colour]
 var _call_t := 0.0
 var _call_d := 1.0
@@ -24,12 +25,21 @@ func setup(u) -> void:
 	bar = HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 6)
 	add_child(bar)
-	for row in [["回城", func(): pv.start_recall()], ["商铺", func(): open_shop()], ["战绩", func(): open_tab()]]:
+	for row in [["回城", func(): pv.start_recall()], ["商铺", func(): open_shop()], ["战绩", func(): open_tab()], ["视角", func(): next_view()]]:
 		var b: Button = ui._btn(str(row[0]), row[1], "gold")
 		b.custom_minimum_size = Vector2(58, 34)
 		b.add_theme_font_size_override("font_size", 14)
 		bar.add_child(b)
+		if str(row[0]) == "视角":
+			_view_b = b
 	bar.hide()
+
+## how much of the field is seen: near, middle, far, and round again
+func next_view() -> void:
+	var i := (clampi(int(G.S.get("pvz", 1)), 0, 2) + 1) % 3
+	G.S.pvz = i
+	A.sfx("ui")
+	co.W.toast("视角：%s" % Pvp.VIEW_N[i], 1.2)
 
 func open_shop() -> void:
 	A.sfx("ui")
@@ -128,6 +138,8 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			open_shop()
 		KEY_TAB:
 			open_tab()
+		KEY_V:
+			next_view()
 		_:
 			return
 	get_viewport().set_input_as_handled()
@@ -147,6 +159,8 @@ func _process(dt: float) -> void:
 		_call = []
 		_call_t = 0.0
 	bar.visible = on and ui.state == "play" and co.phase == "play"
+	if bar.visible and _view_b != null:
+		_view_b.text = "视角·" + Pvp.VIEW_N[clampi(int(G.S.get("pvz", 1)), 0, 2)]
 	if on:
 		bar.position = Vector2(12.0 + ui.safe.l, 150.0 + ui.safe.t)
 		if ui.state == "pvshop":

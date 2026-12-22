@@ -32,6 +32,7 @@ var box: SubViewportContainer
 var vp: SubViewport
 var cam: Camera2D
 var cam_zk := 0.35
+var pv_zoom := 0.8          # 门派争锋: how large the field is drawn just now
 var world: Node2D
 var area_root: Node2D
 var ground: ColorRect
@@ -1236,7 +1237,9 @@ func upd_cam(rdt: float) -> void:
 		cam_wz = fz
 	var zoom := ZB * (1.0 + cam_punch * 0.06)
 	if Coop.pvp:
-		zoom *= 0.8                 # 门派争锋 is watched from further off
+		# 门派争锋 is watched from further off: near, middle or far, as the player chose
+		pv_zoom = lerpf(pv_zoom, Pvp.VIEW_Z[clampi(int(G.S.get("pvz", 1)), 0, 2)], 1.0 - exp(-rdt * 8.0))
+		zoom *= pv_zoom
 	var off := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * s
 	if cam_w > 0.002:
 		var k := cam_w * cam_w * (3 - 2 * cam_w)
@@ -1369,11 +1372,16 @@ func coop_play(map: String) -> void:
 func coop_exit() -> void:
 	G.U.hide_ov()
 	reset_player()
+	var pvz := int(G.S.get("pvz", 1))      # the view chosen for 门派争锋 outlives the room
 	if FileAccess.file_exists(G.SAVE_PATH):
 		G.load_save()
 	else:
 		G.S = G.fresh()
 		G.recalc()
+	if int(G.S.get("pvz", 1)) != pvz:
+		G.S.pvz = pvz
+		if G.has_save:
+			G.save()
 	G.U.build_skills()
 	if G.has_save:
 		load_area("town" if (G.S.area == "valley" and not G.S.f.get("vboss")) else G.S.area)
