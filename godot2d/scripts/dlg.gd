@@ -69,7 +69,7 @@ func d_origin():
 	var oo := []
 	for ok in ORIGIN:
 		var og: Array = ORIGIN[ok]
-		oo.append({"t": og[0] + ("" if og[1] == "" else "（会「" + D.SK[og[1]].n + "」）"), "go": "origin2", "f": pick_origin.bind(ok)})
+		oo.append({"t": og[0] + ("" if og[1] == "" else "（会「" + D.SK[og[1]].n + "」）"), "go": "origin2", "f": pick_origin.bind(ok), "ok": ok})
 	return {"n": "旁白", "t": "拜入师父门下之前，你是什么出身？（出身决定你起步会的武学，也决定各门各派怎么看你。）", "o": oo}
 
 func d_origin2(): return {"n": "旁白", "t": str(ORIGIN[str(S.get("origin", "无门无派"))][5]), "o": [{"t": "（往事如烟）", "go": "intro2", "f": take_origin}, {"t": "（换一个出身）", "go": "origin"}]}
