@@ -62,6 +62,9 @@ var slot_sel := -1       # the slot of the bar picked in the 武学 tab: the nex
 var slot_keys := ["U", "I", "O", "L"]
 var binding: int = KEY_NONE
 var title_help: Label
+var title_art: Control
+var title_h1: Label
+var title_sub: Label
 var fs_ok := true
 
 # ---- controls -------------------------------------------------------------------------
@@ -379,6 +382,7 @@ func open_dlg(k: String) -> void:
 	for c in dlg_opts.get_children():
 		c.queue_free()
 	dlg_box.show()
+	_dlg_look()
 	origin_box.visible = k in ["origin", "origin2"]
 	if origin_box.visible:
 		var ok := str(G.S.get("origin", ""))
@@ -389,6 +393,26 @@ func open_dlg(k: String) -> void:
 	W.IN.jy = 0.0
 	_end_touches()
 	_layout_dlg()
+
+## The conversation on rice paper in the 山水 look, or on its dark panel.
+func _dlg_look() -> void:
+	var ink := inked()
+	if ink:
+		var sb := _sb(Color(PAPER, 0.97), Color(INKC, 0.85), 2, 3, Vector4(20, 24, 20, 14))
+		sb.shadow_color = Color(0, 0, 0, 0.25)
+		sb.shadow_size = 6
+		dlg_box.add_theme_stylebox_override("panel", sb)
+		origin_box.add_theme_stylebox_override("panel", _sb(Color(PAPER, 0.92), Color(INKC, 0.7), 2, 3, Vector4(4, 4, 4, 4)))
+	else:
+		dlg_box.add_theme_stylebox_override("panel", _sb(Color(0.086, 0.063, 0.075, 0.97), Color(0.9, 0.75, 0.48, 0.67), 1, 3, Vector4(20, 24, 20, 14)))
+		origin_box.add_theme_stylebox_override("panel", _sb(Color(0.086, 0.063, 0.075, 0.88), Color(0.9, 0.75, 0.48, 0.5), 1, 3, Vector4(4, 4, 4, 4)))
+	dlg_text.add_theme_color_override("font_color", INKC if ink else Color("#f4e8d0"))
+	dlg_text.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0) if ink else Color(0, 0, 0, 0.8))
+	var ns := _sb(SEAL if ink else Color("#dbb466"), Color(0, 0, 0, 0), 0, 2, Vector4(16, 0, 16, 0))
+	ns.shadow_color = Color(0, 0, 0, 0.6)
+	ns.shadow_size = 6
+	dlg_name.add_theme_stylebox_override("normal", ns)
+	dlg_name.add_theme_color_override("font_color", PAPER if ink else Color("#2a1608"))
 
 func finish_type() -> void:
 	if dl == null:
@@ -413,9 +437,18 @@ func _show_opts() -> void:
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(0, 44)
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.add_theme_stylebox_override("normal", _sb(Color(0.9, 0.75, 0.48, 0.07), Color(0.9, 0.75, 0.48, 0.27), 1, 2, Vector4(16, 6, 14, 6)))
-		b.add_theme_stylebox_override("hover", _sb(Color(0.9, 0.75, 0.48, 0.19), GOLD, 1, 2, Vector4(16, 6, 14, 6)))
-		b.add_theme_stylebox_override("pressed", _sb(Color(0.9, 0.75, 0.48, 0.3), GOLD, 1, 2, Vector4(16, 6, 14, 6)))
+		if inked():
+			b.add_theme_stylebox_override("normal", _sb(Color(INKC, 0.05), Color(INKC, 0.35), 1, 2, Vector4(16, 6, 14, 6)))
+			b.add_theme_stylebox_override("hover", _sb(Color(SEAL, 0.12), SEAL, 1, 2, Vector4(16, 6, 14, 6)))
+			b.add_theme_stylebox_override("pressed", _sb(Color(SEAL, 0.22), SEAL, 1, 2, Vector4(16, 6, 14, 6)))
+			b.add_theme_stylebox_override("focus", _sb(Color(SEAL, 0.12), SEAL, 2, 2, Vector4(16, 6, 14, 6)))
+			for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+				b.add_theme_color_override(st, INKC)
+			b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0))
+		else:
+			b.add_theme_stylebox_override("normal", _sb(Color(0.9, 0.75, 0.48, 0.07), Color(0.9, 0.75, 0.48, 0.27), 1, 2, Vector4(16, 6, 14, 6)))
+			b.add_theme_stylebox_override("hover", _sb(Color(0.9, 0.75, 0.48, 0.19), GOLD, 1, 2, Vector4(16, 6, 14, 6)))
+			b.add_theme_stylebox_override("pressed", _sb(Color(0.9, 0.75, 0.48, 0.3), GOLD, 1, 2, Vector4(16, 6, 14, 6)))
 		if o.has("ok"):
 			# pointing at an origin puts its disciple on show
 			var ok := str(o.ok)
@@ -530,8 +563,16 @@ func _h1(t: String, sz: int) -> Label:
 func _build_overlays() -> void:
 	# title
 	var v := _ov("title", 560)
-	v.add_child(_h1("青川剑影", 112))
-	v.add_child(_lbl("原创武侠动作冒险 · 第一卷", 17, Color("#f3dfb2")))
+	# in the 山水 look the title is a landscape painting
+	title_art = Control.new()
+	title_art.set_script(preload("res://scripts/shanshui.gd"))
+	OV.title.root.add_child(title_art)
+	OV.title.root.move_child(title_art, 0)
+	title_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_h1 = _h1("青川剑影", 112)
+	v.add_child(title_h1)
+	title_sub = _lbl("原创武侠动作冒险 · 第一卷", 17, Color("#f3dfb2"))
+	v.add_child(title_sub)
 	bCont = _btn("继续江湖", func(): _start(true), "big")
 	start_btn = _btn("新的江湖", func(): _start(false), "big")
 	restore_btn = _btn("恢复备份", _restore, "big")
@@ -656,7 +697,19 @@ func show_title() -> void:
 	start_note.visible = not start_note.text.is_empty()
 	bCoop.visible = coop_ui != null and W.coop.url != ""
 	bVs.visible = bCoop.visible
+	_title_look()
 	show_ov("title")
+
+## The title in ink on the painting, or light on the world behind it.
+func _title_look() -> void:
+	var ink: bool = G.S.get("ink", true) != false
+	title_art.visible = ink
+	title_h1.add_theme_color_override("font_color", Color("#1d1814") if ink else Color("#fff4dc"))
+	title_h1.add_theme_color_override("font_shadow_color", Color(0.72, 0.2, 0.14, 0.35) if ink else Color("#6a2a14"))
+	title_sub.add_theme_color_override("font_color", Color("#5a3a22") if ink else Color("#f3dfb2"))
+	title_sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0) if ink else Color(0, 0, 0, 0.6))
+	title_help.add_theme_color_override("font_color", Color(0.18, 0.14, 0.1, 0.85) if ink else Color(1, 1, 1, 0.78))
+	title_help.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0) if ink else Color(0, 0, 0, 0.6))
 
 func show_ov(id: String) -> void:
 	for k in OV:
@@ -1134,6 +1187,12 @@ func render_menu() -> void:
 					G.save()
 					render_menu(), "gold"))
 			add.call(r)
+			var ink: bool = S.get("ink", true) != false
+			r.add_child(_btn("画风：" + ("山水" if ink else "卡通"), func():
+				S.ink = not (S.get("ink", true) != false)
+				A.sfx("ui")
+				G.save()
+				render_menu(), "gold"))
 			add.call(_eqh("阅读与操作"))
 			var options := HFlowContainer.new()
 			options.add_theme_constant_override("h_separation", 8)
@@ -2026,7 +2085,18 @@ func _bar_gloss(x: float, y: float, w: float, h: float, f: float, ticks := true)
 func _diamond(c: Vector2, r: float, col: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)]), col)
 
+## The 山水 look: the HUD is drawn as ink and a red seal on rice paper.
+const PAPER := Color(0.93, 0.89, 0.8)
+const INKC := Color(0.14, 0.12, 0.1)
+const SEAL := Color(0.72, 0.19, 0.15)
+
+static func inked() -> bool:
+	return G.S.get("ink", true) != false
+
 func _draw_stat() -> void:
+	if inked():
+		_draw_stat_ink()
+		return
 	var S: Dictionary = G.S
 	var o := Vector2(10 + safe.l, 10 + safe.t)
 	# Keep the health bars clear of alignment when all three top buttons appear.
@@ -2082,8 +2152,85 @@ func _draw_stat() -> void:
 		_text(FR, "◆", Vector2(o.x + 12, gy + 17), 9, Color(GOLD, ga))
 		_text(FR, goal_txt, Vector2(o.x + 25, gy + 18), 13, Color(CREAM, ga), 3, Color(0, 0, 0, 0.7 * ga))
 
+## a dry ink line from a to b, heavier in the middle as a brush lays it
+func _brush(a: Vector2, b: Vector2, wd: float, col: Color) -> void:
+	var n := (b - a).orthogonal().normalized()
+	var pts := PackedVector2Array()
+	for i in 7:
+		var f := i / 6.0
+		pts.append(a.lerp(b, f) + n * wd * 0.5 * (0.55 + 0.45 * sin(f * PI)))
+	for i in 7:
+		var f := 1.0 - i / 6.0
+		pts.append(a.lerp(b, f) - n * wd * 0.5 * (0.55 + 0.45 * sin(f * PI)))
+	draw_colored_polygon(pts, col)
+
+## a thin bar in an inked frame on paper
+func _ink_bar(x: float, y: float, w: float, h: float, f: float, lag: float, col: Color, a := 1.0) -> void:
+	draw_rect(Rect2(x, y, w, h), Color(PAPER.darkened(0.06), 0.9 * a))
+	if lag > f + 0.002:
+		draw_rect(Rect2(x, y, w * clampf(lag, 0, 1), h), Color(col.lerp(PAPER, 0.55), a))
+	if f > 0.002:
+		draw_rect(Rect2(x, y, w * clampf(f, 0, 1), h), Color(col, a))
+		draw_rect(Rect2(x, y, w * clampf(f, 0, 1), maxf(1.0, h * 0.25)), Color(col.lightened(0.25), a))
+	_brush(Vector2(x - 2, y - 0.5), Vector2(x + w + 2, y - 0.5), 2.2, Color(INKC, 0.9 * a))
+	_brush(Vector2(x - 2, y + h + 0.5), Vector2(x + w + 2, y + h + 0.5), 2.2, Color(INKC, 0.9 * a))
+	draw_line(Vector2(x - 0.5, y - 1), Vector2(x - 0.5, y + h + 1), Color(INKC, 0.9 * a), 1.6, true)
+	draw_line(Vector2(x + w + 0.5, y - 1), Vector2(x + w + 0.5, y + h + 1), Color(INKC, 0.9 * a), 1.6, true)
+
+## a strip of rice paper behind the HUD, its far end torn soft
+func _paper_strip(r: Rect2, a := 1.0) -> void:
+	var c0 := Color(PAPER, 0.9 * a)
+	var c1 := Color(PAPER, 0.0)
+	var mid := r.position.x + r.size.x * 0.7
+	draw_rect(Rect2(r.position + Vector2(2, 3), Vector2(r.size.x * 0.7, r.size.y)), Color(0, 0, 0, 0.12 * a))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * 0.7, r.size.y)), c0)
+	draw_polygon(PackedVector2Array([Vector2(mid, r.position.y), Vector2(r.end.x, r.position.y), Vector2(r.end.x, r.end.y), Vector2(mid, r.end.y)]),
+		PackedColorArray([c0, c1, c1, c0]))
+
+func _draw_stat_ink() -> void:
+	var S: Dictionary = G.S
+	var o := Vector2(10 + safe.l, 10 + safe.t)
+	var pw := clampf(topr.wep.position.x - o.x - 144.0, 152.0, 330.0)
+	_paper_strip(Rect2(o, Vector2(pw, 64)))
+	# the level in a red seal; experience is the ink line beneath it
+	var sr := Rect2(o + Vector2(6, 5), Vector2(50, 50))
+	draw_rect(Rect2(sr.position + Vector2(1.5, 2), sr.size), Color(0, 0, 0, 0.18))
+	draw_rect(sr, SEAL)
+	draw_rect(sr.grow(-3.5), Color(PAPER, 0.85), false, 1.5)
+	_tm(FB, str(S.lv), sr.get_center() + Vector2(0, 1), 28 if int(S.lv) < 10 else 22, PAPER, 0)
+	var xf := clampf(float(S.xp) / float(30 + int(S.lv) * 25), 0, 1)
+	draw_rect(Rect2(sr.position.x, sr.end.y + 3, sr.size.x, 3), Color(INKC, 0.18))
+	if xf > 0.005:
+		draw_rect(Rect2(sr.position.x, sr.end.y + 3, sr.size.x * xf, 3), Color(INKC, 0.85))
+	var bx := o.x + 68
+	var bw := pw - 84
+	var hf := clampf(float(S.hp) / float(S.mhp), 0, 1)
+	var low := hf < 0.25 and hf > 0
+	var pu := 0.5 + 0.5 * sin(t_now * 7.0)
+	_ink_bar(bx, o.y + 10, bw, 12, hf, hp_lag, SEAL.lightened(0.15 * pu) if low else SEAL)
+	_text(FR, str(int(ceil(S.hp))) + " / " + str(S.mhp), Vector2(bx + 3, o.y + 35), 11, INKC)
+	var qf := clampf(float(S.qi) / float(S.mqi), 0, 1)
+	_ink_bar(bx + bw * 0.42, o.y + 28, bw * 0.58, 6, qf, qf, Color(0.22, 0.33, 0.47))
+	_text(FR, "攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两", Vector2(bx, o.y + 53), 12, Color(INKC, 0.85))
+	if goal_txt != "":
+		var ga := 0.5 if goal_dim <= 0 else 1.0
+		var gw := minf(maxf(_tw(FR, goal_txt, 13) + 40, 120), minf(300.0, size.x * 0.6))
+		var gy := o.y + 74
+		_paper_strip(Rect2(o.x + 2, gy, gw, 26), ga)
+		draw_rect(Rect2(o.x + 2, gy, 3, 26), Color(SEAL, ga))
+		_text(FR, "◆", Vector2(o.x + 12, gy + 17), 9, Color(SEAL, ga))
+		_text(FR, goal_txt, Vector2(o.x + 25, gy + 18), 13, Color(INKC, ga))
+
 func _ib(r: Rect2, glyph: String, a: float, font: Font = null, sz := 20) -> void:
 	var c := r.get_center()
+	if inked():
+		draw_circle(c + Vector2(1, 3), 23, Color(0, 0, 0, 0.16 * a), true, -1, true)
+		draw_circle(c, 22, Color(PAPER, 0.95 * a), true, -1, true)
+		draw_arc(c, 21, 0, TAU, 40, Color(INKC, 0.85 * a), 2.2, true)
+		draw_arc(c, 17.5, PI * 0.9, PI * 1.6, 16, Color(INKC, 0.25 * a), 1.5, true)
+		if glyph != "":
+			_tm(font if font else FC, glyph, c, sz + 2, Color(INKC, a), 0)
+		return
 	draw_circle(c + Vector2(0, 3), 25, Color(0, 0, 0, 0.35 * a), true, -1, true)
 	draw_circle(c, 25, Color(0, 0, 0, 0.5 * a), true, -1, true)
 	draw_circle(c, 22, Color(GOLD, a), true, -1, true)
@@ -2098,7 +2245,7 @@ func _draw_topr(a: float) -> void:
 		var r: Rect2 = topr.fs
 		_ib(r, "", a)
 		var c := r.get_center()
-		var col := Color(Color("#f6e2b6"), a)
+		var col := Color(INKC if inked() else Color("#f6e2b6"), a)
 		for sx in [-1, 1]:
 			for sy in [-1, 1]:
 				var q := c + Vector2(sx * 7, sy * 7)
@@ -2114,10 +2261,11 @@ func _draw_topr(a: float) -> void:
 	# alignment
 	var w := 124.0
 	var r2 := Rect2(ax - w, topr.menu.position.y + 7, w, 30)
-	draw_rect(r2, Color(0.047, 0.035, 0.059, 0.75 * a))
-	draw_rect(r2, Color(0.9, 0.75, 0.48, 0.25 * a), false, 1)
-	_tm(FR, "正", Vector2(r2.position.x + 15, r2.get_center().y), 14, Color(CREAM, a))
-	_tm(FR, "邪", Vector2(r2.end.x - 15, r2.get_center().y), 14, Color(CREAM, a))
+	var ink := inked()
+	draw_rect(r2, Color(PAPER, 0.9 * a) if ink else Color(0.047, 0.035, 0.059, 0.75 * a))
+	draw_rect(r2, Color(INKC, 0.7 * a) if ink else Color(0.9, 0.75, 0.48, 0.25 * a), false, 1.5 if ink else 1.0)
+	_tm(FR, "正", Vector2(r2.position.x + 15, r2.get_center().y), 14, Color(INKC if ink else CREAM, a))
+	_tm(FR, "邪", Vector2(r2.end.x - 15, r2.get_center().y), 14, Color(SEAL if ink else CREAM, a))
 	var bx := r2.position.x + 30
 	var by := r2.get_center().y - 4
 	var segs := 16
@@ -2140,7 +2288,10 @@ func _draw_topr(a: float) -> void:
 		draw_circle(sc + Vector2(2.5, -1.5), 4.2, Color(0.05, 0.05, 0.1, a), true, -1, true)
 	else:
 		draw_circle(sc, 4.5, Color(Color("#ffd76a").lerp(Color("#ff8a4a"), clampf((Saga.phase() - 0.6) / 0.4, 0, 1)), a), true, -1, true)
-	_text(FR, ct, Vector2(r2.end.x - cw, cy), 12, Color(PALE, a), 3)
+	if ink:
+		_text(FR, ct, Vector2(r2.end.x - cw, cy), 12, Color(INKC, a), 3, Color(PAPER, 0.8 * a))
+	else:
+		_text(FR, ct, Vector2(r2.end.x - cw, cy), 12, Color(PALE, a), 3)
 
 func _draw_mini(a: float) -> void:
 	if W.AREA.is_empty():
@@ -2148,12 +2299,20 @@ func _draw_mini(a: float) -> void:
 	var C := mini_c
 	var R := mini_r
 	var k: float = R / (D.AR + 4)
-	draw_circle(C + Vector2(0, 4), R + 5, Color(0, 0, 0, 0.4 * a), true, -1, true)
-	draw_circle(C, R + 5, Color(0, 0, 0, 0.6 * a), true, -1, true)
-	draw_circle(C, R, Color(D.col(W.AREA.get("edge", 0x555555)).darkened(0.28), a), true, -1, true)
-	draw_circle(C, D.AR * k, Color(D.col(W.AREA.get("ground", 0x777777)).darkened(0.28), a), true, -1, true)
+	var ink := inked()
+	var sq := Rect2(C - Vector2(R + 4, R + 4), Vector2(R + 4, R + 4) * 2)
+	if ink:
+		# a square of rice paper, the area washed in, an inked border
+		draw_rect(Rect2(sq.position + Vector2(2, 3), sq.size), Color(0, 0, 0, 0.18 * a))
+		draw_rect(sq, Color(PAPER, 0.97 * a))
+		draw_circle(C, D.AR * k + 3, Color(D.col(W.AREA.get("ground", 0x777777)).lerp(PAPER, 0.5), 0.9 * a), true, -1, true)
+	else:
+		draw_circle(C + Vector2(0, 4), R + 5, Color(0, 0, 0, 0.4 * a), true, -1, true)
+		draw_circle(C, R + 5, Color(0, 0, 0, 0.6 * a), true, -1, true)
+		draw_circle(C, R, Color(D.col(W.AREA.get("edge", 0x555555)).darkened(0.28), a), true, -1, true)
+		draw_circle(C, D.AR * k, Color(D.col(W.AREA.get("ground", 0x777777)).darkened(0.28), a), true, -1, true)
 	for sg in W.AV.seg:
-		draw_line(C + Vector2(sg[0], sg[1]) * k, C + Vector2(sg[2], sg[3]) * k, Color(0.85, 0.77, 0.6, 0.55 * a), maxf(1.5, (sg[4] - 1.2) * 2 * k), true)
+		draw_line(C + Vector2(sg[0], sg[1]) * k, C + Vector2(sg[2], sg[3]) * k, Color(0.55, 0.47, 0.36, 0.6 * a) if ink else Color(0.85, 0.77, 0.6, 0.55 * a), maxf(1.5, (sg[4] - 1.2) * 2 * k), true)
 	var npccols := {}
 	for n in W.NPCS:
 		npccols[n.col] = true
@@ -2162,8 +2321,9 @@ func _draw_mini(a: float) -> void:
 			continue
 		if c.get("b"):
 			var rr := Rect2(C + Vector2(c.x - c.hw, c.z - c.hd) * k, Vector2(c.hw * 2, c.hd * 2) * k)
-			draw_rect(rr, Color(0.29, 0.2, 0.157, a))
-			draw_rect(rr, Color(0.9, 0.75, 0.48, 0.53 * a), false, 1)
+			draw_rect(rr, Color(INKC, 0.8 * a) if ink else Color(0.29, 0.2, 0.157, a))
+			if not ink:
+				draw_rect(rr, Color(0.9, 0.75, 0.48, 0.53 * a), false, 1)
 		elif c.get("r", 0.0) > 0.7:
 			draw_circle(C + Vector2(c.x, c.z) * k, maxf(1.0, c.r * k), Color(0.118, 0.165, 0.11, 0.7 * a), true, -1, true)
 	if is_instance_valid(W.landmark):
@@ -2218,6 +2378,17 @@ func _draw_mini(a: float) -> void:
 	draw_colored_polygon(tri, Color(1, 1, 1, a))
 	tri.append(tri[0])
 	draw_polyline(tri, Color(0, 0, 0, a), 1.2, true)
+	if ink:
+		draw_rect(sq, Color(INKC, 0.9 * a), false, 2.0)
+		draw_rect(sq.grow(-3.0), Color(INKC, 0.3 * a), false, 1.0)
+		# the area's name on a red seal in the corner
+		var nm := str(W.AREA.get("name", ""))
+		var nw := _tw(FR, nm, 10) + 8
+		var sr := Rect2(Vector2(sq.end.x - nw - 3, sq.end.y - 17), Vector2(nw, 14))
+		draw_rect(sr, Color(SEAL, a))
+		_ctext(self, FR, nm, sr.get_center().x, sr.end.y - 3, 10, Color(PAPER, a), 0)
+		_ctext(self, FC, "图", sq.position.x + 10, sq.position.y + 15, 12, Color(INKC, 0.8 * a), 0)
+		return
 	draw_arc(C, R + 0.5, 0, TAU, 64, Color(GOLD, a), 2.0, true)
 	_ctext(self, FR, "图", C.x, C.y - R + 13, 9, Color(Color("#f6e2b6"), 0.75 * a), 3)
 	_ctext(self, FR, str(W.AREA.get("name", "")), C.x, C.y + R - 5, 10, Color(Color("#f6e2b6"), a), 3)

@@ -238,9 +238,10 @@ func h01(i: int) -> float:
 	return s - floor(s)
 
 func _draw() -> void:
+	var ink: bool = G.S.get("ink", true) != false
 	match k:
-		"tree": _tree()
-		"pine": _pine()
+		"tree": _ink_tree(false) if ink else _tree()
+		"pine": _ink_tree(true) if ink else _pine()
 		"bamboo": _bamboo()
 		"dead": _dead()
 		"rock": _rock()
@@ -308,6 +309,100 @@ func _tree() -> void:
 		for i in 10:
 			var q2 := Vector2((h01(i + 3) - 0.5) * R * 1.5, cy + (h01(i + 11) - 0.5) * R * 1.1)
 			draw_circle(q2, 1.3, Color(1, 0.88, 0.92))
+
+## The 山水 look's trees, as a painter brushes them: a dark trunk that leans and
+## bends, branches drawn out to either side, and on each a flat pad of foliage,
+## shaded beneath, with a few pale strokes of needles or leaves along its top.
+const INKC := Color(0.14, 0.125, 0.11)
+
+func _ink_tree(pine: bool) -> void:
+	var s: float = p.get("s", 1.0)
+	var cc := C(p.get("c", 0x3a6046 if pine else 0x6faa52))
+	var snow := pale(cc)
+	var leaf: Color
+	if pine:
+		leaf = Color(0.26, 0.39, 0.37).lerp(cc, 0.3)
+		if snow:
+			leaf = Color(0.33, 0.44, 0.46)
+	else:
+		leaf = Color(0.42, 0.53, 0.4).lerp(cc, 0.45)
+	var hgt := (4.5 if pine else 3.8) * s
+	shadow(15 * s, 6 * s)
+	# the trunk: one stroke from a wide foot to a fine tip, leaning and bending
+	var lean := (h01(1) - 0.5) * 12.0 * s
+	var bend := (h01(2) - 0.5) * 5.0 * s
+	var tx := func(f: float) -> float: return lean * pow(f, 1.4) + bend * sin(f * PI)
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	for i in 9:
+		var f := i / 8.0
+		var w := lerpf(3.6, 0.9, f) * s
+		var y := up(hgt * f)
+		left.append(Vector2(tx.call(f) - w, y))
+		right.append(Vector2(tx.call(f) + w, y))
+	right.reverse()
+	var trunk := left + right
+	cpoly(trunk, INKC)
+	aa(trunk)
+	draw_polyline(PackedVector2Array([Vector2(tx.call(0.05) + 1.2 * s, up(hgt * 0.05)), Vector2(tx.call(0.5) + 0.8 * s, up(hgt * 0.5))]), Color(0.42, 0.36, 0.3, 0.8), 0.9 * s, true)
+	# the boughs, from the lowest up, each with its pad
+	var pads := []
+	var n := 4 if pine else 3
+	for i in n:
+		var f := lerpf(0.42, 0.88, float(i) / maxf(1.0, n - 1.0)) + (h01(i + 5) - 0.5) * 0.06
+		var x0: float = tx.call(f)
+		var y0 := up(hgt * f)
+		var side := (-1.0 if (i + int(h01(9) * 2.0)) % 2 == 0 else 1.0)
+		var reach := (1.0 - f * 0.5) * (15.0 if pine else 11.0) * s * (0.75 + 0.35 * h01(i + 12))
+		var c := Vector2(x0 + side * reach, y0 - 2.5 * s)
+		draw_polyline(PackedVector2Array([Vector2(x0, y0), Vector2(x0 + side * reach * 0.55, y0 - 1.0 * s), c]), INKC, 1.5 * s, true)
+		var rx := (1.15 - f * 0.45) * (14.0 if pine else 13.0) * s
+		pads.append([c, rx, rx * (0.34 if pine else 0.5)])
+	var top := Vector2(tx.call(1.0), up(hgt) - 1.0 * s)
+	pads.append([top, (8.5 if pine else 12.0) * s, (8.5 if pine else 12.0) * s * (0.4 if pine else 0.55)])
+	if not pine:
+		# a leafy tree is fuller: a pad either side of the crown
+		pads.append([top + Vector2(-9.0 * s, 6.0 * s), 10.0 * s, 5.5 * s])
+		pads.append([top + Vector2(9.0 * s, 5.0 * s), 9.5 * s, 5.0 * s])
+	for i in pads.size():
+		_ink_pad(pads[i][0], pads[i][1], pads[i][2], leaf.darkened(0.05 * (pads.size() - i)), snow, pine, i)
+	if p.get("blossom", false):
+		for i in 12:
+			var pd: Array = pads[i % pads.size()]
+			var q: Vector2 = pd[0] + Vector2((h01(i + 3) - 0.5) * pd[1] * 1.5, (h01(i + 11) - 0.7) * pd[2] * 1.2)
+			draw_circle(q, 1.5 * s, Color(0.93, 0.62, 0.68))
+	flush()
+
+func _ink_pad(c: Vector2, rx: float, ry: float, leaf: Color, snow: bool, pine: bool, i: int) -> void:
+	var pts := PackedVector2Array()
+	var und := PackedVector2Array()
+	for j in 28:
+		var a := TAU * j / 28.0
+		# the edge wavers a little, as a brush's would
+		var wob := 1.0 + (h01(j + i * 31) - 0.5) * (0.16 if pine else 0.24)
+		pts.append(c + Vector2(cos(a) * rx * wob, sin(a) * ry * wob))
+		und.append(c + Vector2(cos(a) * rx * wob * 0.97, sin(a) * ry * wob * 0.9 + ry * 0.28))
+	var o := Geometry2D.offset_polygon(und, OW, Geometry2D.JOIN_ROUND)
+	if o.size() == 1:
+		cpoly(o[0], INKC)
+		aa(o[0])
+	cpoly(und, leaf.darkened(0.38))
+	cpoly(pts, leaf)
+	# pale strokes along the top: needles on a pine, leaves on a broadleaf
+	var lit := Color(0.95, 0.97, 1.0) if snow else leaf.lightened(0.32)
+	for j in (9 if pine else 7):
+		var u := (h01(j * 7 + i * 13) - 0.5) * 1.6
+		var q := c + Vector2(u * rx, -ry * 0.15 + absf(u) * ry * 0.3)
+		if pine:
+			blade(q, Vector2(1.5 + u * 2.0, -ry * 0.55), 1.4, lit)
+		else:
+			draw_circle(q, ry * 0.2, Color(lit, 0.85))
+	if snow:
+		var cap := PackedVector2Array()
+		for j in 16:
+			var a := PI + PI * j / 15.0
+			cap.append(c + Vector2(cos(a) * rx * 0.86, sin(a) * ry * 0.75 - ry * 0.05))
+		cpoly(cap, Color(0.95, 0.97, 1.0, 0.92))
 
 func _pine() -> void:
 	var s: float = p.get("s", 1.0)
