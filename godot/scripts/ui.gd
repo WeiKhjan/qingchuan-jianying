@@ -1919,6 +1919,10 @@ func _render_menu() -> void:
 						Input.vibrate_handheld(30)
 					Game.save_game()
 					_render_menu(), 26, Vector2(190, 64)))
+			h.add_child(button("首领登场：" + ["每次完整", "初见完整", "关"][clampi(int(st.get("bossin", 1)), 0, 2)], func():
+				st["bossin"] = (clampi(int(st.get("bossin", 1)), 0, 2) + 1) % 3
+				Game.save_game()
+				_render_menu(), 26, Vector2(250, 64)))
 			_head("视角")
 			var hv2 := _flow()
 			hv2.add_child(button("转动速度：" + str(Game.SENS_NAMES[clampi(int(st.get("sens", 2)), 0, 4)]), func():

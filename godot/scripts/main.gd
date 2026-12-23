@@ -195,6 +195,7 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	world.cinematic.connect(func(mid, sec, title, sub, col):
 		rig.cut(mid, sec)
 		ui.cutin(title, sub, col, sec))
+	world.entrance.connect(boss_entrance)
 	world.hero_hurt.connect(ui.hurt_flash)
 	world.dodged.connect(func():
 		ui.dodge_flash()
@@ -212,12 +213,24 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	hero.facing = area.entry_yaw(from)
 	hero.model.rotation.y = hero.facing
 	rig.yaw = hero.facing + PI
-	rig.global_position = hero.global_position + Vector3(0, 1.45, 0)
+	rig.global_position = hero.global_position + Vector3(0, rig.lift(), 0)
 	_apply_mood()
 	_apply_quality(Q.level)
 	Game.save_game()
 	if announce:
 		ui.banner(area.display_name, area.subtitle)
+
+## A boss comes on: the entrance made for him, with the screen to itself.
+func boss_entrance(boss: Enemy) -> bool:
+	if ui.end_ov.visible or ui.title_ov.visible or shots_dir != "":
+		return false
+	var film := BossIntro.play(boss, rig)
+	if film == null:
+		return false
+	hero.touch_move = Vector2.ZERO
+	ui.visible = false
+	film.over.connect(func(): ui.visible = true)
+	return true
 
 ## 同道共战 begins: everyone goes to the arena the host chose, healed and ready.
 func coop_play(map_id: String) -> void:
@@ -233,6 +246,7 @@ func coop_play(map_id: String) -> void:
 	hero.cds = {}
 	while moving:
 		await get_tree().process_frame
+	rig.begin("coop")
 	rig.top = Coop.pvp
 	await go(map_id, "")
 	if Coop.on:
@@ -244,7 +258,7 @@ func coop_exit() -> void:
 	rig.watch = null
 	# the view chosen for 门派争锋 and the sect last played are the player's, not the match's: they outlive the room
 	var view := {}
-	for k in ["pvd", "pvfree", "pvsect"]:
+	for k in ["coopd", "pvd", "pvfree", "pvsect"]:
 		if Game.state.has(k):
 			view[k] = Game.state[k]
 	if not Game.load_game():
@@ -264,6 +278,7 @@ func coop_exit() -> void:
 		Game.heal_full()
 	hero.revive()
 	hero.cds = {}
+	rig.begin("story")
 	while moving:
 		await get_tree().process_frame
 	await go(str(Game.state.get("area", "town")), str(Game.state.get("from", "")))
@@ -567,7 +582,7 @@ func _process(_dt: float) -> void:
 		_apply_mood()
 	var block: bool = ui.blocking()
 	world.busy = block and not Coop.on      # with friends the fight goes on behind a menu
-	hero.controls_on = not block and not moving
+	hero.controls_on = not block and not moving and world.film == null
 	hero.cam_yaw = rig.yaw
 	# Keyboard-and-mouse play hides the pointer while fighting and frees it for menus and talk.
 	if shots_dir == "":
@@ -575,7 +590,7 @@ func _process(_dt: float) -> void:
 		var want := Input.MOUSE_MODE_CAPTURED if cap else Input.MOUSE_MODE_VISIBLE
 		if Input.mouse_mode != want:
 			Input.mouse_mode = want
-	hero.touch_move = ui.touch.move if ui.touch.visible and not block else Vector2.ZERO
+	hero.touch_move = ui.touch.move if ui.touch.visible and not block and world.film == null else Vector2.ZERO
 
 # ---------------------------------------------------------------- screenshots for review
 func _take_shots() -> void:

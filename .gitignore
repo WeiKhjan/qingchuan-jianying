@@ -5,3 +5,4 @@ build2d/
 
 # The Steam build fetches GodotSteam (with Valve's libraries) at build time; keep it out of git.
 godot/addons/godotsteam/
+__pycache__/

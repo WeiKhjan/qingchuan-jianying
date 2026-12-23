@@ -27,6 +27,7 @@ func _ready() -> void:
 	add_child(main)
 	main.ui.title_ov.hide()
 	Game.at_title = false
+	Game.state["bossin"] = 2      # the fight itself is looked at here, not the entrance
 	main._enter("valley", "town", false)
 	w = main.world
 	h = main.hero

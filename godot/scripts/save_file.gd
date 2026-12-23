@@ -23,7 +23,7 @@ static func inspect(path: String, data: Dictionary) -> FileState:
 	if d.v != VERSION or not d.get("area") is String or not d.get("from", "") is String:
 		return FileState.DAMAGED
 	for key in ["hp", "bhp", "qi", "bqi", "lv", "xp", "silver", "atk", "pot", "al", "sw", "mhp", "mqi",
-			"diff", "sens", "camd", "touch_layout", "mus_v", "snd_v"]:
+			"diff", "sens", "camd", "coopd", "touch_layout", "mus_v", "snd_v"]:
 		if not d.get(key, 0.0) is float or not is_finite(d.get(key, 0.0)):
 			return FileState.DAMAGED
 	if not d.has_all(["hp", "lv", "silver", "eq", "f", "inv", "sk"]) or d.lv < 1:

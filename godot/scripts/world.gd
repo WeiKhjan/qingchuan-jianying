@@ -9,6 +9,7 @@ signal shook(amount: float)
 signal hero_died
 signal hero_hurt
 signal dodged
+signal entrance(boss: Enemy)     # a boss comes on
 signal cinematic(mid: Vector3, sec: float, title: String, sub: String, col: Color)
 
 var hero: Actor
@@ -27,6 +28,7 @@ const RELEASE_RANGE := 18.0
 var now := 0.0
 var busy := false                 # a conversation or menu is open: the world holds still
 var transit := false
+var film: Node                    # a boss is making an entrance (boss_intro.gd): the world waits
 var talk_target: Npc
 var combo := 0
 var combo_t := 0.0
@@ -84,6 +86,9 @@ func _gate(e: Dictionary) -> void:
 	add_child(mi)
 	var l := Label3D.new()
 	l.text = str(e["label"])
+	# not while it hangs between the view and the hero, as on arriving by this road
+	l.visibility_range_begin = 9.5
+	l.visibility_range_begin_margin = 0.5
 	l.font = Fx.font()
 	l.font_size = 96
 	l.pixel_size = 0.006
@@ -99,7 +104,7 @@ func _gate(e: Dictionary) -> void:
 
 func frozen() -> bool:
 	# with friends the world never stops for one player's blow: the pause is in the bodies only
-	return busy or transit or (_stop_t > 0.0 and not Coop.on)
+	return busy or transit or film != null or (_stop_t > 0.0 and not Coop.on)
 
 func time_scale() -> float:
 	if _slow_t > 0.0:
@@ -271,6 +276,7 @@ func start_fight(o: Dictionary) -> void:
 					x.cd = maxf(x.cd, 1.6)
 				slowmo(1.2, 0.4)
 				Sfx.play("warn")
+			entrance.emit(e)
 			break
 	shake(0.3)
 

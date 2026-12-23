@@ -267,7 +267,7 @@ func floors() -> bool:
 func _process(_dt: float) -> void:
 	# While the world holds its breath on a hit, the struck body shudders in place.
 	var W = Game.world
-	if W == null or body == null or d.has("float") or scorp:
+	if W == null or body == null or d.has("float") or scorp or W.film != null:
 		return
 	if W._stop_t > 0.0 and _flash_t > 0.0 and not dead:
 		body.position.x = randf_range(-0.035, 0.035)
