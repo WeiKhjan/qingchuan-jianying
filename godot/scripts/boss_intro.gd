@@ -6,12 +6,20 @@ extends Node3D
 ## Everything there is in the boss's own space: +Z towards the hero, +X to his left, metres
 ## for a figure of ordinary size (a bigger boss has a bigger stage).
 ## A second meeting with the same boss shows only the last shot. Two presses skip it.
+## A boss in FILMS has a rendered film instead (tools/cinema/yan). The words, the skipping and
+## the end are the same; where the film cannot be shown, the live scene plays.
 
 signal over
 
 const ANIMS := "res://assets/chars/boss_intro.glb"
 const SHORT := 3.4              # how much of the end a second meeting shows
 const OUT := 0.7                # the camera's way back to the hero
+## file: picture and sound (.ogv, .ogg). last: where its last shot begins. x: which part of
+## the picture an upright phone sees, [from this time, share of the width].
+const FILMS := {
+	"wuxiang": {"sec": 10.0, "file": "res://assets/cinema/film_wuxiang", "last": 7.05, "root": [[0, 0, 0, 0, 0]], "ev": [],
+		"say_t": 2.7, "say": 2.6, "name_t": 7.75, "x": [[0.0, 0.42], [2.45, 0.56], [5.05, 0.4], [7.05, 0.62]]},
+}
 static var _data := {}
 static var _met := {}           # the bosses met since the game was opened
 static var _pieces := {}        # file -> PackedScene
@@ -37,10 +45,19 @@ var _flip := 1.0                # shots are mirrored when something stands in th
 var _meshes: Array = []
 var _shadow: Node3D
 var _held := {}
+var video: VideoStreamPlayer    # the rendered film, when this boss has one
+var _seen := false              # its first picture has come
+var _wait := 0.0
 
 ## 0 every time in full, 1 in full once and then short, 2 never
 static func mode() -> int:
 	return int(Game.state.get("bossin", 1))
+
+## What is shown for this boss: his film if there is one, or else the live scene.
+static func film_of(kind: String) -> Dictionary:
+	if FILMS.has(kind) and ResourceLoader.exists(str(FILMS[kind]["file"]) + ".ogv"):
+		return (table()[kind] as Dictionary).merged(FILMS[kind], true)
+	return {}
 
 static func table() -> Dictionary:
 	if _data.is_empty():
@@ -67,7 +84,8 @@ static func play(boss: Enemy, camera: Node3D) -> BossIntro:
 	return n
 
 func _ready() -> void:
-	d = table()[e.kind]
+	var film := film_of(e.kind)
+	d = film if not film.is_empty() else table()[e.kind]
 	sec = float(d["sec"])
 	process_priority = 50        # after the bodies and the camera rig have had their say
 	var h: Actor = W.hero
@@ -82,7 +100,6 @@ func _ready() -> void:
 	global_position = e.global_position
 	rotation.y = e.rotation.y
 	scale = Vector3.ONE * e.sc
-	_ev = (d["ev"] as Array).duplicate()
 	var again: bool = _met.has(e.kind) or Game.flag("met_" + e.kind)
 	_met[e.kind] = true
 	if not Coop.on:
@@ -102,6 +119,53 @@ func _ready() -> void:
 		_held["pose"] = pose
 	if e.life:
 		_held["life"] = e.life.influence
+	screen = Screen.new()
+	screen.film = self
+	add_child(screen)
+	var short := again and mode() == 1 and not Coop.on
+	if film.is_empty() or not _roll(short):
+		_live_scene(short)
+	Sfx.combat(2)
+
+## Starts the rendered film. False when there is no picture to be had.
+func _roll(short: bool) -> bool:
+	var st = load(str(d["file"]) + ".ogv")
+	if not st is VideoStream:
+		return false
+	video = VideoStreamPlayer.new()
+	video.stream = st
+	video.expand = true
+	video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(video)
+	screen.move_child(video, 0)
+	video.play()
+	if not video.is_playing():
+		video.queue_free()
+		video = null
+		return false
+	if short:
+		t = float(d["last"])
+		video.stream_position = t
+	Sfx.film(load(str(d["file"]) + ".ogg"), t)
+	return true
+
+func _world(on: bool) -> void:
+	if is_inside_tree():
+		get_viewport().disable_3d = not on
+
+## The film will not run on this machine: the live scene takes over from the beginning.
+func _give_up() -> void:
+	video.queue_free()
+	video = null
+	Sfx.film(null)
+	d = table()[e.kind]
+	sec = float(d["sec"])
+	t = 0.0
+	_live_scene(false)
+
+func _live_scene(short: bool) -> void:
+	_ev = (d["ev"] as Array).duplicate()
+	if e.life:
 		e.life.influence = 0.0
 	if e.footwork:
 		e.footwork.influence = 0.0
@@ -111,13 +175,10 @@ func _ready() -> void:
 	_light(Vector3(1.6, 2.4, 2.6), Color(1.0, 0.93, 0.84), 3.6 if dark else 1.5, 6.0)
 	if dark:                     # and one from the other side, so that black robes stand out
 		_light(Vector3(-2.4, 1.2, 1.8), Color(0.6, 0.7, 1.0), 1.8, 5.0)
-	screen = Screen.new()
-	screen.film = self
-	add_child(screen)
 	e.cur_anim = "Intro"
 	e.anim.play("Intro_" + e.kind, 0.0)
 	e.anim.speed_scale = 1.0
-	if again and mode() == 1 and not Coop.on:
+	if short:
 		t = sec - SHORT
 		# what was set up before the last shot is there, but does not go off again
 		for v in _ev:
@@ -127,7 +188,6 @@ func _ready() -> void:
 	_stage()
 	_pose()
 	_camera()
-	Sfx.combat(2)
 
 func _light(at: Vector3, col: Color, energy: float, r: float) -> void:
 	var l := OmniLight3D.new()
@@ -145,6 +205,19 @@ func _process(dt: float) -> void:
 		_close()
 		return
 	Sfx.combat(2)
+	if video != null and ending < 0.0:
+		if not _seen:            # the clock waits for the first picture, but not for long
+			var pic := video.get_video_texture()
+			_seen = pic != null and pic.get_width() > 0 and video.is_playing()
+			_wait += dt
+			if not _seen:
+				if _wait > 1.5:
+					_give_up()
+				return
+			_world(false)        # nobody sees the world behind it, so it is not drawn
+		if video.is_playing():   # the words keep time with the picture
+			tick(maxf(0.0, video.stream_position - t))
+			return
 	tick(minf(dt, 0.1))
 
 func tick(dt: float) -> void:
@@ -157,13 +230,14 @@ func tick(dt: float) -> void:
 	while _next < _ev.size() and float(_ev[_next][0]) <= t:
 		_cue(_ev[_next])
 		_next += 1
-	if ending < 0.0:
+	if ending < 0.0 and video == null:
 		_pose()
 	for l in _live:
 		if is_instance_valid(l[0]):
 			l[1].call(dt)
 	_shake = maxf(0.0, _shake - dt * 1.9)
-	_camera()
+	if video == null:
+		_camera()
 	screen.queue_redraw()
 	if t >= sec and ending < 0.0:
 		_finish()
@@ -619,7 +693,9 @@ func _finish() -> void:
 		return
 	ending = 0.0
 	t = maxf(t, sec)
-	if is_instance_valid(e) and not e.dead:
+	Sfx.film(null)
+	_world(true)
+	if video == null and is_instance_valid(e) and not e.dead:
 		_pose()              # skipped or not, he ends where the film ends
 	_restore()
 	# the fight begins with the camera behind the hero, looking at the boss
@@ -668,6 +744,8 @@ func _restore() -> void:
 func _close() -> void:
 	if ending < 0.0:
 		_restore()
+		Sfx.film(null)
+	_world(true)
 	if W != null and W.film == self:
 		W.film = null
 	if is_instance_valid(rig):
@@ -676,6 +754,9 @@ func _close() -> void:
 	queue_free()
 
 func _exit_tree() -> void:
+	if video != null:
+		get_viewport().disable_3d = false
+		Sfx.film(null)
 	if W != null and is_instance_valid(W) and W.film == self:
 		W.film = null
 
@@ -699,6 +780,24 @@ class Screen extends CanvasLayer:
 	func queue_redraw() -> void:
 		pad.queue_redraw()
 
+	## Lays out the rendered film and gives the height of the black bars it leaves. It is as wide
+	## as the screen, except on an upright phone, which sees the middle of it, larger.
+	func _picture(sz: Vector2, tall: bool, out: float) -> float:
+		var v := film.video
+		var wide := 960.0 / 408.0
+		var h := maxf(sz.x / wide, sz.y * 0.5) if tall else sz.x / wide
+		if not tall:
+			h = maxf(h, sz.y * 0.76)
+		var w := h * wide
+		var mid := 0.5
+		for r in film.d["x"]:
+			if film.t >= float(r[0]) - 0.02:
+				mid = float(r[1])
+		v.size = Vector2(w, h)
+		v.position = Vector2(clampf(sz.x * 0.5 - w * mid, sz.x - w, 0.0), (sz.y - h) * 0.5)
+		v.modulate.a = out
+		return maxf(0.0, (sz.y - h) * 0.5) * out
+
 	func _text(s: String, at: Vector2, fs: int, col: Color, k: float, edge := 10) -> void:
 		var f := Fx.font()
 		pad.draw_string_outline(f, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, edge, Color(0.02, 0.02, 0.04, 0.8 * k))
@@ -713,6 +812,8 @@ class Screen extends CanvasLayer:
 		var out := 1.0 - (smoothstep(0.0, BossIntro.OUT, film.ending) if film.ending >= 0.0 else 0.0)
 		var tall := sz.y > sz.x
 		var bar := sz.y * (0.085 if tall else 0.115) * out
+		if film.video != null:
+			bar = _picture(sz, tall, out)
 		if not flash.is_empty():
 			var fk := 1.0 - (t - float(flash[2])) / float(flash[1])
 			if fk > 0.0:
@@ -768,7 +869,8 @@ class Screen extends CanvasLayer:
 				pts.append(Vector2(lerpf(left - sz.x * 0.03, x1, i / 12.0), y - big * (0.92 + 0.05 * sin(i * 2.3))))
 			for i in 13:
 				pts.append(Vector2(lerpf(x1, left - sz.x * 0.03, i / 12.0) + (12.0 * sin(i * 5.0)), y + big * (0.28 + 0.06 * sin(i * 1.9 + 1.0))))
-			pad.draw_colored_polygon(pts, Color(0.03, 0.02, 0.03, 0.5 * k3))
+			if run > 0.15:       # shorter than that its rough ends would cross
+				pad.draw_colored_polygon(pts, Color(0.03, 0.02, 0.03, 0.5 * k3))
 			pad.draw_line(Vector2(left, y + big * 0.2), Vector2(left + wide * run, y + big * 0.2), Color(col, k3), 3.0, true)
 			_text(nm, Vector2(left, y), big, Color(1.0, 0.98, 0.94), k3, 12)
 			if epi != "":

@@ -107,7 +107,7 @@ func _ready() -> void:
 	e.born = 0.0
 	var d0: int = e.d.atks[0].d
 	e.hp = int(e.mhp * 0.3)
-	await frames(4)
+	await frames(40)          # past the pause a heavy blow makes
 	ok(e.raged and e.d.atks[0].d > d0, "a raging elite turns at low health")
 	wipe()
 	e = M.spawn_enemy("bandit", 2.0, 0.0, {"elite": true, "trait": "fire"})

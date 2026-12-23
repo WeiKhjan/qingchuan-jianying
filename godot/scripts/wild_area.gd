@@ -706,7 +706,8 @@ func _build_cliff() -> void:
 	# The left envoy holds the middle of the path, the master waits at the hall.
 	_who("zuoshi", "阴九", -4.5, 1.0, _look("zuoshi"), {"face": PI, "cond": func(): return not Game.flag("zuoshi")})
 	_tr(-4.5, 0, 5.5, "zuoshi", func(): return not Game.flag("zuoshi"))
-	_who("wuxiang", "阎无相", 0, 20.5, _look("wuxiang"), {"face": PI, "cond": func(): return str(F().get("hall", "")) != "done"})
+	# he shows his face to talk, and puts the mask on to fight
+	_who("wuxiang", "阎无相", 0, 20.5, _look("wuxiang", {"mask": null}), {"face": PI, "cond": func(): return str(F().get("hall", "")) != "done"})
 	_tr(0, 16.5, 5.0, "wuxiang", func(): return Game.flag("zuoshi") != null and str(F().get("hall", "")) != "done")
 	_who("aheng", "阿蘅", 9.2, 22.3, {"female": true, "robe": 0xd8dce8, "trim": 0x6a7a9a, "hair": 0x15110e, "scale": 0.86}, {"face": -1.2,
 		"cond": func(): return str(F().get("hall", "")) == "done", "mark": func(): return not Game.flag("aheng")})

@@ -113,6 +113,8 @@ var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
 var _music: AudioStreamPlayer
 var _tune := ""
+var _film: AudioStreamPlayer
+var _film_fade: Tween
 var _songs := {}
 var _last := {}
 var _air := AudioStreamPlayer.new()
@@ -410,6 +412,27 @@ func play(nm: String, pitch := 1.0) -> void:
 	p.pitch_scale = pitch * randf_range(0.95, 1.05)
 	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0) + _fx_db
 	p.play()
+
+## The sound of a rendered film, from this second on. Null: it dies away.
+func film(st: AudioStream, from := 0.0) -> void:
+	if _film == null:
+		_film = AudioStreamPlayer.new()
+		if not _web:
+			_film.bus = "Fx"
+		add_child(_film)
+	if _film_fade:
+		_film_fade.kill()
+	if st == null:
+		if _film.playing:
+			_film_fade = create_tween()
+			_film_fade.tween_property(_film, "volume_db", -50.0, 0.7)
+			_film_fade.tween_callback(_film.stop)
+		return
+	if _draining or not Game.state.get("snd", true):
+		return
+	_film.stream = st
+	_film.volume_db = _fx_db + 3.0
+	_film.play(from)
 
 ## Starts the music for an area. With recorded music the town, the open
 ## country and the dark places each have their own piece; without it, a
