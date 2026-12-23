@@ -78,6 +78,8 @@ var safe := {"l": 0.0, "t": 0.0, "r": 0.0, "b": 0.0}
 
 # ---- controls built from nodes ------------------------------------------------------------
 var dlg_box: PanelContainer
+var origin_box: PanelContainer   # the origin being weighed, alive, above the conversation
+var origin_stage: SectStage
 var dlg_name: Label
 var dlg_text: Label
 var dlg_opts: VBoxContainer
@@ -331,6 +333,27 @@ func _build_dlg() -> void:
 	dlg_name.hide()
 	dlg_box.visibility_changed.connect(func(): dlg_name.visible = dlg_box.visible)
 	dlg_box.hide()
+	origin_box = PanelContainer.new()
+	origin_box.add_theme_stylebox_override("panel", _sb(Color(0.086, 0.063, 0.075, 0.88), Color(0.9, 0.75, 0.48, 0.5), 1, 3, Vector4(4, 4, 4, 4)))
+	origin_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(origin_box)
+	origin_stage = SectStage.new(Vector2(120, 170))
+	origin_box.add_child(origin_stage)
+	origin_box.hide()
+
+## How the hero would look with this origin, in what they wear now.
+func _origin_look(ok: String) -> Dictionary:
+	var was = G.S.get("origin", "")
+	G.S.origin = ok
+	var L: Dictionary = G.player_look()
+	G.S.origin = was
+	return L
+
+func _show_origin(ok: String) -> void:
+	var c := Color("f3cf7a")
+	if W.AO.has(ok):
+		c = Color.hex((int(W.AO[ok][2]) << 8) | 0xff)
+	origin_stage.show_look(_origin_look(ok), c)
 
 func open_dlg(k: String) -> void:
 	var nd = Dlg.node(k)
@@ -356,6 +379,10 @@ func open_dlg(k: String) -> void:
 	for c in dlg_opts.get_children():
 		c.queue_free()
 	dlg_box.show()
+	origin_box.visible = k in ["origin", "origin2"]
+	if origin_box.visible:
+		var ok := str(G.S.get("origin", ""))
+		_show_origin(ok if Dlg.ORIGIN.has(ok) else str(Dlg.ORIGIN.keys()[0]))
 	W.IN.atkHeld = false
 	W.IN.skHeld.clear()
 	W.IN.jx = 0.0
@@ -389,6 +416,11 @@ func _show_opts() -> void:
 		b.add_theme_stylebox_override("normal", _sb(Color(0.9, 0.75, 0.48, 0.07), Color(0.9, 0.75, 0.48, 0.27), 1, 2, Vector4(16, 6, 14, 6)))
 		b.add_theme_stylebox_override("hover", _sb(Color(0.9, 0.75, 0.48, 0.19), GOLD, 1, 2, Vector4(16, 6, 14, 6)))
 		b.add_theme_stylebox_override("pressed", _sb(Color(0.9, 0.75, 0.48, 0.3), GOLD, 1, 2, Vector4(16, 6, 14, 6)))
+		if o.has("ok"):
+			# pointing at an origin puts its disciple on show
+			var ok := str(o.ok)
+			b.mouse_entered.connect(func(): _show_origin(ok))
+			b.focus_entered.connect(func(): _show_origin(ok))
 		dlg_opts.add_child(b)
 	_layout_dlg()
 
@@ -408,12 +440,20 @@ func pick(o: Dictionary) -> void:
 
 func close_dlg() -> void:
 	dl = null
+	origin_box.hide()
 	W.CAMF.on = 0
 	dlg_box.hide()
 	G.save()
 
 func _layout_dlg() -> void:
 	var w := minf(size.x * 0.94, 720.0)
+	# choosing an origin: its disciple stands beside the conversation
+	var oh := clampf(size.y * 0.42, 130.0, 260.0)
+	var ow := 0.0
+	if origin_box.visible:
+		origin_stage.custom_minimum_size = Vector2(oh * 0.68, oh)
+		ow = oh * 0.68 + 8.0 + 12.0
+		w = minf(size.x * 0.94 - ow, 720.0)
 	dlg_box.custom_minimum_size = Vector2(w, 0)
 	dlg_box.size = Vector2(w, 0)
 	dlg_box.reset_size()
@@ -422,9 +462,13 @@ func _layout_dlg() -> void:
 		return
 	dlg_box.size = Vector2(w, 0)
 	var h := dlg_box.get_combined_minimum_size().y
-	dlg_box.position = Vector2((size.x - w) / 2, size.y - 14 - safe.b - h)
+	dlg_box.position = Vector2((size.x - w - ow) / 2, size.y - 14 - safe.b - h)
 	dlg_name.size = dlg_name.get_combined_minimum_size()
 	dlg_name.position = dlg_box.position + Vector2(14, -dlg_name.size.y * 0.6)
+	if origin_box.visible:
+		origin_box.reset_size()
+		var osz := origin_box.get_combined_minimum_size()
+		origin_box.position = Vector2(dlg_box.position.x + w + 12.0, dlg_box.position.y + h - osz.y)
 
 # ---- overlays -------------------------------------------------------------------------------------
 func _ov(id: String, bw: float, panel := false) -> VBoxContainer:

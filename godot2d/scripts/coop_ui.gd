@@ -226,23 +226,61 @@ func _build_reward() -> void:
 	if Coop.on and co.choosing_sect:
 		v.add_child(ui._h1("选择门派", 34))
 		v.add_child(_mid(ui._lbl("只用本门武学，三级、五级各悟一招" if Coop.pvp else "带着该门派的入门武学上阵", 14, Color("#ffe9b8"))))
-		var cols := 6
-		var bw := minf(124.0, (vp.x - 60.0 - 8.0 * (cols - 1)) / cols)
-		var bh := minf(bw * 0.95, (vp.y - 150.0) / 2.0 - 8.0)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 12)
+		v.add_child(row)
+		# The chosen sect's disciple, alive, beside the cards: tap a card to look, tap it again (or 入门) to join.
+		var side := VBoxContainer.new()
+		side.add_theme_constant_override("separation", 4)
+		row.add_child(side)
+		var sh := clampf(vp.y - 170.0, 140.0, 300.0)
+		var stage := SectStage.new(Vector2(sh * 0.68, sh))
+		side.add_child(stage)
+		var nm := _mid(ui._lbl("", 18, Color("f3cf7a")))
+		side.add_child(nm)
+		var cols := 4
+		var gw := minf(vp.x - sh * 0.68 - 50.0, 560.0)
+		var bw := minf(124.0, (gw - 8.0 * (cols - 1)) / cols)
+		var bh := minf(bw * 0.9, (sh + 30.0) / 3.0 - 8.0)
 		var g := GridContainer.new()
 		g.columns = cols
 		g.add_theme_constant_override("h_separation", 8)
 		g.add_theme_constant_override("v_separation", 8)
-		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		v.add_child(g)
+		g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(g)
+		var picked := [""]
+		var look_at := func(sec: String):
+			if picked[0] == sec:
+				return
+			picked[0] = sec
+			var sc: Color = _sect_col(sec)
+			stage.show_sect(sec, sc)
+			nm.text = sec
+			nm.add_theme_color_override("font_color", sc)
+		var go: Button = ui._btn("入此门派", func():
+			A.sfx("ui")
+			co.pick_sect(picked[0]))
+		side.add_child(go)
 		var last := str(G.S.get("pvsect", "")) if Coop.pvp else ""
 		for sec in Coop.sects():
 			var art := str(Pvp.KIT[sec][0]) if Coop.pvp else str(D.SECT_ART[sec][0])
 			var b := _card({"kind": "sect", "icon_id": art, "title": ("★ " if sec == last else "") + sec, "tag": (str(Pvp.ROLE[sec]) + " · " if Coop.pvp else "") + str(D.SK[art].n), "col": _sect_col(sec)}, Vector2(bw, bh))
+			# Mouse and keys look by pointing; a finger looks with its first tap.
+			b.focus_entered.connect(func():
+				if not ui.coarse:
+					look_at.call(sec))
+			b.mouse_entered.connect(func():
+				if not ui.coarse:
+					look_at.call(sec))
 			b.pressed.connect(func():
 				A.sfx("ui")
-				co.pick_sect(sec))
+				if picked[0] == sec:
+					co.pick_sect(sec)
+				else:
+					look_at.call(sec))
 			g.add_child(b)
+		look_at.call(last if Coop.sects().has(last) else str(Coop.sects()[0]))
 		v.add_child(_mid(ui._lbl(("二十息内未选，沿用上次的「%s」。" % last if Pvp.KIT.has(last) else "二十息内未选，先入武当。") if Coop.pvp else "第一波开始前未选，自动加入武当。", 12, Color(1, 1, 1, 0.7))))
 	elif Coop.on and not co.offer.is_empty():
 		v.add_child(ui._h1("第 %d 波 · 击退" % co.wave, 34))

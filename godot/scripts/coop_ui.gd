@@ -798,23 +798,52 @@ func _card(o: Dictionary, i: int) -> Dictionary:
 
 ## At the start of a fight: which sect this hero comes from (its first art comes along).
 func _build_sects() -> void:
-	var v: VBoxContainer = ui.centre_box(reward, 12)
-	var t: Label = ui.label("选择门派", 44, ui.GOLD)
+	var v: VBoxContainer = ui.centre_box(reward, 10)
+	var t: Label = ui.label("选择门派", 40, ui.GOLD)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var s: Label = ui.label("只用本门三式：一级、三级、五级各学一式" if Coop.pvp else "带着该门派的入门武学上阵", 24)
+	var s: Label = ui.label("只用本门三式：一级、三级、五级各学一式" if Coop.pvp else "带着该门派的入门武学上阵", 22)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
 	var vp := get_viewport().get_visible_rect().size
-	var cols := 6
-	var bw := minf(190.0, (vp.x - 40.0 - 10.0 * (cols - 1)) / cols)
-	var bh := minf(bw * 0.92, (vp.y - 230.0) / 2.0 - 10.0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	# The chosen sect's disciple, alive, beside the cards: tap a card to look, tap it again (or 入门) to join.
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 6)
+	row.add_child(side)
+	var sh := clampf(vp.y - 250.0, 220.0, 430.0)
+	var stage := SectStage.new(Vector2(sh * 0.7, sh))
+	side.add_child(stage)
+	var nm: Label = ui.label("", 30, ui.GOLD)
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	side.add_child(nm)
+	var cols := 4
+	var gw := minf(vp.x - sh * 0.7 - 60.0, 760.0)
+	var bw := minf(180.0, (gw - 10.0 * (cols - 1)) / cols)
+	var bh := minf(bw * 0.86, (sh + 40.0) / 3.0 - 10.0)
 	var g := GridContainer.new()
 	g.columns = cols
 	g.add_theme_constant_override("h_separation", 10)
 	g.add_theme_constant_override("v_separation", 10)
-	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(g)
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(g)
+	var picked := [""]
+	var cards := {}
+	var look_at := func(sec: String):
+		if picked[0] == sec:
+			return
+		picked[0] = sec
+		var col: Color = ui.SECT_COL.get(sec, ui.GOLD)
+		stage.show_sect(sec, col)
+		nm.text = Lang.t(sec)
+		nm.add_theme_color_override("font_color", col)
+	var go: Button = ui.button("入此门派", func():
+		Sfx.play("ui")
+		co.pick_sect(picked[0]), 24, Vector2(sh * 0.7, 50))
+	side.add_child(go)
 	var first: Button
 	var last := str(Game.state.get("pvsect", "")) if Coop.pvp else ""
 	for sec in Coop.sects():
@@ -822,14 +851,26 @@ func _build_sects() -> void:
 		var b := RewardCard.new().setup({"kind": "sect", "icon_id": art, "title": ("★ " if sec == last else "") + Lang.t(sec),
 			"tag": (Pvp.ROLE[sec] + " · " + str(Game.skills[art]["n"])) if Coop.pvp else Lang.t(str(Game.skills[art]["n"])), "col": ui.SECT_COL.get(sec, ui.GOLD)})
 		b.custom_minimum_size = Vector2(bw, bh)
+		cards[sec] = b
+		# Mouse and keys look by pointing; a finger looks with its first tap.
+		b.focus_entered.connect(func():
+			if not ui.touch.visible:
+				look_at.call(sec))
+		b.mouse_entered.connect(func():
+			if not ui.touch.visible:
+				look_at.call(sec))
 		b.pressed.connect(func():
 			Sfx.play("ui")
-			co.pick_sect(sec))
+			if picked[0] == sec:
+				co.pick_sect(sec)
+			else:
+				look_at.call(sec))
 		g.add_child(b)
 		if first == null or sec == last:
 			first = b       # the sect played last is the one at hand
-	var n: Label = ui.label(("二十息内未选，沿用上次的「%s」。" % last if Pvp.KIT.has(last) else "二十息内未选，先入武当。") if Coop.pvp else "第一波开始前未选，自动加入武当。", 20, ui.DIM)
+	var n: Label = ui.label(("二十息内未选，沿用上次的「%s」。" % last if Pvp.KIT.has(last) else "二十息内未选，先入武当。") if Coop.pvp else "第一波开始前未选，自动加入武当。", 18, ui.DIM)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(n)
 	reward.visible = true
+	look_at.call(last if cards.has(last) else str(Coop.sects()[0]))
 	first.grab_focus.call_deferred()

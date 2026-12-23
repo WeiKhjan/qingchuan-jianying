@@ -70,6 +70,8 @@ var dlg_text: RichTextLabel
 var dlg_opts: VBoxContainer
 var dlg_node := {}
 var dlg_t := 0.0
+var origin_box: PanelContainer    # the origin being weighed, alive, above the conversation
+var origin_stage: SectStage
 var menu: Control
 var menu_body: VBoxContainer
 var menu_scroll: ScrollContainer
@@ -420,6 +422,13 @@ func layout() -> void:
 	var w := minf(vp.x - s.x - s.z - 32, 1040)
 	dlg.size = Vector2(w, 0)
 	dlg.position = Vector2((vp.x - w) * 0.5, vp.y - s.w - dlg.get_combined_minimum_size().y - (24 if not touch.visible else 12))
+	# The origin's disciple stands above the right end of the conversation.
+	var oh := clampf(dlg.position.y - s.y - 30.0, 120.0, 360.0)
+	origin_stage.custom_minimum_size = Vector2(oh * 0.7, oh)
+	origin_box.size = Vector2.ZERO
+	origin_box.reset_size()
+	var osz := origin_box.get_combined_minimum_size()
+	origin_box.position = Vector2(dlg.position.x + w - osz.x, dlg.position.y - osz.y - 10.0)
 
 func banner(t: String, sub: String) -> void:
 	banner_l.text = t
@@ -1108,6 +1117,27 @@ func _build_dialogue() -> void:
 	dlg.gui_input.connect(func(e: InputEvent):
 		if (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed):
 			_dlg_skip())
+	# Wrapped choices only know their height once they have a width: place the box again then.
+	dlg.minimum_size_changed.connect(func(): layout.call_deferred())
+	origin_box = PanelContainer.new()
+	origin_box.add_theme_stylebox_override("panel", box_style(Color(0.06, 0.035, 0.03, 0.82), Color(0.9, 0.7, 0.35, 0.6), 2, 16, 6))
+	origin_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	origin_box.visible = false
+	root.add_child(origin_box)
+	origin_stage = SectStage.new(Vector2(210, 300))
+	origin_box.add_child(origin_stage)
+
+## How the hero would look with this origin, in what they wear now.
+func _origin_look(ok: String) -> Dictionary:
+	var st := Game.state
+	var was = st.get("origin", "")
+	st["origin"] = ok
+	var L := Looks.hero_look()
+	st["origin"] = was
+	return L
+
+func _show_origin(ok: String) -> void:
+	origin_stage.show_look(_origin_look(ok), SECT_COL.get(ok, GOLD))
 
 func open_dialogue(key: String) -> void:
 	var n := Story.node(key)
@@ -1123,6 +1153,10 @@ func open_dialogue(key: String) -> void:
 	for c in dlg_opts.get_children():
 		c.queue_free()
 	dlg.visible = true
+	origin_box.visible = key in ["origin", "origin2"]
+	if origin_box.visible:
+		var ok := str(Game.state.get("origin", ""))
+		_show_origin(ok if Story.ORIGIN.has(ok) else str(Story.ORIGIN.keys()[0]))
 	layout.call_deferred()
 
 func _dlg_skip() -> void:
@@ -1137,6 +1171,12 @@ func _dlg_options() -> void:
 		var o: Dictionary = opts[i]
 		var b := button("%d　%s" % [i + 1, str(o["t"])], func(): _dlg_choose(o), 24, Vector2(0, 54))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		for a in o.get("a", []):
+			if a is Array and a.size() > 1 and str(a[0]) == "origin":
+				# Pointing at an origin puts its disciple on show.
+				var ok := str(a[1])
+				b.mouse_entered.connect(func(): _show_origin(ok))
+				b.focus_entered.connect(func(): _show_origin(ok))
 		b.autowrap_mode = wrap_mode()
 		dlg_opts.add_child(b)
 	layout.call_deferred()
@@ -1154,6 +1194,7 @@ func close_dialogue() -> void:
 	if not dlg.visible:
 		return
 	dlg.visible = false
+	origin_box.visible = false
 	dlg_node = {}
 	Game.save_game()
 
