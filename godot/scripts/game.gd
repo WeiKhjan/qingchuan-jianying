@@ -135,7 +135,7 @@ func save_game() -> bool:
 	return true
 
 ## Settings that belong to the player, not to a hero: kept on a new game and in 同道共战.
-const PREFS := ["snd", "snd_v", "mus", "mus_v", "vib", "ctl", "diff", "camd", "cam_wide", "pvd", "pvfree", "pvsect", "shake", "flashes", "blood", "cine", "invy", "sens", "touch_layout", "large_text"]
+const PREFS := ["snd", "snd_v", "mus", "mus_v", "vib", "ctl", "diff", "camd", "cam_wide", "cam_v2", "coopd", "pvd", "pvfree", "pvsect", "shake", "flashes", "blood", "cine", "invy", "sens", "touch_layout", "large_text"]
 
 ## 同道共战: everyone starts as a new hero with the starting gear (the save is read
 ## back on leaving). Nothing here is ever saved.

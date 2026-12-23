@@ -212,7 +212,7 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	hero.facing = area.entry_yaw(from)
 	hero.model.rotation.y = hero.facing
 	rig.yaw = hero.facing + PI
-	rig.global_position = hero.global_position + Vector3(0, 1.45, 0)
+	rig.global_position = hero.global_position + Vector3(0, rig.lift(), 0)
 	_apply_mood()
 	_apply_quality(Q.level)
 	Game.save_game()
@@ -233,6 +233,7 @@ func coop_play(map_id: String) -> void:
 	hero.cds = {}
 	while moving:
 		await get_tree().process_frame
+	rig.begin("coop")
 	rig.top = Coop.pvp
 	await go(map_id, "")
 	if Coop.on:
@@ -244,7 +245,7 @@ func coop_exit() -> void:
 	rig.watch = null
 	# the view chosen for 门派争锋 and the sect last played are the player's, not the match's: they outlive the room
 	var view := {}
-	for k in ["pvd", "pvfree", "pvsect"]:
+	for k in ["coopd", "pvd", "pvfree", "pvsect"]:
 		if Game.state.has(k):
 			view[k] = Game.state[k]
 	if not Game.load_game():
@@ -264,6 +265,7 @@ func coop_exit() -> void:
 		Game.heal_full()
 	hero.revive()
 	hero.cds = {}
+	rig.begin("story")
 	while moving:
 		await get_tree().process_frame
 	await go(str(Game.state.get("area", "town")), str(Game.state.get("from", "")))

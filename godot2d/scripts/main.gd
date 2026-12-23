@@ -32,6 +32,7 @@ var box: SubViewportContainer
 var vp: SubViewport
 var cam: Camera2D
 var cam_zk := 0.35
+const COOP_ZOOM := 0.88     # 同道共战: a little more of the field, for the friends and the foes round them
 var pv_zoom := 0.8          # 门派争锋: how large the field is drawn just now
 var cam_watch = null        # 门派争锋: what the view rests on in place of the hero (an ally while down, the fallen hall)
 var world: Node2D
@@ -1249,6 +1250,8 @@ func upd_cam(rdt: float) -> void:
 		# 门派争锋 is watched from further off: near, middle or far, as the player chose
 		pv_zoom = lerpf(pv_zoom, Pvp.VIEW_Z[clampi(int(G.S.get("pvz", 1)), 0, 2)], 1.0 - exp(-rdt * 8.0))
 		zoom *= pv_zoom
+	elif Coop.on:
+		zoom *= COOP_ZOOM
 	var off := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * s
 	if cam_w > 0.002:
 		var k := cam_w * cam_w * (3 - 2 * cam_w)

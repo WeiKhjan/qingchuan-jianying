@@ -1,13 +1,24 @@
 extends Node3D
 ## Third-person camera: follows the hero, orbits with right-drag / touch drag / right stick.
-## Zoom: the wheel, - and =, or a two-finger pinch on a phone. The distance is kept in the save.
+## Zoom: the wheel, - and =, or a two-finger pinch on a phone. The distance is kept in the save,
+## one for the story and one for 同道共战.
 
 var target: Node3D
 var yaw := 0.0
-var pitch := -0.32
+var pitch := -0.3
+## Where each way of playing starts: how far the view tilts down, how far off it is, how far
+## off it may go, and how high above the ground it rests (a rest above the hero sets them
+## below the middle of the screen, with more of what lies ahead).
+## The story looks along the road, with the sky in sight. 同道共战 looks down over the crowd,
+## so foes and friends do not stand in one another's way.
+const POSE := {
+	"story": {"key": "camd", "pitch": -0.3, "dist": 8.0, "far": 9.0, "lift": 2.1, "duel": -0.28},
+	"coop": {"key": "coopd", "pitch": -0.56, "dist": 10.2, "far": 13.0, "lift": 1.8, "duel": -0.46}
+}
+const HEAD := 1.45        # the rest in a close view and in a duel
+var pose: Dictionary = POSE["story"]
 const DMIN := 2.4
-const DMAX := 9.0
-var dist := DMAX          # a new player starts with the widest view
+var dist := 8.0
 var arm: SpringArm3D
 var cam: Camera3D
 var dragging := false
@@ -16,15 +27,12 @@ var cine := {}            # a cinematic cut in progress: {mid, t, d, side}
 var top := false          # 门派争锋: a high, fixed view of the lane
 const TOP_MIN := 10.5     # how near and how far the high view can be set
 const TOP_MAX := 20.5
-var top_d := 15.0
+var top_d := 14.5
+const LEAD := 2.0         # the high view rests this far towards the other side
 var watch: Node3D         # 门派争锋: what the view rests on in place of the hero (an ally while down, the fallen hall)
 
 func _ready() -> void:
-	# Once for every save made before the widest view became the default.
-	if not Game.state.get("cam_wide", false):
-		Game.state["cam_wide"] = true
-		Game.state["camd"] = DMAX
-	dist = clampf(float(Game.state.get("camd", dist)), DMIN, DMAX)
+	begin("story")
 	top_d = clampf(float(Game.state.get("pvd", top_d)), TOP_MIN, TOP_MAX)
 	arm = SpringArm3D.new()
 	arm.spring_length = dist
@@ -52,6 +60,22 @@ func _ready() -> void:
 	fill.visible = Q.level > 0
 	Q.changed.connect(func(level): fill.visible = level > 0)
 
+## Take up the view of the story or of 同道共战, at the distance the player last set for it.
+func begin(way: String) -> void:
+	# Once for every save: a distance still at the old default moves to the new one. A
+	# distance the player chose stays.
+	if not Game.state.get("cam_v2", false):
+		Game.state["cam_v2"] = true
+		if not Game.state.get("cam_wide", false) or float(Game.state.get("camd", 9.0)) >= 8.99:
+			Game.state.erase("camd")
+	pose = POSE[way]
+	pitch = pose["pitch"]
+	dist = clampf(float(Game.state.get(pose["key"], pose["dist"])), DMIN, pose["far"])
+
+## how high above the ground the view rests: a close view comes down to the hero's head
+func lift() -> float:
+	return lerpf(HEAD, pose["lift"], smoothstep(3.5, 7.5, dist))
+
 func shake(a: float) -> void:
 	if not Game.state.get("shake", true):
 		return
@@ -73,8 +97,8 @@ func zoom(f: float) -> void:
 		set_dist(dist * f)
 
 func set_dist(v: float) -> void:
-	dist = clampf(v, DMIN, DMAX)
-	Game.state["camd"] = dist
+	dist = clampf(v, DMIN, pose["far"])
+	Game.state[pose["key"]] = dist
 
 ## 门派争锋: is the lane watched from on high? The player may choose the view that
 ## follows the hero, as in 同道共战, instead.
@@ -92,7 +116,7 @@ func swap_view() -> void:
 	Game.state["pvfree"] = free
 	if free and target != null and "facing" in target:
 		yaw = target.facing + PI
-		pitch = -0.32
+		pitch = pose["pitch"]
 
 func look(delta: Vector2) -> void:
 	if high() or (Game.world and Game.world.focused()):
@@ -153,7 +177,7 @@ func _process(dt: float) -> void:
 	var framing: bool = foe != null and cine.is_empty() and not Game.world.busy and not hi
 	if hi:
 		yaw = lerp_angle(yaw, 0.0, 1.0 - exp(-6.0 * dt))
-		pitch = lerpf(pitch, -0.92 - 0.18 * inverse_lerp(TOP_MIN, TOP_MAX, top_d), 1.0 - exp(-6.0 * dt))
+		pitch = lerpf(pitch, -0.74 - 0.16 * inverse_lerp(TOP_MIN, TOP_MAX, top_d), 1.0 - exp(-6.0 * dt))
 	if framing:
 		var to := foe.global_position - target.global_position
 		# When a roll crosses the enemy, avoid a one-frame 180 degree turn.
@@ -162,7 +186,7 @@ func _process(dt: float) -> void:
 			var desired := atan2(-to.x, -to.z) + (0.22 if Q.is_mobile else 0.34)
 			var turn := angle_difference(yaw, desired) * (1.0 - exp(-9.0 * dt))
 			yaw += clampf(turn, -4.5 * dt, 4.5 * dt)
-		pitch = lerpf(pitch, -0.28, 1.0 - exp(-5.0 * dt))
+		pitch = lerpf(pitch, pose["duel"], 1.0 - exp(-5.0 * dt))
 	var on: Node3D = target
 	if watch != null:
 		if is_instance_valid(watch):
@@ -170,7 +194,9 @@ func _process(dt: float) -> void:
 		else:
 			watch = null
 	if on:
-		var tp := on.global_position + Vector3(0, 1.45, 0)
+		var tp := on.global_position + Vector3(0, HEAD if hi or framing else lift(), 0)
+		if hi and watch == null and Coop.pvp and Coop.I != null:
+			tp.x -= LEAD * Pvp.sgn(Coop.I.pv.team)
 		if framing:
 			tp += Vector3(cos(yaw), 0, -sin(yaw)) * (0.88 if Q.is_mobile else 0.6)
 			tp.y += clampf((foe.sc - 1.0) * 0.51,0.0,0.56)

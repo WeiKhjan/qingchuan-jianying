@@ -84,6 +84,9 @@ func _gate(e: Dictionary) -> void:
 	add_child(mi)
 	var l := Label3D.new()
 	l.text = str(e["label"])
+	# not while it hangs between the view and the hero, as on arriving by this road
+	l.visibility_range_begin = 9.5
+	l.visibility_range_begin_margin = 0.5
 	l.font = Fx.font()
 	l.font_size = 96
 	l.pixel_size = 0.006

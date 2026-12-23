@@ -99,8 +99,12 @@ func _ready() -> void:
 	main.ui.coop_ui.swap_view()
 	rig.look(Vector2(200, 0))
 	ok(not rig.high() and rig.yaw != 0.0, "the view that follows the hero turns as in 同道共战")
+	ok(rig.pose == rig.POSE["coop"] and is_equal_approx(rig.dist, 10.2), "and starts from the view of 同道共战 (%.1f)" % rig.dist)
+	rig.set_dist(99.0)
+	ok(is_equal_approx(float(st["coopd"]), 13.0) and is_equal_approx(float(st.get("camd", 9.0)), camd0), "whose distance is its own")
+	rig.set_dist(10.2)
 	main.ui.coop_ui.swap_view()
-	rig.set_top(15.0)
+	rig.set_top(14.5)
 	ok(rig.high(), "and the high view comes back")
 	if n >= 2:
 		var ally := -1
