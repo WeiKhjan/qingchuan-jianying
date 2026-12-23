@@ -88,6 +88,22 @@ func _ready() -> void:
 	W.kill_quiet("!none")
 	W.fight = {}
 	await get_tree().process_frame
+	# the last boss has a rendered film, with the live scene behind it if it cannot be shown
+	var V = fight.call("wuxiang")
+	V.set_process(false)
+	if BossIntro.film_of("wuxiang").is_empty():
+		print("NOTE the film of the last boss is not in the project yet")
+	else:
+		ok(V.video != null and V.d["sec"] == 10.0 and V._ev.is_empty(), "the last boss has a film of his own")
+		V._give_up()
+	ok(V.video == null and not V._ev.is_empty() and V.t == 0.0, "where it cannot be shown the live scene plays")
+	for i in 108:
+		if W.film:
+			W.film.tick(0.1)
+	ok(W.film == null and hero.visible and not get_viewport().disable_3d, "and the fight begins after either")
+	W.kill_quiet("!none")
+	W.fight = {}
+	await get_tree().process_frame
 	Game.state["bossin"] = 2
 	W.start_fight({"ks": ["zhao"], "x": 0.0, "z": -18.0})
 	ok(W.film == null and main.ui.visible, "none when turned off")
