@@ -366,6 +366,9 @@ func _play_msg(t: String, from: int, o: Dictionary) -> void:
 				_cleared()
 		"aid":
 			_rx_aid(from, o)
+		"cskip":
+			if W.film != null:
+				W.film.aye(from)
 		"over":
 			if not host:
 				wave = int(o["n"])
@@ -722,6 +725,11 @@ func _announce_wave() -> void:
 	if not offer.is_empty():
 		pick(0)                 # no choice made in time: take the first
 	var boss := wave % 3 == 0
+	if boss and main and not pvp:
+		for e in Game.world.enemies:
+			if is_instance_valid(e) and not e.dead and e.d.has("boss") and main.boss_entrance(e):
+				changed.emit()
+				return
 	if main and main.ui:
 		main.ui.banner(Lang.t("第 %d 波") % wave, Lang.t("强敌来袭") if boss else Lang.t("共 %d 波") % WAVES)
 	Sfx.play("warn")

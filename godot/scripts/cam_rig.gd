@@ -90,6 +90,17 @@ func cut(mid: Vector3, sec: float) -> void:
 		return
 	cine = {"mid": mid, "t": 0.0, "d": sec, "side": 1.0 if randf() < 0.5 else -1.0}
 
+## A film has the camera (boss_intro.gd): k is how much of it, from 0 (the view is the
+## player's again) to 1.
+func film(x: Transform3D, fov: float, k: float) -> void:
+	var own := Transform3D(Basis.IDENTITY, Vector3(0, 0, arm.get_hit_length()))
+	if k <= 0.0:
+		cam.transform = own
+		return
+	var vs := get_viewport().get_visible_rect().size
+	cam.global_transform = (arm.global_transform * own).interpolate_with(x, k)
+	cam.fov = lerpf(58.0 if vs.x >= vs.y else 82.0, fov, k)
+
 func zoom(f: float) -> void:
 	if high():
 		set_top(top_d * f)

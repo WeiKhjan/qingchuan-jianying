@@ -99,7 +99,7 @@ static func body(look: Dictionary) -> Node3D:
 	skel.add_child(bl)
 	arm(skel, str(look.get("wep", "")))
 	if look.get("mask") != null:
-		_mask(skel, _c(look.get("mask"), Color.WHITE))
+		_mask(skel, _c(look.get("mask"), Color.WHITE), look.get("horns", false))
 	if look.get("ghost", false):
 		var gm := StandardMaterial3D.new()
 		gm.albedo_color = Color(0.45, 0.8, 1.0, 0.55)
@@ -112,23 +112,48 @@ static func body(look: Dictionary) -> Node3D:
 			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
-static func _mask(skel: Skeleton3D, col: Color) -> void:
+## A porcelain mask over the face (made by tools/cinema/mask.py).
+static func _mask(skel: Skeleton3D, col: Color, horns := false) -> void:
 	var b := bone(skel, HEAD)
 	if b == "":
 		return
 	var att := BoneAttachment3D.new()
 	att.bone_name = b
 	skel.add_child(att)
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.17, 0.2, 0.03)
-	mi.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = 0.35
-	mi.material_override = m
-	mi.position = Vector3(0, 0.09, 0.115)
-	att.add_child(mi)
+	var m := ShaderMaterial.new()
+	if _mask_shader == null:
+		_mask_shader = Shader.new()
+		_mask_shader.code = MASK_SHADER
+	m.shader = _mask_shader
+	var dark := col.get_luminance() < 0.25
+	m.set_shader_parameter("base", col)
+	m.set_shader_parameter("ink", Color(0.78, 0.6, 0.28) if dark else Color(0.05, 0.035, 0.04))
+	m.set_shader_parameter("second", Color(0.75, 0.08, 0.07) if col.s < 0.5 else Color(0.95, 0.85, 0.7))
+	m.set_shader_parameter("paint", load("res://assets/cinema/mask.png"))
+	var set_: Node3D = load("res://assets/cinema/mask.glb").instantiate()
+	for mi: MeshInstance3D in set_.find_children("*", "MeshInstance3D", true, false):
+		if mi.name == "Horns" and not horns:
+			mi.visible = false
+		mi.material_override = m
+	set_.position = Vector3(0, 0.09, 0.012)
+	att.add_child(set_)
+
+static var _mask_shader: Shader
+const MASK_SHADER := "
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 base : source_color;
+uniform vec3 ink : source_color;
+uniform vec3 second : source_color;
+uniform sampler2D paint : hint_default_black, filter_linear_mipmap;
+void fragment() {
+	vec3 p = texture(paint, UV).rgb * step(0.001, UV.y);
+	vec3 c = mix(mix(base, second, p.g), ink, p.r);
+	ALBEDO = mix(c, vec3(0.0), p.b);
+	ROUGHNESS = mix(0.32, 1.0, p.b);
+	SPECULAR = mix(0.55, 0.0, p.b);
+}
+"
 
 const WeaponPose := preload("res://scripts/weapon_pose.gd")
 const POLE := ["glaive", "spear", "staff"]

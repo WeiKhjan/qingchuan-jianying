@@ -93,7 +93,21 @@ static func _library() -> AnimationLibrary:
 	if _lib:
 		return _lib
 	_lib = AnimationLibrary.new()
-	for path in [ANIMS] + ANIMS_MORE:
+	_take([ANIMS] + ANIMS_MORE)
+	return _lib
+
+## Adds the clips of one more file to the shared library (the bosses' entrances are not
+## read until the first of them is needed).
+static func lend(_player: AnimationPlayer, path: String) -> void:
+	if not _lent.has(path):
+		_lent[path] = true
+		_library()
+		_take([path])
+
+static var _lent := {}
+
+static func _take(paths: Array) -> void:
+	for path in paths:
 		if not ResourceLoader.exists(path):
 			continue
 		var src: Node = load(path).instantiate()
@@ -126,7 +140,6 @@ static func _library() -> AnimationLibrary:
 				a.loop_mode = Animation.LOOP_LINEAR
 			_lib.add_animation(n, a)
 		src.free()
-	return _lib
 
 static func _fabric_normal() -> Texture2D:
 	if _noise_nrm:

@@ -195,6 +195,7 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	world.cinematic.connect(func(mid, sec, title, sub, col):
 		rig.cut(mid, sec)
 		ui.cutin(title, sub, col, sec))
+	world.entrance.connect(boss_entrance)
 	world.hero_hurt.connect(ui.hurt_flash)
 	world.dodged.connect(func():
 		ui.dodge_flash()
@@ -218,6 +219,18 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	Game.save_game()
 	if announce:
 		ui.banner(area.display_name, area.subtitle)
+
+## A boss comes on: the entrance made for him, with the screen to itself.
+func boss_entrance(boss: Enemy) -> bool:
+	if ui.end_ov.visible or ui.title_ov.visible or shots_dir != "":
+		return false
+	var film := BossIntro.play(boss, rig)
+	if film == null:
+		return false
+	hero.touch_move = Vector2.ZERO
+	ui.visible = false
+	film.over.connect(func(): ui.visible = true)
+	return true
 
 ## 同道共战 begins: everyone goes to the arena the host chose, healed and ready.
 func coop_play(map_id: String) -> void:
@@ -569,7 +582,7 @@ func _process(_dt: float) -> void:
 		_apply_mood()
 	var block: bool = ui.blocking()
 	world.busy = block and not Coop.on      # with friends the fight goes on behind a menu
-	hero.controls_on = not block and not moving
+	hero.controls_on = not block and not moving and world.film == null
 	hero.cam_yaw = rig.yaw
 	# Keyboard-and-mouse play hides the pointer while fighting and frees it for menus and talk.
 	if shots_dir == "":
@@ -577,7 +590,7 @@ func _process(_dt: float) -> void:
 		var want := Input.MOUSE_MODE_CAPTURED if cap else Input.MOUSE_MODE_VISIBLE
 		if Input.mouse_mode != want:
 			Input.mouse_mode = want
-	hero.touch_move = ui.touch.move if ui.touch.visible and not block else Vector2.ZERO
+	hero.touch_move = ui.touch.move if ui.touch.visible and not block and world.film == null else Vector2.ZERO
 
 # ---------------------------------------------------------------- screenshots for review
 func _take_shots() -> void:

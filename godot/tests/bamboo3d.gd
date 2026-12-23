@@ -19,6 +19,7 @@ func _ready() -> void:
 	var main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.ui.title_ov.visible = false
+	Game.state["bossin"] = 2      # the fight itself is looked at here, not the entrance
 	main._enter("bamboo", "town", false)
 	await frames(5)
 	var w: World = main.world
