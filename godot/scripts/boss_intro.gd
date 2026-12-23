@@ -808,6 +808,9 @@ class Screen extends CanvasLayer:
 
 	func _paint() -> void:
 		var sz := pad.size
+		if film.video != null and not film._seen:   # black until the film's first picture
+			pad.draw_rect(Rect2(Vector2.ZERO, sz), Color.BLACK)
+			return
 		var t := film.t
 		var out := 1.0 - (smoothstep(0.0, BossIntro.OUT, film.ending) if film.ending >= 0.0 else 0.0)
 		var tall := sz.y > sz.x

@@ -91,10 +91,8 @@ func _ready() -> void:
 	# the last boss has a rendered film, with the live scene behind it if it cannot be shown
 	var V = fight.call("wuxiang")
 	V.set_process(false)
-	if BossIntro.film_of("wuxiang").is_empty():
-		print("NOTE the film of the last boss is not in the project yet")
-	else:
-		ok(V.video != null and V.d["sec"] == 10.0 and V._ev.is_empty(), "the last boss has a film of his own")
+	ok(V.video != null and V.d["sec"] == 10.0 and V._ev.is_empty(), "the last boss has a film of his own")
+	if V.video:
 		V._give_up()
 	ok(V.video == null and not V._ev.is_empty() and V.t == 0.0, "where it cannot be shown the live scene plays")
 	for i in 108:
