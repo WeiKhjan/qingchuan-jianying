@@ -508,7 +508,12 @@ func _ov(id: String, bw: float, panel := false) -> VBoxContainer:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
-	root.draw.connect(func(): _edge_frame(root, root.size, minf(root.size.x, root.size.y) * 0.42, Color(0.043, 0.031, 0.07, 0.8), Color(0.043, 0.031, 0.07, 0.15), Color(0.043, 0.031, 0.07, 0.15)))
+	root.draw.connect(func():
+		if inked():
+			# rice paper laid over the world, thicker towards the edges
+			_edge_frame(root, root.size, minf(root.size.x, root.size.y) * 0.42, Color(PAPER, 0.92), Color(PAPER, 0.62), Color(PAPER, 0.62))
+		else:
+			_edge_frame(root, root.size, minf(root.size.x, root.size.y) * 0.42, Color(0.043, 0.031, 0.07, 0.8), Color(0.043, 0.031, 0.07, 0.15), Color(0.043, 0.031, 0.07, 0.15)))
 	add_child(root)
 	var mc := MarginContainer.new()
 	mc.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -714,6 +719,7 @@ func _title_look() -> void:
 func show_ov(id: String) -> void:
 	for k in OV:
 		OV[k].root.visible = k == id
+	_paper_ov()
 	match id:
 		"end": state = "end"
 		"dead": state = "dead"
@@ -1881,8 +1887,26 @@ func _end_touches() -> void:
 		_touch_up(joy.id)
 
 # ---- per frame ------------------------------------------------------------------------------------------
+## The open overlay in the 山水 look's paper and ink, or back in its own colours.
+## Runs when one opens and a few times a second, to catch rebuilt contents.
+var _paper_t := 0.0
+
+func _paper_ov() -> void:
+	var on := inked()
+	RewardCard.paper = on
+	for k in OV:
+		var r: Control = OV[k].root
+		if r.visible or r.get_meta("paper_seen", false) != on:
+			r.set_meta("paper_seen", on)
+			Paper.apply(r, on)
+			r.queue_redraw()
+
 func _process(delta: float) -> void:
 	_lesson_tick(delta)
+	_paper_t -= delta
+	if _paper_t <= 0.0:
+		_paper_t = 0.25
+		_paper_ov()
 	_swipe_glide(delta)
 	var rdt := minf(0.05, delta)
 	t_now += rdt
@@ -2475,6 +2499,16 @@ func _draw_banner() -> void:
 		return
 	var sz := int(clampf(size.x * 0.1, 44, 80))
 	var y := size.y * 0.26
+	if inked():
+		# the area's name brushed in ink with a red seal beside it, as on a painting
+		var tw := _tw(FC, banner_txt, sz)
+		_ctext(self, FC, banner_txt, size.x / 2, y + sz * 0.9, sz, Color(INKC, banner_a), 10, Color(PAPER, 0.55 * banner_a))
+		var sr := Rect2(Vector2(size.x / 2 + tw / 2 + 10, y + sz * 0.3), Vector2(22, 22))
+		draw_rect(sr, Color(SEAL, banner_a))
+		draw_rect(sr.grow(-3), Color(PAPER, 0.8 * banner_a), false, 1.2)
+		if banner_sub != "":
+			_ctext(self, FR, banner_sub, size.x / 2, y + sz * 1.1 + 20, 16, Color(INKC, 0.9 * banner_a), 4, Color(PAPER, 0.6 * banner_a))
+		return
 	_ctext(self, FC, banner_txt, size.x / 2, y + sz * 0.9, sz, Color(1, 1, 1, banner_a), 12, Color(0, 0, 0, 0.5 * banner_a))
 	if banner_sub != "":
 		_ctext(self, FR, banner_sub, size.x / 2, y + sz * 1.1 + 20, 16, Color(1, 1, 1, 0.85 * banner_a), 4, Color(0, 0, 0, 0.6 * banner_a))
@@ -2680,6 +2714,16 @@ func _draw_world_text() -> void:
 func _cb(c: Vector2, r: float, rim: Color, c_in: Color, c_out: Color, on: bool, a: float) -> void:
 	if on:
 		r *= 0.9
+	if inked():
+		# a paper disc in a brushed ink ring, washed with the button's own colour
+		draw_circle(c + Vector2(1, 4), r + 3, Color(0, 0, 0, 0.18 * a), true, -1, true)
+		draw_circle(c, r + 2.5, Color(INKC, 0.88 * a), true, -1, true)
+		draw_circle(c, r, Color(PAPER, 0.97 * a), true, -1, true)
+		draw_circle(c, r * 0.84, Color(rim.lerp(PAPER, 0.62), 0.9 * a), true, -1, true)
+		draw_arc(c, r + 1.5, PI * 1.05, PI * 1.75, 24, Color(INKC, a), 3.5, true)
+		if on:
+			draw_circle(c, r, Color(SEAL, 0.18 * a), true, -1, true)
+		return
 	draw_circle(c + Vector2(0, 5), r + 4, Color(0, 0, 0, 0.35 * a), true, -1, true)
 	draw_circle(c, r + 4, Color(0, 0, 0, 0.55 * a), true, -1, true)
 	draw_circle(c, r + 1, Color(rim, a * 0.27), true, -1, true)
