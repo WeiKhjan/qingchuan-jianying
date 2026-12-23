@@ -110,6 +110,17 @@ for k,row in enumerate(info["meshes"]):
     else:
         mm,pp,nn,ll=mat(nm); t=tex(nn,ll,D+"/"+row["parts"][0]["tex"]); ll.new(t.outputs[0],pp.inputs["Base Color"]); setp(pp,Roughness=.5,Subsurface_Weight=.15 if nm=="Body" else 0,Subsurface_Scale=.01); ms=[mm]+([M["cape"],M["boot"]] if nm=="Body" else [])
     for x in ms: me.materials.append(x)
+    if nm=="Body":                                     # boots: the toes smoothed away, a loose leg, and a shoe of its own
+        rv=a[0][first]-[0,0,root[0]]; g=o.vertex_groups.new(name="boot"); low=np.where(rv[:,1]<.56)[0]
+        for i in low: g.add([int(i)],float(min(1,(.56-rv[i,1])/.05)),"REPLACE")
+        q=o.modifiers.new("sm","SMOOTH"); q.factor=.8; q.iterations=14; q.vertex_group="boot"; q=o.modifiers.new("d","DISPLACE"); q.strength=.016; q.mid_level=0; q.vertex_group="boot"
+        import bmesh
+        for sd in(-1,1):
+            ids=np.where((rv[:,1]<.088)&(rv[:,0]*sd>0))[0]; bm=bmesh.new(); vs=[bm.verts.new(b[0][i]) for i in ids]; [setattr(v,"index",k_) for k_,v in enumerate(vs)]; bm.verts.index_update()
+            h_=bmesh.ops.convex_hull(bm,input=vs); used=sorted({v.index for f_ in bm.faces for v in f_.verts}); mp_={u_:k_ for k_,u_ in enumerate(used)}; fc_=[[mp_[v.index] for v in f_.verts] for f_ in bm.faces]; bm.free()
+            shoe=b[:,ids[used]]; mid_=shoe.mean(1,keepdims=True); shoe=mid_+(shoe-mid_)*np.array([1.16,1.07,1.12],np.float32); shoe[:,:,2]+=.006
+            ms_=bpy.data.meshes.new("shoe"); ms_.from_pydata(shoe[0].tolist(),[],fc_); so_=link(bpy.data.objects.new("shoe",ms_)); cache(so_,shoe,"shoe%d"%(sd+1)); ms_.materials.append(M["boot"])
+            q=so_.modifiers.new("r","REMESH"); q.mode="VOXEL"; q.voxel_size=.007; q.use_smooth_shade=True; q=so_.modifiers.new("sm","SMOOTH"); q.factor=.7; q.iterations=9
     if nm in("Clothes","Body","Mask") or "@2" in nm:
         s=o.modifiers.new("s","SUBSURF"); s.levels=0; s.render_levels=2 if nm=="Mask" else 1
     if nm=="Clothes":
