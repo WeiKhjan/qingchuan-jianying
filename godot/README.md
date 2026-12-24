@@ -106,6 +106,8 @@ test -s "$out/desktop/ui_duel.png" && test -s "$out/phone/ui_duel.png" && \
 
 On a headless Linux machine, insert `xvfb-run -a` before `godot` in the capture commands. Check the logs for shader errors. Inspect the framing, HUD margins and warning patterns in the captures. The ui_zhao view isolates Zhao’s ground slam. Play through the gate to check the full encounter with both escorts. Use a real phone to assess touch comfort and performance.
 
+To review materials with the same cameras, use `--area=town --views=plaza,hero,gate` for dry paving and cloth, then `--area=dock --views=river,quay` for the rain and boats. Repeat with `--rendering-method gl_compatibility` before the double dash to check the web renderer. The dock and marsh keep wet ground at low quality. Nearby moving rain rings appear at quality 1 and above on desktop and quality 2 on mobile.
+
 ## 改内容
 
 - **新地区**：在 `wild_area.gd` 里加一个 `_build_<编号>()`，再加进 `main.gd` 的 `AREAS` 和 `ui.gd` 的地图表。

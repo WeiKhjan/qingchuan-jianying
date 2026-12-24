@@ -159,7 +159,7 @@ static func _fabric_normal() -> Texture2D:
 
 static var _cloth: ShaderMaterial
 
-## Dyed cloth (vertex colours, written as sRGB): weave, hem dust and soft cel light.
+## Dyed cloth (vertex colours, written as sRGB): weave, hem dust and a soft grazing sheen.
 static func _cloth_mat() -> ShaderMaterial:
 	if _cloth:
 		return _cloth

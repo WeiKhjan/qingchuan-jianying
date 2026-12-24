@@ -34,7 +34,6 @@ func build() -> void:
 	blossom_mat = _foliage_mat("res://assets/gen/blossom.png", Color(1.0, 0.75, 0.82))
 	leaf_mat = _foliage_mat("res://assets/gen/leaves.png", Color(0.6, 0.8, 0.4))
 	willow_mat = _foliage_mat("res://assets/gen/willow.png", Color(0.7, 0.85, 0.45))
-	_ground()
 	# Houses around the square (front faces +Z in local space).
 	_house(Vector3(4.5, 0, -12.5), 0.0, 12.0, 7.0, 2, "plaster")
 	_house(Vector3(-9.5, 0, -12.0), deg_to_rad(6), 9.0, 6.5, 1, "plaster_old")
@@ -76,23 +75,26 @@ func build() -> void:
 		_bamboo_bundle(Vector3(17.2*side,0,24.1),0.32*side)
 		_stone_lantern(Vector3(8.1*side,0,33))
 	_lantern_string(Vector3(-3.9,4.25,-8.9),Vector3(4.5,4.05,-8.9),7)
+	_ground()  # Static foundations are now in place.
 
 # ---------------------------------------------------------------- ground
 func _ground() -> void:
 	var b := Kit.Batch.new()
-	# Paved square, plus earth beyond it.
-	_plane(b, "floor", Rect2(-21, -17, 42, 33), 0.02)
+	# One continuous walkable surface. The fork uses the same exits as the map.
+	var junction := Vector3(0, 0, 27)
+	var paths := [[Vector3(0, 0, 15.5), junction, 4.0, false]]
+	for gate in exits:
+		paths.append([junction, gate.pos, 3.1, false])
 	_plane(b, "ground", Rect2(-80, -80, 160, 160), 0.0)
-	# Dirt roads from the gate to the four ways out.
-	for r in [[Vector3(0, 0, 19), Vector3(0, 0, 27), 4.0], [Vector3(0, 0, 26), Vector3(21, 0, 27), 3.2], [Vector3(0, 0, 26), Vector3(-21, 0, 27), 3.2],
-			[Vector3(0, 0, 27), Vector3(-8, 0, 37), 3.0], [Vector3(0, 0, 27), Vector3(8, 0, 37), 3.0]]:
-		var dv: Vector3 = r[1] - r[0]
-		b.box("dirt", (r[0] + r[1]) * 0.5 + Vector3(0, 0.02, 0), Vector3(dv.length() + 1.5, 0.04, r[2]), Basis(Vector3.UP, atan2(-dv.z, dv.x)))
 	# Kerb stones around the paving.
 	for e in [[Vector3(0, 0.08, 16.1), Vector3(42.4, 0.16, 0.35)], [Vector3(-21.1, 0.08, -0.5), Vector3(0.35, 0.16, 33.2)],
 			[Vector3(21.1, 0.08, -0.5), Vector3(0.35, 0.16, 33.2)]]:
 		b.box("stone_blocks", e[0], e[1])
 	var mi := b.instance(self, "Ground")
+	var sheet := Terrain.material("town", paths, [Rect2(-21, -17, 42, 33)], [], self)
+	for i in mi.mesh.get_surface_count():
+		if mi.mesh.surface_get_material(i) == Kit.mat("ground"):
+			mi.set_surface_override_material(i, sheet)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sb := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -431,7 +433,7 @@ func _paper_lantern(parent: Node3D, p: Vector3, r: float, red: bool, lit := true
 	for i in 9:
 		var a := -PI * 0.5 + PI * i / 8.0
 		prof.append(Vector2(maxf(0.02, cos(a) * r), (sin(a) + 1.0) * r * 1.15))
-	b.lathe("paper_red" if red else "paper", p + Vector3(0, -r * 2.3, 0), prof, 14)
+	b.lathe("silk_red" if red else "silk_ivory", p + Vector3(0, -r * 2.3, 0), prof, 14)
 	b.cyl("gold", p + Vector3(0, -r * 2.3 - 0.04, 0), r * 0.5, 0.08, 10)
 	b.cyl("gold", p + Vector3(0, -0.08, 0), r * 0.45, 0.08, 10)
 	b.cyl("iron", p + Vector3(0, -0.02, 0), 0.015, 0.3, 4)
@@ -545,11 +547,51 @@ func _stall(p: Vector3, rot: float, cloth: String) -> void:
 	_prop(root, "chinese_stool", Vector3(0.6, 0, -1.4), 0.3, 1.0)
 	Kit.solid(root, Vector3(0, 0.6, 0), Vector3(w, 1.2, d * 0.75))
 
+# The well has a recessed mortar bed. Each course of facing stones overlaps
+# the joints below. Their bevels catch sunlight without changing collision.
+func _well_stones(b: Kit.Batch, p: Vector3) -> void:
+	b.lathe("dark", p, [Vector2(1.045, 0), Vector2(1.045, 0.89), Vector2(0.865, 0.89),
+		Vector2(0.865, 0.3), Vector2(0, 0.3)], 32)
+	var count := 16
+	for row in 4:
+		var cap := row == 3
+		var key := "coping" if cap else "granite"
+		var y := 0.236 * row + 0.008
+		var top := y + 0.224
+		var cut := 0.027 if cap else 0.017
+		for i in count:
+			var a := (i + 0.5 * (row % 2)) * TAU / count
+			var gap := 0.008
+			var l := Vector3(cos(a + gap), 0, sin(a + gap))
+			var r := Vector3(cos(a + TAU / count - gap), 0, sin(a + TAU / count - gap))
+			var out := (l + r).normalized()
+			var outer := 1.17 if cap else 1.1 + 0.014 * sin(7.0 * i + 2.0 * row)
+			var inner := 0.81 if cap else 0.84
+			var section := [Vector2(outer - cut, y), Vector2(outer, y + cut),
+				Vector2(outer, top - cut), Vector2(outer - cut, top),
+				Vector2(inner + cut, top), Vector2(inner, top - cut), Vector2(inner, y)]
+			var offset := Vector2(i * 0.39, row * 0.37)
+			var along := (r - l).normalized()
+			var length := 0.0
+			for j in section.size() - 1:
+				var u: Vector2 = section[j]
+				var v: Vector2 = section[j + 1]
+				var n := (out * (v.y - u.y) - Vector3.UP * (v.x - u.x)).normalized()
+				var q := [p + l * u.x + Vector3.UP * u.y, p + r * u.x + Vector3.UP * u.y,
+					p + r * v.x + Vector3.UP * v.y, p + l * v.x + Vector3.UP * v.y]
+				# Wrap the stone texture over the bevels at constant scale.
+				var uv := []
+				var next := length + u.distance_to(v)
+				for k in 4:
+					var rel: Vector3 = q[k] - p
+					uv.append(offset + Vector2(rel.dot(along), -length if k < 2 else -next) / Kit.tile(key))
+				length = next
+				b.quad(key, q, [n, n, n, n], uv)
+
 func _well(p: Vector3) -> void:
 	var b := Kit.Batch.new()
-	b.lathe("stone_blocks", p, [Vector2(0, 0.02), Vector2(1.15, 0.02), Vector2(1.15, 0.85), Vector2(1.05, 0.95),
-		Vector2(0.85, 0.95), Vector2(0.85, 0.3), Vector2(0.0, 0.3)], 16, 0.6)
-	b.cyl("dark", p + Vector3(0, 0.3, 0), 0.84, 0.02, 16)
+	_well_stones(b, p)
+	b.cyl("water_dark", p + Vector3.UP * 0.31, 0.85, 0.012, 24)
 	for sx in [-1.0, 1.0]:
 		b.box("wood_old", p + Vector3(sx * 1.0, 1.4, 0), Vector3(0.16, 2.0, 0.16))
 	b.xf = Transform3D(Basis.IDENTITY, p)
@@ -557,18 +599,20 @@ func _well(p: Vector3) -> void:
 		_roof_side(b, side, 2.36, 0.42, 0.0, 0.88, 2.9, 0.2, false)
 	_ridge(b, 2.8, 2.6, 0.42)
 	b.xf = Transform3D.IDENTITY
+	# Axle, iron collars, hemp winding, hanging line and crank.
+	var hub := p + Vector3.UP * 1.82
+	b.rod("wood", hub + Vector3.LEFT * 1.13, hub + Vector3.RIGHT * 1.29, 0.092, 0.092, 14)
+	for side in [-1.0, 1.0]:
+		b.rod("iron", hub + Vector3.RIGHT * side * 0.78, hub + Vector3.RIGHT * side * 0.9, 0.12, 0.12, 12)
+		b.box("iron", p + Vector3(side, 1.12, 0), Vector3(0.185, 0.08, 0.185))
+	for i in 9:
+		var a := hub + Vector3.RIGHT * (i - 4.5) * 0.036
+		b.rod("hemp", a, a + Vector3.RIGHT * 0.034, 0.122, 0.122, 12)
+	b.rod("hemp", hub + Vector3.BACK * 0.108, p + Vector3(0, 0.29, 0.108), 0.016, 0.016)
+	var lever := hub + Vector3.RIGHT * 1.23
+	b.rod("iron", lever, lever + Vector3.DOWN * 0.37, 0.046, 0.036)
+	b.rod("wood", lever + Vector3.DOWN * 0.37, lever + Vector3(0.26, -0.37, 0), 0.046, 0.044)
 	b.instance(self, "Well")
-	# The windlass axle lies along X.
-	var axle := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.11
-	cm.bottom_radius = 0.11
-	cm.height = 1.9
-	axle.mesh = cm
-	axle.material_override = Kit.mat("wood")
-	axle.position = p + Vector3(0, 2.0, 0)
-	axle.rotation.z = PI * 0.5
-	add_child(axle)
 	Kit.solid_cyl(self, p, 1.2, 1.0)
 	_prop(self, "wooden_bucket_01", p + Vector3(1.4, 0, 0.6), 0.5, 1.0)
 

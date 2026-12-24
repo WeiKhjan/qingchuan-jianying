@@ -171,7 +171,7 @@ func _enter(id: String, from: String, announce: bool) -> void:
 		var ornament := preload("res://scripts/landmark.gd").new()
 		ornament.build(area)
 		area.landmark = ornament
-	if id in ["marsh", "dock", "kunlun", "bamboo", "temple"]:
+	if id in Air.RAIN or id in ["kunlun", "bamboo", "temple"]:
 		var weather := preload("res://scripts/weather.gd").new()
 		area.add_child(weather)
 		weather.start(hero, id)
@@ -323,10 +323,17 @@ func _apply_mood() -> void:
 	env.ambient_light_energy = m["amb"]
 	sun.shadow_opacity = 0.84 if dark or m["night"] else 0.78
 	# Preserve the green midtones under the bamboo canopy and a cool sky in rain.
-	if area.area_id in ["marsh", "dock"] and not dark and not m["night"]:
-		sun.light_color = sun.light_color.lerp(Color("dfe9ed"),0.55)
-		sun.light_energy *= 0.76
-		ps.sky_horizon_color = ps.sky_horizon_color.lerp(Color("b0c6ca"),0.5)
+	if area.area_id in Air.RAIN:
+		sun.shadow_opacity *= 0.52
+		if not dark and not m["night"]:
+			sun.light_color = sun.light_color.lerp(Color("dfe9ed"), 0.72)
+			sun.light_energy *= 0.58
+			# Keep the sky dome, river reflection and fog in the same light.
+			m["top"] = ps.sky_top_color.lerp(Color("627587"), 0.68)
+			m["horizon"] = ps.sky_horizon_color.lerp(Color("b0c6ca"), 0.64)
+			ps.sky_top_color = m["top"]
+			ps.sky_horizon_color = m["horizon"]
+			ps.ground_horizon_color = ps.sky_horizon_color.darkened(0.25)
 	# Preserve night lighting, but keep paper and canvas detail at midday.
 	var daylight := 0.0 if dark or m["night"] else clampf(float(m["sun_e"]) / 2.6, 0.0, 1.0)
 	env.tonemap_exposure = (1.0 - 0.06 * daylight) * float(m["exp"])
@@ -342,10 +349,12 @@ func _apply_mood() -> void:
 	# The shade takes the colour of the open sky rather than the grey of the haze.
 	env.ambient_light_color = m["fill"]
 	env.ambient_light_sky_contribution = 0.35
+	var lamp_power := 1.0 - 0.86 * daylight
+	RenderingServer.global_shader_parameter_set("lantern_light", lamp_power)
 	for lamp in area.lamp_lights:
 		if not lamp.has_meta("full_energy"):
 			lamp.set_meta("full_energy", lamp.light_energy)
-		lamp.light_energy = float(lamp.get_meta("full_energy")) * (1.0 - 0.86 * daylight)
+		lamp.light_energy = float(lamp.get_meta("full_energy")) * lamp_power
 	var ink_far: Color = (m["top"] as Color).lerp(Color("163734"), 0.42).darkened(0.45 if m["night"] else 0.0)
 	Air.tell(m, sun, ink_far)
 	if area.mist:
@@ -532,6 +541,9 @@ func _apply_quality(_l: int) -> void:
 	Q.apply_viewport(get_viewport())
 	Q.apply_env(env)
 	Q.apply_sun(sun)
+	# Reset on every area and quality change. Cheap wet materials stay on phones.
+	var rain := (2 if Q.fine_detail() else 1) if area.area_id in Air.RAIN else 0
+	RenderingServer.global_shader_parameter_set("air_rain", rain)
 	if area.turf:
 		area.turf.sow()
 	for a in area.airs:
@@ -652,6 +664,8 @@ func _take_shots() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--views="):
 			only = a.get_slice("=", 1)
+	if "quay" in only.split(",") and area.area_id == "dock":
+		views.append(["quay", Vector3(-1.7, 0, -12.9), PI, Vector3(2.4, 2.1, -10.2), Vector3(-5.5, 1.95, -21)])
 	if "ui_zhao" in only.split(",") and area.area_id == "bamboo":
 		views.append(["ui_zhao", Vector3(14.7, 0.05, -8.02), atan2(10.0, -6.0), Vector3.ZERO, Vector3.ZERO])
 	if "ui_options" in only.split(","):

@@ -37,6 +37,51 @@ func review(main, id: String) -> void:
 	lens.look_at(aim)
 	await capture(id)
 
+# Verify the actual terrain surface. A mistyped material key silently leaves
+# the flat base mesh in place, even if the terrain shader itself imports.
+func ground_ok(area: Node3D, id: String) -> bool:
+	if not Terrain.LOOKS.has(id):
+		return true
+	var ground := area.get_node_or_null("Ground") as MeshInstance3D
+	if ground == null:
+		return false
+	if id == "dock" and Q.level > 0:
+		var base := Kit.mat("water") as ShaderMaterial
+		if base == null or base.get_shader_parameter("harbor") == true:
+			return false
+		var found := false
+		for i in ground.mesh.get_surface_count():
+			if ground.mesh.surface_get_material(i) != base:
+				continue
+			var river := ground.get_active_material(i) as ShaderMaterial
+			if river == null or river.get_shader_parameter("harbor") != true:
+				return false
+			var boats: PackedVector4Array = river.get_shader_parameter("moorings")
+			found = boats.size() == 4
+		if not found:
+			return false
+	for i in ground.mesh.get_surface_count():
+		var sheet := ground.get_active_material(i) as ShaderMaterial
+		if sheet == null or sheet.shader != preload("res://shaders/terrain.gdshader"):
+			continue
+		for key in ["soil_arm", "pave_arm", "trails"]:
+			if not sheet.get_shader_parameter(key) is Texture2D:
+				return false
+		var mask: Texture2D = sheet.get_shader_parameter("trails")
+		var span: float = sheet.get_shader_parameter("span")
+		if mask.get_width() != int(span * Terrain.SCALE) or sheet.get_shader_parameter("square") != (id == "town"):
+			return false
+		if id == "town":
+			# The well should cast contact shade, the open road should stay clear.
+			var img := Image.create(mask.get_width(), mask.get_height(), false, Image.FORMAT_RGB8)
+			Terrain._shelter(img, area)
+			var center := img.get_size() / 2
+			var well := center + Vector2i(Vector2(2, 1.5) * Terrain.SCALE)
+			var road := center + Vector2i(Vector2(0, 8) * Terrain.SCALE)
+			return img.get_pixelv(well).b > 0.9 and img.get_pixelv(road).b < 0.08
+		return true
+	return false
+
 func _ready() -> void:
 	var main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
@@ -52,6 +97,10 @@ func _ready() -> void:
 		if main.area.area_id != id or Game.world.area != main.area or Game.world.focused() != null \
 				or not main.hero.global_position.is_finite() or saved.get("area") != id:
 			push_error("Area entry failed: " + id)
+			get_tree().quit(1)
+			return
+		if not ground_ok(main.area, id):
+			push_error("Ground materials or contact shade failed in " + id)
 			get_tree().quit(1)
 			return
 		var mark: Node3D = main.area.landmark

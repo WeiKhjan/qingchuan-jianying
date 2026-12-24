@@ -9,8 +9,8 @@ render_mode unshaded, blend_mul, depth_test_disabled, depth_draw_never, cull_dis
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D normal_tex : hint_normal_roughness_texture, filter_nearest;
 uniform vec3 ink : source_color = vec3(0.16, 0.13, 0.12);
-uniform float strength = 0.85;      // how dark the lines are
-uniform float width = 1.35;         // line width at 1080 lines of screen
+uniform float strength = 0.49;      // how dark the lines are
+uniform float width = 1.12;         // line width at 1080 lines of screen
 uniform float far_fade = 60.0;      // lines thin out into the haze by this distance
 
 void vertex() {
@@ -50,7 +50,7 @@ void fragment() {
 		// Creases: only strong turns, so bumpy textures do not fill with lines.
 		if (leaf) continue;
 		float nd = 1.0 - dot(n0, nrm(o));
-		edge = max(edge, smoothstep(0.55, 0.95, nd) * 0.55);
+		edge = max(edge, smoothstep(0.64, 1.08, nd) * 0.36);
 	}
 	if (leaf) edge *= 0.4;
 	// Sky has no lines; far things fade into the mist.

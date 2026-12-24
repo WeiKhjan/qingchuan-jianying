@@ -24,6 +24,11 @@ const MATS := {
 	"gold": ["", 1.0, Color(0.78, 0.6, 0.25), 0.35],
 	"iron": ["", 1.0, Color(0.12, 0.12, 0.13), 0.45],
 	"paper": ["", 1.0, Color(1.0, 0.82, 0.55), 0.8],
+	"silk_red": ["", 1.0, Color("b52918"), 0.84],
+	"silk_ivory": ["", 1.0, Color("e2b675"), 0.84],
+	"hemp": ["", 1.0, Color("a58355"), 0.94],
+	"granite": ["damaged_plaster", 1.25, Color("938c82"), 0.78],
+	"coping": ["damaged_plaster", 1.6, Color("b4aba0"), 0.66],
 	"porcelain": ["", 1.0, Color("ffecd2"), 0.29],
 	"lotus": ["", 1.0, Color("f578a8"), 0.46],
 	"gourd": ["", 1.0, Color("eba63b"), 0.33],
@@ -108,6 +113,13 @@ static func mat(key: String) -> Material:
 		water.set_shader_parameter("strength", 1.0 if key == "water" else 0.5)
 		_cache[key] = water
 		return water
+	if key in ["silk_red", "silk_ivory"]:
+		var silk := ShaderMaterial.new()
+		silk.shader = preload("res://shaders/lantern.gdshader")
+		silk.set_shader_parameter("dye", d[2])
+		silk.set_shader_parameter("flame", Color("ff9a3a") if key == "silk_red" else Color("ffdc87"))
+		_cache[key] = silk
+		return silk
 	if key.begins_with("glow_"):
 		var orb := ShaderMaterial.new()
 		orb.shader = preload("res://shaders/lit_orb.gdshader")
@@ -230,6 +242,7 @@ class Batch:
 	## every face like a gem.
 	func lathe(key: String, c: Vector3, profile: Array, seg := 12, uv_scale := 1.0, flat := false) -> void:
 		var t := Kit.tile(key) * uv_scale
+		var drum := key in ["silk_red", "silk_ivory"]
 		var lens := [0.0]
 		for j in range(1, profile.size()):
 			lens.append(lens[j - 1] + (profile[j] - profile[j - 1]).length())
@@ -248,6 +261,16 @@ class Batch:
 					na = (n2 + face[j - 1]).normalized()
 				if j < face.size() - 1 and n2.dot(face[j + 1]) > 0.6:
 					nb = (n2 + face[j + 1]).normalized()
+			var step := TAU * maxf(maxf(a.x, bb.x), 0.05) / (t * seg)
+			var v0: float = -lens[j] / t
+			var v1: float = -lens[j + 1] / t
+			if drum:
+				# Paper ribs follow the entire profile, even at the narrow ends.
+				var y0: float = profile[0].y
+				var height: float = profile[-1].y - y0
+				step = 1.0 / seg
+				v0 = (a.y - y0) / height
+				v1 = (bb.y - y0) / height
 			for i in seg:
 				var a0 := TAU * i / seg
 				var a1 := TAU * (i + 1) / seg
@@ -259,10 +282,8 @@ class Batch:
 				var d0 := dm if flat else dir0
 				var d1 := dm if flat else dir1
 				var ns := [d0 * na.x + Vector3.UP * na.y, d1 * na.x + Vector3.UP * na.y, d1 * nb.x + Vector3.UP * nb.y, d0 * nb.x + Vector3.UP * nb.y]
-				var circ := TAU * maxf(maxf(a.x, bb.x), 0.05)
-				var uv := [Vector2(circ * i / seg, -lens[j]) / t, Vector2(circ * (i + 1) / seg, -lens[j]) / t,
-					Vector2(circ * (i + 1) / seg, -lens[j + 1]) / t, Vector2(circ * i / seg, -lens[j + 1]) / t]
-				quad(key, p, ns, uv)
+				quad(key, p, ns, [Vector2(i * step, v0), Vector2((i + 1) * step, v0),
+					Vector2((i + 1) * step, v1), Vector2(i * step, v1)])
 
 	## A block of living rock: broken faces, ledges and leaning strata. `top` is how wide
 	## its crown is against its foot; `rough` how far the faces break in and out.

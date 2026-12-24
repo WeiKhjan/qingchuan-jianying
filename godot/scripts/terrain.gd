@@ -10,6 +10,7 @@ const TEX := "res://assets/polyhaven/textures/"
 ## ground: dark and light of the open ground, path: dark and light of the trodden earth,
 ## tex / pave: texture ids, snow: 0 to 1.
 const LOOKS := {
+	"town": {"g": [Color("596839"), Color("a0b55f")], "p": [Color("af8860"), Color("eac99e")]},
 	"mountain": {"g": [Color("4f7a50"), Color("9ab468")], "p": [Color("b0977a"), Color("efd6ac")]},
 	"pvlane": {"g": [Color("4f7a50"), Color("9ab468")], "p": [Color("b0977a"), Color("efd6ac")]},
 	"marsh": {"g": [Color("38443b"), Color("6d7751")], "p": [Color("4b443c"), Color("86775f")]},
@@ -26,13 +27,13 @@ const LOOKS := {
 }
 
 static func _stroke(img: Image, start: Vector3, end: Vector3, r: float, ch: int, soft := 0.95) -> void:
-	var half := Vector2.ONE * SIZE * 0.5
+	var half := Vector2.ONE * img.get_width() * 0.5
 	var a := Vector2(start.x, start.z) * SCALE + half
 	var b := Vector2(end.x, end.z) * SCALE + half
 	var radius := r * SCALE
 	var edge := soft * SCALE
-	var lo := Vector2i((a.min(b) - Vector2.ONE * (radius + edge)).floor()).clamp(Vector2i.ZERO, Vector2i.ONE * SIZE)
-	var hi := Vector2i((a.max(b) + Vector2.ONE * (radius + edge)).ceil()).clamp(Vector2i.ZERO, Vector2i.ONE * SIZE)
+	var lo := Vector2i((a.min(b) - Vector2.ONE * (radius + edge)).floor()).clamp(Vector2i.ZERO, Vector2i.ONE * img.get_width())
+	var hi := Vector2i((a.max(b) + Vector2.ONE * (radius + edge)).ceil()).clamp(Vector2i.ZERO, Vector2i.ONE * img.get_width())
 	var ab := b - a
 	var len2 := maxf(ab.length_squared(), 0.001)
 	for y in range(lo.y, hi.y):
@@ -44,9 +45,9 @@ static func _stroke(img: Image, start: Vector3, end: Vector3, r: float, ch: int,
 			_put(img, x, y, ch, smoothstep(-edge, edge, radius - d))
 
 static func _slab(img: Image, r: Rect2, ch: int, soft := 0.7) -> void:
-	var half := SIZE * 0.5
-	var lo := Vector2i(((r.position - Vector2.ONE * soft) * SCALE + Vector2.ONE * half).floor()).clamp(Vector2i.ZERO, Vector2i.ONE * SIZE)
-	var hi := Vector2i(((r.end + Vector2.ONE * soft) * SCALE + Vector2.ONE * half).ceil()).clamp(Vector2i.ZERO, Vector2i.ONE * SIZE)
+	var half := img.get_width() * 0.5
+	var lo := Vector2i(((r.position - Vector2.ONE * soft) * SCALE + Vector2.ONE * half).floor()).clamp(Vector2i.ZERO, Vector2i.ONE * img.get_width())
+	var hi := Vector2i(((r.end + Vector2.ONE * soft) * SCALE + Vector2.ONE * half).ceil()).clamp(Vector2i.ZERO, Vector2i.ONE * img.get_width())
 	for y in range(lo.y, hi.y):
 		for x in range(lo.x, hi.x):
 			var p := (Vector2(x + 0.5, y + 0.5) - Vector2.ONE * half) / SCALE
@@ -59,10 +60,46 @@ static func _put(img: Image, x: int, y: int, ch: int, v: float) -> void:
 		c[ch] = v
 		img.set_pixel(x, y, c)
 
+## On the square the blue channel holds shelter along plinths and trunks.
+## Reuse the actual static footprints once, including rotated buildings.
+## No decals, extra draws or dependence on screen-space ambient occlusion.
+static func _shelter(img: Image, town: Node3D) -> void:
+	var half := Vector2.ONE * img.get_width() * 0.5
+	var to_town := town.global_transform.affine_inverse()
+	for shape in town.find_children("*", "CollisionShape3D", true, false):
+		if not shape.get_parent() is StaticBody3D or shape.disabled:
+			continue
+		var xf: Transform3D = to_town * shape.global_transform
+		var size := Vector2.ZERO
+		var round_base := shape.shape is CylinderShape3D
+		if round_base:
+			size = Vector2.ONE * shape.shape.radius
+		elif shape.shape is BoxShape3D:
+			size = Vector2(shape.shape.size.x, shape.shape.size.z) * 0.5
+		else:
+			continue
+		var center := Vector2(xf.origin.x, xf.origin.z)
+		var axis := Vector2(xf.basis.x.x, xf.basis.x.z).normalized()
+		var side := Vector2(-axis.y, axis.x)
+		var extent := axis.abs() * size.x + side.abs() * size.y + Vector2.ONE * 1.2
+		var start := Vector2i(((center - extent) * SCALE + half).floor()).max(Vector2i.ZERO)
+		var end := Vector2i(((center + extent) * SCALE + half).ceil()).min(Vector2i.ONE * img.get_width())
+		for y in range(start.y, end.y):
+			for x in range(start.x, end.x):
+				var d := (Vector2(x + 0.5, y + 0.5) - half) / SCALE - center
+				var edge := d.length() - size.x
+				if not round_base:
+					var local := Vector2(d.dot(axis), d.dot(side)).abs() - size
+					edge = local.max(Vector2.ZERO).length()
+				if edge < 1.2:
+					_put(img, x, y, 2, 1.0 - smoothstep(0.0, 1.2, edge))
+
 ## paths: [from, to, width, paved]; floors: Rect2; bare: [centre, radius].
-static func material(id: String, paths: Array, floors: Array, bare: Array) -> ShaderMaterial:
+static func material(id: String, paths: Array, floors: Array, bare: Array, town: Node3D = null) -> ShaderMaterial:
 	var look: Dictionary = LOOKS[id]
-	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGB8)
+	# Town extends farther south than the country masks shared with Turf.
+	var width := 352 if town else SIZE
+	var img := Image.create(width, width, false, Image.FORMAT_RGB8)
 	for p in paths:
 		_stroke(img, p[0], p[1], float(p[2]) * 0.5, 1 if p[3] else 0, 0.7 if p[3] else 0.95)
 	for r in floors:
@@ -71,6 +108,8 @@ static func material(id: String, paths: Array, floors: Array, bare: Array) -> Sh
 		_slab(img, (r as Rect2).grow(0.5), 0, 0.8)
 	for q in bare:
 		_stroke(img, q[0], q[0], q[1], 2, 1.2)
+	if town:
+		_shelter(img, town)
 	img.generate_mipmaps()
 	var tex: String = TEX + str(look.get("tex", "forrest_ground_01"))
 	var pave: String = TEX + str(look.get("pave", "cobblestone_large_01"))
@@ -81,7 +120,10 @@ static func material(id: String, paths: Array, floors: Array, bare: Array) -> Sh
 	m.set_shader_parameter("relief", load(tex + "/nor.jpg"))
 	m.set_shader_parameter("pave", load(pave + "/diff.jpg"))
 	m.set_shader_parameter("pave_relief", load(pave + "/nor.jpg"))
-	m.set_shader_parameter("span", SIZE / SCALE)
+	m.set_shader_parameter("soil_arm", load(tex + "/arm.jpg"))
+	m.set_shader_parameter("pave_arm", load(pave + "/arm.jpg"))
+	m.set_shader_parameter("square", town != null)
+	m.set_shader_parameter("span", width / SCALE)
 	m.set_shader_parameter("low", look["g"][0])
 	m.set_shader_parameter("high", look["g"][1])
 	m.set_shader_parameter("path_low", look["p"][0])

@@ -6,6 +6,7 @@ shader_type spatial;
 // It writes no depth and is drawn before every warning, so grass never hides a blow.
 render_mode world_vertex_coords, cull_disabled, depth_draw_never;
 #include "res://shaders/air.gdshaderinc"
+#include "res://shaders/ground.gdshaderinc"
 
 uniform sampler2D soil : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D trails : filter_linear_mipmap, repeat_disable;
@@ -35,8 +36,10 @@ void vertex() {
 	vec2 uv = at / span + 0.5;
 	vec3 worn = textureLod(trails, uv, 0.0).rgb;
 	float free = textureLod(room, uv, 0.0).r;
-	float grain = textureLod(soil, at / soil_m * 0.14, 2.0).g;
-	float drift = clamp((textureLod(soil, at / soil_m * 0.031 + 0.37, 3.0).g - 0.3) * 2.2, 0.0, 1.0);
+	vec3 litter = textureLod(soil, at / soil_m, 6.0).rgb;
+	vec2 masks = soil_masks(textureLod(soil, at / soil_m * 0.14, 2.0).g, litter.g,
+		textureLod(soil, at / soil_m * 0.031 + 0.37, 3.0).g);
+	float drift = masks.y;
 	float r = hash(at * 1.31);
 	float bare = max(max(worn.r, worn.g), worn.b * 0.55);
 	float grow = free * (1.0 - smoothstep(0.12, 0.5, bare + (r - 0.5) * 0.25));
@@ -55,8 +58,7 @@ void vertex() {
 	VERTEX.xz = at + off * min(grow * 1.6, 1.0) + lean * bend * grow;
 	VERTEX.y = VERTEX.y * grow * (1.0 - 0.55 * near) - (grow < 0.08 ? 1.0 : 0.0);
 
-	vec3 litter = textureLod(soil, at / soil_m, 6.0).rgb;
-	float tone = clamp((grain * 1.9 + litter.g * 0.55 - 0.35) * 0.6 + drift * 0.5, 0.0, 1.0);
+	float tone = clamp(masks.x * 0.6 + drift * 0.5, 0.0, 1.0);
 	dye = litter * mix(low, high, tone) * (0.88 + 0.24 * r);
 	sheen = g * h;
 	NORMAL = normalize(vec3(lean.x * 0.7, 1.0, lean.y * 0.7));
@@ -66,7 +68,7 @@ void fragment() {
 	vec3 blade = mix(dye * 0.78, mix(dye * 1.75, tip, 0.38), h * h * 0.8 + h * 0.2);
 	blade *= 1.0 + 0.32 * sheen;
 	vec3 w = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	ALBEDO = blade * cloud_shade(w.xz);
+	ALBEDO = blade * cloud_shade(w.xz) * (air_rain > 0 ? 0.8 : 1.0);
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.1;

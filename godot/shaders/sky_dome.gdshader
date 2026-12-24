@@ -32,12 +32,14 @@ void fragment() {
 	vec2 p = d.xz / (up + 0.22) * vec2(0.17, 0.26) + vec2(TIME * 0.0007, TIME * 0.0003);
 	float n = cloud(p);
 	float body = smoothstep(0.5, 0.68, n) * cover;
+	if (air_rain > 0) body = 0.58 + 0.42 * smoothstep(0.28, 0.58, n);
 	vec2 to = normalize(air_dir.xz + vec2(0.001)) * 0.022;
 	float side = clamp((n - cloud(p + to)) * 7.0 + 0.55, 0.0, 1.0);
 	// The sun keeps its bearing but hangs lower than its light, where it can be seen.
 	vec3 orb = normalize(vec3(air_dir.x, 0.0, air_dir.z)) * 0.9 + vec3(0.0, mix(0.4, 0.46, night), 0.0);
 	float near = dot(d, normalize(orb));
 	vec3 col = mix(shade, lit, side) + air_sun.rgb * pow(max(near, 0.0), 12.0) * 0.22 * (1.0 - night * 0.6);
+	if (air_rain > 0) col = mix(shade * 0.65, lit * 0.88, clamp(side * 0.46 + n * 0.52, 0.0, 1.0));
 	float a = body * mix(0.78, 0.5, night) * smoothstep(0.02, 0.2, d.y);
 
 	float halo = pow(max(near, 0.0), mix(26.0, 70.0, night)) * mix(0.55, 0.4, night);
@@ -45,6 +47,7 @@ void fragment() {
 	float mare = texture(noise_tex, d.xz * 3.1 + 0.2).r;
 	vec3 light = mix(vec3(1.0, 0.93, 0.8), vec3(0.93, 0.95, 1.0) * (0.72 + 0.42 * mare), night);
 	float glow = clamp(halo + disc, 0.0, 1.0) * (1.0 - body * 0.55);
+	if (air_rain > 0) glow *= 0.16;
 	col = mix(col, light, glow / max(glow + a * (1.0 - glow), 0.001));
 	a = glow + a * (1.0 - glow);
 

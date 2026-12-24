@@ -5,6 +5,7 @@ global uniform vec4 air_top : source_color;      // the sky overhead
 global uniform vec4 air_sun : source_color;      // the sun's (or the moon's) own colour
 global uniform vec4 air_ink : source_color;      // the far mountains
 global uniform vec3 air_dir;                     // toward the sun
+global uniform int air_rain;                    // 0 dry, 1 wet, 2 wet with close ripples
 global uniform float air_cloud;                  // how dark a passing cloud makes the ground
 
 // Clouds going over: 1 in the open, darker where one stands before the sun.

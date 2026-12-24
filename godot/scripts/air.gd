@@ -6,6 +6,7 @@ class_name Air
 ## sun_e / amb: strength of the sun and of the shade's fill; fill: the shade's colour;
 ## clear, far: metres at which haze starts and is full; veil: how full; exp, con, sat: the
 ## picture's exposure, contrast and colour; beams, mist: strength; cloud: passing shadows.
+const RAIN := ["dock", "marsh"]
 const LIGHT := {
 	"town": {"sun": Color(1.0, 0.84, 0.62), "sun_e": 2.8, "amb": 1.5, "fill": Color(0.6, 0.68, 0.9), "clear": 34.0, "far": 150.0, "veil": 0.75, "con": 1.05, "sat": 1.08, "cloud": 0.0},
 	"bamboo": {"top": Color(0.24, 0.52, 0.6), "horizon": Color(0.86, 0.94, 0.74), "sun": Color(1.0, 0.97, 0.7), "sun_e": 2.9, "amb": 1.0, "fill": Color(0.46, 0.74, 0.66), "fog": Color(0.66, 0.83, 0.66), "clear": 14.0, "far": 74.0, "veil": 0.86, "con": 1.04, "sat": 1.03, "beams": 0.5, "mist": 0.4, "cloud": 0.2},

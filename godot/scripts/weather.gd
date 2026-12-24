@@ -8,7 +8,7 @@ func start(target: Node3D, area: String) -> void:
 	name = "LocalWeather"
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var snow := area == "kunlun"
-	var rain := area in ["marsh","dock"]
+	var rain := area in Air.RAIN
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(area)
 	var mat := ShaderMaterial.new()

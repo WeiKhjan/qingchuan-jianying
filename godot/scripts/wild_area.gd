@@ -1,6 +1,7 @@
 extends "res://scripts/town.gd"
 ## Country beyond the town. main.gd sets area_id before calling build().
 
+const Riverfront := preload("res://scripts/riverfront.gd")
 const FrostSeal := preload("res://scripts/frost_seal.gd")
 var _seal: FrostSeal
 var _lamps := {}                 # glow material -> [[place, radius], ...]
@@ -980,10 +981,7 @@ func _build_dock() -> void:
 	# The river, the stone bank and the jetty.
 	_plane(b, "water", Rect2(-90, -80, 180, 65.5), 0.05)
 	b.box("stone_blocks", Vector3(0, 0.12, -14.3), Vector3(130, 0.45, 0.9))
-	b.box("wood_old", Vector3(0, 0.32, -21.5), Vector3(3.2, 0.22, 15))
-	for z in [-15.5, -19.5, -23.5, -27.5]:
-		for sd in [-1.0, 1.0]:
-			b.cyl("wood", Vector3(sd * 1.45, -0.4, z), 0.14, 1.8, 6)
+	Riverfront.jetty(b)
 	# Weapon racks: spears for the escorts, sabres for the blade hall.
 	for i in 4:
 		b.cyl("bamboo", Vector3(-11.4 + i * 0.35, 0, -2.6), 0.028, 3.1, 5)
@@ -1025,26 +1023,17 @@ func _build_dock() -> void:
 			continue
 		var top := Vector3(x + rng.randf_range(-0.25, 0.25), rng.randf_range(1.4, 2.5), z + rng.randf_range(-0.25, 0.25))
 		_stick(b, "reed", Vector3(x, 0, z), top, 0.035, 0.01, 3)
-	_done(b, "Ground", false)
+	Riverfront.bind_water(_done(b, "Ground", false))
 	# Boats moored on the river.
-	for bt in [[-10, -21, 0.12], [11, -23, -0.18], [23, -19, 0.32], [-24, -26, -0.4]]:
+	for bt in Riverfront.MOORINGS:
 		var g := Node3D.new()
 		g.position = Vector3(bt[0], 0.1, bt[1])
 		g.rotation.y = bt[2]
 		add_child(g)
 		var bb := Kit.Batch.new()
-		bb.box("wood_old", Vector3(0, 0.3, 0), Vector3(5.2, 0.5, 1.5))
-		bb.box("wood", Vector3(2.8, 0.45, 0), Vector3(0.9, 0.5, 1.0), Basis(Vector3.FORWARD, 0.5))
-		bb.box("wood", Vector3(-2.8, 0.45, 0), Vector3(0.9, 0.5, 1.0), Basis(Vector3.FORWARD, -0.5))
-		bb.box("wood", Vector3(0, 0.62, 0.72), Vector3(5.0, 0.3, 0.08))
-		bb.box("wood", Vector3(0, 0.62, -0.72), Vector3(5.0, 0.3, 0.08))
-		var old := bb.xf
-		bb.xf = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-1.2, 0.6, 0))
-		bb.lathe("tent", Vector3.ZERO, [Vector2(0.75, -0.01), Vector2(0.75, 1.9)], 10)
-		bb.xf = old
-		_stick(bb, "bamboo", Vector3(1.6, 0.5, 0.3), Vector3(2.9, 3.2, 0.3), 0.04, 0.03)
+		Riverfront.sampan(bb)
 		bb.instance(g, "Boat")
-		if bt[0] == -10:
+		if _boats.is_empty():
 			flagship = g
 		_boats.append([g, bt[0] * 0.7])
 	_hall(-16, -6, 9, 6, "plaster", "长缨镖局")
@@ -1074,6 +1063,13 @@ func _build_dock() -> void:
 	_trees(40, 18, 48, ["broad", "broad", "willow"])
 	_rocks(10, 10, 40)
 	_plants(40, ["grass_medium_01", "grass_medium_02", "fern_02"])
+	# Paint after scattering so the new tracks never move collision shapes.
+	# Cart tracks meet in front of the market, then continue to the jetty.
+	_path(b, -32, 0, 0, 1, 3.5)
+	_path(b, 0, 1, 0, -14, 3.4)
+	_path(b, 0, 1, 14, 0, 3.0)
+	_path(b, 0, 1, -4, 9, 2.8)
+	_path(b, -4, 9, 0, 32, 3.0)
 	_motes(Color(1, 1, 0.95), 80, 8.0, false, 0.08)
 
 # ---------------------------------------------------------------- 少林寺

@@ -80,3 +80,11 @@ air_cloud={
 "type": "float",
 "value": 0.0
 }
+lantern_light={
+"type": "float",
+"value": 0.14
+}
+air_rain={
+"type": "int",
+"value": 0
+}

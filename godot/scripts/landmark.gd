@@ -88,12 +88,15 @@ func _lanterns() -> void:
 		for j in 13:
 			var f := j / 12.0 * 2.0 - 1.0
 			belly.append(Vector2(r * (0.66 + 0.36 * sqrt(maxf(0.0, 1.0 - f * f))) * (1.0 if j % 2 else 0.965), f * r))
-		b.lathe("paper_red", p, belly, 22)
+		b.lathe("silk_red", p, belly, 24)
 		for sign_y in [-1, 1]:
 			b.cyl("gold", p + Vector3.UP * (sign_y * r - 0.065), r * 0.73, 0.13)
 		for s in [-0.5, 0.0, 0.5]:
 			b.cyl("gold", p + Vector3.UP * (s * r - 0.014), r * (1.03 if s == 0.0 else 0.985), 0.028, 22)
-		b.cyl("lacquer", p - Vector3.UP * (r + 0.39), 0.05, 0.39)
+		var foot := p - Vector3.UP * (r + 0.06)
+		b.cyl("gold", foot - Vector3.UP * 0.105, 0.025, 0.11, 8)
+		b.lathe("lacquer", foot, [Vector2(0.082, -0.45), Vector2(0.038, -0.18),
+			Vector2(0.066, -0.15), Vector2(0.032, -0.09)], 10)
 	b.lathe("gold", Vector3.UP * 3.55, [Vector2(0.41, 0), Vector2(0.16, 0.21), Vector2(0.01, 0.7)], 8)
 
 func _mask(wolf: bool) -> void:
