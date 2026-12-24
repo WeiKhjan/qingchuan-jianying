@@ -77,6 +77,8 @@ func _ready() -> void:
 		return
 	await clock(24.0)
 	ok(seen.has("pvm") and seen.has("pvr"), "a wave has marched %s" % str(seen.keys()))
+	ok(pv.camp_up == [true, true, true, true] and pv.live().filter(func(e): return e.uk == "camp" and e in W.enemies).size() >= 7, "the woods have their bandits, whatever the size of the match")
+	ok(pv.lord_in() > 0.0, "and 守碑剑魄 is on its way")
 	var bots := 0
 	for id in pv.slots:
 		if pv.slots[id]["bot"] and pv.slots[id]["e"] != null:

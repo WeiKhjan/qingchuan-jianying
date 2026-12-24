@@ -68,6 +68,7 @@ var _look := ""
 var _next_e := 1
 var _arena := false             # the arena is built and the heroes are in it
 var _queue: Array = []
+var _rose := false              # a level gained and not yet shown
 var offer: Array = []           # this hero's choices after the last wave
 var choosing_sect := false      # the fight has begun and this hero has not picked a sect
 var sect := ""
@@ -176,6 +177,9 @@ func send(o: Dictionary) -> void:
 
 func _process(dt: float) -> void:
 	_move_ghosts(dt)
+	if _rose and _arena and offer.is_empty() and not W.P.dead:
+		_rose = false
+		W.rise(W.P)
 	if ws == null:
 		return
 	ws.poll()
@@ -261,6 +265,7 @@ func _msg(o: Dictionary) -> void:
 			if peers.has(from):
 				var p: Dictionary = peers[from]
 				p["look"] = _ints(o.get("look", {}))
+				var rose: bool = _arena and int(o.get("lv", 1)) > int(p["lv"])
 				p["lv"] = int(o.get("lv", 1))
 				p["side"] = int(o.get("sd", -1))
 				p["sect"] = str(o.get("sc", ""))
@@ -269,6 +274,8 @@ func _msg(o: Dictionary) -> void:
 				var g = p.get("g")
 				if g != null and is_instance_valid(g.ch):
 					g.ch.setup(p["look"])
+					if rose and not g.dead and not g.get("hid"):
+						W.rise(g, 0.75)
 				changed.emit()
 		"start":
 			if from == host_id:
@@ -505,6 +512,7 @@ func _start_play(o := {}) -> void:
 	rest_t = REST                   # time to pick a sect before the first wave
 	_next_e = 1
 	_arena = false
+	_rose = false
 	_queue.clear()
 	offer.clear()
 	sect = ""
@@ -841,6 +849,7 @@ func _reward() -> void:
 	G.recalc()
 	st.hp = mini(int(st.mhp), int(st.hp) + 15)
 	A.sfx("lvl")
+	_rose = true                    # shown when the reward is chosen and the field is seen again
 	offer = options(wave)
 	offered.emit()
 	if _arena:

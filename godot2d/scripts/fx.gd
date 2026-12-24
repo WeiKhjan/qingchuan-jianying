@@ -451,6 +451,12 @@ func _draw_top() -> void:
 				var p0: Vector2 = P(it.x0, it.z0, 1.2)
 				var p1: Vector2 = P(it.x1, it.z1, 1.2)
 				draw_line(p0, p0.lerp(p1, maxf(0.05, k)), Color(1.0, 0.23, 0.35, k), 2.0)
+			"arrow":
+				_arrow(it, 1.0 - k)
+			"lock":
+				_lock(it, k)
+			"rise":
+				_rise(it, 1.0 - k)
 			"bell":
 				pass
 	# projectiles
@@ -474,6 +480,71 @@ func _draw_top() -> void:
 		var p0 := P(sx[j], sz[j], sy[j])
 		var p1 := P(sx[j] - svx[j] * 0.03, sz[j] - svz[j] * 0.03, sy[j] - svy[j] * 0.03)
 		draw_line(p0, p1, Color(sc[j], minf(1.0, sl[j] * 6.0)), 1.0)
+
+## whether what an effect follows is still there (a unit, this hero, or another player's hero)
+static func there(u) -> bool:
+	return u is Dictionary or is_instance_valid(u)
+
+## A bolt of a 箭楼 or an archer on its way: a bright arrow with a burning tail. It follows its mark.
+func _arrow(it: Dictionary, age: float) -> void:
+	if there(it.u):
+		it.tx = it.u.x
+		it.tz = it.u.z
+	var p0 := P(it.x, it.z, it.y)
+	var p1 := P(it.tx, it.tz, 1.0)
+	var col: Color = it.col
+	var g: float = it.g
+	var d := (p1 - p0).normalized()
+	var s := Vector2(-d.y, d.x)
+	var tip := p0.lerp(p1, age)
+	var tail := minf(p0.distance_to(tip), 3.2 * U * g)
+	for w in [[4.6, 0.28, 1.0], [2.6, 0.75, 0.72]]:
+		cpoly(PackedVector2Array([tip - d * tail * w[2], tip - d * 5.0 * g + s * w[0] * g, tip, tip - d * 5.0 * g - s * w[0] * g]), Color(col, w[1]))
+	draw_line(tip - d * 11.0 * g, tip, Color.WHITE, maxf(1.0, 1.8 * g))
+	cpoly(PackedVector2Array([tip + d * 4.0 * g, tip - d * 3.0 * g + s * 3.2 * g, tip - d * 3.0 * g - s * 3.2 * g]), Color.WHITE)
+	if g >= 1.0:
+		draw_circle(tip, 6.0, Color(col, 0.35))
+		if age < 0.35:              # the flash where it left
+			draw_circle(p0, 7.0 * (1.0 - age / 0.35) + 2.0, Color(col, 0.6))
+
+## A tower has this hero for its mark: a red thread from it, and a ring that closes underfoot.
+func _lock(it: Dictionary, k: float) -> void:
+	if not there(it.u) or it.e.dead or it.u.dead or Vector2(it.u.x - it.e.x, it.u.z - it.e.z).length() > it.r:
+		return
+	var col := Color(1.0, 0.25, 0.16)
+	draw_line(P(it.e.x, it.e.z, it.y), P(it.u.x, it.u.z, 1.0), Color(col, 0.6), 1.0)
+	draw_arc(P(it.u.x, it.u.z), (0.95 + 0.9 * k) * U, 0, TAU, 28, Color(col, 0.9), 1.5)
+
+## 突破: a column of light on one who rose a level, rings that climb it and a flower underfoot.
+func _rise(it: Dictionary, age: float) -> void:
+	if not there(it.u):
+		return
+	var x: float = it.u.x
+	var z: float = it.u.z
+	var g: float = it.g
+	var col := Color(1.0, 0.8, 0.32)
+	var fade := clampf((1.0 - age) * 3.0, 0.0, 1.0)
+	var open := clampf(age * 7.0, 0.0, 1.0)
+	var c := P(x, z)
+	var top_p := P(x, z, 6.5 * g)
+	for w in [[1.05, 0.2], [0.6, 0.3], [0.22, 0.5]]:
+		var hw: float = w[0] * U * g * open * (0.4 + 0.6 * fade)
+		var a: float = w[1] * fade
+		draw_polygon(PackedVector2Array([c + Vector2(-hw, 0), c + Vector2(hw, 0), top_p + Vector2(hw * 0.8, 0), top_p + Vector2(-hw * 0.8, 0)]),
+			PackedColorArray([Color(col, a), Color(col, a), Color(col, 0.0), Color(col, 0.0)]))
+	# the flower: eight petals that open and turn
+	var R := 2.1 * U * g * open
+	draw_arc(c, R, 0, TAU, 40, Color(col, 0.9 * fade), 1.5)
+	draw_arc(c, R * 0.88, 0, TAU, 40, Color(col, 0.5 * fade), 1.0)
+	for i in 8:
+		var an := TAU * i / 8.0 + age * 1.6
+		var o := Vector2(sin(an), cos(an))
+		var n := Vector2(o.y, -o.x)
+		draw_polyline(PackedVector2Array([c + o * R * 0.3, c + o * R * 0.6 + n * R * 0.16, c + o * R * 0.86, c + o * R * 0.6 - n * R * 0.16, c + o * R * 0.3]), Color(1.0, 0.93, 0.68, 0.85 * fade), 1.0)
+	for i in 3:
+		var q := clampf((age - 0.06 - i * 0.13) / 0.42, 0.0, 1.0)
+		if q > 0.0 and q < 1.0:
+			ring(x, z, (1.25 - 0.7 * q) * g, 0.12, Color(1.0, 0.95, 0.74, 1.0 - q), 2.8 * q * g)
 
 func _proj(q: Dictionary) -> void:
 	var col: Color = q.colc
@@ -569,6 +640,13 @@ func _draw_cel() -> void:
 					_cel_beam(it, k, age)
 				"press":
 					_cel_press(it, age)
+				# the colour under the light, without which these three pale on bright ground
+				"arrow":
+					_arrow(it, 1.0 - clampf(it.l / it.m, 0.0, 1.0))
+				"lock":
+					_lock(it, clampf(it.l / it.m, 0.0, 1.0))
+				"rise":
+					_rise(it, 1.0 - clampf(it.l / it.m, 0.0, 1.0))
 	for q in puffs:
 		_cel_puff(q)
 

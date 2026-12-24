@@ -1,8 +1,8 @@
 class_name Pvp
 extends Node
 ## 门派争锋: two sides of one to three heroes fight along one lane. Each side has two
-## 箭楼 and a 大殿; 弟子 march out in waves; the side whose 大殿 falls loses. With two
-## or three a side the woods open: four camps and, in the north, 守碑剑魄.
+## 箭楼 and a 大殿; 弟子 march out in waves; the side whose 大殿 falls loses. In the woods
+## on either hand lie four camps and, in the north, 守碑剑魄, in every size of match.
 ##
 ## It rides on 同道共战's room (coop.gd). The host's game runs every unit that is not
 ## a player: 弟子, towers, camps and the heroes played by the game. Each game judges
@@ -99,6 +99,7 @@ var wave_n := 0
 var emp := [0, 0]               # strengthened waves each side still has coming
 var camp_t := [0.0, 0.0, 0.0, 0.0]
 var camp_up := [false, false, false, false]
+var _camp_said := false
 var lord_t := 180.0
 var lord_e: Enemy
 var mute := false               # units made here are not announced over the wire
@@ -115,6 +116,10 @@ var calls: Array = []           # [title, line, colour] waiting to be shown larg
 var lord_left := 180.0          # seconds until 守碑剑魄 stands again (0: it stands)
 var fell_by := ""               # who felled this hero last
 var _warn_t := -99.0
+var _land: Array = []           # bolts in the air: what each will do when it lands
+var _lock_e: Enemy              # the tower that has this hero for its mark
+var _lock_t := 0.0
+var _lock_n: Node3D
 var _tw_warn := -99.0           # when this hero was last told a tower has only it to shoot
 var watch_id := -1              # the hero of this side being watched while this one is down
 var _down_for := 0.0
@@ -355,6 +360,7 @@ func begin(o: Dictionary) -> void:
 	emp = [0, 0]
 	camp_t = [20.0, 20.0, 20.0, 20.0]
 	camp_up = [false, false, false, false]
+	_camp_said = false
 	lord_t = 180.0
 	lord_e = null
 	cdr = 1.0
@@ -379,6 +385,8 @@ func begin(o: Dictionary) -> void:
 	feed.clear()
 	_pick_t = PICK_T
 	_tw_warn = -99.0
+	_land.clear()
+	_lock_t = 0.0
 	watch_id = -1
 	_down_for = 0.0
 	_end_t = -1.0
@@ -618,6 +626,8 @@ func tick(dt: float) -> void:
 		return
 	t += dt
 	var h = W.hero
+	_tick_land(dt)
+	_tick_lock(dt, h)
 	var st := Game.state
 	if co.choosing_sect:
 		_pick_t -= dt
@@ -877,8 +887,7 @@ func gain(xp: int, gold: int) -> void:
 	Game.skills_changed.emit()
 	Game.state_changed.emit()
 	Sfx.play("lvl")
-	Fx.number(W, h.global_position + Vector3(0, 2.9, 0), "修为 %d" % int(st["lv"]), Color(1.0, 0.9, 0.6), 80)
-	Fx.ring(W, h.global_position, 4.0, Color(1.0, 0.88, 0.54), 0.5)
+	Game.rose.emit(int(st["lv"]))
 	co._send_me(-1)
 
 ## world.gd: a unit's blow is about to land on this hero. False: it is a friend's, and does nothing.
@@ -1048,6 +1057,7 @@ func msg(mt: String, from: int, o: Dictionary) -> bool:
 			var e: Enemy = co.ents.get(int(o.get("e", -1)))
 			if e != null and is_instance_valid(e) and not e.dead and e.pv.has("base"):
 				_bot_level(e, int(o["lv"]))
+				_bot_rose(e)
 			if slots.has(int(o.get("sl", -1))):
 				slots[int(o["sl"])]["lv"] = int(o["lv"])
 		"pvo":
@@ -1076,10 +1086,8 @@ func rx_snap(o: Dictionary) -> void:
 			if u != null and is_instance_valid(u):
 				_swing_fx(e, u)
 
-## seconds until 守碑剑魄 stands again (0 while it stands; -1 with one hero a side, where there is none)
+## seconds until 守碑剑魄 stands again (0 while it stands)
 func lord_in() -> float:
-	if n < 2:
-		return -1.0
 	if lord_e != null and is_instance_valid(lord_e) and not lord_e.dead:
 		return 0.0
 	return lord_left
@@ -1166,6 +1174,11 @@ func on_die(e: Enemy, by: int) -> void:
 			elif _d(b.global_position, at) < 13.0 or e.uk == "struct":
 				_bot_gain(id, int(int(r[0]) * share))
 
+## a game-played hero rose a level: seen by those near it
+func _bot_rose(e: Enemy) -> void:
+	if e.visible and _d(e.global_position, Game.world.hero.global_position) < 24.0:
+		LevelFx.play(e, int(e.pv.get("lv", 1)), false)
+
 func _bot_gain(id: int, xp: int) -> void:
 	var sl: Dictionary = slots[id]
 	# a game-played hero that has fallen behind the other side's best learns faster
@@ -1178,6 +1191,7 @@ func _bot_gain(id: int, xp: int) -> void:
 	var b: Enemy = sl["e"]
 	if up and b != null and is_instance_valid(b) and not b.dead:
 		_bot_level(b, int(sl["lv"]))
+		_bot_rose(b)
 		co.send({"t": "bl", "e": b.nid, "lv": int(sl["lv"]), "sl": id})
 
 ## the side ahead when time is called: more towers and hall standing, then the sounder hall, then more felled
@@ -1245,32 +1259,36 @@ func host_tick(dt: float) -> void:
 	if wave_t <= 0.0:
 		wave_t = 25.0
 		_wave()
-	if n >= 2:
-		for i in CAMPS.size():
-			if camp_up[i]:
-				var left := false
-				for e in live():
-					if not e.dead and e.uk == "camp" and int(e.pv.get("ci", -1)) == i:
-						left = true
-						break
-				if not left:
-					camp_up[i] = false
-					camp_t[i] = 45.0
-			else:
-				camp_t[i] -= dt
-				if camp_t[i] <= 0.0:
-					_camp(i)
-		if lord_e == null or not is_instance_valid(lord_e) or lord_e.dead:
-			var was := lord_t
-			lord_t -= dt
-			if was > 30.0 and lord_t <= 30.0:
-				_feed("守碑剑魄半分钟后在北边林中现身")
-				co.send({"t": "said", "s": "守碑剑魄半分钟后在北边林中现身"})
-			if lord_t <= 0.0:
-				lord_t = 9e9
-				spawn("pvlord", LORD[0], LORD[1], {"uk": "lord", "tm": -1, "mhp": 1900 + 350 * n, "dmg_mul": 0.8, "pv": {"hx": LORD[0], "hz": LORD[1]}})
-				_feed("守碑剑魄在北边林中现身")
-				co.send({"t": "said", "s": "守碑剑魄在北边林中现身"})
+	for i in CAMPS.size():
+		if camp_up[i]:
+			var left := false
+			for e in live():
+				if not e.dead and e.uk == "camp" and int(e.pv.get("ci", -1)) == i:
+					left = true
+					break
+			if not left:
+				camp_up[i] = false
+				camp_t[i] = 45.0
+		else:
+			camp_t[i] -= dt
+			if camp_t[i] <= 0.0:
+				_camp(i)
+				if not _camp_said:
+					_camp_said = true
+					_feed("山贼出没两边林中，击破可得修为与银两")
+					co.send({"t": "said", "s": "山贼出没两边林中，击破可得修为与银两"})
+	if lord_e == null or not is_instance_valid(lord_e) or lord_e.dead:
+		var was := lord_t
+		lord_t -= dt
+		if was > 30.0 and lord_t <= 30.0:
+			_feed("守碑剑魄半分钟后在北边林中现身")
+			co.send({"t": "said", "s": "守碑剑魄半分钟后在北边林中现身"})
+		if lord_t <= 0.0:
+			lord_t = 9e9
+			# one hero alone meets it weaker than a side of two or three does
+			spawn("pvlord", LORD[0], LORD[1], {"uk": "lord", "tm": -1, "mhp": 1500 if n == 1 else 1900 + 350 * n, "dmg_mul": 0.65 if n == 1 else 0.8, "pv": {"hx": LORD[0], "hz": LORD[1]}})
+			_feed("守碑剑魄在北边林中现身")
+			co.send({"t": "said", "s": "守碑剑魄在北边林中现身"})
 	for id in slots:
 		var sl: Dictionary = slots[id]
 		if sl["bot"] and (sl["e"] == null or not is_instance_valid(sl["e"])):
@@ -1586,15 +1604,10 @@ func _swing_fx(e: Enemy, u: Enemy) -> void:
 	var a := e.global_position
 	var b := u.global_position
 	if float(e.pv.get("rng", 1.5)) > 3.0:
-		bolt(a + Vector3(0, 1.2, 0), b + Vector3(0, 1.0, 0), TCOL[e.tm] if e.tm >= 0 else Color.WHITE)
+		TowerFx.shoot(W, a + Vector3(0, 1.3, 0), u, TCOL[e.tm] if e.tm >= 0 else Color.WHITE, false)
 	else:
 		Fx.slash(W, a, atan2(b.x - a.x, b.z - a.z), 1.6, 1.6, Color(1.0, 0.94, 0.78), 0.14, 1.0 * e.sc)
 	Fx.burst(W, b + Vector3(0, 1.0, 0), 3, Color(1.0, 0.94, 0.78), 4.0, 0.25)
-
-func bolt(a: Vector3, b: Vector3, col: Color) -> void:
-	var W = Game.world
-	for i in 6:
-		Fx.burst(W, a.lerp(b, float(i) / 5.0), 1, col, 0.5, 0.18 + i * 0.02, 0.0)
 
 # ---------------------------------------------------------------- towers and the hall
 ## pvp_struct.gd, in the host's game: a tower looses a bolt when someone is in reach.
@@ -1633,20 +1646,14 @@ func tower(e: Enemy, dt: float) -> void:
 		e.pv["acd"] = 0.2
 		return
 	e.pv["acd"] = 1.15
-	var top := P + Vector3(0, 4.2, 0)
 	var keep: float = {"o": 1.0, "i": 1.2, "b": 1.5}.get(str(e.pv.get("sid", "o")), 1.0)     # the inner tower and the hall hit harder
 	if tu != null:
 		e.pv["ramp"] = 0
 		co.send({"t": "ts", "e": e.nid, "u": tu.nid})
-		bolt(top, tu.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.88, 0.54))
+		TowerFx.shoot(Game.world, _muzzle(e, tu), tu, TCOL[tm])
 		# a bolt keeps its bite: more against later waves, and a part of a hero's own 气血.
 		# In 决战 the bolts loosed at 弟子 weaken as the towers do.
-		tu.hp -= int(round(keep * ((52.0 + tu.max_hp * 0.05) if tu.uk == "bot" else 36.0 * (1.0 + 0.04 * (mini(wave_n, int(FINAL_T / 25.0)) - 1)) / final_k())))
-		tu.struck_show()
-		if tu.hp <= 0:
-			tu.last_by = -1
-			tu.last_sk = ""
-			Game.world.kill_enemy(tu, true)
+		_land.append({"t": TowerFx.FLY, "u": tu, "d": int(round(keep * ((52.0 + tu.max_hp * 0.05) if tu.uk == "bot" else 36.0 * (1.0 + 0.04 * (mini(wave_n, int(FINAL_T / 25.0)) - 1)) / final_k())))})
 	else:
 		var dmg := 34.0 * keep * (1.0 + 0.35 * mini(3, int(e.pv.get("ramp", 0))))
 		e.pv["ramp"] = int(e.pv.get("ramp", 0)) + 1
@@ -1658,21 +1665,89 @@ func _rx_shot(o: Dictionary) -> void:
 	var e: Enemy = co.ents.get(int(o.get("e", -1)))
 	if e == null or not is_instance_valid(e):
 		return
-	var top := e.global_position + Vector3(0, 4.2, 0)
-	var col := Color(1.0, 0.88, 0.54)
+	var col: Color = TCOL[e.tm]
 	if o.has("u"):
 		var u: Enemy = co.ents.get(int(o["u"]))
 		if u != null and is_instance_valid(u) and not co.host:
-			bolt(top, u.global_position + Vector3(0, 1.0, 0), col)
+			TowerFx.shoot(Game.world, _muzzle(e, u), u, col)
 		return
 	var v := int(o.get("v", -1))
 	var h := hero_at(v)
 	if h == null:
 		return
-	bolt(top, h.global_position + Vector3(0, 1.0, 0), col)
+	TowerFx.shoot(Game.world, _muzzle(e, h), h, col)
 	if v == co.my_id and not h.dead:
-		Sfx.play("hurt")
-		_direct(float(o.get("n", 30.0)) + float(Game.state["mhp"]) * float(o.get("pc", 0.0)), col)
+		_land.append({"t": TowerFx.FLY, "n": float(o.get("n", 30.0)), "pc": float(o.get("pc", 0.0)), "col": col})
+		_locked(e)
+
+## where a bolt leaves: the side of the tower's upper floor that faces its mark
+func _muzzle(e: Enemy, mark: Node3D) -> Vector3:
+	var to := mark.global_position - e.global_position
+	to.y = 0.0
+	return e.global_position + to.normalized() * 1.3 + Vector3(0, 4.3, 0)
+
+## the bolts in the air come to their marks
+func _tick_land(dt: float) -> void:
+	for i in range(_land.size() - 1, -1, -1):
+		var b: Dictionary = _land[i]
+		b["t"] -= dt
+		if b["t"] > 0.0:
+			continue
+		_land.remove_at(i)
+		if not b.has("d"):
+			if not Game.world.hero.dead:
+				Sfx.play("hurt")
+				_direct(float(b["n"]) + float(Game.state["mhp"]) * float(b["pc"]), b["col"])
+			continue
+		if not is_instance_valid(b["u"]):
+			continue
+		var u: Enemy = b["u"]
+		if u.dead:
+			continue
+		u.hp -= int(b["d"])
+		u.struck_show()
+		if u.hp <= 0:
+			u.last_by = -1
+			u.last_sk = ""
+			Game.world.kill_enemy(u, true)
+
+## A tower has this hero for its mark: a red thread from it, and a ring that closes underfoot,
+## until it turns to something else.
+func _locked(e: Enemy) -> void:
+	_lock_e = e
+	_lock_t = 1.5
+
+func _tick_lock(dt: float, h) -> void:
+	_lock_t -= dt
+	var on: bool = _lock_t > 0.0 and not h.dead and _lock_e != null and is_instance_valid(_lock_e) and not _lock_e.dead \
+		and _d(_lock_e.global_position, h.global_position) < TOWER_R + 0.6
+	if on and (_lock_n == null or not is_instance_valid(_lock_n)):
+		_lock_n = Node3D.new()
+		Game.world.add_child(_lock_n)
+		var line := MeshInstance3D.new()
+		line.name = "Thread"
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.05, 0.05, 1.0)
+		line.mesh = bm
+		var ring := MeshInstance3D.new()
+		ring.name = "Ring"
+		ring.mesh = Fx.sector(0.9, 1.0, PI, 40)
+		for m in [line, ring]:
+			m.material_override = Fx.glow(Color(1.0, 0.2, 0.12), 0.75, false)
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_lock_n.add_child(m)
+	if _lock_n == null or not is_instance_valid(_lock_n):
+		return
+	_lock_n.visible = on
+	if not on:
+		return
+	var a := _muzzle(_lock_e, h)
+	var b: Vector3 = h.global_position + Vector3(0, 1.0, 0)
+	var line: MeshInstance3D = _lock_n.get_node("Thread")
+	line.global_transform = Transform3D(Basis.looking_at(b - a, Vector3.UP).scaled_local(Vector3(1, 1, (b - a).length())), (a + b) * 0.5)
+	var ring: MeshInstance3D = _lock_n.get_node("Ring")
+	ring.global_position = Vector3(h.global_position.x, 0.12, h.global_position.z)
+	ring.scale = Vector3.ONE * lerpf(1.0, 1.9, clampf((_lock_t - 0.35) / 1.15, 0.0, 1.0))
 
 ## the host: a hero struck another under a tower, and the tower turns on the striker
 func _tower_notice(from: int, v: int) -> void:

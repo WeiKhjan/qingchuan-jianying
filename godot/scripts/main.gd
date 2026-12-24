@@ -21,6 +21,7 @@ const MOOD := {"top": Color(0.26, 0.4, 0.64), "horizon": Color(0.93, 0.74, 0.55)
 var env: Environment
 var ps: ProceduralSkyMaterial
 var cloud_mat: ShaderMaterial
+var _rose := 0                  # a level gained and not yet shown
 var sun: DirectionalLight3D
 var _mood_k := -1
 var area: GameArea
@@ -106,6 +107,7 @@ func _ready() -> void:
 		else:
 			hero.cycle_weapon())
 	Q.changed.connect(_apply_quality)
+	Game.rose.connect(func(lv: int): _rose = lv)
 	get_viewport().size_changed.connect(_fit_screen)
 	_fit_screen()
 	_enter(start if start != "" else str(Game.state.get("area", "town")), str(Game.state.get("from", "")) if start == "" else "", false)
@@ -598,12 +600,21 @@ func _notification(what: int) -> void:
 func _mood_key() -> int:
 	return 99 if Saga.dusk() else int(Saga.phase() * 40.0)
 
+## A level gained behind a menu or a talk is shown once the hero can be seen again.
+func _show_rise() -> void:
+	var lv := _rose
+	_rose = 0
+	LevelFx.play(hero, lv)
+	world.shake(0.3)
+
 func _process(_dt: float) -> void:
 	if hero == null or rig == null or ui == null or world == null:
 		return
 	if not moving and _mood_key() != _mood_k:
 		_apply_mood()
 	var block: bool = ui.blocking()
+	if _rose > 0 and not block and not moving and not hero.dead and world.film == null:
+		_show_rise()
 	world.busy = block and not Coop.on      # with friends the fight goes on behind a menu
 	hero.controls_on = not block and not moving and world.film == null
 	hero.cam_yaw = rig.yaw

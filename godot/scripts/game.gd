@@ -7,6 +7,7 @@ signal state_changed
 signal toast(text: String)
 signal look_changed            # the hero's gear changed: rebuild the body
 signal skills_changed          # the skill bar changed
+signal rose(lv: int)          # the hero rose a level: the light of 突破 (see LevelFx)
 signal leveled(text: String)   # level up or an art broke through
 signal ended(key: String)
 signal learned(k: String)       # a new art: the lesson card
@@ -501,6 +502,7 @@ func check_level() -> bool:
 		heal_full()
 		Sfx.play("lvl")
 		leveled.emit("突破！修为 %d" % int(state["lv"]))
+		rose.emit(int(state["lv"]))
 		later(1.6, func():
 			if flag("temple") == "enemy":
 				var nx := sect_next("少林")

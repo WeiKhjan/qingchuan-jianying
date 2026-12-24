@@ -117,6 +117,7 @@ func _process(_dt: float) -> void:
 					if co.pv.slots[id].bot and co.pv.slots[id].e != null:
 						bots += 1
 				ok(bots == n * 2 - 1, "the game's heroes are on the field (%d)" % bots)
+				ok(co.pv.camp_up == [true, true, true, true] and co.pv.lord_in() > 0.0, "the woods have their bandits, whatever the size of the match")
 				co.pv.gain(400, 500)
 				ok(int(co.pv.slots[co.my_id].lv) >= 3 and "liuyun" in G.S.sk, "levels teach the sect's arts: lv %d %s" % [int(co.pv.slots[co.my_id].lv), str(G.S.sk)])
 				var s0 := int(G.S.silver)

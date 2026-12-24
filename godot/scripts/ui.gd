@@ -1078,6 +1078,9 @@ class Overlay extends Control:
 				if e.uk == "struct":
 					draw_rect(Rect2(q2 - Vector2(5, 5), Vector2(10, 10)), col)
 					draw_rect(Rect2(q2 - Vector2(5, 5), Vector2(10, 10)), Color(0, 0, 0, 0.7), false, 1.5)
+				elif e.uk == "camp":
+					# 野怪: a small amber lozenge, so that a camp worth visiting is found from the road
+					draw_colored_polygon(PackedVector2Array([q2 + Vector2(0, -4.5), q2 + Vector2(4.5, 0), q2 + Vector2(0, 4.5), q2 + Vector2(-4.5, 0)]), Color(1.0, 0.74, 0.2))
 				else:
 					draw_circle(q2, 4.5 if e.uk in ["hero", "bot", "lord"] else 2.2, col)
 			for id in Coop.I.peers:

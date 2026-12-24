@@ -255,6 +255,7 @@ func _msg(o: Dictionary) -> void:
 			if peers.has(from):
 				var p: Dictionary = peers[from]
 				p["look"] = o.get("look", {})
+				var rose: bool = _arena and int(o.get("lv", 1)) > int(p["lv"])
 				p["lv"] = int(o.get("lv", 1))
 				p["side"] = int(o.get("sd", -1))
 				p["sect"] = str(o.get("sc", ""))
@@ -262,6 +263,8 @@ func _msg(o: Dictionary) -> void:
 					pv.slots[from]["gear"] = Pvp.goods(o.get("it", []))
 				if p.get("ghost") and is_instance_valid(p["ghost"]):
 					p["ghost"].dress(p["look"])
+					if rose and p["ghost"].visible:
+						LevelFx.play(p["ghost"], int(p["lv"]), false)
 				changed.emit()
 		"start":
 			if from == host_id:
@@ -784,6 +787,7 @@ func _reward() -> void:
 	st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + 15.0)
 	Game.state_changed.emit()
 	Sfx.play("lvl")
+	Game.rose.emit(int(st["lv"]))
 	offer = options(wave)
 	offered.emit()
 	if _arena:

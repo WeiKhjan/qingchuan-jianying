@@ -1,8 +1,8 @@
 class_name Pvp
 extends Node
 ## 门派争锋: two sides of one to three heroes fight along one lane. Each side has two
-## 箭楼 and a 大殿; 弟子 march out in waves; the side whose 大殿 falls loses. With two
-## or three a side the woods open: four camps and, in the north, 守碑剑魄.
+## 箭楼 and a 大殿; 弟子 march out in waves; the side whose 大殿 falls loses. In the woods
+## on either hand lie four camps and, in the north, 守碑剑魄, in every size of match.
 ##
 ## It rides on 同道共战's room (coop.gd). The host's game runs every unit that is not
 ## a player: 弟子, towers, camps and the heroes played by the game. Each game judges
@@ -67,6 +67,7 @@ const ITEMS := [
 ]
 ## what a run of falls without one's own is called, from three on
 const STREAK := ["三连斩", "四连斩", "势不可挡", "横扫千军", "天下无双"]
+const FLY := 0.3                # seconds a tower's bolt is in the air
 const CAMPS := [[-13, -17], [13, -17], [-13, 17], [13, 17]]
 const LORD := [0, -25]
 const BUSH := [[0, -10.5, 3.0], [0, 10.5, 3.0], [-15, -10, 2.6], [15, 10, 2.6], [15, -10, 2.6], [-15, 10, 2.6]]
@@ -106,6 +107,8 @@ var wave_n := 0
 var emp := [0, 0]               # strengthened waves each side still has coming
 var camp_t := [0.0, 0.0, 0.0, 0.0]
 var camp_up := [false, false, false, false]
+var _camp_said := false
+var _land: Array = []           # bolts in the air: what each will do when it lands
 var lord_t := 180.0
 var lord_e = null
 var mute := false               # units made here are not announced over the wire
@@ -347,6 +350,8 @@ func begin(o: Dictionary) -> void:
 	emp = [0, 0]
 	camp_t = [20.0, 20.0, 20.0, 20.0]
 	camp_up = [false, false, false, false]
+	_camp_said = false
+	_land.clear()
 	lord_t = 180.0
 	lord_e = null
 	cdr = 1.0
@@ -583,6 +588,7 @@ func tick(dt: float) -> void:
 		return
 	t += dt
 	var P: Dictionary = W.P
+	_tick_land(dt)
 	var S: Dictionary = G.S
 	if co.choosing_sect:
 		_pick_t -= dt
@@ -845,7 +851,7 @@ func gain(xp: int, gold: int) -> void:
 		G.U.build_skills()
 	W.sfx("lvl")
 	W.num(W.P.x, 2.9, W.P.z, "修为 %d" % int(S.lv), "t")
-	W.shock(W.P.x, W.P.z, 4.0, 0xffe08a, 0.5)
+	W.rise(W.P)
 	co._send_me(-1)
 
 ## combat.gd: this hero took a blow. src is the enemy that dealt it, if one did.
@@ -1001,6 +1007,7 @@ func msg(mt: String, from: int, o: Dictionary) -> bool:
 			var e = co.ents.get(int(o.get("e", -1)))
 			if e != null and not e.dead and e.has("base_atks"):
 				_bot_level(e, int(o["lv"]))
+				_bot_rose(e)
 			if slots.has(int(o.get("sl", -1))):
 				slots[int(o["sl"])].lv = int(o["lv"])
 		"pvo":
@@ -1029,10 +1036,8 @@ func rx_snap(o: Dictionary) -> void:
 			if u != null:
 				_swing_fx(e, u)
 
-## seconds until 守碑剑魄 stands again (0 while it stands; -1 with one hero a side, where there is none)
+## seconds until 守碑剑魄 stands again (0 while it stands)
 func lord_in() -> float:
-	if n < 2:
-		return -1.0
 	if lord_e != null and not lord_e.dead:
 		return 0.0
 	return lord_left
@@ -1116,6 +1121,11 @@ func on_die(e: Dictionary, by: int) -> void:
 			elif _hyp(sl.e.x - e.x, sl.e.z - e.z) < 13.0 or uk == "struct":
 				_bot_gain(id, int(int(r[0]) * share))
 
+## a game-played hero rose a level: seen by those near it
+func _bot_rose(e: Dictionary) -> void:
+	if not e.get("hid", false) and _hyp(W.P.x - e.x, W.P.z - e.z) < 22.0:
+		W.rise(e, 0.75)
+
 func _bot_gain(id: int, xp: int) -> void:
 	var sl: Dictionary = slots[id]
 	# a game-played hero that has fallen behind the other side's best learns faster
@@ -1127,6 +1137,7 @@ func _bot_gain(id: int, xp: int) -> void:
 		up = true
 	if up and sl.e != null and not sl.e.dead:
 		_bot_level(sl.e, int(sl.lv))
+		_bot_rose(sl.e)
 		co.send({"t": "bl", "e": sl.e.nid, "lv": int(sl.lv), "sl": id})
 
 ## the side ahead when time is called: more towers and hall standing, then the sounder hall, then more felled
@@ -1190,33 +1201,36 @@ func host_tick(dt: float) -> void:
 	if wave_t <= 0.0:
 		wave_t = 25.0
 		_wave()
-	if n >= 2:
-		for i in CAMPS.size():
-			if camp_up[i]:
-				var left := false
-				for e in W.ALL:
-					if not e.dead and e.get("uk", "") == "camp" and int(e.get("ci", -1)) == i:
-						left = true
-						break
-				if not left:
-					camp_up[i] = false
-					camp_t[i] = 45.0
-			else:
-				camp_t[i] -= dt
-				if camp_t[i] <= 0.0:
-					_camp(i)
-		if lord_e == null:
-			var was := lord_t
-			lord_t -= dt
-			if was > 30.0 and lord_t <= 30.0:
-				_feed("守碑剑魄半分钟后在北边林中现身")
-				co.send({"t": "said", "s": "守碑剑魄半分钟后在北边林中现身"})
-			if lord_t <= 0.0:
-				lord_t = 9e9
-				W.spawn_enemy("pvlord", LORD[0], LORD[1], {"uk": "lord", "tm": -1, "mhp": 1900 + 350 * n, "dmg_mul": 0.8,
-					"look": D.LOOK.get("jianpo", {}), "pv": {"hx": LORD[0], "hz": LORD[1]}})
-				_feed("守碑剑魄在北边林中现身")
-				co.send({"t": "said", "s": "守碑剑魄在北边林中现身"})
+	for i in CAMPS.size():
+		if camp_up[i]:
+			var left := false
+			for e in W.ALL:
+				if not e.dead and e.get("uk", "") == "camp" and int(e.get("ci", -1)) == i:
+					left = true
+					break
+			if not left:
+				camp_up[i] = false
+				camp_t[i] = 45.0
+		else:
+			camp_t[i] -= dt
+			if camp_t[i] <= 0.0:
+				_camp(i)
+				if not _camp_said:
+					_camp_said = true
+					_feed("山贼出没两边林中，击破可得修为与银两")
+					co.send({"t": "said", "s": "山贼出没两边林中，击破可得修为与银两"})
+	if lord_e == null:
+		var was := lord_t
+		lord_t -= dt
+		if was > 30.0 and lord_t <= 30.0:
+			_feed("守碑剑魄半分钟后在北边林中现身")
+			co.send({"t": "said", "s": "守碑剑魄半分钟后在北边林中现身"})
+		if lord_t <= 0.0:
+			lord_t = 9e9
+			W.spawn_enemy("pvlord", LORD[0], LORD[1], {"uk": "lord", "tm": -1, "mhp": 1500 if n == 1 else 1900 + 350 * n, "dmg_mul": 0.65 if n == 1 else 0.8,
+				"look": D.LOOK.get("jianpo", {}), "pv": {"hx": LORD[0], "hz": LORD[1]}})
+			_feed("守碑剑魄在北边林中现身")
+			co.send({"t": "said", "s": "守碑剑魄在北边林中现身"})
 	for id in slots:
 		var sl: Dictionary = slots[id]
 		if sl.bot and sl.e == null:
@@ -1521,15 +1535,38 @@ func _swing_fx(e: Dictionary, u: Dictionary) -> void:
 	if _hyp(W.P.x - e.x, W.P.z - e.z) > 22.0:
 		return
 	if float(e.get("rng", 1.5)) > 3.0:
-		_bolt(e.x, 1.2, e.z, u.x, 1.0, u.z, TCOL[int(e.tm)] if int(e.tm) >= 0 else 0xffffff)
+		_bolt(e, 1.2, u, TCOL[int(e.tm)] if int(e.tm) >= 0 else 0xffffff, 0.5)
 	else:
 		W.slash(e.x, e.z, atan2(u.x - e.x, u.z - e.z), 0.5, 1.6, 1.6, 0xfff0c8, 0.9, 0.14, 0)
 	W.sparks(u.x, 1.0, u.z, 4, 0xfff0c8, 6, 0, 0)
 
-func _bolt(x: float, y: float, z: float, tx: float, ty: float, tz: float, col: int) -> void:
-	for i in 7:
-		var k := float(i) / 6.0
-		W.burst(lerpf(x, tx, k), lerpf(y, ty, k), lerpf(z, tz, k), 1, col, 0.6, {"life": 0.16 + k * 0.1, "gr": 0, "sx": 0.6})
+## An arrow on its way from e to u, seen in flight; what it does when it lands is _tick_land's.
+func _bolt(e: Dictionary, y: float, u, col: int, g := 1.0) -> void:
+	W.fx_hi.add({"k": "arrow", "x": e.x, "z": e.z, "y": y, "u": u, "tx": u.x, "tz": u.z, "col": D.col(col), "g": g, "l": FLY})
+
+## the bolts in the air come to their marks
+func _tick_land(dt: float) -> void:
+	for i in range(_land.size() - 1, -1, -1):
+		var b: Dictionary = _land[i]
+		b.t -= dt
+		if b.t > 0.0:
+			continue
+		_land.remove_at(i)
+		var u = b.u
+		if not W.fx_hi.there(u) or u.dead:
+			continue
+		W.burst(u.x, 1.0, u.z, 14, b.col, 5.0, {"life": 0.35})
+		W.shock(u.x, u.z, 1.5, b.col, 0.3)
+		if b.has("n"):
+			W.sfx("hurt")
+			_direct(float(b.n) + float(G.S.mhp) * float(b.pc), b.col)
+		elif b.has("d"):
+			u.hp = int(u.hp) - int(b.d)
+			u.flash = 0.1
+			if u.hp <= 0:
+				u.last_by = -1
+				u.last_sk = ""
+				W.kill_enemy(u, u.uk == "minion")
 
 # ---------------------------------------------------------------- towers and the hall
 ## combat.gd: units that are not ordinary foes. -1: not one; 0: done for this frame; 1: remove it.
@@ -1622,15 +1659,10 @@ func _tower(e: Dictionary, dt: float) -> void:
 	if tu != null:
 		e.ramp = 0
 		co.send({"t": "ts", "e": e.nid, "u": tu.nid})
-		_bolt(e.x, 3.0, e.z, tu.x, 1.0, tu.z, 0xffe08a)
+		_bolt(e, 3.0, tu, TCOL[tm])
 		# a bolt keeps its bite: more against later waves, and a part of a hero's own 气血.
 		# In 决战 the bolts loosed at 弟子 weaken as the towers do.
-		tu.hp = int(tu.hp) - int(round(keep * ((52.0 + float(tu.mhp) * 0.05) if tu.uk == "bot" else 36.0 * (1.0 + 0.04 * (mini(wave_n, int(FINAL_T / 25.0)) - 1)) / final_k())))
-		tu.flash = 0.1
-		if tu.hp <= 0:
-			tu.last_by = -1
-			tu.last_sk = ""
-			W.kill_enemy(tu, tu.uk == "minion")
+		_land.append({"t": FLY, "u": tu, "col": TCOL[tm], "d": int(round(keep * ((52.0 + float(tu.mhp) * 0.05) if tu.uk == "bot" else 36.0 * (1.0 + 0.04 * (mini(wave_n, int(FINAL_T / 25.0)) - 1)) / final_k())))})
 	else:
 		var dmg := 34.0 * keep * (1.0 + 0.35 * mini(3, int(e.ramp)))
 		e.ramp = int(e.ramp) + 1
@@ -1647,16 +1679,20 @@ func _rx_shot(o: Dictionary) -> void:
 	if o.has("u"):
 		var u = co.ents.get(int(o["u"]))
 		if u != null and not co.host:
-			_bolt(e.x, 3.0, e.z, u.x, 1.0, u.z, 0xffe08a)
+			_bolt(e, 3.0, u, TCOL[int(e.tm)])
+			_land.append({"t": FLY, "u": u, "col": TCOL[int(e.tm)]})
 		return
 	var v := int(o.get("v", -1))
 	var h = hero_at(v)
 	if h == null:
 		return
-	_bolt(e.x, 3.0, e.z, h.x, 1.0, h.z, 0xffe08a)
+	_bolt(e, 3.0, h, TCOL[int(e.tm)])
+	var b := {"t": FLY, "u": h, "col": TCOL[int(e.tm)]}
 	if v == co.my_id and not W.P.dead:
-		W.sfx("hurt")
-		_direct(float(o.get("n", 30.0)) + float(G.S.mhp) * float(o.get("pc", 0.0)), 0xffe08a)
+		b.n = float(o.get("n", 30.0))
+		b.pc = float(o.get("pc", 0.0))
+		W.fx_hi.add({"k": "lock", "e": e, "u": h, "y": 3.0, "r": TOWER_R + 0.6, "l": 1.15})
+	_land.append(b)
 
 ## the host: a hero struck another under a tower, and the tower turns on the striker
 func _tower_notice(from: int, v: int) -> void:

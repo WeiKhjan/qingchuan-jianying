@@ -160,6 +160,12 @@ func shock(x: float, z: float, r: float, col, dur := 0.35, y := 0.15) -> void:
 func shock_base(x: float, z: float, r: float, col, dur := 0.35, y := 0.15) -> void:
 	fx_hi.add({"k": "shock", "x": x, "z": z, "y": y, "r": r, "col": D.col(col), "l": dur})
 
+## 突破: what is seen when u (this hero, another player's, or one played by the game) rises a level.
+func rise(u, big := 1.0) -> void:
+	fx_hi.add({"k": "rise", "u": u, "g": big, "l": 1.6})
+	burst(u.x, 1.0, u.z, int(50 * big), 0xfff0a0, 6, {"life": 1, "gr": -1, "up": 3})
+	shock(u.x, u.z, 5.0 * big, 0xffe08a, 0.6)
+
 func crack(x: float, z: float, r: float) -> void:
 	var lines := []
 	var n := 9
@@ -1854,8 +1860,7 @@ func check_level() -> void:
 		sfx("lvl")
 		flash(0.4)
 		num(P.x, 2.6, P.z, "突破！修为 " + str(S.lv), "t")
-		burst(P.x, 1, P.z, 50, 0xfff0a0, 6, {"life": 1, "gr": -1, "up": 3})
-		shock(P.x, P.z, 5, 0xffe08a, 0.6)
+		rise(P)
 		G.save()
 
 func hurt_p(dmg: float, sx: float, sz: float) -> void:
