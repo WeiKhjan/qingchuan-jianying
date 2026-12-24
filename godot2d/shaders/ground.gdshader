@@ -7,6 +7,7 @@ uniform vec3 c0 : source_color = vec3(0.62, 0.7, 0.42);
 uniform vec3 c1 : source_color = vec3(0.54, 0.63, 0.35);
 uniform float ar = 34.0;
 uniform float snow = 0.0;
+uniform float ink = 0.0;   // the 山水 look: a pale wash, grass drawn in dry-brush ink strokes
 uniform vec2 origin = vec2(-1280.0, -1280.0);
 uniform vec2 size = vec2(2560.0, 2560.0);
 uniform int n = 0;
@@ -52,14 +53,21 @@ void fragment() {
 	col *= 1.0 - smoothstep(0.5, 0.2, nz) * 0.15;
 	col = mix(col, col * 1.1 + vec3(0.02, 0.02, 0.0) * (1.0 - snow), smoothstep(0.5, 0.8, nz));
 	col *= 0.98 + 0.04 * vnoise(vec2(w.x * 0.8 + w.y * 0.25, w.y * 3.0));
+	vec3 inkc = c0 * vec3(0.34, 0.38, 0.36);   // the ink, tinged with the ground's own colour
+	if (ink > 0.5) {
+		float lv = dot(col, vec3(0.3, 0.59, 0.11));
+		col = mix(col, vec3(lv), 0.1);
+		col = mix(col, vec3(0.8, 0.84, 0.68), 0.26 * (1.0 - snow));
+	}
 	// a nap of tiny strokes, thick in some places and worn away in others
 	vec2 ng = w * vec2(3.1, 1.9);
 	ng.x += floor(ng.y) * 0.37;
 	vec2 nc = floor(ng);
 	float nr = h21(nc);
 	vec2 nf = fract(ng) - vec2(0.3 + nr * 0.4, 0.5);
-	float nap = smoothstep(0.13, 0.05, abs(nf.x + nf.y * (nr - 0.5) * 0.5)) * smoothstep(0.42, 0.25, abs(nf.y)) * step(0.45, nr);
-	col *= 1.0 + nap * (nr > 0.75 ? 0.075 : -0.085) * smoothstep(0.25, 0.6, nz) * (1.0 - snow * 0.8);
+	float nap = smoothstep(0.13, 0.05, abs(nf.x + nf.y * (nr - 0.5) * 0.5)) * smoothstep(0.42, 0.25, abs(nf.y)) * step(ink > 0.5 ? 0.86 : 0.45, nr);
+	if (ink > 0.5) col = mix(col, inkc, nap * 0.42 * smoothstep(0.25, 0.6, nz) * (1.0 - snow * 0.7));
+	else col *= 1.0 + nap * (nr > 0.75 ? 0.075 : -0.085) * smoothstep(0.25, 0.6, nz) * (1.0 - snow * 0.8);
 	// clumps of blades, no two alike, gathered where the ground is lush
 	vec2 tg = w / 1.35;
 	vec2 cell = floor(tg);
@@ -90,7 +98,8 @@ void fragment() {
 			}
 			float sh = smoothstep(0.26 * s, 0.05, length(q * vec2(1.0, 2.4)));
 			col *= 1.0 - sh * 0.12;
-			col = mix(col, col * tone, cover * (0.95 - wild * 0.3));
+			if (ink > 0.5) col = mix(col, mix(inkc, inkc * 1.6, tone - 0.7), cover * (0.82 - wild * 0.2));
+			else col = mix(col, col * tone, cover * (0.95 - wild * 0.3));
 		}
 	}
 	// a soft ring where the arena ends

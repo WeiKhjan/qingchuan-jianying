@@ -9,6 +9,7 @@ const FxS := preload("res://scripts/fx.gd")
 const GlowS := preload("res://scripts/glow.gd")
 const UIS := preload("res://scripts/ui.gd")
 const GROUND := preload("res://shaders/ground.gdshader")
+const INK := preload("res://shaders/ink.gdshader")
 
 var AREA: Dictionary = {}
 var AREA_ID := ""
@@ -42,6 +43,8 @@ var decor: Node2D
 var glow_layer: CanvasLayer
 var glow: Node2D
 var modul: CanvasModulate
+var ink_mat: ShaderMaterial
+var _ink_was := true
 var ui: Control
 var coop: Coop            # 同道共战: the room and the fight with friends
 
@@ -59,6 +62,9 @@ func _ready() -> void:
 	box.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(box)
+	# the 山水 look: the finished world painted in ink on rice paper (画风 in the settings)
+	ink_mat = ShaderMaterial.new()
+	ink_mat.shader = INK
 	vp = SubViewport.new()
 	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
 	vp.snap_2d_transforms_to_pixel = false
@@ -154,6 +160,31 @@ func _fit_vp() -> void:
 	box.position = Vector2.ZERO
 	box.size = Vector2(vp.size)
 	box.scale = Vector2(1.0 / f, 1.0 / f)
+
+## Keeps the paper of the 山水 look pinned to the world under the moving view.
+func _ink_frame() -> void:
+	var on: bool = G.S.get("ink", true) != false
+	if on != _ink_was:
+		# the trees are drawn differently in each look
+		_ink_was = on
+		for c in area_root.get_children():
+			if c is Node2D:
+				c.queue_redraw()
+		for c in ents.get_children():
+			if c is Node2D and c.get("k") in ["tree", "pine"]:
+				c.queue_redraw()
+	box.material = ink_mat if on else null
+	if ground and ground.material:
+		(ground.material as ShaderMaterial).set_shader_parameter("ink", 1.0 if on else 0.0)
+	if not on:
+		return
+	var span := Vector2(vp.size) / cam.zoom
+	ink_mat.set_shader_parameter("org", cam.get_screen_center_position() - span * 0.5)
+	ink_mat.set_shader_parameter("span", span)
+	# the ink lines cost four more looks at the frame: dropped when the device is struggling
+	var phone := OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile")
+	ink_mat.set_shader_parameter("edges", 1.0 if vp_q > 0.8 and not phone else 0.0)
+	ink_mat.set_shader_parameter("lite", 1.0 if phone or vp_q < 0.8 else 0.0)
 
 func _adapt(delta: float) -> void:
 	# Step the world resolution down when the device can't keep up, never back up: going back and
@@ -982,6 +1013,7 @@ func _make_ground(A: Dictionary) -> void:
 	m.set_shader_parameter("c0", D.col(A.ground))
 	m.set_shader_parameter("c1", D.col(A.edge))
 	m.set_shader_parameter("snow", 1.0 if Prop.pale(D.col(A.ground)) else 0.0)
+	m.set_shader_parameter("ink", 1.0 if G.S.get("ink", true) != false else 0.0)
 	m.set_shader_parameter("ar", AR)
 	m.set_shader_parameter("origin", Vector2(-half, -half))
 	m.set_shader_parameter("size", Vector2(half * 2, half * 2))
@@ -1321,7 +1353,7 @@ func new_game() -> void:
 		return
 	var previous := G.S
 	G.S = G.fresh()
-	for key in ["snd", "mus", "vib", "blood", "shake", "flashes", "cine", "large_text", "layout", "weather"]:
+	for key in ["snd", "mus", "vib", "blood", "shake", "flashes", "cine", "large_text", "layout", "weather", "ink"]:
 		if previous.has(key):
 			G.S[key] = previous[key]
 	Saga.roll()
@@ -1449,6 +1481,7 @@ func _process(delta: float) -> void:
 	if DisplayServer.window_get_size() != _win:
 		_fit_vp()
 	_adapt(delta)
+	_ink_frame()
 	var rdt := minf(0.05, delta)
 	now += rdt
 	var ts := 1.0
