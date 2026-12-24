@@ -27,11 +27,11 @@ void fragment() {
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
 	// Leaves that hang in front of the lens thin out, so a tree never hides the fight.
-	// The pattern is as coarse as a needle, so it reads as gaps and not as noise.
+	// They go a tuft at a time, in the world's own space, so it reads as gaps between boughs.
 	if (!IN_SHADOW_PASS) {
-		vec2 px = floor(FRAGCOORD.xy * 0.5);
-		float gap = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
-		if (smoothstep(1.4, 5.2, -VERTEX.z) < gap) discard;
+		vec3 w = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * 5.5;
+		float gap = 0.5 + 0.25 * (sin(w.x + 1.7 * sin(w.y * 1.3)) + sin(w.z * 1.2 + 1.9 * sin(w.x * 0.8 + w.y)));
+		if (smoothstep(2.6, 5.2, -VERTEX.z) <= gap * 0.98 + 0.01) discard;
 	}
 	ALBEDO = c.rgb * tint * mix(0.55, 1.0, ao);
 	if (snow > 0.0) {

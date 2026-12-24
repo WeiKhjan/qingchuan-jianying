@@ -310,6 +310,7 @@ func retry(to_town: bool) -> void:
 func _apply_mood() -> void:
 	var m: Dictionary = MOOD.duplicate()
 	m.merge(area.mood, true)
+	Air.mood(area.area_id, m)
 	Saga.tint(m)
 	_mood_k = _mood_key()
 	var dark: bool = m["dark"]
@@ -325,31 +326,45 @@ func _apply_mood() -> void:
 	if area.area_id in ["marsh", "dock"] and not dark and not m["night"]:
 		sun.light_color = sun.light_color.lerp(Color("dfe9ed"),0.55)
 		sun.light_energy *= 0.76
-		m["fog_d"] = float(m["fog_d"])*1.55
 		ps.sky_horizon_color = ps.sky_horizon_color.lerp(Color("b0c6ca"),0.5)
-	elif area.area_id == "bamboo":
-		m["fog_d"] = float(m["fog_d"])*0.82
 	# Preserve night lighting, but keep paper and canvas detail at midday.
 	var daylight := 0.0 if dark or m["night"] else clampf(float(m["sun_e"]) / 2.6, 0.0, 1.0)
-	env.tonemap_exposure = 1.0 - 0.1 * daylight
+	env.tonemap_exposure = (1.0 - 0.06 * daylight) * float(m["exp"])
+	if Q.forward_plus:
+		# The PC renderer's air and contact shade swallow some of the light.
+		env.tonemap_exposure *= 1.0 + 0.28 * daylight
+	env.adjustment_contrast = m["con"]
+	env.adjustment_saturation = m["sat"]
+	# The shade takes the colour of the open sky rather than the grey of the haze.
+	env.ambient_light_color = m["fill"]
+	env.ambient_light_sky_contribution = 0.35
 	for lamp in area.lamp_lights:
 		if not lamp.has_meta("full_energy"):
 			lamp.set_meta("full_energy", lamp.light_energy)
 		lamp.light_energy = float(lamp.get_meta("full_energy")) * (1.0 - 0.86 * daylight)
+	var ink_far: Color = (m["top"] as Color).lerp(Color("163734"), 0.42).darkened(0.45 if m["night"] else 0.0)
+	Air.tell(m, sun, ink_far)
+	if area.mist:
+		area.mist.set_shader_parameter("veil", (m["fog"] as Color).lerp(m["horizon"], 0.35))
 	if area.ridges:
 		var fog: Color = m["fog"]
-		var sky_color: Color = m["top"]
 		area.ridges.set_shader_parameter("haze", fog.lerp(m["horizon"], 0.24))
-		area.ridges.set_shader_parameter("ink", sky_color.lerp(Color("163734"), 0.58).darkened(0.5 if m["night"] else 0.0))
+		area.ridges.set_shader_parameter("ink", ink_far)
 	var glow := (m["sun"] as Color).lerp(m["horizon"], 0.45)
 	var lit := clampf(0.16 + float(m["sun_e"]) * 0.33, 0.2, 1.0)
 	Fx.air = Color(glow.r * lit, glow.g * lit, glow.b * lit)
 	env.fog_light_color = m["fog"]
-	env.fog_density = m["fog_d"]
+	# The ground the fight stands on is clear air; the haze starts beyond it.
+	env.fog_density = m["veil"]
+	env.fog_depth_begin = m["clear"]
+	env.fog_depth_end = m["far"]
 	env.volumetric_fog_albedo = (m["fog"] as Color).lightened(0.2)
 	env.volumetric_fog_density = 0.0065 if not dark else 0.012
 	cloud_mat.set_shader_parameter("lit", (m["horizon"] as Color).lightened(0.25) if not m["night"] else Color(0.2, 0.26, 0.38))
 	cloud_mat.set_shader_parameter("shade", (m["top"] as Color).lerp(m["horizon"], 0.5))
+	cloud_mat.set_shader_parameter("night", 1.0 if m["night"] else 0.0)
+	cloud_mat.set_shader_parameter("cover", 0.0 if area.area_id == "cave" else 1.0)
+	area.shine(0.2 if daylight > 0.0 else 0.62)
 	Sfx.music(str(m["mode"]), float(m["root"]), str(area.area_id))
 
 ## A phone held upright gets larger text and buttons.
@@ -395,7 +410,8 @@ func _environment() -> void:
 	env.ssil_intensity = 0.45
 	env.ssil_sharpness = 0.98
 	env.fog_light_color = Color(0.74, 0.74, 0.72)
-	env.fog_density = 0.0032
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_curve = 1.0
 	env.fog_aerial_perspective = 0.55
 	env.fog_sky_affect = 0.15
 	env.volumetric_fog_density = 0.0065
@@ -488,34 +504,21 @@ func _clouds() -> void:
 	tex.height = 512
 	tex.seamless = true
 	tex.noise = n
-	var sh := Shader.new()
-	sh.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, blend_mix;
-uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
-uniform vec3 lit : source_color = vec3(1.0, 0.86, 0.72);
-uniform vec3 shade : source_color = vec3(0.62, 0.56, 0.66);
-void fragment() {
-	vec2 uv = UV * 2.4 + vec2(TIME * 0.0022, TIME * 0.0009);
-	float a = texture(noise_tex, uv).r;
-	float b = texture(noise_tex, uv * 2.7 + vec2(0.37, 0.11) - vec2(TIME * 0.003, 0.0)).r;
-	float d = smoothstep(0.5, 0.78, a * 0.72 + b * 0.38);
-	// Fade toward the rim of the dome so the clouds melt into the horizon haze.
-	float rim = 1.0 - smoothstep(0.2, 0.5, length(UV - vec2(0.5)));
-	ALBEDO = mix(shade, lit, smoothstep(0.35, 0.9, b));
-	// The camera sees 400 m; thin out well before that, or the sheet ends in a ruled line.
-	ALPHA = d * rim * 0.85 * (1.0 - smoothstep(190.0, 380.0, -VERTEX.z));
-}"""
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = preload("res://shaders/sky_dome.gdshader")
+	m.render_priority = -20         # behind mist, beams and every effect
 	m.set_shader_parameter("noise_tex", tex)
 	cloud_mat = m
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(1400, 1400)
+	var dome := SphereMesh.new()
+	dome.radius = 330.0
+	dome.height = 330.0
+	dome.is_hemisphere = true
+	dome.radial_segments = 32
+	dome.rings = 10
 	var mi := MeshInstance3D.new()
 	mi.name = "Clouds"
-	mi.mesh = pm
+	mi.mesh = dome
 	mi.material_override = m
-	mi.position = Vector3(0, 130, 0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = 2000.0
 	add_child(mi)
@@ -525,6 +528,10 @@ func _apply_quality(_l: int) -> void:
 	Q.apply_viewport(get_viewport())
 	Q.apply_env(env)
 	Q.apply_sun(sun)
+	if area.turf:
+		area.turf.sow()
+	for a in area.airs:
+		a.visible = Q.level > 0
 	var shadows := Q.lamp_shadows()
 	var lit := Q.lamp_lights()
 	for i in area.lamp_lights.size():

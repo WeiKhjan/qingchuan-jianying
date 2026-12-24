@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/air.gdshaderinc"
 
 uniform sampler2D soil : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D relief : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -14,7 +15,7 @@ void fragment() {
 	float worn = smoothstep(0.29, 0.73, edge + (variation - 0.5) * 0.58);
 	vec3 moss = mix(vec3(0.078, 0.21, 0.14), vec3(0.25, 0.42, 0.135), variation);
 	vec3 path = mix(vec3(0.46, 0.32, 0.20), vec3(0.85, 0.64, 0.40), variation);
-	ALBEDO = litter * mix(moss, path, worn);
+	ALBEDO = litter * mix(moss, path, worn) * cloud_shade(UV * 3.0);
 	NORMAL_MAP = texture(relief, UV).rgb;
 	NORMAL_MAP_DEPTH = mix(1.05, 0.5, worn);
 	ROUGHNESS = 0.94;

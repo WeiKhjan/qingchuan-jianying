@@ -9,7 +9,7 @@ shader_type spatial;
 // melts into it at the root. It writes no depth, so the ink outline pass does
 // not trace every blade. Blades sway with the wind and shrink away with
 // distance instead of popping out.
-render_mode cull_disabled, shadows_disabled, depth_draw_never;
+render_mode cull_disabled, depth_draw_never;
 
 uniform vec3 root_col : source_color = vec3(0.3, 0.34, 0.18);
 uniform vec3 tip_col : source_color = vec3(0.62, 0.7, 0.34);
@@ -54,7 +54,7 @@ void fragment() {
 	ALBEDO = petal > 0.5 ? tint : grass;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.15;
-	BACKLIGHT = vec3(0.25, 0.3, 0.12) * h;
+	BACKLIGHT = vec3(0.16, 0.2, 0.08) * h;
 	AO = mix(0.8, 1.0, h);
 	AO_LIGHT_AFFECT = 0.5;
 }

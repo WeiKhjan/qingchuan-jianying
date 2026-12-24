@@ -46,7 +46,7 @@ static func dress(area: Node3D, key: String) -> void:
 	noise.frequency = 0.09
 	_edges(area, key, rng)
 	# Grass: far more on a PC than on a phone.
-	var want := int([900, 2200, 4000][clampi(Q.level, 0, 2)] * (0.4 if Q.is_mobile else 1.0))
+	var want := int([900, 1500, 2300][clampi(Q.level, 0, 2)] * (0.4 if Q.is_mobile else 1.0))
 	var spots: Array = []
 	var tries := 0
 	while spots.size() < want and tries < want * 6:
@@ -91,7 +91,7 @@ static func dress(area: Node3D, key: String) -> void:
 		var bs := Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(s * 1.3, s * rng.randf_range(0.8, 1.15), s * 1.3))
 		mm.set_instance_transform(i, Transform3D(bs, Vector3(p.x, 0.0, p.z)))
 	var root := ground.lerp(Color(0.3, 0.38, 0.16), 0.2)
-	var tip := ground.lightened(0.16).lerp(Color(0.56, 0.68, 0.34), 0.35)
+	var tip := ground.lightened(0.1).lerp(Color(0.5, 0.64, 0.3), 0.3)
 	_add(area, mm, root, tip, "Grass", [])
 	# Flowers in small drifts where the grass is thickest.
 	var cols: Array = FLOWERS.get(area.get("area_id"), [])
@@ -121,6 +121,7 @@ static func dress(area: Node3D, key: String) -> void:
 static func _add(area: Node3D, mm: MultiMesh, root: Color, tip: Color, nm: String, petals: Array) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = GRASS
+	mat.render_priority = -3
 	mat.set_shader_parameter("root_col", root)
 	mat.set_shader_parameter("tip_col", tip)
 	mat.set_shader_parameter("far", 30.0 if Q.is_mobile else 40.0)

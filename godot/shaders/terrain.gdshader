@@ -3,6 +3,7 @@ shader_type spatial;
 // every edge broken up by the ground's own relief, so nothing ends in a ruled line.
 // trails.r = trodden path, trails.g = paving, trails.b = bare or drifted patches.
 
+#include "res://shaders/air.gdshaderinc"
 uniform sampler2D soil : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D relief : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D pave : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -59,7 +60,7 @@ void fragment() {
 		depth = mix(depth, 0.35, white);
 		rough = mix(rough, 0.62, white);
 	}
-	ALBEDO = ground;
+	ALBEDO = ground * cloud_shade(at);
 	NORMAL_MAP_DEPTH = depth;
 	ROUGHNESS = rough;
 	SPECULAR = 0.2;

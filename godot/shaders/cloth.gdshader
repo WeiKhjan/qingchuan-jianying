@@ -7,6 +7,7 @@ shader_type spatial;
 //   light on the side facing the sun
 // - optional embroidery (the traveller's mantle) on the second UV set
 render_mode cull_disabled;
+#include "res://shaders/air.gdshaderinc"
 
 uniform sampler2D fabric_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float nrm_scale = 0.3;
@@ -40,6 +41,9 @@ void fragment() {
 	ALBEDO = c;
 	NORMAL_MAP = texture(fabric_nrm, uv).rgb;
 	NORMAL_MAP_DEPTH = nrm_scale;
+	// A breath of sky along the outline, so a figure stands off the ground behind it by night too.
+	float edge = pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 3.0);
+	EMISSION = mix(air_sky.rgb, air_sun.rgb, 0.4) * edge * 0.11 * (0.35 + 0.65 * dot(c, vec3(0.33)));
 	ROUGHNESS = 0.86;
 	SPECULAR = 0.25;
 }
@@ -51,5 +55,5 @@ void light() {
 	float lam = clamp(ndl, 0.0, 1.0);
 	DIFFUSE_LIGHT += mix(lam, band, 0.65) * ATTENUATION * LIGHT_COLOR / PI;
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0) * smoothstep(-0.1, 0.4, ndl);
-	SPECULAR_LIGHT += rim * 0.2 * ATTENUATION * LIGHT_COLOR / PI;
+	SPECULAR_LIGHT += rim * 0.36 * ATTENUATION * LIGHT_COLOR / PI;
 }

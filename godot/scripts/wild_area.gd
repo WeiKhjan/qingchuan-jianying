@@ -3,6 +3,8 @@ extends "res://scripts/town.gd"
 
 const FrostSeal := preload("res://scripts/frost_seal.gd")
 var _seal: FrostSeal
+var _lamps := {}                 # glow material -> [[place, radius], ...]
+var _sheet: Material             # the painted ground
 const BambooCamp := preload("res://scripts/bamboo_camp.gd")
 
 var _avoid: Array = []          # [x, z, radius]: keep scattered things out of here
@@ -31,10 +33,14 @@ func build() -> void:
 	centre = Vector3.ZERO
 	call("_build_" + area_id)
 	_lay_ground()
+	var clearings := _avoid.duplicate()
 	for e in exits:
 		_avoid.append([e["pos"].x, e["pos"].z, 5.0])
 	_hills()
 	Meadow.dress(self, _ground_key)
+	Turf.grow(self, _sheet, clearings, _rects)
+	Air.dress(self)
+	_halos()
 
 func tick(_dt: float, now: float) -> void:
 	if _seal:
@@ -85,6 +91,7 @@ func _lay_ground() -> void:
 		for j in 3:
 			bare.append([c + Vector3(dice.randf_range(-1.6, 1.6), 0, dice.randf_range(-1.2, 1.2)), dice.randf_range(0.5, 1.6)])
 	var sheet := Terrain.material(area_id, _paint, _floors, bare)
+	_sheet = sheet
 	for i in mi.mesh.get_surface_count():
 		if mi.mesh.surface_get_material(i) == Kit.mat(_ground_key):
 			mi.set_surface_override_material(i, sheet)
@@ -271,7 +278,7 @@ func _rocks(n: int, rmin: float, rmax: float, key := "rock") -> void:
 func _rock(b: Kit.Batch, key: String, p: Vector3, s: float) -> void:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash(Vector2i(roundi(p.x * 16.0), roundi(p.z * 16.0)))
-	var cap := "snow" if area_id == "kunlun" else "moss" if key == "rock" and s > 0.8 and area_id != "beggar" else ""
+	var cap := "snow" if area_id == "kunlun" else ""
 	if s < 0.35:
 		b.crag(key, p - Vector3(0, s * 0.3, 0), s, s * 1.3, dice, 5, 2, 0.6, 0.12)
 	else:
@@ -355,12 +362,72 @@ func _pool(b: Kit.Batch, x: float, z: float, r: float, key := "water") -> void:
 	_avoid.append([x, z, r])
 
 func _glow(b: Kit.Batch, key: String, p: Vector3, r: float) -> void:
+	_lamps.get_or_add(key, []).append([b.xf * p, r])
 	var prof := []
 	var n := 8 if r > 0.2 else 5
 	for i in n + 1:
 		var a := PI * i / n
 		prof.append(Vector2(maxf(0.004, sin(a) * r), -cos(a) * r))
 	b.lathe(key, p, prof, 14 if r > 0.2 else 8)
+
+## A soft bloom round everything _glow() made.
+func _halos() -> void:
+	for key in _lamps:
+		var at: Array = []
+		for q in _lamps[key]:
+			var s: float = q[1] * (9.0 if q[1] > 0.2 else 7.0)
+			at.append(Transform3D(Basis.from_scale(Vector3(s, s, s)), q[0]))
+		var m := Air.cards(self, "Halo", "res://shaders/halo.gdshader", at)
+		m.set_shader_parameter("dye", Kit.MATS[key][2])
+		m.render_priority = 0
+		halos.append(m)
+
+## A banner of `size` hanging beside its pole at p (the middle of the cloth).
+func _pennon(p: Vector3, size: Vector2, dye: Color) -> void:
+	var cloth := PlaneMesh.new()
+	cloth.orientation = PlaneMesh.FACE_Z
+	cloth.size = size
+	cloth.subdivide_width = 10
+	cloth.subdivide_depth = 6
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/banner.gdshader")
+	m.set_shader_parameter("dye", dye)
+	m.set_shader_parameter("offset", p.x + p.z)
+	cloth.material = m
+	var mi := MeshInstance3D.new()
+	mi.name = "Banner"
+	mi.mesh = cloth
+	mi.position = p
+	add_child(mi)
+
+## A stand of man-high grass, r metres across the middle.
+func _thicket(c: Vector3, r: float) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 300 if Q.is_mobile else 620:
+		var a := i * 2.39996
+		var d := sqrt(i / (300.0 if Q.is_mobile else 620.0)) * r
+		var root := Vector3(cos(a) * d, 0, sin(a) * d * 0.88) + Vector3(rng.randf_range(-0.12, 0.12), 0, rng.randf_range(-0.12, 0.12))
+		var tall := rng.randf_range(1.0, 1.75) * (1.0 - 0.3 * pow(d / r, 3.0))
+		var way := rng.randf() * TAU
+		var lean := Vector3(cos(way), 0, sin(way)) * tall * rng.randf_range(0.08, 0.34)
+		var side := Vector3(-sin(way), 0, cos(way)).rotated(Vector3.UP, rng.randf_range(-0.8, 0.8)) * rng.randf_range(0.03, 0.055) * (1.5 if Q.is_mobile else 1.0)
+		var tone := rng.randf()
+		var out := Vector3(cos(a), 0, sin(a))
+		var mid := root + lean * 0.3 + Vector3.UP * tall * 0.55
+		var tip := root + lean + Vector3.UP * tall
+		for v in [[root - side * 0.6, 0.0], [root + side * 0.6, 0.0], [mid + side, 0.55], [root - side * 0.6, 0.0], [mid + side, 0.55], [mid - side, 0.55], [mid - side, 0.55], [mid + side, 0.55], [tip, 1.0]]:
+			st.set_color(Color(v[1], tone, 0))
+			st.set_normal(out)
+			st.add_vertex(v[0])
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/thicket.gdshader")
+	var mi := MeshInstance3D.new()
+	mi.name = "Thicket"
+	mi.mesh = st.commit()
+	mi.material_override = m
+	mi.position = c
+	add_child(mi)
 
 ## A cluster of cut crystals: one tall point and smaller ones leaning away from it.
 func _crystal(b: Kit.Batch, key: String, p: Vector3, r: float, h: float, spurs: int) -> void:
@@ -555,7 +622,8 @@ func _build_bamboo() -> void:
 		_roads.append([Vector3(p[0], 0, p[1]), Vector3(p[2], 0, p[3]), p[4]])
 	_avoid.append_array([[18, -10, 10.7], [-10, -19, 4.5]])
 	var floor_mesh := _done(b, "Ground", false)
-	floor_mesh.material_override = BambooCamp.floor_material(_roads)
+	_sheet = BambooCamp.floor_material(_roads)
+	floor_mesh.material_override = _sheet
 	BambooCamp.build(self)
 	_hall(-10, -21, 4.5, 3.5, "plaster_old")
 	_who("zhu", "竹翁", -10, -17, {"robe": 0x6f8a5a, "trim": 0x3a4a2a, "hair": 0xdddddd, "beard": 0xeeeeee, "hat": "straw", "hatC": 0xa88a4a, "scale": 0.95},
@@ -680,7 +748,7 @@ func _build_cliff() -> void:
 	# Banners along the path.
 	for q in [[-8.5, -5], [3.0, 5], [-3.2, 9]]:
 		b.cyl("deadwood", Vector3(q[0], 0, q[1]), 0.12, 5.0, 6)
-		b.box("flag_red", Vector3(q[0] + 0.7, 3.9, q[1]), Vector3(1.3, 2.0, 0.06))
+		_pennon(Vector3(q[0] + 0.76, 3.7, q[1]), Vector2(1.3, 2.4), Color(0.4, 0.05, 0.05))
 		_avoid.append([q[0], q[1], 1.2])
 	# The stone hall at the top, and the iron cage behind it.
 	b.box("stele", Vector3(0, 0.02, 23), Vector3(20, 0.12, 9))
@@ -812,16 +880,9 @@ func _build_pvlane() -> void:
 	_avoid.append([0, 0, 9.0])
 	_done(b, "Ground", false)
 	# tall grass a hero can hide in
-	var g := Kit.Batch.new()
 	for bu in Pvp.BUSH:
 		_avoid.append([bu[0], bu[1], bu[2] + 0.6])
-		for i in 22:
-			var an := i * 2.4
-			var rr: float = sqrt(i / 22.0) * bu[2]
-			var hh := rng.randf_range(1.0, 1.5)
-			g.lathe("bamboo_g" if i % 3 else "pine", Vector3(bu[0] + cos(an) * rr, 0, bu[1] + sin(an) * rr * 0.85),
-				[Vector2(0.02, 0), Vector2(0.55, 0.12 * hh), Vector2(0.42, 0.7 * hh), Vector2(0.03, hh)], 6)
-	_done(g, "Bushes", false)
+		_thicket(Vector3(bu[0], 0, bu[1]), bu[2])
 	_cones(64, 12, 48, "pine")
 	_rocks(8, 24, 46)
 	_plants(30, ["grass_medium_01", "grass_medium_02", "fern_02"])
@@ -940,11 +1001,11 @@ func _build_dock() -> void:
 		b.cyl("wood", Vector3(sd * 1.7, 0, 6.2), 0.07, 2.6, 6)
 	# Pitched fabric awning with a scalloped, bound edge.
 	for side in [-1.0, 1.0]:
-		b.box("flag_red", Vector3(0, 2.78, 5.8 + 0.6 * side), Vector3(4.0, 0.06, 1.28), Basis(Vector3.RIGHT, side * 0.29))
 		for i in 10:
+			b.box("tent" if i % 2 else "flag_red", Vector3(-1.8 + i * 0.4, 2.78, 5.8 + 0.6 * side), Vector3(0.4, 0.06, 1.28), Basis(Vector3.RIGHT, side * 0.29))
 			var h := 0.19 if i % 2 else 0.23
 			var x := -1.8 + i * 0.4
-			b.box("flag_red", Vector3(x, 2.6 - h * 0.5, 5.8 + 1.2 * side), Vector3(0.395, h, 0.04))
+			b.box("tent" if i % 2 else "flag_red", Vector3(x, 2.6 - h * 0.5, 5.8 + 1.2 * side), Vector3(0.395, h, 0.04))
 			b.box("cloth_yellow", Vector3(x, 2.62 - h, 5.8 + 1.2 * side), Vector3(0.395, 0.035, 0.05))
 	b.box("iron", Vector3(-0.9, 1.1, 5.2), Vector3(0.5, 0.3, 0.4))
 	b.box("steel", Vector3(0.6, 1.02, 5.2), Vector3(0.9, 0.12, 0.25), Basis(Vector3.UP, 0.3))

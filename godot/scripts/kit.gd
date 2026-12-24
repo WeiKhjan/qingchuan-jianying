@@ -69,7 +69,7 @@ const MATS := {
 	"bamboo_g": ["", 1.0, Color(0.36, 0.55, 0.25), 0.5],
 	"reed": ["", 1.0, Color(0.62, 0.6, 0.36), 0.9],
 	"tent": ["", 1.0, Color(0.52, 0.4, 0.27), 0.95],
-	"flag_red": ["", 1.0, Color(0.68, 0.16, 0.13), 0.95],
+	"flag_red": ["", 1.0, Color(0.5, 0.1, 0.08), 0.95],
 	"flag_blue": ["", 1.0, Color(0.14, 0.31, 0.48), 0.95],
 	"bronze": ["", 1.0, Color(0.72, 0.54, 0.23), 0.4],
 	"statue": ["stone_wall", 2.0, Color(0.8, 0.79, 0.76), -1.0],
@@ -108,6 +108,12 @@ static func mat(key: String) -> Material:
 		water.set_shader_parameter("strength", 1.0 if key == "water" else 0.5)
 		_cache[key] = water
 		return water
+	if key.begins_with("glow_"):
+		var orb := ShaderMaterial.new()
+		orb.shader = preload("res://shaders/lit_orb.gdshader")
+		orb.set_shader_parameter("dye", d[2])
+		_cache[cache_key] = orb
+		return orb
 	var id: String = d[0]
 	if id != "" and has_tex(id):
 		var o := ORMMaterial3D.new()
@@ -160,14 +166,10 @@ static func mat(key: String) -> Material:
 		"water", "water_dark":
 			m.metallic = 0.25
 			m.metallic_specular = 0.8
-		"glow_fire", "glow_purple", "glow_blue", "glow_warm", "glow_cyan", "glow_green":
-			m.emission_enabled = true
-			m.emission = d[2]
-			m.emission_energy_multiplier = 2.6
 		"cloth", "cloth_yellow", "cloth_blue", "tent", "flag_red", "flag_blue", "reed":
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 			m.backlight_enabled = true
-			m.backlight = d[2] * 0.5
+			m.backlight = d[2] * 0.25
 	_cache[cache_key] = m
 	return m
 

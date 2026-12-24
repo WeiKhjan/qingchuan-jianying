@@ -20,10 +20,19 @@ var exits: Array = []          # {"pos", "to", "label", "cond", "msg"}
 var spawn_defs: Array = []     # {"pos", "ks", "cond"}
 var trig_defs: Array = []      # {"pos", "r", "key", "cond"}
 var ridges: ShaderMaterial
+var mist: ShaderMaterial
+var turf: Turf
+var airs: Array[Node3D] = []   # beams, mist and halos: not drawn at the lowest quality
+var halos: Array[ShaderMaterial] = []
 var mood := {}                 # sky, sun and fog for this place (see main.gd)
 
 func build() -> void:
 	pass
+
+## How strongly the lamps bloom: full by night, faint by day.
+func shine(power: float) -> void:
+	for h in halos:
+		h.set_shader_parameter("power", power)
 
 ## Called every frame of play (boats bob, bells sway).
 func tick(_dt: float, _now: float) -> void:
