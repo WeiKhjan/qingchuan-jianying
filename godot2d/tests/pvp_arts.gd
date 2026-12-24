@@ -32,6 +32,17 @@ func _ready() -> void:
 		var thirds: Array = Pvp.KIT.values().map(func(a): return a[2])
 		ok(CASES.keys().all(func(k): return k in thirds), "the nine new arts are the third of their sects")
 		ok(CASES.keys().all(func(k): return D.SK[k].get("pv", false) and D.SECT.has(k) and not (k in D.SECT_ART[D.SECT[k]])), "and are arts of the match only"))
+	q.append(func():
+		ok(Pvp.ITEMS.all(func(i): return GearStrip.Icons.CELLS.has(i["id"])), "everything in the shop has a picture")
+		var strip := GearStrip.new().setup(20.0, 6)
+		ok(not strip.show_items([]) and not strip.visible, "nothing bought, nothing shown")
+		ok(strip.show_items(["i_atk1", "i_spd"]) and strip.visible and not strip.show_items(["i_atk1", "i_spd"]), "what is bought is shown")
+		strip.free()
+		var pg: Pvp = Coop.I.pv
+		var had := pg.bought.duplicate()
+		pg.bought.assign(["i_atk1", "i_atk2", "i_hp2", "i_spd"])
+		ok(pg.gear_sum() == [[["攻击", 20], ["气血", 160], ["防御", 3]], ["移动加快一成"]], "and adds up: %s" % str(pg.gear_sum()))
+		pg.bought.assign(had))
 	for k in CASES:
 		var kk: String = k
 		q.append(func():

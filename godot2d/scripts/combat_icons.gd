@@ -1,7 +1,8 @@
 extends RefCounted
 ## Shared with godot2d by tools/bake_combat_icons.sh. The key is always the
 ## skill or action ID, independent of language, slot and equipped weapon;
-## w_<weapon class> and g_<gear slot> picture the things in the bag.
+## w_<weapon class> and g_<gear slot> picture the things in the bag; i_<id> the
+## goods of the 门派争锋 shop (Pvp.ITEMS).
 
 const SHEET := preload("res://assets/ui/combat_icons.png")
 const CELL := 128
@@ -14,6 +15,8 @@ const CELLS := {
 	"xiewei": 40, "duanlang": 41, "hengsao": 42, "yunxia": 43, "dubao": 44, "chuanlin": 45, "zuibu": 46, "huixuan": 47,
 	"binglao": 48, "w_sword": 49, "w_blade": 50, "w_glaive": 51, "w_spear": 52, "w_staff": 53, "w_twin": 54, "w_talon": 55,
 	"g_body": 56, "g_head": 57, "g_acc": 58,
+	"i_atk1": 59, "i_atk2": 60, "i_atk3": 61, "i_hp1": 62, "i_hp2": 63, "i_hp3": 64,
+	"i_spd": 65, "i_cdr": 66, "i_qi": 67, "i_ls": 68, "i_rev": 69, "i_sge": 70,
 }
 
 static func region(id: String) -> Rect2:

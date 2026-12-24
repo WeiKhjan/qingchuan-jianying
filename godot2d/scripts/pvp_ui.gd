@@ -10,6 +10,7 @@ var _shop_key := ""
 var _tab_key := ""
 var _shop_l: Label
 var _view_b: Button
+var gear: GearStrip            # what this hero has bought, under the buttons
 var _call: Array = []           # what is called out large just now: [title, line, colour]
 var _call_t := 0.0
 var _call_d := 1.0
@@ -33,6 +34,9 @@ func setup(u) -> void:
 		if str(row[0]) == "视角":
 			_view_b = b
 	bar.hide()
+	gear = GearStrip.new().setup(26.0, 6)
+	gear.pressed.connect(open_shop)
+	add_child(gear)
 
 ## how much of the field is seen: near, middle, far, and round again
 func next_view() -> void:
@@ -70,6 +74,22 @@ func _shop_state() -> String:
 func _shop_line() -> String:
 	return "银两 %d　·　%s" % [int(G.S.silver), "可以购买" if pv.at_shop() else "回到己方泉水（或倒下时）才能购买"]
 
+## what is owned and what it adds up to; the shop tells the rest on its own buttons
+func _gear_line(words: bool) -> String:
+	var s: Array = pv.gear_sum()
+	var parts: Array = s[0].map(func(r): return "%s +%d" % r) + (s[1] if words else [])
+	return "已购 %d/%d　%s" % [pv.bought.size(), Pvp.ITEMS.size(), " · ".join(parts)]
+
+func _gear_into(v: VBoxContainer, words := true) -> void:
+	if pv.bought.is_empty():
+		return
+	var g := GearStrip.new().setup(34.0, mini(12, pv.bought.size()))
+	g.show_items(pv.bought)
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(g)
+	v.add_child(ui._lbl(_gear_line(words), 13, Color("#9affb0")))
+
 func _build_shop() -> void:
 	# built again only when a button would change: a press is not lost to the silver ticking up
 	var k := _shop_state()
@@ -82,6 +102,7 @@ func _build_shop() -> void:
 	v.add_child(ui._h1("商铺", 36))
 	_shop_l = ui._lbl(_shop_line(), 14, Color("#ffe9b8") if pv.at_shop() else Color("#ffb89a"))
 	v.add_child(_shop_l)
+	_gear_into(v, false)
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 8)
@@ -98,6 +119,7 @@ func _build_shop() -> void:
 		b.custom_minimum_size = Vector2(226, 54)
 		b.add_theme_font_size_override("font_size", 14)
 		b.disabled = own or int(G.S.silver) < int(it.cost) or not pv.at_shop()
+		GearStrip.dress(b, str(it.id), 34, own)
 		if own:
 			b.modulate = Color(0.7, 0.95, 0.75)
 		g.add_child(b)
@@ -117,9 +139,10 @@ func table_into(v: VBoxContainer) -> void:
 		var sec := str(r[1]) if str(r[1]) != "" else "未入门派"
 		v.add_child(ui._lbl("%s　%s　%d级　击倒 %d · 助攻 %d · 倒下 %d" % [str(r[0]), sec, int(r[2]), int(r[3]), int(r[7]), int(r[4])], 15,
 			Color("#ffe27a") if r[6] else Color("#f6efe2")))
+	_gear_into(v)
 
 func _build_tab() -> void:
-	var k := str(pv.table())
+	var k := str([pv.table(), pv.bought])
 	if k == _tab_key:
 		return
 	_tab_key = k
@@ -164,7 +187,10 @@ func _process(dt: float) -> void:
 	bar.visible = on and ui.state == "play" and co.phase == "play"
 	if bar.visible and _view_b != null:
 		_view_b.text = "视角·" + Pvp.VIEW_N[clampi(int(G.S.get("pvz", 1)), 0, 2)]
+	gear.show_items(pv.bought if on else [])
+	gear.visible = bar.visible and not pv.bought.is_empty()
 	if on:
+		gear.position = Vector2(12.0 + ui.safe.l, 192.0 + ui.safe.t)
 		bar.position = Vector2(12.0 + ui.safe.l, 150.0 + ui.safe.t)
 		if ui.state == "pvshop":
 			_build_shop()
@@ -242,7 +268,7 @@ func _draw() -> void:
 	var by := ly + 26
 	if co.ping_ms >= 0:
 		_t(ui.FR, "房 %s · %d ms" % [co.room, co.ping_ms], Vector2(x, by), 10, Color(1, 1, 1, 0.5))
-	var fy: float = 200.0 + ui.safe.t
+	var fy: float = 200.0 + ui.safe.t + (gear.size.y + 10.0 if gear.visible else 0.0)
 	for ln in pv.feed:
 		_t(f, str(ln[0]), Vector2(x, fy), 12, Color(1, 0.95, 0.8, clampf(float(ln[1]), 0.0, 1.0)))
 		fy += 16

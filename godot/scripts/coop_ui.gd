@@ -36,6 +36,7 @@ var _call_t := 0.0
 var _call_d := 1.0
 var _shop_l: Label
 var view_b: Button
+var gear: GearStrip             # 门派争锋: what this hero has bought, under the party's buttons
 
 func setup(u, c: Coop) -> void:
 	ui = u
@@ -353,6 +354,9 @@ func _build_party() -> void:
 		out.custom_minimum_size = Vector2(104, 44)
 		ob.add_child(out)
 		_party_v.add_child(ob)
+		gear = GearStrip.new().setup(34.0, 6)
+		gear.pressed.connect(open_shop)
+		_party_v.add_child(gear)
 	else:
 		_party_v.add_child(out)
 
@@ -469,6 +473,8 @@ func _pvp_tick(dt: float) -> void:
 	call_sub.position = Vector2(0, top + 70.0)
 	call_sub.modulate.a = ca
 	down_l.position.y = top + 112.0
+	if gear != null and is_instance_valid(gear) and gear.show_items(pv.bought):
+		party.reset_size()
 	if _head_l:
 		var lv := int(st["lv"])
 		var h := "%s · %s %d" % [Lang.t(Pvp.TEAM[pv.team]), Lang.t("修为"), lv]
@@ -571,6 +577,28 @@ func _table_into(v: VBoxContainer) -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		v.add_child(l)
+	_gear_into(v)
+
+## what is owned and what it adds up to; the shop tells the rest on its own buttons
+func _gear_line(words: bool) -> String:
+	var s: Array = co.pv.gear_sum()
+	var parts: Array = s[0].map(func(r): return "%s +%d" % [Lang.t(r[0]), r[1]]) + (s[1].map(func(t): return Lang.t(t)) if words else [])
+	return "%s %d/%d　%s" % [Lang.t("已购"), co.pv.bought.size(), Pvp.ITEMS.size(), " · ".join(parts)]
+
+func _gear_into(v: VBoxContainer, words := true) -> void:
+	if co.pv.bought.is_empty():
+		return
+	var g := GearStrip.new().setup(44.0, mini(12, co.pv.bought.size()))
+	g.show_items(co.pv.bought)
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(g)
+	var l: Label = ui.label(_gear_line(words), 19, Color(0.62, 1.0, 0.7))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = minf(900.0, get_viewport_rect().size.x - 40.0)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	v.add_child(l)
 
 ## what the shop shows depends on: what is bought, whether this hero may buy, and which things the silver reaches
 func _shop_state() -> String:
@@ -597,6 +625,7 @@ func _build_shop() -> void:
 	_shop_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_shop_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	v.add_child(_shop_l)
+	_gear_into(v, false)
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 10)
@@ -615,6 +644,7 @@ func _build_shop() -> void:
 				_shop_key = "", 19, Vector2(286, 66))
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		b.disabled = has or not can or int(Game.state["silver"]) < int(it["cost"])
+		GearStrip.dress(b, str(it["id"]), 44, has)
 		if has:
 			b.modulate = Color(0.7, 0.95, 0.75)
 		elif not b.disabled and (first == null or (star and not first_rec)):
