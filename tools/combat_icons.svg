@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="1024" height="1024" viewBox="0 0 800 800" stroke-linejoin="round" stroke-linecap="round">
+     width="1024" height="1152" viewBox="0 0 800 900" stroke-linejoin="round" stroke-linecap="round">
   <title>Qingchuan · martial arts and combat controls</title>
   <!-- Transparent 100-unit cells. Leave breathing room for circular bezels.
        The direct children after defs are in atlas order. -->
@@ -499,6 +499,135 @@
       <path d="M30 42Q36 30 50 28" stroke="#ffffe0" stroke-width="4" fill="none"/>
       <path fill="url(#fire)" d="M46 78H54L58 98 50 92 42 98Z"/>
       <use xlink:href="#glint" x="74" y="34"/>
+    </g>
+  </g>
+  <g id="i_atk1" transform="translate(300 700)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <g stroke="#13233c" stroke-width="3">
+        <path fill="#5b7f9e" d="M10 66 76 58 92 70 26 80Z"/>
+        <path fill="#3b5a77" d="M10 66 26 80V95L10 81ZM26 80 92 70V84L26 95Z"/>
+        <path fill="url(#steel)" d="M4 50 74 14Q88 8 92 18L86 30 12 60Z"/>
+        <path fill="#4d9dd4" stroke="none" d="M14 54 82 21 84 26 16 57Z"/>
+      </g>
+      <path d="M22 62 10 74M32 60 26 72M14 58 2 64" stroke="#ffb347" stroke-width="4"/>
+      <use xlink:href="#glint" x="80" y="16"/>
+    </g>
+  </g>
+  <g id="i_atk2" transform="translate(400 700)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <path fill="#ff914c" fill-opacity=".55" d="M50 4 60 24 78 12 76 34 96 36 84 50H16L4 36 24 34 22 12 40 24Z"/>
+      <g stroke="#13233c" stroke-width="3">
+        <path fill="url(#steel)" d="M34 34H66L74 56H26Z"/>
+        <path fill="url(#fire)" d="M39 38H61L64 48H36Z" stroke="none"/>
+        <path fill="url(#steel)" d="M14 62H42L50 88H4Z"/>
+        <path fill="url(#steel)" d="M58 62H86L96 88H50Z"/>
+        <path fill="#4d9dd4" stroke="none" d="M8 80H46L48 86H6ZM54 80H92L94 86H52Z"/>
+      </g>
+      <use xlink:href="#glint" x="34" y="66"/>
+    </g>
+  </g>
+  <g id="i_atk3" transform="translate(500 700)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <path fill="#ffd27a" d="M50 0Q84 22 78 58Q70 30 50 22Q30 30 22 58Q16 22 50 0Z"/>
+      <use xlink:href="#jian" transform="translate(50 50) scale(1.02) translate(-50 -50)"/>
+      <path d="M30 88Q12 76 20 58Q24 48 36 46M70 88Q88 76 80 58Q76 48 64 46" stroke="#13233c" stroke-width="10" fill="none"/>
+      <path d="M30 88Q12 76 20 58Q24 48 36 46M70 88Q88 76 80 58Q76 48 64 46" stroke="url(#jade)" stroke-width="6" fill="none"/>
+    </g>
+  </g>
+  <g id="i_hp1" transform="translate(600 700)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <path d="M12 10 34 32M88 10 66 32M12 92 34 70M88 92 66 70" stroke="#48201c" stroke-width="13"/>
+      <path d="M12 10 34 32M88 10 66 32M12 92 34 70M88 92 66 70" stroke="#e0313f" stroke-width="7"/>
+      <circle cx="50" cy="51" r="34" fill="url(#sun)" stroke="#4a2b1c" stroke-width="3"/>
+      <circle cx="50" cy="51" r="24" fill="url(#ice)" stroke="#b86b2a" stroke-width="3"/>
+      <path d="M36 50Q38 38 50 35" stroke="#ffffff" stroke-width="5" fill="none"/>
+      <use xlink:href="#glint" x="66" y="38"/>
+    </g>
+  </g>
+  <g id="i_hp2" transform="translate(700 700)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <g stroke="#4a2b1c" stroke-width="3">
+        <path fill="url(#sun)" d="M24 8 38 6Q50 24 62 6L76 8 86 34 76 42V92H24V42L14 34Z"/>
+        <path fill="none" stroke="#b86b2a" stroke-width="2.5" d="M25 46 50 32 75 46M25 60 50 46 75 60M25 74 50 60 75 74M25 88 50 74 75 88M50 24V92"/>
+        <path fill="url(#fire)" d="M24 60H76V70H24Z"/>
+      </g>
+      <use xlink:href="#glint" x="68" y="28"/>
+    </g>
+  </g>
+  <g id="i_hp3" transform="translate(0 800)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <g stroke="#0e1830" stroke-width="3">
+        <path fill="#6b8bb5" d="M4 18 32 8 36 38 10 46ZM96 18 68 8 64 38 90 46Z"/>
+        <path fill="#3f5b85" d="M30 12Q50 28 70 12L80 46 72 94H28L20 46Z"/>
+        <path fill="#7fa3cf" d="M34 26Q50 36 66 26L70 46H30Z"/>
+        <path fill="none" stroke="#a9c8ea" stroke-width="3" d="M26 58H74M28 70H72M30 82H70"/>
+        <circle cx="50" cy="54" r="11" fill="url(#sun)" stroke="#4a2b1c"/>
+      </g>
+      <path d="M8 24 28 16M92 24 72 16" stroke="#dff0ff" stroke-width="4"/>
+    </g>
+  </g>
+  <g id="i_spd" transform="translate(100 800)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <path d="M2 34H26M0 50H20M6 66H20" stroke="#8fdcff" stroke-width="5"/>
+      <g stroke="#13233c" stroke-width="3">
+        <path fill="#2f7fd6" d="M34 6H66L64 46Q72 58 92 62Q98 66 95 76H34Q28 40 34 6Z"/>
+        <path fill="url(#sun)" d="M32 6H68V18H32Z"/>
+        <path fill="#fffef0" d="M32 74H96Q97 84 90 85H34Z"/>
+        <path fill="none" stroke="#ffda70" d="M52 48Q58 60 72 66"/>
+      </g>
+      <path fill="url(#ice)" stroke="#2a6fae" stroke-width="2.5" d="M14 96Q4 92 12 84Q18 78 26 84Q34 74 46 84Q58 78 64 88Q76 82 82 96Z"/>
+    </g>
+  </g>
+  <g id="i_cdr" transform="translate(200 800)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <path d="M50 2V22M50 74V88" stroke="#e0313f" stroke-width="4"/>
+      <path fill="url(#jade)" stroke="#0b5a4a" stroke-width="3" d="M50 16Q58 26 72 24Q86 34 80 50Q82 66 66 70Q56 82 50 80Q44 82 34 70Q18 66 20 50Q14 34 28 24Q42 26 50 16Z"/>
+      <circle cx="50" cy="49" r="12" fill="#0b5a4a"/>
+      <circle cx="50" cy="49" r="7" fill="url(#ice)"/>
+      <path d="M44 88H56L60 100M50 88V100M44 88 40 100" stroke="#e0313f" stroke-width="4" fill="none"/>
+      <path d="M30 38Q36 30 46 31" stroke="#ffffe0" stroke-width="4" fill="none"/>
+    </g>
+  </g>
+  <g id="i_qi" transform="translate(300 800)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <path d="M12 64Q-4 30 34 12M88 36Q104 70 66 88" stroke="#1c4f9a" stroke-width="9" fill="none"/>
+      <path d="M12 64Q-4 30 34 12M88 36Q104 70 66 88" stroke="#abfaff" stroke-width="5" fill="none"/>
+      <circle cx="50" cy="50" r="27" fill="#2f7fd6" stroke="#13233c" stroke-width="3"/>
+      <path fill="url(#ice)" d="M50 27A23 23 0 0 1 50 73A11.5 11.5 0 0 1 50 50A11.5 11.5 0 0 0 50 27Z"/>
+      <circle cx="38" cy="40" r="6" fill="#ffffff"/>
+      <use xlink:href="#glint" x="82" y="18"/>
+    </g>
+  </g>
+  <g id="i_ls" transform="translate(400 800)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <g transform="rotate(8 50 50)">
+        <path fill="url(#sun)" stroke="#4a2b1c" stroke-width="3" d="M26 4H74V96L66 90 58 96 50 90 42 96 34 90 26 96Z"/>
+        <path d="M34 14H66M38 22H62" stroke="#c3202f" stroke-width="4"/>
+        <path fill="url(#fire)" stroke="#6d0f20" stroke-width="3" d="M50 28Q72 54 66 66Q60 80 50 80Q40 80 34 66Q28 54 50 28Z"/>
+        <path d="M42 62Q42 70 49 73" stroke="#fff4bb" stroke-width="4" fill="none"/>
+      </g>
+    </g>
+  </g>
+  <g id="i_rev" transform="translate(500 800)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <path fill="url(#jade)" stroke="#0b5a4a" stroke-width="2.5" d="M50 62Q22 50 34 28Q42 14 56 2Q54 16 66 26Q82 44 50 62Z"/>
+      <path fill="#fffec8" d="M50 54Q36 46 42 34Q47 26 54 20Q54 30 60 36Q64 46 50 54Z"/>
+      <circle cx="50" cy="72" r="22" fill="url(#fire)" stroke="#6d0f20" stroke-width="3"/>
+      <path d="M36 70Q38 60 48 57" stroke="#fff4bb" stroke-width="5" fill="none"/>
+      <path d="M14 78 22 74M86 78 78 74M18 92 26 86M82 92 74 86" stroke="#ffda70" stroke-width="4"/>
+    </g>
+  </g>
+  <g id="i_sge" transform="translate(600 800)">
+    <g transform="translate(50 50) scale(.88) translate(-50 -50)">
+      <path d="M28 4V84" stroke="#48201c" stroke-width="9"/>
+      <path d="M28 4V84" stroke="#ffc258" stroke-width="4"/>
+      <path fill="url(#fire)" stroke="#6d0f20" stroke-width="3" d="M30 10H88L76 28 88 46H30Z"/>
+      <path d="M42 20H66M42 28H60M42 36H66" stroke="#fff4bb" stroke-width="4"/>
+      <g stroke="#13233c" stroke-width="3" fill="#7fa3cf">
+        <path d="M4 72H26L32 82 24 96H4ZM96 62H76L64 78 72 96H96Z"/>
+        <path fill="#a9c8ea" d="M42 84 54 80 60 94 44 97Z"/>
+      </g>
+      <path d="M50 56 46 68 56 66 48 80" stroke="#ffda70" stroke-width="4" fill="none"/>
     </g>
   </g>
 </svg>

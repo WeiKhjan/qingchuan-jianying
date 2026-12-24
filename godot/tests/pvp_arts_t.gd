@@ -43,6 +43,16 @@ func _ready() -> void:
 		if Game.skills[k].get("pv", false):
 			third.append(k)
 	ok(third.size() == 9, "nine sects have an art taught only in a match (%d)" % third.size())
+	ok(Pvp.ITEMS.all(func(i): return GearStrip.Icons.CELLS.has(i["id"])), "everything in the shop has a picture")
+	var strip := GearStrip.new().setup(20.0, 6)
+	ok(not strip.show_items([]) and not strip.visible, "nothing bought, nothing shown")
+	ok(strip.show_items(["i_atk1", "i_spd"]) and strip.visible and not strip.show_items(["i_atk1", "i_spd"]), "what is bought is shown")
+	strip.free()
+	var pg: Pvp = m.coop.pv
+	var had := pg.bought.duplicate()
+	pg.bought.assign(["i_atk1", "i_atk2", "i_hp2", "i_spd"])
+	ok(pg.gear_sum() == [[["攻击", 20], ["气血", 160], ["防御", 3]], ["移动加快一成"]], "and adds up: %s" % str(pg.gear_sum()))
+	pg.bought.assign(had)
 	# art -> [distance of the foe, seconds to wait, status it leaves ("" for none)]
 	var plan := {"xiewei": [4.0, 0.7, "stun"], "duanlang": [5.0, 1.0, "break"], "hengsao": [3.0, 0.8, "chill"], "yunxia": [2.0, 1.4, ""],
 		"dubao": [2.5, 0.8, ""], "chuanlin": [3.0, 0.6, "break"], "zuibu": [5.0, 1.2, "stun"], "huixuan": [5.0, 1.4, ""], "binglao": [5.5, 1.6, "freeze"]}

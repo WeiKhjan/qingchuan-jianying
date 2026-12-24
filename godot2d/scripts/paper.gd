@@ -107,7 +107,8 @@ static func _button(b: Button) -> void:
 		var cur := b.get_theme_color(k)
 		# a word given its own colour (a rarity, a sect) keeps it, deepened
 		b.add_theme_color_override(k, fg if seal or cur.s < 0.28 or cur.get_luminance() < 0.35 else ink_of(cur))
-	b.add_theme_color_override("font_disabled_color", Color(INK, 0.35))
+	# a colour of its own on a button that cannot be pressed (a thing owned) stays readable
+	b.add_theme_color_override("font_disabled_color", ink_of(b.get_theme_color("font_disabled_color")) if b.has_theme_color_override("font_disabled_color") else Color(INK, 0.35))
 	b.add_theme_color_override("font_outline_color", Color(PAPER, 0.0))
 	b.add_theme_color_override("icon_normal_color", Color.WHITE)
 	if seal:

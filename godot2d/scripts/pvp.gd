@@ -1699,6 +1699,22 @@ func best() -> Array:
 			top = r
 	return top
 
+## what this hero's purchases add up to: the figures as [name, total], then the effects told in words
+func gear_sum() -> Array:
+	var fig := []
+	for r in [["atk", "攻击"], ["hp", "气血"], ["def", "防御"], ["qi", "内力"]]:
+		var n_ := 0
+		for it in ITEMS:
+			if it["id"] in bought:
+				n_ += int(it.get(r[0], 0))
+		if n_ > 0:
+			fig.append([r[1], n_])
+	var words := []
+	for it in ITEMS:
+		if it["id"] in bought and not (it.has("atk") or it.has("hp") or it.has("qi")):
+			words.append(it["tx"])
+	return [fig, words]
+
 ## is there something in the shop this hero has the silver for?
 func can_afford() -> bool:
 	var sv := int(G.S.silver)
