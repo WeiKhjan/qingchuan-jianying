@@ -331,8 +331,12 @@ func _apply_mood() -> void:
 	var daylight := 0.0 if dark or m["night"] else clampf(float(m["sun_e"]) / 2.6, 0.0, 1.0)
 	env.tonemap_exposure = (1.0 - 0.06 * daylight) * float(m["exp"])
 	if Q.forward_plus:
-		# The PC renderer's air and contact shade swallow some of the light.
-		env.tonemap_exposure *= 1.0 + 0.28 * daylight
+		# The PC renderer's air and contact shade swallow some of the light out on the grass;
+		# in town its bounce already fills the shade.
+		if area.area_id == "town":
+			env.ambient_light_energy *= 0.6
+		else:
+			env.tonemap_exposure *= 1.0 + 0.28 * daylight
 	env.adjustment_contrast = m["con"]
 	env.adjustment_saturation = m["sat"]
 	# The shade takes the colour of the open sky rather than the grey of the haze.
