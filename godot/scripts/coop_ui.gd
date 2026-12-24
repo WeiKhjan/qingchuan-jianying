@@ -576,7 +576,20 @@ func _table_into(v: VBoxContainer) -> void:
 		var l: Label = ui.label(Lang.t("%s　%s　修为 %d　击倒 %d　助攻 %d　倒下 %d") % [Lang.t(str(r[0])), Lang.t(str(r[1]) if str(r[1]) != "" else "未选门派"), int(r[2]), int(r[3]), int(r[7]), int(r[4])], 22, ui.GOLD if r[6] else ui.TEXT)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		v.add_child(l)
+		if r[8].is_empty():
+			v.add_child(l)
+			continue
+		# what the hero has bought, beside the line
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 14)
+		row.add_child(l)
+		var g := GearStrip.new().setup(26.0, mini(6, r[8].size()))
+		g.show_items(r[8])
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(g)
+		v.add_child(row)
 	_gear_into(v)
 
 ## what is owned and what it adds up to; the shop tells the rest on its own buttons
@@ -588,11 +601,12 @@ func _gear_line(words: bool) -> String:
 func _gear_into(v: VBoxContainer, words := true) -> void:
 	if co.pv.bought.is_empty():
 		return
-	var g := GearStrip.new().setup(44.0, mini(12, co.pv.bought.size()))
-	g.show_items(co.pv.bought)
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(g)
+	if not words:                   # in the table the pictures are in the hero's own row
+		var g := GearStrip.new().setup(44.0, mini(12, co.pv.bought.size()))
+		g.show_items(co.pv.bought)
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(g)
 	var l: Label = ui.label(_gear_line(words), 19, Color(0.62, 1.0, 0.7))
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = minf(900.0, get_viewport_rect().size.x - 40.0)

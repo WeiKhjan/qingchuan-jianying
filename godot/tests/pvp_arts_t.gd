@@ -48,6 +48,7 @@ func _ready() -> void:
 	ok(not strip.show_items([]) and not strip.visible, "nothing bought, nothing shown")
 	ok(strip.show_items(["i_atk1", "i_spd"]) and strip.visible and not strip.show_items(["i_atk1", "i_spd"]), "what is bought is shown")
 	strip.free()
+	ok(Pvp.goods(["i_spd", "junk", "i_atk1", "i_spd"]) == ["i_spd", "i_atk1"] and Pvp.goods(null) == [], "only what the shop sells is taken from another game")
 	var pg: Pvp = m.coop.pv
 	var had := pg.bought.duplicate()
 	pg.bought.assign(["i_atk1", "i_atk2", "i_hp2", "i_spd"])

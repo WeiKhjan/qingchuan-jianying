@@ -815,6 +815,7 @@ func buy(i: int) -> bool:
 		return false
 	st["silver"] = int(st["silver"]) - int(it["cost"])
 	bought.append(it["id"])
+	co._send_me(-1)                 # the others see it in the score table
 	st["atk"] = int(st["atk"]) + int(it.get("atk", 0))
 	st["bhp"] = int(st["bhp"]) + int(it.get("hp", 0))
 	st["bdef"] = int(st.get("bdef", 0)) + int(it.get("def", 0))
@@ -1685,20 +1686,33 @@ func _tower_notice(from: int, v: int) -> void:
 		s.pv["ft"] = 4.0
 
 # ---------------------------------------------------------------- the table of the fight
-## rows for the score table: [name, sect, level, felled, fallen, side, mine, helped to fell]
+## what another player says they have bought: only things the shop sells, each once
+static func goods(a) -> Array:
+	var r := []
+	if a is Array:
+		for it in ITEMS:
+			if it["id"] in a:
+				r.append(it["id"])
+		r.sort_custom(func(x, y): return a.find(x) < a.find(y))
+	return r
+
+## rows for the score table: [name, sect, level, felled, fallen, side, mine, helped to fell, bought]
 func table() -> Array:
 	var r := []
 	for id in slots:
 		var sl: Dictionary = slots[id]
 		var sec := str(sl["sect"])
 		var lv := int(sl["lv"])
+		# a hero the game plays buys nothing: it grows with time
+		var has: Array = [] if sl["bot"] else sl.get("gear", [])
 		if id == co.my_id:
+			has = bought.duplicate()
 			sec = co.sect
 			lv = int(Game.state["lv"])
 		elif co.peers.has(id):
 			sec = str(co.peers[id].get("sect", sec))
 			lv = int(co.peers[id].get("lv", lv))
-		r.append([str(sl["name"]) + ("（托管）" if sl["bot"] else ""), sec, lv, int(sl["k"]), int(sl["d"]), int(sl["tm"]), id == co.my_id, int(sl.get("a", 0))])
+		r.append([str(sl["name"]) + ("（托管）" if sl["bot"] else ""), sec, lv, int(sl["k"]), int(sl["d"]), int(sl["tm"]), id == co.my_id, int(sl.get("a", 0)), has])
 	r.sort_custom(func(a, b): return a[5] < b[5] if a[5] != b[5] else a[3] > b[3])
 	return r
 

@@ -258,6 +258,8 @@ func _msg(o: Dictionary) -> void:
 				p["lv"] = int(o.get("lv", 1))
 				p["side"] = int(o.get("sd", -1))
 				p["sect"] = str(o.get("sc", ""))
+				if pvp and pv.slots.has(from):      # kept with the match: it outlasts one who leaves at the end
+					pv.slots[from]["gear"] = Pvp.goods(o.get("it", []))
 				if p.get("ghost") and is_instance_valid(p["ghost"]):
 					p["ghost"].dress(p["look"])
 				changed.emit()
@@ -397,6 +399,8 @@ func _drop_ghost(id: int) -> void:
 
 func _send_me(to: int) -> void:
 	var o := {"t": "me", "look": Looks.hero_look(), "lv": int(Game.state.get("lv", 1)), "sd": side, "sc": sect}
+	if pvp:
+		o["it"] = pv.bought
 	if to >= 0:
 		o["to"] = to
 	send(o)

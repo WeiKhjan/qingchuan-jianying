@@ -74,6 +74,9 @@ func _ready() -> void:
 			foe = e
 	ok(mine >= 3 and theirs >= 3, "both sides' 弟子 are on the field (%d, %d)" % [mine, theirs])
 	ok(foe != null and foe in W.enemies, "the other player can be struck")
+	st["silver"] = 2000
+	for i in ([2, 0] if host else [4]):
+		ok(pv.buy(i), "bought %s" % str(Pvp.ITEMS[i]["id"]))
 	var spot := Vector3(-1.2 if host else 1.2, 0.1, 5.5)
 	if host:
 		st["hp"] = 9999.0
@@ -116,6 +119,16 @@ func _ready() -> void:
 	if await until(func(): return pv.over, 40.0):
 		ok(pv.win_team == 0, "both games agree who won (%d)" % pv.win_team)
 		ok(co.won == host, "and whether this hero did")
+		var seen_gear := {}
+		for r in pv.table():
+			seen_gear[r[6]] = r[8]
+		var hg := ["i_hp1", "i_atk1"]
+		ok(seen_gear == {true: hg if host else ["i_spd"], false: ["i_spd"] if host else hg}, "each sees what both have bought: %s" % str(seen_gear))
+		var pic := OS.get_environment("SHOT")
+		if pic != "":
+			await until(func(): return main.ui.coop_ui.result.visible, 15.0)
+			await get_tree().create_timer(1.0).timeout
+			get_viewport().get_texture().get_image().save_png(pic + "3d_%s.png" % role)
 	else:
 		ok(false, "the match ends")
 	_end()

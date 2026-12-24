@@ -27,6 +27,9 @@ static func apply(n: Node, on: bool) -> void:
 	if n is RewardCard:
 		(n as RewardCard).restyle()
 		return
+	if n is GearStrip:              # draws its own paper; it has no box of a button
+		(n as GearStrip).queue_redraw()
+		return
 	if n is Control:
 		_one(n as Control, on)
 	for c in n.get_children():

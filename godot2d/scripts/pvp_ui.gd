@@ -22,7 +22,7 @@ func setup(u) -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui._ov("pvshop", 740, true)
-	ui._ov("pvtab", 560, true)
+	ui._ov("pvtab", 660, true)
 	bar = HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 6)
 	add_child(bar)
@@ -83,11 +83,12 @@ func _gear_line(words: bool) -> String:
 func _gear_into(v: VBoxContainer, words := true) -> void:
 	if pv.bought.is_empty():
 		return
-	var g := GearStrip.new().setup(34.0, mini(12, pv.bought.size()))
-	g.show_items(pv.bought)
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(g)
+	if not words:                   # in the table the pictures are in the hero's own row
+		var g := GearStrip.new().setup(34.0, mini(12, pv.bought.size()))
+		g.show_items(pv.bought)
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(g)
 	v.add_child(ui._lbl(_gear_line(words), 13, Color("#9affb0")))
 
 func _build_shop() -> void:
@@ -137,12 +138,26 @@ func table_into(v: VBoxContainer) -> void:
 			last = int(r[5])
 			v.add_child(ui._lbl("— %s —" % Pvp.TEAM[last], 14, Color("#bfe2ff") if last == 0 else Color("#ffd0c4")))
 		var sec := str(r[1]) if str(r[1]) != "" else "未入门派"
-		v.add_child(ui._lbl("%s　%s　%d级　击倒 %d · 助攻 %d · 倒下 %d" % [str(r[0]), sec, int(r[2]), int(r[3]), int(r[7]), int(r[4])], 15,
-			Color("#ffe27a") if r[6] else Color("#f6efe2")))
+		var l: Label = ui._lbl("%s　%s　%d级　击倒 %d · 助攻 %d · 倒下 %d" % [str(r[0]), sec, int(r[2]), int(r[3]), int(r[7]), int(r[4])], 15,
+			Color("#ffe27a") if r[6] else Color("#f6efe2"))
+		if r[8].is_empty():
+			v.add_child(l)
+			continue
+		# what the hero has bought, beside the line (under it where the screen is narrow)
+		var row := HFlowContainer.new()
+		row.alignment = FlowContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("h_separation", 10)
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		row.add_child(l)
+		var g := GearStrip.new().setup(22.0, mini(6, r[8].size()))
+		g.show_items(r[8])
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(g)
+		v.add_child(row)
 	_gear_into(v)
 
 func _build_tab() -> void:
-	var k := str([pv.table(), pv.bought])
+	var k := str(pv.table())
 	if k == _tab_key:
 		return
 	_tab_key = k

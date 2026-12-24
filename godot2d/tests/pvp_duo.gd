@@ -66,6 +66,9 @@ func _process(_dt: float) -> void:
 					if e.get("uk", "") == "hero":
 						foes += 1
 				ok(foes == 1, "the other player can be struck (%d)" % foes)
+				G.S.silver = 2000
+				for i in ([2, 0] if role == "host" else [4]):
+					ok(pv.buy(i), "bought %s" % str(Pvp.ITEMS[i].id))
 				M.P.x = -1.2 if role == "host" else 1.2
 				M.P.z = 5.5
 				M.P.face = PI * 0.5 if role == "host" else -PI * 0.5
@@ -126,6 +129,16 @@ func _process(_dt: float) -> void:
 				step = 4
 		4:
 			if pv.over:
+				step = 50
+				var seen_gear := {}
+				for r in pv.table():
+					seen_gear[r[6]] = r[8]
+				var hg := ["i_hp1", "i_atk1"]
+				ok(seen_gear == {true: hg if role == "host" else ["i_spd"], false: ["i_spd"] if role == "host" else hg}, "each sees what both have bought: %s" % str(seen_gear))
+				var pic := OS.get_environment("SHOT")
+				if pic != "":
+					await get_tree().create_timer(6.0).timeout
+					get_viewport().get_texture().get_image().save_png(pic + "2d_%s.png" % role)
 				ok(pv.win_team == 0, "both games agree who won (%d)" % pv.win_team)
 				ok(co.won == (role == "host"), "and whether this hero did")
 				_end()
