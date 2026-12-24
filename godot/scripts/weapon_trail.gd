@@ -13,7 +13,7 @@ var _collect := false
 
 func configure(sk: Skeleton3D, family: String, col: Color) -> void:
 	tint = col.lightened(0.27)
-	span = 0.038 if family == "talon" else 0.3 if family in Looks.POLE else 0.18
+	span = 0.038 if family == "talon" else 0.42 if family in Looks.POLE else 0.3
 	for socket in ["WepR/Weapon", "WepL/Weapon"]:
 		var wep := sk.get_node_or_null(socket) as MeshInstance3D
 		if not wep:
@@ -42,8 +42,8 @@ func _process(dt: float) -> void:
 	if Game.world == null or Game.world.frozen():
 		return
 	_clock += dt * Game.world.time_scale()
-	var life := 0.095
-	while not tracks.is_empty() and (_clock - float(tracks.front().t) > life or tracks.size() > 10):
+	var life := 0.14
+	while not tracks.is_empty() and (_clock - float(tracks.front().t) > life or tracks.size() > 14):
 		tracks.pop_front()
 	if _collect:
 		var points := PackedVector3Array()
@@ -64,6 +64,6 @@ func _process(dt: float) -> void:
 			for k in [0,1,2,2,1,3]:
 				var sample := tracks[i - 1 if k < 2 else i]
 				var fade := 1.0 - (_clock - float(sample.t)) / life
-				_strip.surface_set_color(Color(tint, fade * (0.8 if k % 2 == 0 else 0.045)))
+				_strip.surface_set_color(Color(tint, fade * (0.9 if k % 2 == 0 else 0.06)))
 				_strip.surface_add_vertex(sample.points[j*2+k%2])
 	_strip.surface_end()

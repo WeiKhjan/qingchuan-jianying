@@ -61,6 +61,8 @@ func release(world: World, damage: float, tint: Color) -> void:
 		var dir := direction(i)
 		var q := {"pos": origin + Vector3.UP + dir, "dir": dir, "sp": speed,
 			"l": lifetime, "r": radius, "own": "e", "dmg": damage, "col": tint}
-		if not radial:
+		if radial:
+			q["plain"] = true          # no wakes: the gaps between the blades are the way out
+		else:
 			q.merge({"w": 1.6, "len": 1.5})
 		world.add_proj(q)

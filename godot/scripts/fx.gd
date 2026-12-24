@@ -8,7 +8,6 @@ class_name Fx
 
 static var _disc_mesh: Mesh
 static var _font: Font
-static var _star: Mesh
 static var _soft: Texture2D
 static var _cel_ring_mesh: Mesh
 static var _burst_quad: QuadMesh
@@ -22,6 +21,7 @@ static func cel(mode: int, col: Color, life: float, alpha := 0.95) -> ShaderMate
 	m.shader = CEL
 	m.set_shader_parameter("col", Color(col.r, col.g, col.b, alpha))
 	m.set_shader_parameter("mode", mode)
+	m.set_shader_parameter("elem", ElemFx.of(col))
 	m.set_shader_parameter("steps", clampf(roundf(life * 20.0), 3.0, 24.0))
 	m.set_shader_parameter("seed", randf())
 	return m
@@ -126,6 +126,63 @@ static func sector(r0: float, r1: float, half: float, seg := 14) -> ArrayMesh:
 			st.add_vertex(p[j])
 	return st.commit()
 
+## A sector with a low fin standing along its outer edge (v runs on from 1 to 1.35 up it).
+static func sheet(r0: float, r1: float, half: float, seg := 20) -> ArrayMesh:
+	var key := "s%.2f %.2f %.2f %d" % [r0, r1, half, seg]
+	if _shapes.has(key):
+		return _shapes[key]
+	var fin := 0.13 + 0.09 * r1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := [Vector3(r0, 0, 0), Vector3(r1, 0, 1.0), Vector3(r1 * 0.97, fin, 1.35)]     # radius, height, v
+	for i in seg:
+		var u0 := float(i) / seg
+		var u1 := float(i + 1) / seg
+		var d0 := Vector3(sin(lerpf(-half, half, u0)), 0, cos(lerpf(-half, half, u0)))
+		var d1 := Vector3(sin(lerpf(-half, half, u1)), 0, cos(lerpf(-half, half, u1)))
+		for k in 2:
+			var a: Vector3 = rows[k]
+			var b: Vector3 = rows[k + 1]
+			var p := [d0 * a.x + Vector3.UP * a.y, d1 * a.x + Vector3.UP * a.y, d1 * b.x + Vector3.UP * b.y, d0 * b.x + Vector3.UP * b.y]
+			var uv := [Vector2(u0, a.z), Vector2(u1, a.z), Vector2(u1, b.z), Vector2(u0, b.z)]
+			for j in [0, 1, 2, 0, 2, 3]:
+				st.set_normal(Vector3.UP)
+				st.set_uv(uv[j])
+				st.add_vertex(p[j])
+	return _keep(key, st.commit())
+
+## Shapes that come up again and again in a fight are built once.
+static var _shapes := {}
+static func _keep(key: String, m: ArrayMesh) -> ArrayMesh:
+	if _shapes.size() > 160:
+		_shapes.clear()
+	_shapes[key] = m
+	return m
+
+## Two crossed strips along +Z, so a thrust or a streak has a body from any side.
+static func lane(width: float, length: float) -> ArrayMesh:
+	var key := "l%.2f %.2f" % [width, length]
+	if _shapes.has(key):
+		return _shapes[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side in [Vector3.RIGHT, Vector3.UP]:
+		var w: Vector3 = side * width * 0.5
+		var z := Vector3(0, 0, length)
+		var p := [-w, w, w + z, -w + z]
+		var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+		for j in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.UP)
+			st.set_uv(uv[j])
+			st.add_vertex(p[j])
+	return _keep(key, st.commit())
+
+static func _quad() -> QuadMesh:
+	if _burst_quad == null:
+		_burst_quad = QuadMesh.new()
+		_burst_quad.size = Vector2(2, 2)
+	return _burst_quad
+
 static func _cel_ring() -> Mesh:
 	if _cel_ring_mesh == null:
 		_cel_ring_mesh = sector(0.55, 1.0, PI, 48)
@@ -156,52 +213,79 @@ static func number(parent: Node, at: Vector3, text: String, col := Color(1, 0.95
 	tw.tween_property(l, "modulate:a", 0.0, 0.8).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(l.queue_free)
 
-## An expanding ring on the ground.
+## An expanding ring on the ground, with its element standing up along it.
 ## Thick on one side and thin on the other, it breaks into gaps as it dies.
-static func ring(parent: Node, at: Vector3, r: float, col: Color, life := 0.4) -> void:
+static func ring(parent: Node, at: Vector3, r: float, col: Color, life := 0.4, foe := false, stand := true) -> void:
 	var m := cel(0, col, life)
+	m.set_shader_parameter("foe", 1.0 if foe else 0.0)
 	var mi := _mi(parent, _cel_ring(), m, Vector3(at.x, 0.08, at.z))
 	mi.rotation.y = randf() * TAU
 	mi.scale = Vector3.ONE * r * 0.25
 	var tw := _run(mi, m, life)
 	tw.parallel().tween_property(mi, "scale", Vector3.ONE * r, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_callback(mi.queue_free)
+	if not stand or not ElemFx.afford(1.0):
+		return
+	var el := ElemFx.of(col)
+	ElemFx.crown(parent, at, r * 0.4, r * 0.97, clampf(0.25 + r * 0.17, 0.4, 1.25) * (0.55 if el == ElemFx.STEEL else 1.0), col, el, maxf(0.36, life * 1.05), foe)
+	if el == ElemFx.ICE and r > 1.7 and ElemFx.afford(1.0):
+		ElemFx.spikes(parent, at, r * 0.8, clampf(r * 0.24, 0.5, 1.2), col, true)
 
-## A filled circle on the ground that fades after `life` seconds. Returns it.
+## Something that lies on the ground and fades after `life` seconds. Returns it.
 static func disc(parent: Node, at: Vector3, r: float, col: Color, life: float, alpha := 0.3) -> MeshInstance3D:
-	var m := glow(col, alpha)
-	var mi := _mi(parent, _disc(), m, Vector3(at.x, 0.06, at.z))
-	mi.scale = Vector3.ONE * r
+	var m := ShaderMaterial.new()
+	m.shader = ElemFx.POOL
+	m.set_shader_parameter("col", Color(col, alpha))
+	m.set_shader_parameter("elem", ElemFx.of(col))
+	m.set_shader_parameter("seed", randf())
+	m.set_shader_parameter("open", 0.2)
+	var mi := _mi(parent, ElemFx.flat(), m, Vector3(at.x, 0.06, at.z))
+	mi.scale = Vector3(r, 1.0, r)
 	var tw := mi.create_tween()
-	tw.tween_interval(maxf(0.0, life - 0.4))
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.4)
+	tw.tween_method(func(v: float): m.set_shader_parameter("open", v), 0.2, 1.0, 0.18).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(maxf(0.0, life - 0.58))
+	tw.tween_method(func(v: float): m.set_shader_parameter("fade", v), 1.0, 0.0, 0.4)
 	tw.tween_callback(mi.queue_free)
 	return mi
 
 ## The sweep of a blade: a crescent that is drawn from one end to the other,
 ## bright along its outer edge and fading behind, tilted like the cut itself.
-static func slash(parent: Node, at: Vector3, face: float, r: float, arc: float, col: Color, life := 0.2, y := 1.05, tilt := 0.0, flip := false, inner := 0.35) -> void:
-	var m := cel(1, col, life * 1.5)
+## Its element is thrown off the edge. `foe` marks a blow aimed at the hero.
+static func slash(parent: Node, at: Vector3, face: float, r: float, arc: float, col: Color, life := 0.2, y := 1.05, tilt := 0.0, flip := false, inner := 0.3, foe := false) -> void:
+	var half := minf(PI, arc * 0.5)
+	var m := cel(1, col, life * 1.6)
 	m.set_shader_parameter("flip", 1.0 if flip else 0.0)
-	var mi := _mi(parent, sector(r * inner, r, minf(PI, arc * 0.5), 20), m, Vector3(at.x, y, at.z))
+	m.set_shader_parameter("foe", 1.0 if foe else 0.0)
+	var mi := _mi(parent, sheet(r * inner, r, half, 26 if half > 1.6 else 18), m, Vector3(at.x, y, at.z))
 	mi.basis = Basis(Vector3.UP, face) * Basis(Vector3.BACK, tilt)
 	mi.scale = Vector3.ONE * 0.9
-	var tw := _run(mi, m, life * 1.5)
-	tw.parallel().tween_property(mi, "scale", Vector3.ONE * 1.06, life * 1.5).set_ease(Tween.EASE_OUT)
+	var tw := _run(mi, m, life * 1.6)
+	tw.parallel().tween_property(mi, "scale", Vector3.ONE * 1.08, life * 1.6).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(mi.queue_free)
+	if inner < 0.7 and r > 1.8 and ElemFx.afford(1.0):
+		var f := Vector3(sin(face), 0, cos(face))
+		ElemFx.spray(parent, Vector3(at.x, y, at.z), ElemFx.of(col), col, int(clampf(r * half * 1.8, 6.0, 18.0)), 4.5, 0.0, f, ElemFx.arc_points(face, r * 0.93, half * 0.85, tilt))
 
 ## A straight band along `face`, used for thrusts, beams and hook lines.
 static func beam(parent: Node, at: Vector3, face: float, length: float, width: float, col: Color, life := 0.4, y := 1.1) -> void:
-	var q := QuadMesh.new()
-	q.size = Vector2(width, length)
-	q.orientation = PlaneMesh.FACE_Y
-	q.center_offset = Vector3(0, 0, length * 0.5)
 	# It reaches its full length in the first third of its life, then thins and breaks.
 	var m := cel(2, col, life)
 	m.set_shader_parameter("span", length)
-	var mi := _mi(parent, q, m, Vector3(at.x, y, at.z))
+	var mi := _mi(parent, lane(width, length), m, Vector3(at.x, y, at.z))
 	mi.rotation.y = face
 	_run(mi, m, life).tween_callback(mi.queue_free)
+	if width < 0.2 or length < 2.0 or not ElemFx.afford(1.5):
+		return
+	# the air torn along a heavy thrust, and its element shaken loose
+	var f := Vector3(sin(face), 0, cos(face))
+	var w := cel(7, col, life * 1.2, 0.9)
+	var wi := _mi(parent, lane(width * 2.6, length), w, Vector3(at.x, y, at.z))
+	wi.rotation.y = face
+	_run(wi, w, life * 1.2).tween_callback(wi.queue_free)
+	var pts := PackedVector3Array()
+	for i in 10:
+		pts.append(f * length * i / 9.0)
+	ElemFx.spray(parent, Vector3(at.x, y, at.z), ElemFx.of(col), col, int(clampf(length * 1.6, 8.0, 18.0)), 3.5, 0.0, f, pts)
 
 ## Sparks: thin streaks that fly out, fall and die away. `dir` aims them
 ## (zero = every direction); add = false gives solid droplets instead of light.
@@ -306,27 +390,15 @@ static func impact(parent: Node, at: Vector3, dir: Vector3, col: Color, heavy :=
 		# Keep directional feedback without the star, flare or point light.
 		burst(parent, at, 6 if heavy else 3, col, 6.0, 0.32, 1.0, dir, false)
 		return
-	if _star == null:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for k in 3:
-			var bs := Basis(Vector3(0.3, 1, 0.2).normalized(), k * PI / 3.0) * Basis(Vector3.RIGHT, k * 1.1)
-			var x := bs.x * 0.5
-			var yv := bs.y * 0.06
-			for q in [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]:
-				st.add_vertex(x * q[0] * (1.0 if q[1] < 0 else 1.0) + yv * q[1])
-		_star = st.commit()
-	var m := glow(Color(1.0, 0.97, 0.9).lerp(col, 0.35), 1.0)
-	m.albedo_color = Color(m.albedo_color.r * 2.2, m.albedo_color.g * 2.2, m.albedo_color.b * 2.2, 1.0)
-	var mi := _mi(parent, _star, m, at)
-	mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
-	var s0 := 1.5 if heavy else 0.9
-	mi.scale = Vector3.ONE * s0 * 0.4
-	var tw := mi.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3.ONE * s0 * 1.5, 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.16).set_ease(Tween.EASE_IN)
-	tw.chain().tween_callback(mi.queue_free)
+	var life := 0.2 if heavy else 0.15
+	var m := cel(5, col.lerp(Color(1.0, 0.9, 0.7), 0.25), life, 1.0)
+	m.set_shader_parameter("elem", ElemFx.of(col))
+	m.render_priority = 2
+	var mi := _mi(parent, _quad(), m, at)
+	mi.scale = Vector3.ONE * (1.55 if heavy else 0.95)
+	_run(mi, m, life).tween_callback(mi.queue_free)
+	if ElemFx.afford(1.0):
+		ElemFx.spray(parent, at, ElemFx.of(col), col, 12 if heavy else 6, 7.5 if heavy else 5.0, 0.0, dir)
 	_flare(parent, at, col, 1.5 if heavy else 0.9)
 	_pressure(parent, at + dir.normalized() * 0.25 if dir.length() > 0.01 else at, col, 1.9 if heavy else 1.2, 0.05, 0.2 if heavy else 0.16)
 	burst(parent, at, 14 if heavy else 7, Color(1.0, 0.86, 0.55).lerp(col, 0.3), 11.0 if heavy else 7.5, 0.34, 1.0, dir)
@@ -344,12 +416,9 @@ static func impact(parent: Node, at: Vector3, dir: Vector3, col: Color, heavy :=
 ## The second impulse of a hit: a short delay after the flash, a wider ring
 ## with speed lines faces the camera, pushes out and breaks up.
 static func _pressure(parent: Node, at: Vector3, col: Color, size: float, delay: float, life: float) -> void:
-	if _burst_quad == null:
-		_burst_quad = QuadMesh.new()
-		_burst_quad.size = Vector2(2, 2)
 	var m := cel(4, col.lerp(Color.WHITE, 0.15), life)
 	m.render_priority = 1
-	var mi := _mi(parent, _burst_quad, m, at)
+	var mi := _mi(parent, _quad(), m, at)
 	mi.scale = Vector3.ONE * size
 	mi.visible = false
 	var tw := mi.create_tween()
@@ -429,11 +498,30 @@ static func dust(parent: Node, at: Vector3, n := 6, col := Color(0.72, 0.66, 0.5
 	p.emitting = true
 	p.get_tree().create_timer(1.4, false).timeout.connect(p.queue_free)
 
-## A glowing blade of energy that flies forward (returned so the caller moves it).
-static func bolt(parent: Node, at: Vector3, face: float, width: float, length: float, col: Color) -> MeshInstance3D:
-	var mi := _mi(parent, sector(length * 0.4, length, clampf(width / maxf(0.3, length), 0.15, 1.2), 8), cel(3, col, 1.0), at)
+## A glowing blade of energy that flies forward (returned so the caller moves it),
+## with its wake behind it.
+static func bolt(parent: Node, at: Vector3, face: float, width: float, length: float, col: Color, foe := false, wake := true) -> MeshInstance3D:
+	var mi := _mi(parent, sheet(length * 0.3, length, clampf(width / maxf(0.3, length), 0.15, 1.2), 10), cel(3, col, 1.0), at)
+	(mi.material_override as ShaderMaterial).set_shader_parameter("foe", 1.0 if foe else 0.0)
 	mi.rotation.y = face
+	if wake and Q.level > 0:
+		var w := cel(7, col, 1.0, 0.6)
+		w.set_shader_parameter("foe", 1.0 if foe else 0.0)
+		w.set_shader_parameter("t", 0.12)
+		var back := MeshInstance3D.new()
+		back.mesh = lane(width * 0.85, length * 1.5)
+		back.material_override = w
+		back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		back.position.z = -length * 0.75
+		mi.add_child(back)
 	return mi
+
+## A bolt spends itself: a small splash where it ends.
+static func bolt_end(parent: Node, at: Vector3, col: Color) -> void:
+	if ElemFx.afford(1.0):
+		ElemFx.spray(parent, at, ElemFx.of(col), col, 8, 4.5)
+		if Game.state.get("flashes", true):
+			_pressure(parent, at, col, 0.9, 0.0, 0.16)
 
 ## A single surface per warning. The enemy advances it on the combat clock.
 const WARNING := preload("res://shaders/warning.gdshader")
