@@ -535,9 +535,7 @@ func _strike_fx(c: Dictionary) -> void:
 			var R := 2.3 if wc == "glaive" else 0.4 if wc == "staff" else 1.9
 			var ip := p + f * R
 			Fx.slash(W, p, facing, float(c["r"]), 0.9, col, 0.2)
-			Fx.ring(W, ip, 5.4 if wc == "glaive" else 4.6 if wc == "staff" else 4.0, col, 0.45)
-			Fx.burst(W, ip + Vector3(0, 0.25, 0), 14, Color(0.72, 0.66, 0.56), 6.0, 0.6, 1.4, Vector3.ZERO, false)
-			Fx.dust(W, ip, 10, Color(0.62, 0.56, 0.48), 2.2)
+			ElemFx.quake(W, ip, 5.4 if wc == "glaive" else 4.6 if wc == "staff" else 4.0, col)
 			W.shake(0.8 if wc == "glaive" else 0.55)
 			Sfx.play("boom")
 	if c.get("fin", false) and Game.slv(Game.wc_cur()) >= 5:
@@ -1098,7 +1096,7 @@ func _stage2(k: String) -> bool:
 					Sfx.play("boom")
 					W.shake(0.6)
 					Fx.ring(W, c, R + 1.4, Color.WHITE, 0.4)
-					Fx.burst(W, c + Vector3(0, 0.3, 0), 36, Color(0.72, 0.72, 0.8), 11.0, 0.6, 2.0)
+					ElemFx.quake(W, c, R, Color(1.0, 0.82, 0.38))
 					for e in _ring_hit(c, R + 1.2, 2.0 * m, 10.0, true, k, Color(0.62, 0.62, 0.7), Vector3.ZERO, 0.08):
 						if e is Enemy and not e.dead:
 							e.afflict("bleed", 4.0, A * 0.3)
@@ -1231,15 +1229,14 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				if C.get("early", false):
 					# brought down on the spot: one wide blow all round instead of the line
 					model.position.y = 0.0
-					Fx.ring(W, o, 5.2, col, 0.45)
+					ElemFx.quake(W, o, 5.2, col)
 					Fx.ring(W, o, 3.4, Color.WHITE, 0.3)
-					Fx.burst(W, o + Vector3(0, 0.3, 0), 30, Color(0.78, 0.63, 0.44), 11.0, 0.7, 2.0)
 					W.shake(0.9)
 					Sfx.play("boom")
 					_ring_hit(o, 5.0, 3.0 * m, 14.0, true, k, col, Vector3.ZERO, 0.1)
 					n2 = 0
 				if n2 > 0:
-					Fx.ring(W, o + f * 1.6, 3.4, col, 0.4)
+					ElemFx.quake(W, o + f * 1.6, 3.4, col)
 					W.shake(0.8)
 					Sfx.play("boom")
 					_ring_hit(o + f * 1.6, 2.6, 2.4 * m, 12.0, true, k, col, f, 0.1)
@@ -1247,7 +1244,9 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					W.delay(i * 0.075, func():
 						var x := o + f * (2.2 + i * 1.5)
 						Fx.ring(W, x, 2.2, col, 0.35)
-						Fx.burst(W, x + Vector3(0, 0.3, 0), 10, Color(0.78, 0.63, 0.44), 8.0, 0.6)
+						ElemFx.cracks(W, x, 1.9, col)
+						if ElemFx.afford(1.0):
+							ElemFx.stones(W, x, 7, 2.0)
 						var got := _ring_hit(x, 2.0 * (1.2 if L >= 5 else 1.0), 1.1 * m, 8.0, i == n2, k, col, f, 0.03)
 						if i == n2 and L >= 10:
 							for e in got:
@@ -1455,8 +1454,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				C["f"] = true
 				var R3 := Arts.radius(k, L, pw)
 				var col2 := Color(1.0, 0.72, 0.44)
-				Fx.ring(W, p, R3, col2, 0.5)
-				Fx.burst(W, p + Vector3(0, 0.3, 0), 30, Color(0.72, 0.6, 0.44), 10.0, 0.8, 2.0)
+				ElemFx.quake(W, p, R3, col2)
 				W.shake(0.85)
 				Sfx.play("boom")
 				_ring_hit(p, R3, 2.2 * m, 14.0, true, k, col2, Vector3.ZERO, 0.1)

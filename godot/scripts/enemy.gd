@@ -45,6 +45,10 @@ var trail: Trail
 var weapon := ""
 var _last_cut := ""
 var blast_pts: Array = []
+var gath: MeshInstance3D     # force gathering on the weapon before a blow
+var _fell := false           # what comes down on the marked spots is on its way
+var _ghost_t := 0.0
+var _swing := false
 var dt_dead := 0.0
 var hook := {}              # being dragged by 蝎尾钩
 var bar_bg: Sprite3D
@@ -101,6 +105,21 @@ var ally := false           # of this hero's side: his blows pass it by, and its
 var pv := {}
 var ut: Enemy               # the unit it is after
 var tgid := -1              # the player's hero it is after
+## The colour (and so the element, see ElemFx) of each fighter's blows.
+const STRIKE := {
+	"bandit": Color("e8dcc0"), "brute": Color("ff9a3c"), "zhao": Color("ff7a28"),
+	"disciple": Color("7fe6dc"), "he": Color("7fe6dc"),
+	"cultist": Color("ff3a58"), "liu": Color("ff3a6a"), "scorpion": Color("8ce83c"),
+	"shade": Color("86d4ff"), "jianpo": Color("86d4ff"), "jianchi": Color("e4ecff"),
+	"pirate": Color("4aa6ff"), "saber": Color("4aa6ff"), "huo": Color("3c98ff"),
+	"escort": Color("eef2ff"), "yang": Color("ff5a40"),
+	"assassin": Color("b060ff"), "guimian": Color("c050ff"), "zuoshi": Color("9a58ff"), "wuxiang": Color("ff3048"),
+	"bronze": Color("ffbe3c"), "monk": Color("ffc850"), "liaochen": Color("ffc432"),
+	"shen": Color("9cc8ff"), "hsdis": Color("a8ccff"), "gu": Color("a0c4ff"),
+	"gaidi": Color("ffb03c"), "ge": Color("ffb42c"),
+	"tangdi": Color("a868f0"), "puppet": Color("ff8c3c"), "tangqi": Color("9a5cf0"),
+	"kldi": Color("8cd4ff"), "nie": Color("7cccff"),
+}
 const DOWN_T := 1.35
 const RISE_T := 0.5
 static var _flash_mat: StandardMaterial3D
@@ -300,7 +319,20 @@ func _follow(dt: float) -> Vector3:
 	var v := dv * 6.0
 	return v.limit_length(12.0)
 
+func strike_col() -> Color:
+	return STRIKE.get(kind, Color(1.0, 0.6, 0.45))
+
+## Where its weapon's point is (or its fist, or its sting).
+func _tip() -> Vector3:
+	if trail and trail.blades.size() and is_instance_valid(trail.blades[0]):
+		return trail.blades[0].global_transform * trail.offsets[0]
+	return global_position + Vector3(0, 0.9 if scorp else 1.5 * sc, 0) + fwd() * 0.4
+
 func clear_tele() -> void:
+	if is_instance_valid(gath):
+		gath.queue_free()
+	gath = null
+	_fell = false
 	volley = null
 	echo_left = 0.0
 	for n in tele:
@@ -804,10 +836,9 @@ func _aim_volley() -> void:
 
 func _fire_volley() -> void:
 	var radial: bool = a.ty == "nova"
-	var col := Color(0.48, 0.9, 1.0) if d.has("ghost") or kind in ["shade", "jianpo"] else Color(1.0, 0.48, 0.35)
+	var col := strike_col()
 	if radial:
-		col = WARN
-		Fx.ring(Game.world, volley.origin, 3.0, col, 0.35)
+		Fx.ring(Game.world, volley.origin, 3.0, col, 0.35, not ally)
 	Pvp.cur = self
 	volley.release(Game.world, float(a.d), col)
 	Pvp.cur = null
@@ -926,6 +957,10 @@ func _physics_process(dt: float) -> void:
 		_play("Sword_Idle")
 	elif not dash.is_empty():
 		dash["t"] -= dt
+		_ghost_t -= dt
+		if _ghost_t <= 0.0 and Q.level > 0:
+			_ghost_t = 0.13 if Q.is_mobile else 0.075
+			Fx.afterimage(W, _meshes, strike_col(), 0.3, 0.42)
 		move = dash["dir"] * float(dash["sp"])
 		_play("Sprint", 0.05, 1.3)
 		# each game judges the charge against its own hero
@@ -1017,6 +1052,13 @@ func _physics_process(dt: float) -> void:
 			if is_instance_valid(n):
 				var mat := n.material_override as ShaderMaterial
 				mat.set_shader_parameter("progress", clampf(pr, 0.0, 1.0))
+		if is_instance_valid(gath):
+			gath.global_position = _tip()
+			(gath.material_override as ShaderMaterial).set_shader_parameter("t", clampf(pr, 0.0, 1.0))
+		if ty == "blast" and not _fell and t < 0.34:
+			_fell = true
+			for p in blast_pts:
+				tele.append(ElemFx.fall(W, p, _blast_col(), maxf(0.05, t), 1.2 if d.has("boss") else 1.0))
 		if t <= 0.0:
 			_exec()
 	elif st == "rec":
@@ -1107,6 +1149,9 @@ func _wind(at: Dictionary, want: float, target: Vector3, pts := []) -> void:
 				tele.append(c)
 	if Coop.on:
 		Coop.I.wound(self, at, want, target)
+	if Q.level > 0 and tw > 0.3:
+		if Game.state.get("flashes", true):
+			gath = ElemFx.gather(W, _tip(), strike_col(), (1.1 if d.has("boss") else 0.8) * (1.2 if ty in ["slam", "blast", "nova", "spirit"] else 1.0))
 	if d.has("boss"):
 		Sfx.play("warn")
 	cur_anim = ""
@@ -1146,6 +1191,33 @@ func _attack_clip() -> String:
 	_last_cut = available.pick_random() if not available.is_empty() else "Sword_Regular_A"
 	return _last_cut
 
+## The mark a cut leaves, by what is in the hand: a claw rakes, a spear stabs,
+## a scorpion stings, a great blade drags the ground.
+func _cut_fx() -> void:
+	var W = Game.world
+	var col := strike_col()
+	var r := float(a["r"])
+	var arc := deg_to_rad(float(a["a"]))
+	var y := 1.0 * sc
+	if scorp:
+		Fx.beam(W, global_position + fwd() * 0.5, rotation.y, r - 0.3, 0.34, col, 0.22, 0.75)
+		ElemFx.spray(W, global_position + fwd() * r * 0.8 + Vector3(0, 0.6, 0), ElemFx.POISON, col, 7, 3.0)
+	elif weapon == "spear" and arc < 1.4:
+		for da in [-0.2, 0.0, 0.2]:
+			Fx.beam(W, global_position + fwd() * 0.7, rotation.y + da * arc, r - 0.4, 0.3 if da == 0.0 else 0.14, col, 0.2, y + da)
+	elif weapon == "claw":
+		var up := randf() < 0.5
+		for i in [-1, 0, 1]:
+			Fx.slash(W, global_position, rotation.y, r, arc, col, 0.17, y + i * 0.17, 0.4 if up else -0.4, up, 0.78, not ally)
+	else:
+		_swing = not _swing
+		Fx.slash(W, global_position, rotation.y, r, arc, col, 0.24 if weapon in ["big", "glaive"] else 0.2, y, 0.3 if _swing else -0.3, _swing, 0.3, not ally)
+		if weapon in ["big", "glaive", "staff"]:
+			Fx.dust(W, global_position + fwd() * r * 0.6, 4, Color(0.62, 0.56, 0.48), 0.9)
+
+func _blast_col() -> Color:
+	return Game.col(int(a["col"])) if a.has("col") else strike_col()
+
 ## Health was lost to something other than a hero's blow (门派争锋: a unit, a tower).
 func struck_show() -> void:
 	if bar_fg:
@@ -1173,7 +1245,7 @@ func _exec2() -> void:
 	var dmg := float(a.get("d", 0))
 	match a["ty"]:
 		"arc":
-			Fx.slash(W, global_position, rotation.y, float(a["r"]), deg_to_rad(float(a["a"])), Color(1.0, 0.6, 0.45), 0.2, 1.0 * sc)
+			_cut_fx()
 			Sfx.play("swing")
 			var met := false
 			if dist < float(a["r"]) + 0.45 and W._clear_sight(self) and (dist < 0.5 or to.normalized().dot(f) >= cos(deg_to_rad(float(a["a"])) * 0.5)):
@@ -1201,20 +1273,23 @@ func _exec2() -> void:
 			match str(a["sh"]):
 				"cone":
 					got = dist < float(a["r"]) + 0.3 and (dist < 0.8 or to.normalized().dot(f) >= cos(deg_to_rad(float(a["a"])) * 0.5))
-					Fx.slash(W, global_position, rotation.y, float(a["r"]), deg_to_rad(float(a["a"])), scol, 0.3, 1.2)
+					Fx.slash(W, global_position, rotation.y, float(a["r"]), deg_to_rad(float(a["a"])), scol, 0.3, 1.2, 0.0, false, 0.2, not ally)
 				"line":
 					var along := to.dot(f)
 					got = along > -0.5 and along < float(a["len"]) + 0.3 and absf(to.x * f.z - to.z * f.x) < float(a["wd"]) * 0.5 + 0.3
+					ElemFx.rush(W, global_position, rotation.y, float(a["len"]), float(a["wd"]), scol, 0.45, not ally)
 					for i in 4:
-						Fx.ring(W, global_position + f * float(a["len"]) * (i + 0.5) / 4.0, float(a["wd"]), scol, 0.4)
+						var x: Vector3 = global_position + f * float(a["len"]) * (i + 0.5) / 4.0
+						var wd := float(a["wd"])
+						var against := not ally
+						W.delay(i * 0.05, func(): Fx.ring(W, x, wd * 0.8, scol, 0.4, against))
 				"spot":
 					src = blast_pts[0] if blast_pts.size() else global_position
 					var hd0: Vector3 = hero.global_position - src
 					hd0.y = 0.0
 					got = hd0.length() < float(a["r"]) + 0.3
-					Fx.ring(W, src, float(a["r"]) + 0.4, scol, 0.45)
+					ElemFx.quake(W, src, float(a["r"]) + 0.4, scol, not ally)
 					Fx.burst(W, src + Vector3(0, 0.5, 0), 26, scol, 9.0, 0.5)
-					Fx.dust(W, src, 8)
 			blast_pts = []
 			W.shake(0.7)
 			Sfx.play("boom")
@@ -1226,20 +1301,19 @@ func _exec2() -> void:
 			_fire_volley()
 			_warn_volley(true)
 		"slam":
-			Fx.ring(W, global_position, float(a["r"]), Color(1.0, 0.63, 0.38), 0.4)
-			Fx.burst(W, global_position + Vector3(0, 0.3, 0), 20, Color(0.8, 0.66, 0.47), 7.0, 0.5)
+			ElemFx.quake(W, global_position, float(a["r"]), strike_col(), not ally)
 			W.shake(0.6 if d.has("boss") else 0.35)
 			Sfx.play("boom")
 			if dist < float(a["r"]) + 0.4 and W._clear_sight(self):
 				W.hurt_hero(dmg, global_position)
 		"charge":
+			ElemFx.rush(W, global_position, rotation.y, float(a.get("len", 8)), 2.1 * sc, strike_col(), 0.46, not ally)
+			_ghost_t = 0.0
 			dash = {"t": 0.3, "dir": f, "sp": float(a.get("len", 8)) / 0.3, "dmg": dmg, "hit": false}
 			st = "dash"
 		"blast":
-			var col := Game.col(int(a["col"])) if a.has("col") else Color(1.0, 0.42, 0.23)
 			for p in blast_pts:
-				Fx.ring(W, p, float(a["r"]), col, 0.4)
-				Fx.burst(W, p + Vector3(0, 0.4, 0), 16, col, 7.0, 0.5)
+				ElemFx.strike(W, p, float(a["r"]), _blast_col(), not ally)
 				var hd: Vector3 = hero.global_position - p
 				hd.y = 0.0
 				if hd.length() < float(a["r"]) + 0.3 and not W._blocked(p + Vector3.UP, hero.global_position + Vector3.UP):
@@ -1258,4 +1332,4 @@ func _exec2() -> void:
 				var m: Enemy = W.spawn_enemy(str(a["k"]), global_position + Vector3(cos(an2) * 3.0, 0, sin(an2) * 3.0))
 				if not W.fight.is_empty():
 					W.fight["list"].append(m)
-			Fx.ring(W, global_position, 4.0, Color(0.7, 0.55, 1.0), 0.4)
+			Fx.ring(W, global_position, 4.0, Color(0.7, 0.45, 1.0), 0.5, not ally)

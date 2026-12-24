@@ -54,6 +54,7 @@ var _save_t := 0.0
 func setup(a: GameArea, h: Actor) -> void:
 	area = a
 	hero = h
+	(func(): ElemFx.warm(self, hero.global_position)).call_deferred()
 	if Coop.on:
 		return              # 同道共战: the host's game brings the waves; no story, no exits
 	for s in a.spawn_defs:
@@ -589,7 +590,7 @@ func add_proj(q: Dictionary) -> void:
 	if not q.get("far", false) and _blocked(source, q.pos):      # "far": it starts where an earlier bolt ended
 		return
 	q["hit"] = []
-	q["node"] = Fx.bolt(self, q["pos"], atan2(dir.x, dir.z), float(q.get("w", 1.4)), float(q.get("len", 1.4)), q.get("col", Color.WHITE))
+	q["node"] = Fx.bolt(self, q["pos"], atan2(dir.x, dir.z), float(q.get("w", 1.4)), float(q.get("len", 1.4)), q.get("col", Color.WHITE), q.own == "e", not q.get("plain", false))
 	_projs.append(q)
 
 func add_cloud(at: Vector3, r: float, sec: float, dps: float) -> void:
@@ -818,6 +819,7 @@ func _projs_tick(dt: float) -> void:
 			q["sp"] = minf(30.0, float(q["sp"]) + 30.0 * dt)
 		var next := pos + dir * float(q["sp"]) * dt
 		if _blocked(pos, next):
+			Fx.bolt_end(self, pos, q.get("col", Color.WHITE))
 			q.node.queue_free()
 			_projs.remove_at(i)
 			continue
@@ -842,6 +844,7 @@ func _projs_tick(dt: float) -> void:
 			Pvp.cur = by if by != null and is_instance_valid(by) else null
 			if not (Pvp.cur != null and Pvp.cur.ally):
 				hurt_hero(float(q["dmg"]), pos - dir)
+				Fx.bolt_end(self, pos, q.get("col", Color.WHITE))
 				q["l"] = 0.0
 			Pvp.cur = null
 		if q["l"] <= 0.0:

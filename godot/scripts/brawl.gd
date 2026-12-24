@@ -229,6 +229,7 @@ static func wall_slam(e: Enemy) -> void:
 	Fx.number(W, e.global_position + Vector3(0, 2.5 * e.sc, 0), "撞！", Color(1.0, 0.85, 0.5), 88)
 	Fx.dust(W, e.global_position, 8)
 	Fx.ring(W, e.global_position, 1.8, Color(0.85, 0.8, 0.7), 0.3)
+	ElemFx.stones(W, e.global_position + Vector3(0, 0.8, 0), 8, 1.0)
 	W.shake(0.4)
 	Sfx.play("thump")
 	W.hit(e, Game.attack() * 0.7, 0.0, dir, true, {"exact": true, "sk": "", "hs": 0.1, "wall": true})
@@ -502,8 +503,7 @@ static func _spirit(h, k: String, sect: String, target: Vector3, face: float) ->
 		"少林":
 			var c := at + f * 4.6
 			W.delay(wait, func():
-				Fx.ring(W, c, 4.0, col, 0.45)
-				Fx.dust(W, c, 10)
+				ElemFx.quake(W, c, 4.0, col)
 				Fx.burst(W, c + Vector3(0, 0.6, 0), 36, col, 10.0, 0.5)
 				W.shake(0.7)
 				_area(c, 3.4, 1.6 * m, 14.0, col, func(e): e.afflict("break", 8.0)))
@@ -515,8 +515,7 @@ static func _spirit(h, k: String, sect: String, target: Vector3, face: float) ->
 				_area(at, 5.6, 1.3 * m, 4.0, col, func(e): e.afflict("freeze", 2.4)))
 		"血蝎教":
 			W.delay(0.5, func():
-				Fx.ring(W, target, 2.8, col, 0.4)
-				Fx.dust(W, target, 8)
+				ElemFx.quake(W, target, 2.8, col)
 				Fx.burst(W, target + Vector3(0, 0.5, 0), 28, Color(0.55, 1.0, 0.29), 8.0, 0.6)
 				W.shake(0.8)
 				_area(target, 2.5, 2.4 * m, 6.0, col, func(e):
@@ -559,8 +558,7 @@ static func _spirit(h, k: String, sect: String, target: Vector3, face: float) ->
 					e.afflict("stun", 1.2)))
 		"丐帮":
 			W.delay(0.5, func():
-				Fx.ring(W, target, 4.2, col, 0.45)
-				Fx.dust(W, target, 12)
+				ElemFx.quake(W, target, 4.2, col)
 				Fx.burst(W, target + Vector3(0, 0.6, 0), 34, col, 10.0, 0.5)
 				W.shake(0.9)
 				Sfx.play("thump")

@@ -7,6 +7,7 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 
 uniform vec4 col : source_color = vec4(0.72, 0.66, 0.56, 1.0);
 uniform float opacity = 0.72;
+uniform float heat = 0.0;     // above 0, a puff of flame or force: a lit heart (whiter toward 1), its own colour, then deep
 
 varying float seed;
 varying float life;
@@ -43,7 +44,11 @@ void fragment() {
 	vec3 shade = col.rgb * vec3(0.66, 0.68, 0.8);
 	vec3 c = mix(shade, col.rgb * 1.08, lit);
 	// Cooling: the colour greys and cools as it hangs in the air.
-	c = mix(c, vec3(dot(c, vec3(0.33))) * vec3(0.92, 0.95, 1.05), age * 0.5);
+	c = mix(c, vec3(dot(c, vec3(0.33))) * vec3(0.92, 0.95, 1.05), age * 0.5 * (1.0 - heat));
+	if (heat > 0.1) {
+		float hot = 1.0 - r * 0.85 - age * 1.1 + 0.25 * noise(p * 2.6 + seed * 9.0);
+		c = hot > 0.42 ? mix(col.rgb * 1.3 + 0.12, vec3(1.5), heat * 0.65) : (hot > -0.1 ? col.rgb * 1.12 : col.rgb * col.rgb * 0.55);
+	}
 	ALBEDO = c;
 	// A soft rim: the puff thins into the air instead of ending like cut paper.
 	ALPHA = opacity * COLOR.a * smoothstep(edge, edge - 0.3, r) * smoothstep(0.0, 0.16, hole - (age * 1.15 - 0.3));
