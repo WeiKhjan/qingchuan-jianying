@@ -164,7 +164,8 @@ func _ready() -> void:
 	ok(co.phase == "play", "the hall is seen to fall before the result covers it")
 	await until(func(): return co.phase == "over", 6.0)
 	ok(co.phase == "over", "and the match ends (%s)" % co.phase)
-	ok(pv.table().size() == n * 2 and pv.table()[0].size() == 8, "with a table of every hero, assists and all")
+	ok(pv.table().size() == n * 2 and pv.table()[0].size() == 9, "with a table of every hero, assists and all")
+	ok(pv.table().all(func(r): return r[8] == (pv.bought if r[6] else [])) and not pv.bought.is_empty(), "and what each has bought: %s" % str(pv.bought))
 	ok(str(Game.state.get("pvsect", "")) == co.sect, "the sect played is the one at hand next time")
 	_end()
 

@@ -200,7 +200,8 @@ func _process(_dt: float) -> void:
 			wall += 1
 			if co.phase == "over":
 				ok(M.cam_watch == null, "and the match ends, the view let go")
-				ok(co.pv.table().size() == n * 2 and co.pv.table()[0].size() == 8, "with a table of every hero, assists and all")
+				ok(co.pv.table().size() == n * 2 and co.pv.table()[0].size() == 9, "with a table of every hero, assists and all")
+				ok(co.pv.table().all(func(r): return r[8] == (co.pv.bought if r[6] else [])) and not co.pv.bought.is_empty(), "and what each has bought: %s" % str(co.pv.bought))
 				ok(str(G.S.get("pvsect", "")) == co.sect, "the sect played is the one at hand next time")
 				_end()
 			elif wall > 600:
