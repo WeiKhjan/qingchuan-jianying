@@ -44,6 +44,12 @@ static func _stroke(img: Image, start: Vector3, end: Vector3, r: float, ch: int,
 				continue
 			_put(img, x, y, ch, smoothstep(-edge, edge, radius - d))
 
+static func _cart_tracks(img: Image, a: Vector3, b: Vector3) -> void:
+	var axis := (b - a).normalized()
+	var offset := Vector3(-axis.z, 0, axis.x) * 0.69
+	for v: Vector3 in [offset, -offset]:
+		_stroke(img, a + v, b + v, 0.14, 3, 0.19)
+
 static func _slab(img: Image, r: Rect2, ch: int, soft := 0.7) -> void:
 	var half := img.get_width() * 0.5
 	var lo := Vector2i(((r.position - Vector2.ONE * soft) * SCALE + Vector2.ONE * half).floor()).clamp(Vector2i.ZERO, Vector2i.ONE * img.get_width())
@@ -105,10 +111,7 @@ static func material(id: String, paths: Array, floors: Array, bare: Array, town:
 	for p in paths:
 		_stroke(img, p[0], p[1], float(p[2]) * 0.5, 1 if p[3] else 0, 0.7 if p[3] else 0.95)
 		if tracks and not p[3]:
-			var axis: Vector3 = (p[1] - p[0]).normalized()
-			var offset := Vector3(-axis.z,0,axis.x) * 0.69
-			for v: Vector3 in [offset, -offset]:
-				_stroke(img, p[0]+v, p[1]+v, 0.14, 3, 0.19)
+			_cart_tracks(img, p[0], p[1])
 	for r in floors:
 		_slab(img, r, 1)
 		# earth trodden up to the stones

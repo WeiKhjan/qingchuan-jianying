@@ -146,6 +146,10 @@ func dead(p: Vector3, h: float, key := "deadwood", far := false) -> void:
 		var pts := _limb(key, at, Vector3(cos(ang), _r(0.35, 1.0), sin(ang)), h * _r(0.22, 0.4), r * 0.36, r * 0.1, 3, 0.4, 0.06, 4)
 		if far:
 			continue
+		# A tapered shoulder around each junction meets the first bend.
+		# No extra draws from the flora RNG, keeping the same tree silhouettes.
+		if Q.fine_detail():
+			wood.rod(key, at - Vector3.UP * r * 0.65, at.lerp(pts[1], 0.57), r * 0.51, r * 0.33, 6)
 		for j in [1, 2, 3]:
 			var b := ang + (1.0 if j % 2 else -1.0) * _r(0.5, 1.1)
 			_limb(key, pts[j], Vector3(cos(b), _r(0.1, 0.9), sin(b)), h * _r(0.08, 0.17), r * 0.13, 0.008, 2, 0.45, 0.05, 3)

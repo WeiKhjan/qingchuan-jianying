@@ -21,13 +21,13 @@ static func build(area: GameArea) -> void:
 	forest.transform_format = MultiMesh.TRANSFORM_3D
 	forest.mesh = tree.build()
 	forest.instance_count = 260 if Q.level > 0 and not Q.is_mobile else 140
+	var alpine := area.area_id in ["mountain","huashan","kunlun","valley"]
 	for i in forest.instance_count:
 		var a := TAU * i / forest.instance_count
 		var radius := distance + rng.randf_range(1.0,16.0)
 		var width := rng.randf_range(0.84,1.94)
 		var height := (0.9 + 0.29*cos(7*a) + 0.24*sin(15*a))*rng.randf_range(0.65,1.7)
 		# Overlapping outcrops form a middle slope beyond the play space.
-		var alpine := area.area_id in ["mountain","huashan","kunlun","valley"]
 		var rise := 0.5 + 0.32*cos(5*a + 1.0) + 0.18*sin(9*a)
 		height *= 0.63 + 0.41*rise
 		var p := Vector3(cos(a)*radius,-0.08,sin(a)*radius)

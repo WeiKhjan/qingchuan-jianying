@@ -233,7 +233,7 @@ func _drape_tick(dt: float, travel: Vector3) -> void:
 	var twist := angle_difference(_last_yaw, facing + spin) / dt
 	_last_yaw = facing + spin
 	if not Q.fine_detail() or roll > 0.0 or travel.length_squared() > 1.0:
-		if not _drape.is_zero_approx():
+		if _drape != Vector3.ZERO:
 			_hem.set_shader_parameter("drape", Vector3.ZERO)
 		_drape = Vector3.ZERO
 		_drape_rate = Vector3.ZERO
@@ -241,6 +241,13 @@ func _drape_tick(dt: float, travel: Vector3) -> void:
 	var local := travel.rotated(Vector3.UP, -_last_yaw) / dt
 	var offset := Vector2(-local.x, -local.z).limit_length(8.0) * 0.009
 	var goal := Vector3(offset.x, offset.y, clampf(twist * 0.023, -0.23, 0.23))
+	# Let a stationary hero stop uploading an identical uniform every tick.
+	if goal.is_zero_approx() and _drape.length_squared() < 1e-9 and _drape_rate.length_squared() < 1e-8:
+		if _drape != Vector3.ZERO:
+			_hem.set_shader_parameter("drape", Vector3.ZERO)
+		_drape = Vector3.ZERO
+		_drape_rate = Vector3.ZERO
+		return
 	var step := minf(dt * 0.5, 0.025)
 	for i in 2:
 		_drape_rate += ((goal - _drape) * 126.0 - _drape_rate * 14.0) * step

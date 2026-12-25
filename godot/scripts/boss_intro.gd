@@ -373,7 +373,8 @@ func _camera() -> void:
 	var j := _shake * _shake * (0.07 if Game.state.get("shake", true) else 0.0) * e.sc
 	x.origin += x.basis.x * randf_range(-j, j) + x.basis.y * randf_range(-j, j)
 	# the hand that holds the camera
-	x.basis = x.basis.rotated(x.basis.x, sin(t * 1.7) * 0.0035).rotated(x.basis.y, sin(t * 1.3 + 1.0) * 0.004)
+	if Game.state.get("shake", true):
+		x.basis = x.basis.rotated(x.basis.x, sin(t * 1.7) * 0.0035).rotated(x.basis.y, sin(t * 1.3 + 1.0) * 0.004)
 	var k := 1.0
 	if ending >= 0.0:
 		k = 1.0 - smoothstep(0.0, OUT, ending)

@@ -77,9 +77,10 @@ func ground_ok(area: Node3D, id: String) -> bool:
 			# The track mask follows the centreline without filling the gap
 			# between wheels. Check the real path down to the jetty.
 			var tracks := Image.create(mask.get_width(), mask.get_height(), false, Image.FORMAT_RGBA8)
-			Terrain._stroke(tracks, Vector3(0.69,0,1), Vector3(0.69,0,-14), 0.14,3,0.19)
+			Terrain._cart_tracks(tracks, Vector3(0, 0, 1), Vector3(0, 0, -14))
 			var mid := tracks.get_size() / 2 + Vector2i(0,-28)
-			return tracks.get_pixelv(mid).a < 0.05 and tracks.get_pixelv(mid+Vector2i(2,0)).a > 0.7
+			return tracks.get_pixelv(mid).a < 0.05 and tracks.get_pixelv(mid + Vector2i(2, 0)).a > 0.7 \
+				and tracks.get_pixelv(mid - Vector2i(3, 0)).a > 0.7
 		if id == "town":
 			# The well should cast contact shade, the open road should stay clear.
 			var img := Image.create(mask.get_width(), mask.get_height(), false, Image.FORMAT_RGB8)

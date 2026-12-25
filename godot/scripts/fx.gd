@@ -194,7 +194,7 @@ static func _disc() -> Mesh:
 	return _disc_mesh
 
 ## A number that floats up from a point and fades (damage, healing, words).
-static func number(parent: Node, at: Vector3, text: String, col := Color(1, 0.95, 0.8), size := 72) -> void:
+static func number(parent: Node, at: Vector3, text: String, col := Color(1, 0.95, 0.8), size := 72, scatter := true) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.font = font()
@@ -206,7 +206,9 @@ static func number(parent: Node, at: Vector3, text: String, col := Color(1, 0.95
 	l.outline_size = 14
 	l.outline_modulate = Color(0, 0, 0, 0.85)
 	parent.add_child(l)
-	l.global_position = at + Vector3(randf_range(-0.25, 0.25), 0, randf_range(-0.1, 0.1))
+	l.global_position = at
+	if scatter:
+		l.global_position += Vector3(randf_range(-0.25, 0.25), 0, randf_range(-0.1, 0.1))
 	var tw := l.create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(l, "global_position:y", at.y + 0.9, 0.8).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)

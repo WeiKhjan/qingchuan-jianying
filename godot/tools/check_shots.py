@@ -7,6 +7,7 @@ SCENES = dict(bamboo="camp", mountain="gate", marsh="altar", valley="stele",
               dock="river", temple="court", firefly="pond")
 REQUIRED = [f"{preset}/{view}.png" for preset in ("high", "phone")
             for view in ("plaza", "hero", "gate", "ui_hud", "ui_fight", "ui_menu")]
+REQUIRED.extend(f"high/{view}.png" for view in ("face", "portrait", "market", "ui_fx"))
 REQUIRED.extend(f"areas/{area}/{view}.png" for area, view in SCENES.items())
 
 
@@ -33,7 +34,11 @@ def verify(path):
             raw = zlib.decompress(image_data)
             if len(raw) < dimensions[0] * dimensions[1]:
                 raise ValueError("missing pixel rows")
-            return
+            # A clear-only frame is still a valid PNG. The game always renders
+            # complex scenery or a textured interface, even on the low preset.
+            if len(image_data) < dimensions[0] * dimensions[1] // 32:
+                raise ValueError("empty or nearly uniform render")
+            return dimensions
         offset = end + 4
     raise ValueError("incomplete PNG")
 
@@ -41,9 +46,19 @@ def verify(path):
 if __name__ == "__main__":
     root = Path(sys.argv[1])
     errors = []
+    frames = {}
+    sizes = {}
     for filename in REQUIRED:
         try:
-            verify(root / filename)
+            path = root / filename
+            size = verify(path)
+            preset = filename.split("/")[0]
+            if sizes.setdefault(preset, size) != size:
+                raise ValueError("unexpected viewport change")
+            frame = zlib.crc32(path.read_bytes())
+            if frame in frames:
+                raise ValueError(f"repeated frame from {frames[frame]}")
+            frames[frame] = filename
         except (ValueError, OSError, zlib.error) as err:
             errors.append(f"{filename} - {err}")
     if errors:

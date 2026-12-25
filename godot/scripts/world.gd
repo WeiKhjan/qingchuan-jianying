@@ -347,7 +347,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	if Coop.on:
 		Coop.I.struck(en, dealt, kb, dir, heavy, float(o.get("pb", 1.0)), sk, crit, o.get("exe", false))
 	var top := en.damage_origin()
-	Fx.number(self, top, str(dealt), Color(1.0, 0.82, 0.4) if crit else Color(1, 0.96, 0.85), 96 if crit else 68)
+	Fx.number(self, top, str(dealt), Color(1.0, 0.82, 0.4) if crit else Color(1, 0.96, 0.85), 96 if crit else 68, false)
 	var mid := en.global_position + Vector3(0, 1.15 * en.sc if not en.scorp else 0.4, 0) - dir * en.hit_radius * 0.6
 	Fx.impact(self, mid, dir, Color(1.0, 0.85, 0.5) if crit else col, heavy or crit)
 	if en.bleeds() and Brawl.blood_on():

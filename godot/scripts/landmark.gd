@@ -13,6 +13,11 @@ func build(area) -> void:
 			_lanterns()
 		"bamboo":
 			transform = area.camp_gate.translated_local(Vector3.UP * 5.7)
+			# The carved mask has a timber saddle spanning the ridge cap.
+			b.box("wood", Vector3(0,0.17,0), Vector3(2.22,0.26,0.66))
+			b.box("gold", Vector3(0,0.315,0), Vector3(2.28,0.055,0.7))
+			for s: float in [-1.0,1.0]:
+				_rod("iron",Vector3(s,0.23,0),Vector3(s*0.56,1.2,0),0.095,0.08)
 			_mask(true)
 		"mountain":
 			position = Vector3(0, 4.8, -9)

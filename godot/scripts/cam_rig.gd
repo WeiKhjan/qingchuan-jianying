@@ -243,7 +243,10 @@ func _process(dt: float) -> void:
 		var mid: Vector3 = cine["mid"]
 		var right := Vector3(cos(yaw), 0, -sin(yaw))
 		var back := Vector3(sin(yaw), 0, cos(yaw))
-		var from := mid + right * 3.1 * float(cine["side"]) + back * 1.5 + Vector3(0, 0.75, 0)
+		# Track a shallow arc into the hit, then ease back into the chase view.
+		var travel := smoothstep(0.0, maxf(cd, 0.01), ct)
+		var from := mid + right * lerpf(3.26, 3.0, travel) * float(cine["side"])
+		from += back * lerpf(1.21, 1.79, travel) + Vector3.UP * lerpf(0.66, 0.87, travel)
 		# A side cut can put the lens through the gate or a nearby wall.
 		var center := mid + Vector3.UP * 1.15
 		var query := PhysicsRayQueryParameters3D.create(center,from,Game.L_WORLD)
@@ -256,7 +259,7 @@ func _process(dt: float) -> void:
 		var want := Transform3D(Basis.IDENTITY, from).looking_at(center, Vector3.UP)
 		var base := arm.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0, arm.get_hit_length()))
 		cam.global_transform = base.interpolate_with(want, ck)
-		cam.fov = lerpf(cam.fov, 46.0, ck * 0.5)
+		cam.fov = lerpf(58.0, 46.0, ck) if vs.x >= vs.y else lerpf(82.0, 70.0, ck)
 		if ct >= cd:
 			cine = {}
 			cam.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0, arm.get_hit_length()))

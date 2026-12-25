@@ -664,7 +664,7 @@ func _take_shots() -> void:
 		["folk", Vector3(-4.0, 0.0, 9.5), PI, Vector3(-5.2, 1.6, 9.6), Vector3(-8.0, 1.0, 3.6)],
 	]
 	var wild := {
-		"bamboo": [["camp", Vector3(10, 0, -6), 2.2, Vector3(2.5, 3.25, -0.4), Vector3(18, 2.72, -10)], ["road", Vector3(-20, 0, 1), 1.6, Vector3(-25, 2.2, 3), Vector3(-8, 2.5, 0)]],
+		"bamboo": [["camp", Vector3(10, 0, -6), 2.2, Vector3(-0.3, 3.15, 1.3), Vector3(18, 3.95, -10)], ["road", Vector3(-20, 0, 1), 1.6, Vector3(-25, 2.2, 3), Vector3(-8, 2.5, 0)]],
 		"mountain": [["gate", Vector3(0, 0, 2), PI, Vector3(2, 2.4, 8), Vector3(0, 2.5, -12)]],
 		"marsh": [["altar", Vector3(-12, 0, -4), -2.6, Vector3(-8, 2.5, 2), Vector3(-16, 1.5, -14)]],
 		"valley": [["stele", Vector3(0, 0, 2), 0.0, Vector3(2, 2, -4), Vector3(0, 4, 15)]],

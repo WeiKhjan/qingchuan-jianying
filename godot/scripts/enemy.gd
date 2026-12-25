@@ -248,7 +248,7 @@ func damage_origin() -> Vector3:
 	var lane := _number_lane if _number_window > 0.0 else 0
 	_number_lane = (lane + 1) % 3
 	_number_window = 0.35
-	var shift: float = [0.0, -0.56, 0.56][lane]
+	var shift: float = [0.0, -0.75, 0.75][lane]
 	return global_position + Vector3.UP * (y + 0.42) + right * shift
 
 func _fit_bar() -> void:
