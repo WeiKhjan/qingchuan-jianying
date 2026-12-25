@@ -8,6 +8,8 @@ const LOOK := [["spine_02", 0.14], ["spine_03", 0.18], ["neck_01", 0.26], ["Head
 const BEND := [["spine_01", 0.3], ["spine_02", 0.35], ["spine_03", 0.35]]
 
 var amount := 1.0          # 0 = leave the clip alone (rolling, lying on the ground)
+var counter_reach := 0.0
+var _reach := 0.0
 var breath := 1.0          # how hard the figure breathes: 1 at rest, about 2 in a fight
 var bend_to := Vector3.ZERO  # x: forward lean, z: roll to the side (radians); the owner sets this
 var bend := Vector3.ZERO
@@ -83,6 +85,12 @@ func _process_modification() -> void:
 		_turn(sk, c[0], q)
 	_turn(sk, "clavicle_l", Basis(Vector3.BACK, -b * 0.022 * _br * a))
 	_turn(sk, "clavicle_r", Basis(Vector3.BACK, b * 0.022 * _br * a))
+	if counter_reach > 0.0 or _reach > 0.0:
+		_reach = move_toward(_reach, counter_reach, dt * 3.8)
+		_turn(sk, "spine_02", Basis(Vector3.RIGHT, 0.17 * _reach))
+		_turn(sk, "upperarm_r", Basis(Vector3.RIGHT, -0.78 * _reach))
+		_turn(sk, "lowerarm_r", Basis(Vector3.RIGHT, -0.32 * _reach))
+		_turn(sk, "hand_r", Basis(Vector3.RIGHT, 0.37 * _reach))
 	if absf(_yaw) > 0.002 or absf(_pitch) > 0.002 or absf(bx) > 0.0:
 		var side := Basis(Vector3.UP, _yaw) * Vector3.RIGHT
 		for c in LOOK:

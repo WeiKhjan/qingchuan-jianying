@@ -89,7 +89,14 @@ func tick_mark(now: float) -> void:
 	var W = Game.world
 	if life and W and W.hero:
 		var hp: Vector3 = W.hero.global_position
-		if hp.distance_squared_to(global_position) < 64.0:
+		if npc_id == "qian":
+			# Check the stock between customers. Ease back to idle before greeting.
+			var cycle := fposmod(now, 7.6)
+			var working := hp.distance_squared_to(global_position) > 12.25 and anim.current_animation == home_clip
+			life.counter_reach = smoothstep(0.0,0.7,cycle) * (1.0-smoothstep(1.2,2.1,cycle)) if working else 0.0
+		if npc_id == "qian" and life.counter_reach > 0.2:
+			life.watch(global_position + global_basis * Vector3(-0.31,0.98,0.73))
+		elif hp.distance_squared_to(global_position) < 64.0:
 			life.watch(hp + Vector3(0, 1.5, 0))
 		else:
 			# Occasional glances along the street between longer rests.

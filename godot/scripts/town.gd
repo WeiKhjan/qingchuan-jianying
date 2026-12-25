@@ -503,6 +503,36 @@ func _stone_lantern(p: Vector3) -> void:
 	Kit.solid_cyl(self, p, 0.5, 2.4)
 
 # ---------------------------------------------------------------- market
+## Woven lip, low tray and loose fruit share the stall's material batches.
+func _produce(b: Kit.Batch, center: Vector3, rotation: float, full: bool) -> void:
+	b.xf = Transform3D(Basis(Vector3.UP,rotation).scaled(Vector3(1.0,1.0,0.67)),center)
+	b.lathe("hemp",Vector3.ZERO,[Vector2(0.0,0),Vector2(0.27,0),Vector2(0.345,0.092),
+		Vector2(0.326,0.092),Vector2(0.265,0.022),Vector2(0,0.022)],18)
+	for row in 3:
+		var y := 0.025 + row*0.033
+		var r := 0.295 + row*0.027
+		b.lathe("wood_old" if row < 2 else "hemp",Vector3.ZERO,[Vector2(r-0.01,y-0.011),
+			Vector2(r+0.006,y),Vector2(r,y+0.011),Vector2(r-0.025,y+0.01)],18)
+	for i in 18:
+		var dir := Vector3(sin(TAU*i/18),0,cos(TAU*i/18))
+		b.rod("hemp",dir*0.281,dir*0.348+Vector3.UP*0.1,0.009,0.009,4)
+	b.xf = Transform3D.IDENTITY
+	var places := [Vector3.ZERO]
+	for i in 7:
+		var angle := TAU*i/7.0 + rotation
+		if not full and cos(angle) > 0.55:
+			continue
+		places.append(Vector3(sin(angle)*0.218,0,cos(angle)*0.127))
+	if full:
+		places.append_array([Vector3(-0.084,0.115,0.041),Vector3(0.085,0.111,-0.047)])
+	for i in places.size():
+		var r := 0.072 + 0.009*sin(23*i + center.x)
+		var pos: Vector3 = center + places[i] + Vector3.UP * 0.022
+		var fruit := "gourd" if full != (i in [1,5]) else "lacquer"
+		b.lathe(fruit,pos,[Vector2(0.4*r,0),Vector2(r,r*0.85),Vector2(0.86*r,r*1.61),
+			Vector2(r*0.45,r*1.95),Vector2(0,r*1.84)],9)
+		b.rod("pine",pos+Vector3.UP*r*1.82,pos+Vector3(sin(i*3.7)*0.036,r*2.32,0.019),0.011,0.003,4)
+
 func _stall(p: Vector3, rot: float, cloth: String) -> void:
 	var root := Node3D.new()
 	root.position = p
@@ -551,19 +581,16 @@ func _stall(p: Vector3, rot: float, cloth: String) -> void:
 	for x: float in [-1.6,1.6]:
 		for j in 4:
 			b.cyl("hemp", Vector3(x,1.7+j*0.032,0.9), 0.082,0.029,8)
-	b.box("wood", Vector3(-0.42,0.94,0.43), Vector3(1.86,0.04,0.33))
-	for i in 6:
-		var pos := Vector3(-1.15 + i * 0.29,0.96,0.43)
-		if tea:
+	if tea:
+		b.box("wood", Vector3(-0.42,0.94,0.43), Vector3(1.86,0.04,0.33))
+		for i in 6:
+			var pos := Vector3(-1.15 + i * 0.29,0.96,0.43)
 			b.lathe("porcelain", pos, [Vector2(0.052,0),Vector2(0.084,0.11),Vector2(0.072,0.11),
 				Vector2(0.055,0.025),Vector2(0.0,0.025)],10)
 			b.cyl("indigo", pos + Vector3.UP*0.085,0.08,0.012,10)
-		else:
-			b.lathe("hemp", pos, [Vector2(0.09,0), Vector2(0.13,0.07),Vector2(0.106,0.07)],10)
-			var fruit := "gourd" if i < 3 else "lacquer"
-			b.lathe(fruit, pos, [Vector2(0.06,0.04),Vector2(0.104,0.11),Vector2(0.082,0.18),
-				Vector2(0.05,0.202),Vector2(0,0.19)],10)
-			b.rod("pine",pos+Vector3.UP*0.19,pos+Vector3(0.08,0.25,0.015),0.022,0.002,4)
+	else:
+		_produce(b, Vector3(-0.89,0.92,0.367), 0.12, true)
+		_produce(b, Vector3(-0.096,0.92,0.388), -0.18, false)
 	b.instance(root, "Stall")
 	# Wares on the table.
 	_prop(root, "ceramic_vase_02", Vector3(-1.1, 0.92, 0), 0.4, 1.0)
@@ -825,13 +852,15 @@ func _sack_mesh(tall: bool) -> ArrayMesh:
 	_sack_meshes[tall] = mesh
 	return mesh
 
-func _sack(parent: Node3D, p: Vector3, rot: float, s := 1.0) -> void:
+func _sack(parent: Node3D, p: Vector3, rot: float, s := 1.0, loaded := false) -> void:
 	var mi := MeshInstance3D.new()
 	var tall := sin(rot*2.0 + p.x*7.0) > 0.0
 	mi.mesh = _sack_mesh(tall)
 	mi.position = p
 	mi.rotation = Vector3(rng.randf_range(-0.15,0.15), rot, rng.randf_range(-0.15,0.15))
 	mi.scale = Vector3(1.04 if tall else 1.15, 1.11 if tall else 1.0, 0.84) * s
+	if loaded:
+		mi.scale *= Vector3(1.055,0.83,1.13)
 	parent.add_child(mi)
 
 func _sack_pile(p: Vector3, rot: float, n: int) -> void:
@@ -841,7 +870,9 @@ func _sack_pile(p: Vector3, rot: float, n: int) -> void:
 	add_child(root)
 	var spots := [Vector3(0, 0, 0), Vector3(0.55, 0, 0.05), Vector3(-0.5, 0, 0.1), Vector3(0.28, 0.4, 0.04), Vector3(-0.24, 0.4, 0.08), Vector3(0.02, 0.78, 0.06)]
 	for i in mini(n, spots.size()):
-		_sack(root, spots[i], rng.randf_range(-0.4, 0.4))
+		var loaded := (n >= 4 and i in [0,1]) or (n >= 5 and i == 2)
+		var lift := Vector3.DOWN * (0.07 if i >= 3 else 0.0)
+		_sack(root, spots[i] + lift, rng.randf_range(-0.4, 0.4), 1.0, loaded)
 	Kit.solid(self, p + Vector3(0, 0.4, 0), Vector3(1.5, 0.8, 0.7), rot)
 
 func _cart(p: Vector3, rot: float) -> void:
@@ -864,9 +895,9 @@ func _cart(p: Vector3, rot: float) -> void:
 		for k in 6:
 			b.box("wood_old", Vector3(sx * 0.69, 0.5, -0.1), Vector3(0.04, 0.9, 0.05), Basis(Vector3.RIGHT, PI * k / 6.0))
 	b.instance(root, "Cart")
-	_sack(root, Vector3(0.1, 0.65, 0.2), 0.3)
-	_sack(root, Vector3(-0.15, 0.65, -0.35), 1.2)
-	_sack(root, Vector3(0.0, 0.98, -0.05), 2.0)
+	_sack(root, Vector3(0.1, 0.65, 0.2), 0.3, 1.0, true)
+	_sack(root, Vector3(-0.15, 0.65, -0.35), 1.2, 1.0, true)
+	_sack(root, Vector3(0.0, 0.92, -0.05), 2.0)
 	Kit.solid(self, p + Vector3(0, 0.6, 0), Vector3(1.4, 1.2, 1.9), rot)
 
 func _banner(p: Vector3, rot: float, text: String, cloth: Color) -> void:
