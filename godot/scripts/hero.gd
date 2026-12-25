@@ -2337,6 +2337,7 @@ func _physics_process(rdt: float) -> void:
 	_trail.follow(false)
 	var dt: float = rdt * W.time_scale()
 	var guarding := false
+	var locomotion := false
 	if dead or down > 0.0 or stagger > 0.0 or not exe.is_empty():
 		footwork.influence = 0.0
 	var st := Game.state
@@ -2576,10 +2577,7 @@ func _physics_process(rdt: float) -> void:
 		if guarding:
 			_play("Sword_Idle", 0.15)
 		else:
-			_play("Sprint" if sp > 5.6 else "Jog_Fwd" if sp > 1.7 else "Walk", 0.18)
-			stride_rate = clampf(sp / (5.9 if sp > 5.6 else 3.6 if sp > 1.7 else 1.1), 0.65, 1.5)
-		if sp > 5.6 and _ps < 1.0:
-			Fx.dust(W, global_position, 4, Color(0.62, 0.56, 0.48), 0.6)   # kicking off into a run
+			locomotion = true
 
 	else:
 		var foe: Enemy = W.focused()
@@ -2596,8 +2594,6 @@ func _physics_process(rdt: float) -> void:
 	if _bowp:
 		_bowp.hold = clampf(Arts.charge_power(charge.t) - 0.75, 0.0, 1.0) if not charge.is_empty() and charge.k == "chuanyun" else -1.0
 	_orbs_tick(dt)
-	_life_tick(dt, mv)
-	model.rotation = Vector3(_tilt.x, facing + spin, _tilt.z)
 	# 残影: martial arts and the dodge leave fading copies of the body behind.
 	if not cast.is_empty() or not dashing.is_empty() or roll > 0.0:
 		_ghost_t -= dt
@@ -2618,19 +2614,32 @@ func _physics_process(rdt: float) -> void:
 	velocity.y = 0.0 if is_on_floor() else -9.0
 	move_and_slide()
 	W.keep_inside(self)
-	_drape_tick(dt, global_position - before)
+	# Drive the pose from actual travel, including partial slides. Divide by
+	# simulation time so world slow motion is applied only once to the clip.
+	var moved := global_position - before
+	var distance := Vector2(moved.x,moved.z).length()
+	var speed := distance / maxf(dt, 0.0001)
+	if locomotion:
+		if speed < 0.35:
+			_play("Sword_Idle", 0.12)
+		else:
+			var fast := speed > 5.6
+			var clip := "Sprint" if fast else "Jog_Fwd" if speed > 1.7 else "Walk"
+			if fast and cur_anim != "Sprint":
+				Fx.dust(W, global_position, 4, Color(0.62, 0.56, 0.48), 0.6)
+			_play(clip, 0.13)
+			stride_rate = clampf(speed / (5.9 if fast else 3.6 if speed > 1.7 else 1.1), 0.65, 1.5)
+	_life_tick(dt, moved / maxf(dt, 0.0001) if locomotion or guarding else mv)
+	model.rotation = Vector3(_tilt.x, facing + spin, _tilt.z)
+	_drape_tick(dt, moved)
 	if guarding:
 		var delta_local := (global_position - before).rotated(Vector3.UP, -facing)
 		if footwork.travel(delta_local, dt):
-			Sfx.step(mv.length() > 5.6)
+			Sfx.step(speed > 5.6)
 	elif atk >= 0 or busy():
 		footwork.influence = 0.0
 	else:
 		footwork.settle(dt)
-		# Measure actual travel so a blocked runner stops playing footsteps.
-		var moved := global_position - before
-		var distance := Vector2(moved.x,moved.z).length()
-		var speed := distance / maxf(dt, 0.0001)
 		_step_d = _step_d + distance if speed > 0.35 else 0.0
 		var stride := 2.3 if speed > 5.6 else 1.7 if speed > 2.6 else 1.2
 		if _step_d >= stride:

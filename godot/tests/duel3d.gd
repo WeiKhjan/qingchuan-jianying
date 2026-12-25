@@ -80,6 +80,22 @@ func _ready() -> void:
 	h.global_position = start
 	await frames(4)
 
+	# Drive into a solid obstacle and continue holding the run button.
+	var barrier := Kit.solid(w, start + Vector3(0,1,-1.5), Vector3(6,2.5,0.3))
+	Input.action_press("sprint")
+	Input.action_press("move_fwd")
+	await frames(32)
+	check(h.is_on_wall() and h.cur_anim == "Sword_Idle" and h._step_d == 0.0, "No running or steps into a wall")
+	Input.action_press("move_right")
+	await frames(9)
+	check(h.is_on_wall() and h.cur_anim == "Jog_Fwd", "Glancing slide follows actual movement speed")
+	Input.action_release("move_right")
+	Input.action_release("move_fwd")
+	Input.action_release("sprint")
+	barrier.queue_free()
+	await frames(8)
+	h.global_position = start
+
 	# Advance each real clip to the damage marker, including the trimmed spins.
 	for family in h.COMBOS:
 		for i in h.COMBOS[family].size():
