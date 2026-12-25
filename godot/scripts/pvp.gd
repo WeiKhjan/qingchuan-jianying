@@ -1497,7 +1497,7 @@ func drive(e: Enemy, dt: float):
 		var d := dv.length()
 		e.rotation.y = rotate_toward(e.rotation.y, atan2(dv.x, dv.z), dt * 8.0)
 		if d - u.hit_radius - e.hit_radius > float(e.pv["rng"]):
-			e._play("Jog_Fwd" if sp > 3.0 else "Walk", 0.2, sp / 4.0)
+			e._gait(sp)
 			return dv / maxf(d, 0.01) * sp
 		e.pv["acd"] = float(e.pv["acd"]) - dt
 		if float(e.pv["acd"]) <= 0.0:
@@ -1538,7 +1538,7 @@ func drive(e: Enemy, dt: float):
 	dd.y = 0.0
 	if dd.length() > 0.6:
 		e.rotation.y = rotate_toward(e.rotation.y, atan2(dd.x, dd.z), dt * 8.0)
-		e._play("Jog_Fwd" if sp > 3.0 else "Walk", 0.2, sp / 4.0)
+		e._gait(sp)
 		return dd.normalized() * sp
 	e._play("Sword_Idle", 0.2)
 	return Vector3.ZERO

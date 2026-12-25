@@ -26,7 +26,7 @@ func _ready() -> void:
 	_head = sk.find_bone("Head")
 	_left = _arm(sk, "_l")
 	_right = _arm(sk, "_r")
-	if kind == "blade":
+	if kind in ["blade", "sword"]:
 		return
 	# Sword clips leave the free hand open. Use the rig's existing closed
 	# fist when the left hand also carries a weapon.
@@ -69,8 +69,8 @@ func _process_modification() -> void:
 	elif kind in Looks.POLE:
 		_clear_shaft(sk)
 		close = _pole(sk, weight, clip)
-	elif kind == "blade":
-		_clear_shaft(sk)
+	elif kind in ["blade", "sword"]:
+		_clear_shaft(sk)       # a rising cut passes close under a wide brim
 		return
 	for id in _fingers:
 		sk.set_bone_pose_rotation(id, sk.get_bone_pose_rotation(id).slerp(_fingers[id], close))
@@ -117,7 +117,7 @@ func _clear_shaft(sk: Skeleton3D) -> void:
 		to_hat = brim - hand.origin
 	var axis := hand.basis.z
 	if axis.dot(to_hat) < 0.0:
-		if kind == "blade":
+		if not kind in Looks.POLE:
 			return
 		axis = -axis
 	var radius := 0.44

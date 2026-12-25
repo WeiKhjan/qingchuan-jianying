@@ -337,11 +337,27 @@ func _bar_sprite(tex: Texture2D, y: float, prio: int) -> Sprite3D:
 	add_child(s)
 	return s
 
+var _clip_rate := 1.0
+
 func _play(nm: String, blend := 0.15, speed := 1.0) -> void:
-	if anim == null or nm == cur_anim or not anim.has_animation(nm):
+	if anim == null or not anim.has_animation(nm):
+		return
+	if nm == cur_anim:
+		# The same stride at another pace (slowed, hurried): carry on from where it is.
+		if absf(speed - _clip_rate) > 0.04 and anim.current_animation == nm:
+			_clip_rate = speed
+			anim.play(nm, -1.0, speed)
 		return
 	cur_anim = nm
+	_clip_rate = speed
 	anim.play(nm, blend, speed)
+
+## The stride that carries this body at `sp` metres a second without its feet sliding:
+## a bigger frame covers more ground with each step.
+func _gait(sp: float, blend := 0.2) -> void:
+	var v := sp / maxf(0.5, sc)
+	var clip := "Sprint" if v > 5.6 else "Jog_Fwd" if v > 1.9 else "Walk"
+	_play(clip, blend, clampf(v / (5.9 if v > 5.6 else 3.6 if v > 1.9 else 1.1), 0.6, 1.6))
 
 ## Plays a clip from its first frame even when it is already playing.
 func _replay(nm: String, blend := 0.05, speed := 1.0) -> void:
@@ -974,7 +990,12 @@ func _physics_process(dt: float) -> void:
 		var hp3: Vector3 = foe().global_position
 		life.watch(hp3 + Vector3(0, 1.45, 0), dazed <= 0.0 and stun <= 0.0 and hp3.distance_squared_to(global_position) < 260.0)
 		life.breath = 1.8
-		life.amount = 0.0 if dazed > 0.0 else 1.0
+		# 气绝: bent over and swaying, with nothing left to hold the guard up.
+		var spent := dazed > 0.0 and down <= 0.0 and not dead
+		life.amount = 1.0 if spent or dazed <= 0.0 else 0.0
+		life.bend_to = Vector3(0.46 + 0.06 * sin(W.now * 3.3), 0.0, 0.16 * sin(W.now * 1.7)) if spent else Vector3.ZERO
+		if spent and stun > 0.0 and anim_rate() > 0.0 and cur_anim not in ["Hit_Head", "Hit_Chest", "Idle"]:
+			_play("Idle", 0.3, 0.55)
 	if Brawl.tick(self, dt):
 		return
 	if trail:
@@ -1106,7 +1127,7 @@ func _physics_process(dt: float) -> void:
 				# round the wall first; there is no fighting through it
 				var ws := float(d["sp"]) * spk
 				move = fwd() * ws
-				_play("Jog_Fwd" if ws > 3.0 else "Walk", 0.2, ws / 4.0)
+				_gait(ws)
 			elif retreat_time > 0.0 or (circle_time > 0.0 and dist < 6.0 and not scorp):
 				sidestep = true
 				var lateral := Vector3(to.z,0,-to.x).normalized() * flank_side
@@ -1115,7 +1136,7 @@ func _physics_process(dt: float) -> void:
 			elif dist > pref:
 				var sp := float(d["sp"]) * spk * (0.85 if W.near > 3 and not d.has("boss") else 1.0)
 				move = fwd() * sp
-				_play("Jog_Fwd" if sp > 3.0 else "Walk", 0.2, sp / 4.0)
+				_gait(sp)
 			else:
 				_play("Sword_Idle", 0.2)
 	elif st == "wind":

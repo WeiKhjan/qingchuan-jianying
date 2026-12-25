@@ -401,7 +401,8 @@ func _stroke_pace(c: Dictionary) -> float:
 	# The stroke runs on at about the pace it was made at, slowing; then the body comes
 	# back to its guard for the rest of the step, where there is time for that.
 	var follow := 0.17 if c.get("hv", false) else 0.11
-	if room - follow >= 0.1:
+	# A long shaft swung back to the guard would pass through the wearer's own hat; it runs out where it is.
+	if room - follow >= 0.1 and not Game.wc_cur() in Looks.POLE:
 		if after >= follow:
 			_play("Sword_Idle", minf(room - after, 0.3))
 			return 1.0
