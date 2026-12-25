@@ -506,7 +506,7 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	_add_skinned(skel, body, st, "Clothes")
 
 	if skirt:
-		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, o.get("apron", Color(0, 0, 0, 0)), base["back"]), "RobeHem")
+		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, sash, o.get("apron", Color(0, 0, 0, 0)), base), "RobeHem")
 	if o.get("player", false):
 		_add_skinned(skel, body, _tailoring(skel, body.skin, base.back, o, boots, trim), "Tailoring")
 	var style := _hairstyle(o)
@@ -608,9 +608,64 @@ static func _stitch(st: SurfaceTool, profile: Array, side: int, bones: PackedInt
 					st.add_index(index)
 	return first + n*profile.size()
 
+const SKIRT_TOP := 1.02
+const GIRTH_ROWS := 12
+const GIRTH_ARC := 32
+
+## Half widths of the skirt pattern, side to side and front to back, t of the way down.
+static func _skirt_r(t: float) -> Vector2:
+	return Vector2(lerpf(0.172, 0.268, pow(t, 0.9)), lerpf(0.13, 0.208, pow(t, 0.9)))
+
+## How far this body fills the skirt pattern round the hips (1 is right up to the cloth),
+## by height and by direction. Measured once for each body shape.
+static func _girth(base: Dictionary) -> PackedFloat32Array:
+	if base.has("girth"):
+		return base["girth"]
+	var g := PackedFloat32Array()
+	g.resize(GIRTH_ROWS * GIRTH_ARC)
+	var R: PackedVector3Array = base["R"]
+	var cls: PackedInt32Array = base["cls"]
+	for i in R.size():
+		var p := R[i]
+		var t := (SKIRT_TOP - p.y) / 0.66
+		if t < -0.04 or t > 0.5 or not cls[i] in [1, 2] or absf(p.x) > 0.3:
+			continue
+		var w := _skirt_r(maxf(t, 0.0))
+		var q := Vector2(p.x / w.x, (p.z + 0.03) / w.y)
+		var row := clampi(int(t / 0.5 * GIRTH_ROWS), 0, GIRTH_ROWS - 1)
+		var arc := int(fposmod(q.angle(), TAU) / TAU * GIRTH_ARC) % GIRTH_ARC
+		# The body is only sampled at its vertices, so each speaks for its neighbours too.
+		for dr in [-1, 0, 1]:
+			for da in [-1, 0, 1]:
+				var rr: int = row + dr
+				if rr >= 0 and rr < GIRTH_ROWS:
+					var k: int = rr * GIRTH_ARC + posmod(arc + da, GIRTH_ARC)
+					g[k] = maxf(g[k], q.length())
+	# What is let out above hangs down below.
+	for row in range(1, GIRTH_ROWS):
+		for arc in GIRTH_ARC:
+			g[row * GIRTH_ARC + arc] = maxf(g[row * GIRTH_ARC + arc], g[(row - 1) * GIRTH_ARC + arc] - 0.03)
+	base["girth"] = g
+	return g
+
+static func _ease_at(g: PackedFloat32Array, t: float, a: float) -> float:
+	var y := clampf(t / 0.5 * GIRTH_ROWS - 0.5, 0.0, GIRTH_ROWS - 1.0)
+	var x := fposmod(a, TAU) / TAU * GIRTH_ARC - 0.5
+	var r0 := int(y)
+	var r1 := mini(r0 + 1, GIRTH_ROWS - 1)
+	var c0 := posmod(floori(x), GIRTH_ARC)
+	var c1 := (c0 + 1) % GIRTH_ARC
+	var fx := x - floorf(x)
+	var top := lerpf(g[r0 * GIRTH_ARC + c0], g[r0 * GIRTH_ARC + c1], fx)
+	var low := lerpf(g[r1 * GIRTH_ARC + c0], g[r1 * GIRTH_ARC + c1], fx)
+	var full := lerpf(top, low, y - r0) + lerpf(0.03, 0.09, smoothstep(0.0, 0.05, t))
+	return lerpf(maxf(1.0, full), 1.0, smoothstep(0.55, 1.0, t))
+
 ## The long hem of the robe below the sash, split at the front, weighted to the
 ## pelvis at the top and to each thigh lower down so it swings with the legs.
-static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron: Color, back: Array) -> ArrayMesh:
+static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, sash: Color, apron: Color, base: Dictionary) -> ArrayMesh:
+	var back: Array = base["back"]
+	var girth := _girth(base)
 	var bp := _bind_index(skin, skel, "pelvis")
 	var bl := _bind_index(skin, skel, "thigh_l")
 	var br := _bind_index(skin, skel, "thigh_r")
@@ -622,9 +677,9 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 		var broad := sin(a * 9.0 + 0.5 * t + 0.6 * sin(a * 2.0))
 		return (signf(broad) * pow(absf(broad), 0.75) * 0.8 + 0.3 * sin(a * 19.0 + 1.3)) / 1.1
 	# Close row pairs give both trim bands a sharp edge.
-	var ts := [0.0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.82, 0.845, 0.85, 0.87, 0.875, 0.93, 0.935, 1.0]
+	var ts := [0.0, 0.05, 0.055, 0.14, 0.28, 0.42, 0.56, 0.7, 0.82, 0.845, 0.85, 0.87, 0.875, 0.93, 0.935, 1.0]
 	var rows := ts.size()
-	var y0 := 1.02
+	var y0 := SKIRT_TOP
 	var y1 := 0.36
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -632,8 +687,8 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 	for r in rows:
 		var t: float = ts[r]
 		var y := lerpf(y0, y1, t)
-		var rx := lerpf(0.172, 0.268, pow(t, 0.9))
-		var rz := lerpf(0.13, 0.208, pow(t, 0.9))
+		var rx := _skirt_r(t).x
+		var rz := _skirt_r(t).y
 		var deep := 0.004 + 0.021 * pow(t, 0.85)
 		var row := []
 		for s in segs + 1:
@@ -645,8 +700,10 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 			# The way the cloth faces, folds and all, so light and shade follow each pleat.
 			var turn: float = (fold_at.call(a + 0.03, t) - fold_at.call(a - 0.03, t)) / 0.06 * deep / (rx + pleat)
 			var face := Vector3(cos(a) * rz + sin(a) * turn * rz, 0.03, sin(a) * rx - cos(a) * turn * rx).normalized()
-			var x := cos(a) * (rx + pleat)
-			var z := sin(a) * (rz + pleat) - 0.03
+			# Let out where the hips are fuller than the pattern.
+			var ease := _ease_at(girth, t, a)
+			var x := cos(a) * (rx + pleat) * ease
+			var z := sin(a) * (rz + pleat) * ease - 0.03
 			var p := Vector3(x, y, z)
 			# Separate the panels over the knees and leave ease across the back.
 			var front := smoothstep(0.01, 0.12, z)
@@ -658,6 +715,8 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 			# The overlapping panel and piping follow the weighted pleats.
 			if z < -0.095 and absf(x) < 0.074 + t * 0.039:
 				c = c.darkened(0.24)
+			if t <= 0.05:
+				c = sash                                    # the lower edge of the sash, cut straight
 			if t >= 0.82:
 				c = robe.darkened(0.46)
 			if t >= 0.87 and t < 0.93:

@@ -52,7 +52,7 @@ func build() -> void:
 	_stall(Vector3(-6.4, 0, -7.6), 0.05, "cloth_yellow")
 	_stall(Vector3(7.8, 0, -7.0), -0.08, "cloth")
 	_well(Vector3(2.0, 0, 1.5))
-	_dummy(Vector3(3.4, 0, 9.2))       # open ground by the south gate: nobody to talk to within reach of it
+	_dummy(Vector3(-3.2, 0, -3.0))      # open ground in the middle of town: nobody to talk to within reach of it, nor so near the gate that it draws the aim of who arrives
 	_rack(Vector3(14.6, 0, 0.2), deg_to_rad(-90))
 	# Cherry trees and green trees.
 	for p in [Vector3(-19.5, 0, -14.5), Vector3(12.5, 0, -17.5), Vector3(20.0, 0, -11.5),
