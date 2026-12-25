@@ -43,11 +43,28 @@ const ENDS := {
 	"wander": ["江湖浪子", "你看了断霜最后一眼，转身走出山谷。刀留在碑里，你的故事，还在路上。"],
 }
 const SHOPS := {
-	"shopHu": ["铁匠阿虎", ["w1", "w5", "w8", "w10", "w15", "w18", "b2", "a2"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！"],
-	"shopXiu": ["绣娘阿秀", ["b1", "h2", "h3"], "新到的料子，穿上精神！看中哪件，阿秀替你换上。"],
-	"sun": ["孙掌柜", ["w6", "w8", "b5", "h5"], "刀枪剑戟，镖局刀堂用剩的好货都在我这儿，公道价！"],
-	"jing": ["知客僧净心", ["w10", "b6", "a4"], "阿弥陀佛，这些是寺里的旧物，结个善缘。"],
-	"aluo": ["阿萝", ["w12", "b7", "a6"], "峨眉山上的东西，轻巧好用，看看吧。"],
+	"shopHu": ["铁匠阿虎", ["w1", "w20", "w12", "w25", "w5", "w21", "w6", "w22", "w8", "w23", "w10", "w24", "w15", "w26", "w18", "w27", "b2", "b10", "b11", "h8", "a2", "a13"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！"],
+	"shopXiu": ["绣娘阿秀", ["b1", "b12", "b13", "b14", "h2", "h9", "h3", "h11", "h10", "a11", "a12", "a14"], "新到的料子，穿上精神！看中哪件，阿秀替你换上。"],
+	"sun": ["孙掌柜", ["w6", "w22", "w8", "w23", "b5", "h5", "a13"], "刀枪剑戟，镖局刀堂用剩的好货都在我这儿，公道价！"],
+	"jing": ["知客僧净心", ["w10", "w24", "b6", "a4", "a11"], "阿弥陀佛，这些是寺里的旧物，结个善缘。"],
+	"aluo": ["阿萝", ["w12", "w25", "b7", "h11", "a6"], "峨眉山上的东西，轻巧好用，看看吧。"],
+}
+## The two shops of 青川镇 have more goods than one list can hold: these are their shelves,
+## each its own page ("shopHu:0" is the first). 2D: Dlg.SHELVES, the same.
+const SHELVES := {
+	"shopHu": [
+		["剑 · 双剑", ["w1", "w20", "w12", "w25"]],
+		["刀 · 大刀", ["w5", "w21", "w6", "w22"]],
+		["枪 · 棍", ["w8", "w23", "w10", "w24"]],
+		["爪 · 弓", ["w15", "w26", "w18", "w27"]],
+		["铠甲", ["b2", "b10", "b11"]],
+		["头盔 · 护具", ["h8", "a2", "a13"]],
+	],
+	"shopXiu": [
+		["衣裳", ["b1", "b12", "b13", "b14"]],
+		["头饰", ["h2", "h9", "h3", "h11", "h10"]],
+		["佩饰", ["a11", "a12", "a14"]],
+	],
 }
 ## Townsfolk who only pass the time of day.
 const CHAT := {
@@ -55,7 +72,7 @@ const CHAT := {
 	"teller": ["说书先生", "话说三年前那个雪夜，断碑谷外剑气冲天……且听下回分解。"],
 	"listener": ["镇民", "说书先生讲的那位师父，听说就葬在镇外的草庐边。"],
 	"pedlar": ["行脚商", "南来北往，青川镇是个歇脚的好地方。出了镇口，四条路通四方。"],
-	"coach": ["武馆教头", "那根木桩随你练手。出剑要快，收剑要稳；敌人抬手的一瞬翻滚，便是「身法」。"],
+	"coach": ["武馆教头", "镇南空地上那根木桩，随你练手。出剑要快，收剑要稳；敌人抬手的一瞬翻滚，便是「身法」。"],
 }
 ## 雷捕头's bounty board: [enemy kind, how many, silver, why].
 const BOUNTY := [
@@ -64,6 +81,7 @@ const BOUNTY := [
 	["assassin", 10, 120, "无面堂的刺客在各处杀人灭口"],
 ]
 static var shop_of := {}
+static var shop_at := {}         # gear -> the page it was last seen on
 
 static func F() -> Dictionary:
 	return Game.state["f"]
@@ -118,13 +136,33 @@ static func run(acts: Array) -> void:
 	Game.state_changed.emit()
 
 static func _shop(key: String) -> Dictionary:
-	var d: Array = SHOPS[key]
+	var at := key.split(":")
+	var d: Array = SHOPS[at[0]]
+	var ids: Array = d[1]
 	var os := []
-	for id in d[1]:
+	if SHELVES.has(at[0]):
+		if at.size() < 2:
+			for i in SHELVES[at[0]].size():
+				var left: int = SHELVES[at[0]][i][1].filter(func(id): return not (id in S()["inv"])).size()
+				if left > 0:
+					os.append(_o("%s（%d 件）" % [SHELVES[at[0]][i][0], left], "%s:%d" % [at[0], i]))
+			if os.is_empty():
+				return _n(d[0], "我这儿的好东西你都买齐了，下回再来看看！")
+			os.append(_o("不买了"))
+			return _n(d[0], "%s（你有 %d 两）" % [d[2], int(S()["silver"])], os)
+		ids = SHELVES[at[0]][int(at[1])][1]
+	for id in ids:
 		shop_of[id] = d[0]
+		shop_at[id] = key
 		if not (id in S()["inv"]):
 			var it: Dictionary = Game.gear[id]
 			os.append(_o("%s（%s）%d两" % [it["n"], Game.stat_txt(it), int(it["price"])], "buy_" + id))
+	if at.size() > 1:
+		if os.is_empty():
+			return _shop(at[0])
+		os.append(_o("看看别的", at[0]))
+		os.append(_o("不买了"))
+		return _n(d[0], "%s（你有 %d 两）" % ["慢慢挑，喜欢哪件就说。", int(S()["silver"])], os)
 	if os.is_empty():
 		return _n(d[0], "我这儿的好东西你都买齐了，下回再来看看！")
 	os.append(_o("不买了"))
@@ -134,15 +172,16 @@ static func _buy(id: String) -> Dictionary:
 	var it: Dictionary = Game.gear[id]
 	var who: String = shop_of.get(id, "掌柜")
 	var st := S()
+	var back := [_o("再看看", str(shop_at[id])), _o("告辞")] if shop_at.has(id) else []
 	if id in st["inv"]:
 		return _n(who, "这件你已经有了。")
 	if int(st["silver"]) < int(it["price"]):
-		return _n(who, "银子不够，还差 %d 两。" % (int(it["price"]) - int(st["silver"])))
+		return _n(who, "银子不够，还差 %d 两。" % (int(it["price"]) - int(st["silver"])), back)
 	st["silver"] = int(st["silver"]) - int(it["price"])
 	Sfx.play("coin")
 	st["inv"].append(id)
 	Game.equip(id)
-	return _n(who, "「%s」是你的了，已经替你换上。（%s）在「志 → 装备」里可以随时更换。" % [it["n"], Game.stat_txt(it)])
+	return _n(who, "「%s」是你的了，已经替你换上。（%s）在「志 → 装备」里可以随时更换。" % [it["n"], Game.stat_txt(it)], back)
 
 static func _lesson(sec: String, back: String) -> Dictionary:
 	if not Game.sect_ready(sec):
@@ -180,7 +219,7 @@ static func node(k: String) -> Dictionary:
 		return _buy(k.substr(4))
 	if k == "boon" or k.begins_with("qy_"):
 		return Saga.node(k)
-	if SHOPS.has(k):
+	if SHOPS.has(k.get_slice(":", 0)):
 		return _shop(k)
 	if CHAT.has(k):
 		return _n(CHAT[k][0], CHAT[k][1])

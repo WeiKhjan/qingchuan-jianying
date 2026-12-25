@@ -91,6 +91,33 @@ func _ready() -> void:
 	Story.run(n["o"][0]["a"])
 	ok(Game.has("chuanyun") and "w19" in st["inv"], "穿云箭 and his own bow")
 	ok("w18" in Story.SHOPS["shopHu"][1] and int(Game.gear["w18"].get("price", 0)) > 0, "the smith sells a bow")
+	var goods := 0
+	for shop in Story.SHELVES:
+		var on_shelf := []
+		for i in Story.SHELVES[shop].size():
+			on_shelf.append_array(Story.SHELVES[shop][i][1])
+			ok(Story.node("%s:%d" % [shop, i])["o"].size() <= 8, "%s shelf %d fits the screen" % [shop, i])
+		on_shelf.sort()
+		var listed: Array = Story.SHOPS[shop][1].duplicate()
+		listed.sort()
+		ok(on_shelf == listed and listed.all(func(id): return int(Game.gear[id].get("price", 0)) > 0), "%s: all its goods are on a shelf, with a price" % shop)
+		goods += listed.size()
+	ok(goods >= 30, "the two shops have plenty to choose from (%d)" % goods)
+	st["silver"] = 1000
+	var got := Story.node("buy_w20")
+	ok("w20" in st["inv"] and str(got["o"][0]["go"]) == "shopHu:0", "a sword is bought, and the way back is to the same shelf")
+	ok(not Story.node("shopHu:0")["o"].any(func(o): return str(o["go"]) == "buy_w20"), "and it is gone from there")
+	st["inv"].erase("w20")
+	for id in Game.gear:
+		var look: Dictionary = Game.gear[id].get("look", {})
+		if Game.gear[id].get("s") == "head":
+			var worn := Looks.body({"robe": 0x334455, "hair": 0x111111, "hat": look.get("hat"), "hatC": look.get("hatC")})
+			var sk: Skeleton3D = worn.find_child("Skeleton3D", true, false)
+			ok(look.get("hat") == "straw" or sk.has_node("Headwear"), "%s can be seen on the head" % Game.gear[id]["n"])
+			worn.free()
+	for who in Game.world.area.npcs if Game.world and Game.world.area.area_id == "town" else []:
+		var post = Game.world.area.get_node_or_null("TrainingDummy")
+		ok(post != null and who.global_position.distance_to(post.global_position) > 5.5, "nobody stands within reach of the post (%s)" % who.display_name)
 
 	# ---- the origin
 	st["known"].erase("lianzhu"); st["known"].erase("chuanyun"); st["sk"].clear()

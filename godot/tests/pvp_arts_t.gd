@@ -35,6 +35,9 @@ func _ready() -> void:
 	st["lv"] = 10; st["bhp"] = 3000; Game.recalc(); Game.heal_full()
 	st["mqi"] = 999; st["qi"] = 999
 	m.ui.lessons_on = false
+	# the practice post stands near where the hero arrives, and would draw the aim
+	var post = W.area.get_node_or_null("TrainingDummy")
+	if post: post.free()
 	var third := []
 	for s in Pvp.KIT:
 		var k := str(Pvp.KIT[s][2])

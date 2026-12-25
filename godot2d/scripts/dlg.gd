@@ -4,7 +4,27 @@ extends Node
 ## {t: text, go: next node, f: action, c: condition}. Opening a node may change
 ## the state, exactly as it did in the original.
 
+## The two shops of 青川镇 have more goods than one list can hold: these are their shelves,
+## each its own page ("shopHu:0" is the first). 3D: Story.SHELVES, the same.
+const SHELVES := {
+	"shopHu": [
+		["剑 · 双剑", ["w1", "w20", "w12", "w25"]],
+		["刀 · 大刀", ["w5", "w21", "w6", "w22"]],
+		["枪 · 棍", ["w8", "w23", "w10", "w24"]],
+		["爪 · 弓", ["w15", "w26", "w18", "w27"]],
+		["铠甲", ["b2", "b10", "b11"]],
+		["头盔 · 护具", ["h8", "a2", "a13"]],
+	],
+	"shopXiu": [
+		["衣裳", ["b1", "b12", "b13", "b14"]],
+		["头饰", ["h2", "h9", "h3", "h11", "h10"]],
+		["佩饰", ["a11", "a12", "a14"]],
+	],
+}
+
 func node(k: String):
+	if ":" in k:
+		return G.shelf_dlg(k)
 	if k.begins_with("buy_"):
 		return G.buy_it(k.substr(4))
 	if k == "boon" or k.begins_with("qy_"):
@@ -149,7 +169,7 @@ func d_huOre():
 	G.toast("寒潭玄铁入刃：攻击 +8")
 	return {"n": "铁匠阿虎", "t": "（炉火一下子窜得老高，玄铁在锤下发出龙吟般的声响）成了！这刃口，削铁如泥。（攻击 +8）"}
 
-func d_shopHu(): return G.shop_dlg("铁匠阿虎", ["w1", "w5", "w8", "w10", "w15", "w18", "b2", "a2"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！")
+func d_shopHu(): return G.shelves_dlg("shopHu", "铁匠阿虎", SHELVES.shopHu, "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！")
 
 # ---- 神箭山庄: 岳惊弦, by the practice ground in 青川镇 ---------------------------------
 ## what he asks for the first lesson: nothing of the upright, double of the wicked
@@ -186,7 +206,7 @@ func d_xiu():
 	F.xiu = 1
 	return {"n": "绣娘阿秀", "t": "客官，做身新衣裳吧？行走江湖，人靠衣装。我这儿的头巾发冠，也都是镇上独一份。", "o": [{"t": "看看衣裳头饰", "go": "shopXiu"}, {"t": "告辞"}]}
 
-func d_shopXiu(): return G.shop_dlg("绣娘阿秀", ["b1", "h2", "h3"], "新到的料子，穿上精神！看中哪件，阿秀替你换上。")
+func d_shopXiu(): return G.shelves_dlg("shopXiu", "绣娘阿秀", SHELVES.shopXiu, "新到的料子，穿上精神！看中哪件，阿秀替你换上。")
 
 func d_hu2():
 	var c: int = [30, 70, 120][S.sw]
@@ -411,7 +431,7 @@ func d_reedWin():
 	G.gain(60)
 	return {"n": "旁白", "t": "鬼面人的面具碎成两半，人却借着芦苇遁入了江中。镖箱就在芦苇深处，箱底压着一顶束发金箍。你捡起碎面具，发现内侧刻着一个小小的「沈」字。"}
 
-func d_sun(): return G.shop_dlg("孙掌柜", ["w6", "w8", "b5", "h5"], "刀枪剑戟，镖局刀堂用剩的好货都在我这儿，公道价！")
+func d_sun(): return G.shop_dlg("孙掌柜", ["w6", "w22", "w8", "w23", "b5", "h5", "a13"], "刀枪剑戟，镖局刀堂用剩的好货都在我这儿，公道价！")
 
 func d_liao():
 	if S.al <= -30 and not t("atone") and not t("temple"):
@@ -452,7 +472,7 @@ func d_liaoEvil():
 	G.evid("letter")
 	return {"n": "旁白", "t": "了尘盘膝坐倒，合十不语。他袖中滑出一封泛黄的信，封皮上是你师父的字迹。"}
 
-func d_jing(): return G.shop_dlg("知客僧净心", ["w10", "b6", "a4"], "阿弥陀佛，这些是寺里的旧物，结个善缘。")
+func d_jing(): return G.shop_dlg("知客僧净心", ["w10", "w24", "b6", "a4", "a11"], "阿弥陀佛，这些是寺里的旧物，结个善缘。")
 func d_shami(): return {"n": "小沙弥", "t": "你、你把铜人阵都破了！我练了三年，连第一尊都打不过……" if F.get("temple") == "done" else "嘘——方丈在殿里打坐。听说后山的铜人阵，十个人里有九个是被抬出来的。"}
 
 func d_su():
@@ -486,7 +506,7 @@ func d_groveWin():
 	G.give_item("a5")
 	return {"n": "旁白", "t": "鬼面倒在石阵中，再也站不起来。小蝶扑进夜色里，朝山门跑去。鬼面怀中掉出一块铁牌，背面刻着一个「沈」字——和芦苇荡那张碎面具上的一样。"}
 
-func d_aluo(): return G.shop_dlg("阿萝", ["w12", "b7", "a6"], "峨眉山上的东西，轻巧好用，看看吧。")
+func d_aluo(): return G.shop_dlg("阿萝", ["w12", "w25", "b7", "h11", "a6"], "峨眉山上的东西，轻巧好用，看看吧。")
 func d_die(): return {"n": "小蝶", "t": "谢谢你救了我！那个鬼面人一直在说什么「堂主要拿断霜去换人」……换谁呀？"}
 
 func d_shen():

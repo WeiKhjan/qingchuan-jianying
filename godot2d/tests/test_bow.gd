@@ -52,7 +52,20 @@ func _tables() -> void:
 	var bows := ["w17", "w18", "w19"]
 	ok(bows.all(func(id): return D.EQ.has(id) and G.wc_of(id) == "bow"), "three bows in the gear table")
 	ok(int(D.EQ.w17.get("atk", 0)) == 0 and int(D.EQ.w18.atk) == 9 and int(D.EQ.w18.price) == 150 and int(D.EQ.w19.atk) == 15, "with the design's numbers")
-	ok((Dlg.node("shopHu").o as Array).any(func(o): return o.get("go", "") == "buy_w18"), "铁匠阿虎 sells the 铁胎弓")
+	ok((Dlg.node("shopHu").o as Array).any(func(o): return str(o.get("go", "")).begins_with("shopHu:") and (Dlg.node(o.go).o as Array).any(func(q): return q.get("go", "") == "buy_w18")), "铁匠阿虎 sells the 铁胎弓")
+	var goods := 0
+	for shop in Dlg.SHELVES:
+		for shelf in Dlg.SHELVES[shop]:
+			for id in shelf[1]:
+				goods += 1
+				ok(D.EQ.has(id) and int(D.EQ[id].get("price", 0)) > 0, "%s is on a shelf, with a price" % id)
+	ok(goods >= 30, "the two shops have plenty to choose from (%d)" % goods)
+	var had: Dictionary = G.S.eq.duplicate()
+	G.S.silver = 1000
+	ok(Dlg.node("buy_w20").o[0].go == "shopHu:0" and G.S.inv.has("w20"), "a sword is bought, and the way back is to the same shelf")
+	ok(not (Dlg.node("shopHu:0").o as Array).any(func(o): return o.get("go", "") == "buy_w20"), "and it is gone from there")
+	G.S.inv.erase("w20")
+	G.S.eq = had
 	for k in ["w_bow", "lianzhu", "chuanyun", "jianyu"]:
 		ok(Icons.CELLS.has(k), "there is a picture for " + k)
 	ok(Icons.weapon("bow") == "w_bow" and G.U.item_icon(D.EQ.w17) == "w_bow", "a bow in the bag shows the bow")
@@ -89,7 +102,7 @@ func _origin() -> void:
 func _master() -> void:
 	ok(M.NPCS.any(func(n): return n.id == "yue"), "岳惊弦 stands in 青川镇")
 	var yue: Dictionary = M.NPCS.filter(func(n): return n.id == "yue")[0]
-	ok(Vector2(float(yue.x) - float(M.post.x), float(yue.z) - float(M.post.z)).length() < 5.0, "by the practice ground")
+	ok(M.NPCS.all(func(n): return Vector2(float(n.x) - float(M.post.x), float(n.z) - float(M.post.z)).length() > 5.5), "nobody stands within reach of the practice post, or the attack button would talk to them")
 	G.S.al = 30
 	ok(Dlg.yue_price() == 0 and "不收钱" in str(Dlg.node("yue").t), "the upright learn for nothing")
 	G.S.al = -30

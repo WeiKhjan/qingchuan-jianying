@@ -420,7 +420,7 @@ func build_town(r: Callable) -> void:
 	prop("well", 2.5, -2.5)
 	col_c(2.5, -2.5, 1.3)
 	house(-10, -9.5, 9, 6, 0xf1e6cf, 0x3c4b5c, 1, "茶馆"); house(11, -8.5, 7, 5, 0xd9cbb0, 0x5a3a2a, 1, "铁铺")
-	post = {"x": 10.0, "z": 3.5}
+	post = {"x": 4.5, "z": 10.0}      # open ground in the south: nobody to talk to within reach of it
 	post.node = prop("dummy", post.x, post.z, {"training": true})
 	COL.append({"x": post.x, "z": post.z, "r": 0.53, "actor": true})
 	LABELS.append({"x": post.x, "z": post.z, "y": 2.9, "t": "试招", "c": Color("#ffde8a"), "cal": true, "small": true})

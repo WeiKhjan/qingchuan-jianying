@@ -34,6 +34,16 @@ static func outfit(look: Dictionary) -> Dictionary:
 	for key in ["band", "beard", "long", "pin", "scarf", "female", "kid"]:
 		if look.get(key):
 			o[key] = look[key]
+	if look.get("hat") in ["veil", "band", "crown", "cap", "helm"]:
+		o["headwear"] = look["hat"]
+		o["hat_dye"] = _c(look.get("hatC"), trim)
+		if look["hat"] in ["cap", "helm"]:
+			# Worn right down on the head: no topknot or long hair stands through it.
+			o["bun"] = false
+			for key in ["long", "pin"]:
+				o.erase(key)
+		if look["hat"] != "crown":
+			o.erase("band")
 	if look.get("hair") != null:
 		o["hair"] = _c(look.get("hair"), Color(0.08, 0.07, 0.06))
 	return o

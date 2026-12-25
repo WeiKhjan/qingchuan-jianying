@@ -1729,7 +1729,7 @@ func _render_menu() -> void:
 					_render_menu(), 20, Vector2(120, 44)))
 			var family := Game.wc_cur()
 			_head("%s   %d / 3" % [Lang.t("兵器试招") + " · " + Lang.t(Game.sk_name(family)), Game.drill_count(family)])
-			var goals := ["在镇东木桩上打出最后一击", "迎击一次金色招式", "完成一次完美闪避"]
+			var goals := ["在镇南空地的木桩上打出最后一击", "迎击一次金色招式", "完成一次完美闪避"]
 			for i in Game.DRILLS.size():
 				var done: bool = Game.flag("practice_" + family + "_" + Game.DRILLS[i]) != null
 				_hint(("✓ " if done else "○ ") + Lang.t(goals[i]))

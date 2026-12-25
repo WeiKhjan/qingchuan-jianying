@@ -472,6 +472,9 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 				# pushing through the hem mid-stride does not show as a dark patch.
 				cc = robe if skirt and p.y > 0.42 else pants
 				o_ = 0.014
+				if skirt:
+					# Hidden by the hem: kept close to the skin, so that hips do not push through it.
+					o_ = lerpf(0.014, 0.003, smoothstep(0.5, 0.62, p.y))
 			3:
 				cc = boots.lightened(0.075) if p.y > 0.105 else boots
 				if p.y < 0.028:
@@ -663,9 +666,11 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 				c = trim
 			if apron.a > 0.0 and z > 0.05 and absf(x) < 0.16 and r < rows - 3:
 				c = apron
-			row.append([p, face, Vector2(float(s) / segs * 3.0, t * 2.0), c,
-				PackedInt32Array([bp, bl, br, cl if x > 0.0 else cr]),
-				PackedFloat32Array([1.0 - leg, leg * wl * (1.0 - low), leg * (1.0 - wl) * (1.0 - low), leg * low])])
+			var bones := PackedInt32Array([bp, bl, br, cl if x > 0.0 else cr])
+			var weights := PackedFloat32Array([1.0 - leg, leg * wl * (1.0 - low), leg * (1.0 - wl) * (1.0 - low), leg * low])
+			# Cut on the reference body, worn on this one.
+			row.append([_blend(back, bones, weights, 0, 4, p), face, Vector2(float(s) / segs * 3.0, t * 2.0), c,
+				bones, weights])
 		verts.append(row)
 	for r in rows - 1:
 		for s in segs:

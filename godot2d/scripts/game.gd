@@ -15,6 +15,7 @@ var W: Node = null      # the world (main.gd)
 var U: Node = null      # the user interface (ui.gd)
 var save_t := 0.0
 var SHOPOF := {}
+var SHOPAT := {}                # gear -> the page it was last seen on
 var BOOK_PEND := {}
 
 # Saved per device so a new adventure keeps the player's keyboard layout.
@@ -289,7 +290,7 @@ func wc_of(id) -> String:
 		return it.look.wep
 	return "sword"
 
-const DRILLS := {"post": "在青川镇铁铺南面的木桩上打出收势", "clash": "迎击金色招式，完成拼招", "roll": "在中招前一瞬翻滚，完成身法"}
+const DRILLS := {"post": "在青川镇南边空地的木桩上打出收势", "clash": "迎击金色招式，完成拼招", "roll": "在中招前一瞬翻滚，完成身法"}
 
 func practiced(task: String) -> bool:
 	return S.f.has("practice_" + wc_cur() + "_" + task)
@@ -526,7 +527,37 @@ func shop_dlg(who: String, ids: Array, line: String) -> Dictionary:
 	os.append({"t": "不买了"})
 	return {"n": who, "t": line + "（你有 " + str(S.silver) + " 两）", "o": os}
 
+## A shop with more goods than one list holds: first its shelves, then what is on the one chosen.
+func shelves_dlg(key: String, who: String, shelves: Array, line: String) -> Dictionary:
+	var os := []
+	for i in shelves.size():
+		var left: int = shelves[i][1].filter(func(id): return not S.inv.has(id)).size()
+		if left > 0:
+			os.append({"t": "%s（%d 件）" % [shelves[i][0], left], "go": "%s:%d" % [key, i]})
+	if os.is_empty():
+		return {"n": who, "t": "我这儿的好东西你都买齐了，下回再来看看！"}
+	os.append({"t": "不买了"})
+	return {"n": who, "t": line + "（你有 " + str(S.silver) + " 两）", "o": os}
+
+func shelf_dlg(k: String) -> Dictionary:
+	var at := k.split(":")
+	var ids: Array = Dlg.SHELVES[at[0]][int(at[1])][1]
+	var home: Dictionary = Dlg.node(at[0])
+	if ids.all(func(id): return S.inv.has(id)):
+		return home
+	var d := shop_dlg(home.n, ids, "慢慢挑，喜欢哪件就说。")
+	for id in ids:
+		SHOPAT[id] = k
+	d.o.insert(d.o.size() - 1, {"t": "看看别的", "go": at[0]})
+	return d
+
 func buy_it(id: String) -> Dictionary:
+	var d := _bought(id)
+	if SHOPAT.has(id):
+		d.o = [{"t": "再看看", "go": SHOPAT[id]}, {"t": "告辞"}]
+	return d
+
+func _bought(id: String) -> Dictionary:
 	var it: Dictionary = D.EQ[id]
 	var who: String = SHOPOF.get(id, "掌柜")
 	if S.inv.has(id):
