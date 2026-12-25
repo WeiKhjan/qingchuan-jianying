@@ -60,6 +60,49 @@ var _dead_t := 0.0
 var _book_pending := {}
 var _save_t := 0.0
 
+## 试剑: the groups beaten one after another on this visit to the cave. Each is a little
+## harder than the last, every fifth is kept by a champion, and every fifth pays.
+const TRIAL_STEP := 5
+var trial_n := 0
+
+func trial_best() -> int:
+	return int(Game.state.get("trial", {}).get("best", 0))
+
+## How much harder the next group in the cave is than the first: [health, harm, experience].
+func trial_mul() -> Vector3:
+	return Vector3(1.0 + 0.07 * trial_n, 1.0 + 0.03 * trial_n, 1.0 + 0.05 * trial_n)
+
+func _trial_clear(at: Vector3) -> void:
+	trial_n += 1
+	var st := Game.state
+	var rec: Dictionary = st.get("trial", {})
+	var deepest := trial_n > int(rec.get("best", 0))
+	rec["best"] = maxi(int(rec.get("best", 0)), trial_n)
+	st["trial"] = rec
+	var m := Saga.rec()
+	if trial_n > int(m.get("cave", 0)):
+		m["cave"] = trial_n
+		Saga.save_meta()
+	if trial_n % TRIAL_STEP != 0:
+		Game.say(("试剑 · 连破 %d 阵　新的最深" if deepest else "试剑 · 连破 %d 阵") % trial_n)
+		return
+	@warning_ignore("integer_division")
+	var tier := trial_n / TRIAL_STEP
+	var pages := mini(tier, 3)
+	for i in pages:
+		delay(0.3 + i * 0.35, func(): give_page(at))
+	var sub := "残页 %d 张" % pages
+	if tier > int(rec.get("paid", 0)):
+		# The first time this deep in a journey pays in silver too, and now and then in a manual.
+		rec["paid"] = tier
+		Game.gain(40 * tier)
+		sub = "初次至此 · 赏银 %d 两 · 残页 %d 张" % [40 * tier, pages]
+		if tier % 2 == 1:
+			delay(0.5 + pages * 0.35, func(): give_book(at))
+	Game.hailed.emit("连破 %d 阵" % trial_n, sub)
+	Sfx.play("lvl")
+	Game.save_game()
+
 func setup(a: GameArea, h: Actor) -> void:
 	area = a
 	hero = h
@@ -813,6 +856,8 @@ func _physics_process(dt: float) -> void:
 			# Training grounds: once the group is beaten, a new one comes after a short rest.
 			var left: Array = s.get("mobs", []).filter(func(m): return is_instance_valid(m) and not m.dead)
 			if left.is_empty():
+				if not s.has("wait") and s.has("mul"):
+					_trial_clear(s["pos"])
 				s["wait"] = float(s.get("wait", s["again"])) - dt
 				if float(s["wait"]) <= 0.0:
 					s["done"] = false
@@ -823,6 +868,11 @@ func _physics_process(dt: float) -> void:
 		if _d2(sp, hp) < 14.0:
 			s["done"] = true
 			var eli := randf() < float(s.get("elite", Game.ELITE_RATE))
+			var keeper: bool = s.has("mul") and trial_n % TRIAL_STEP == TRIAL_STEP - 1
+			if s.has("mul"):
+				eli = keeper or randf() < float(s.get("elite", Game.ELITE_RATE)) + 0.03 * trial_n
+				if keeper:
+					Game.say("第 %d 阵 · 守关者" % (trial_n + 1))
 			var ks: Array = (s["ks"] as Array).duplicate()
 			if ks.size() >= 3:
 				ks.remove_at(1)      # foes are far tougher now, so packs run one smaller
@@ -831,7 +881,8 @@ func _physics_process(dt: float) -> void:
 				# Cave enemies keep pace with the hero, so the cave stays worth fighting in.
 				var lv := float(Game.state["lv"]) - 1.0
 				var mul := float(s["mul"])
-				opts = {"hp_mul": mul * (1.0 + lv * 0.12), "dmg_mul": (0.85 + mul * 0.15) * (1.0 + lv * 0.06), "xp_mul": mul * (1.0 + lv * 0.1), "pages": float(s.get("pages", Game.PAGE_RATE))}
+				var deep := trial_mul()
+				opts = {"hp_mul": mul * (1.0 + lv * 0.12) * deep.x, "dmg_mul": (0.85 + mul * 0.15) * (1.0 + lv * 0.06) * deep.y, "xp_mul": mul * (1.0 + lv * 0.1) * deep.z, "pages": float(s.get("pages", Game.PAGE_RATE))}
 			s["mobs"] = []
 			for i in ks.size():
 				var an := float(i) / ks.size() * TAU

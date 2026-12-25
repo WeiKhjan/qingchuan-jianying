@@ -654,7 +654,8 @@ func _build_bamboo() -> void:
 ## pages far more often than enemies outside. Three chambers, each harder.
 func _build_cave() -> void:
 	display_name = "试剑洞"
-	subtitle = "洞中敌人杀之不尽 · 越往深处越凶，残页也越多"
+	var best := int(Game.state.get("trial", {}).get("best", 0))
+	subtitle = "连破五阵有赏 · 你最深连破 %d 阵" % best if best > 0 else "连破五阵有赏 · 一阵比一阵凶"
 	radius = 31.0
 	spawn = Vector3(0, 0.1, 24)
 	spawn_yaw = PI

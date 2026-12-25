@@ -1,0 +1,160 @@
+extends Node
+## 试剑 in the cave, and how bodies carry themselves: at ease, springing back, striding, winded.
+## Run like arts_t.gd: -- --quality=0 --run=res://tests/depth_t.gd
+var fails := 0
+var m; var W; var hero; var st
+var said: Array = []
+var hails: Array = []
+func ok(c: bool, s: String) -> void:
+	print(("PASS " if c else "FAIL ") + s)
+	if not c: fails += 1
+func wait(sec: float) -> void:
+	var el := 0.0
+	while el < sec:
+		await get_tree().physics_frame
+		el += get_physics_process_delta_time()
+func clear() -> void:
+	for e in W.enemies.duplicate():
+		if is_instance_valid(e): e.queue_free()
+	W.enemies.clear()
+	await wait(0.2)
+## Beats the group standing at spawn `s`, and waits for the cave to count it.
+func beat(s: Dictionary) -> void:
+	var before: int = W.trial_n
+	for e in s["mobs"]:
+		if is_instance_valid(e) and not e.dead:
+			W.hit(e, 1e7, 0.0, Vector3.FORWARD, false, {})
+	for i in 240:
+		await get_tree().physics_frame
+		if W.trial_n > before: return
+func _ready() -> void:
+	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or get_parent().had_save:
+		push_error("Run in a fresh profile")
+		get_tree().quit(1)
+		return
+	await get_tree().create_timer(0.5).timeout
+	m = get_parent(); W = m.world; hero = m.hero; st = Game.state
+	m.ui.close_dialogue()
+	st["f"]["intro"] = 1
+	m.ui.lessons_on = false
+	Lang.set_lang("zh")
+	Game.toast.connect(func(t): said.append(t))
+	Game.hailed.connect(func(t, sub): hails.append([t, sub]))
+	for p in get_tree().get_nodes_in_group("dummies"): p.free()
+
+	# ---- at ease when there is nobody to guard against
+	hero.global_position = Vector3(-3.0, hero.global_position.y, -2.0)
+	hero._press_atk()
+	await wait(0.2)
+	ok(hero._rest() == "Sword_Idle", "the guard is kept just after a blow")
+	await wait(4.2)
+	ok(hero.cur_anim == "Idle" and hero._alert <= 0.0, "left alone, the hero stands at ease (%s)" % hero.cur_anim)
+	var foe: Enemy = W.spawn_enemy("bandit", hero.global_position + Vector3(3.0, 0, 0))
+	foe.stun = 60.0
+	await wait(0.5)
+	ok(hero.cur_anim == "Sword_Idle", "and comes on guard when a foe is near (%s)" % hero.cur_anim)
+
+	# ---- a spring backwards from a foe that is held in view
+	W._focus = foe
+	await wait(0.2)
+	var face0: float = hero.facing
+	Input.action_press("move_back", 1.0)
+	await wait(0.05)
+	hero.press_dodge()
+	await wait(0.1)
+	var hopped: bool = hero._hop
+	var lift: float = hero.model.position.y
+	var x0: float = hero.global_position.x
+	await wait(0.4)
+	Input.action_release("move_back")
+	ok(hopped and lift > 0.05 and absf(angle_difference(hero.facing, face0)) < 0.2, "backing off a held foe is a spring, still facing them")
+	ok(not hero._hop and hero.model.position.y == 0.0 and hero.global_position.x < x0, "and it lands, further away")
+	W._focus = null
+	Input.action_press("move_fwd", 1.0)
+	await wait(0.6)
+	hero.press_dodge()
+	await wait(0.1)
+	ok(not hero._hop and hero.cur_anim == "Roll", "any other dodge is the roll")
+	Input.action_release("move_fwd")
+	await wait(0.6)
+
+	# ---- a blow comes back to the guard; a long shaft stays out of the hat
+	await clear()
+	for wid in ["w1", "w8"]:
+		if not wid in st["inv"]: st["inv"].append(wid)
+		Game.equip(wid); hero.rebuild()
+		await wait(0.4)
+		var back := false
+		hero._press_atk()
+		for i in 300:
+			hero.aq = true
+			await get_tree().physics_frame
+			if hero.atk < 0: break
+			if hero.cur_anim == "Sword_Idle": back = true
+		ok(back == (wid == "w1"), "%s: the stroke %s" % [Game.wc_cur(), "returns to the guard" if back else "runs out where it is"])
+	Game.equip("w1"); hero.rebuild()
+
+	# ---- foes stride at the pace they travel
+	var big: Enemy = W.spawn_enemy("brute", hero.global_position + Vector3(8.0, 0, 0))
+	big.stun = 60.0
+	big._gait(2.4)
+	ok(big.cur_anim == "Walk" and absf(big._clip_rate - 2.4 / big.sc / 1.1) < 0.05, "a big man walks briskly rather than glides (%s x%.2f)" % [big.cur_anim, big._clip_rate])
+	big._gait(2.0)
+	ok(big.cur_anim == "Walk" and big._clip_rate < 1.45 and is_equal_approx(big.anim.get_playing_speed() / maxf(0.001, big.anim.speed_scale), big._clip_rate), "and the same stride changes pace without starting over")
+	var small: Enemy = W.spawn_enemy("bandit", hero.global_position + Vector3(8.0, 0, 3.0))
+	small.stun = 60.0
+	small._gait(3.4)
+	ok(small.cur_anim == "Jog_Fwd" and absf(small._clip_rate - 3.4 / 3.6) < 0.03, "a bandit jogs at his own speed")
+
+	# ---- winded: bent over and swaying
+	Brawl.wind_out(small)
+	await wait(0.5)
+	ok(small.dazed > 0.0 and small.life.amount == 1.0 and small.life.bend_to.x > 0.3, "a winded foe hangs forward")
+	small.dazed = 0.01
+	await wait(0.3)
+	ok(small.life.bend_to == Vector3.ZERO, "and straightens when it has its breath back")
+	await clear()
+
+	# ---- 试剑: the cave counts the groups beaten in a row
+	await m.go("cave", "")
+	W = m.world; hero = m.hero
+	ok(W.trial_n == 0 and W.trial_best() == 0 and m.area.subtitle.contains("一阵比一阵凶"), "the cave starts a count at nought")
+	var s: Dictionary = W._spawns[0]
+	hero.global_position = Vector3(s["pos"].x, hero.global_position.y, s["pos"].z + 5.0)
+	await wait(0.3)
+	ok(s["done"] and s["mobs"].size() >= 2, "the first group comes out")
+	var hp1: int = s["mobs"][1].max_hp
+	var kind1: String = s["mobs"][1].kind
+	var silver0 := int(st["silver"])
+	said.clear()
+	await beat(s)
+	ok(W.trial_n == 1 and said.has("试剑 · 连破 1 阵　新的最深"), "one beaten, and said so: %s" % str(said))
+	for i in 3:
+		for k in 300:
+			await get_tree().physics_frame
+			if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead: break
+		await beat(s)
+	ok(W.trial_n == 4 and hails.is_empty() and not st["trial"].has("paid"), "four in a row are not yet hailed")
+	said.clear()
+	for k in 300:
+		await get_tree().physics_frame
+		if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead: break
+	var keeper: Enemy = s["mobs"][0]
+	ok(keeper.elite and said.has("第 5 阵 · 守关者"), "the fifth is kept by a champion")
+	var same: Array = s["mobs"].filter(func(e): return e.kind == kind1 and not e.elite)
+	ok(not same.is_empty() and same[0].max_hp > hp1 * 1.2, "and its men are tougher than the first (%d > %d)" % [same[0].max_hp if not same.is_empty() else 0, hp1])
+	silver0 = int(st["silver"])
+	await beat(s)
+	await wait(0.2)
+	ok(W.trial_n == 5 and hails.size() == 1 and hails[0][0] == "连破 5 阵" and str(hails[0][1]).contains("赏银 40 两"), "five in a row is hailed: %s" % str(hails))
+	ok(int(st["silver"]) >= silver0 + 40 and int(st["trial"]["best"]) == 5 and int(st["trial"]["paid"]) == 1 and int(Saga.rec().get("cave", 0)) == 5, "paid once, and written in the record")
+	await m.go("bamboo", "cave")
+	await m.go("cave", "bamboo")
+	W = m.world; hero = m.hero
+	ok(W.trial_n == 0 and W.trial_best() == 5 and m.area.subtitle.contains("5"), "coming back starts again, and the cave remembers: %s" % m.area.subtitle)
+	Lang.set_lang("en")
+	ok(Lang.t("试剑 · 连破 %d 阵" % 7) == "Trial · 7 bouts in a row" and Lang.t(m.area.subtitle).contains("record is 5"), "and it reads in English")
+	Lang.set_lang("zh")
+	await Sfx.finish_review()
+	print("DONE fails=%d" % fails)
+	get_tree().quit(1 if fails else 0)

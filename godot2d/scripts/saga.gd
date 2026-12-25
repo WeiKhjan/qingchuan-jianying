@@ -416,6 +416,8 @@ func record_bb(with_hints := true) -> String:
 	L.append("[color=#e6c07a]称号 %d/%d[/color]　%s" % [m.titles.size(), TITLES.size(), " · ".join(ts)])
 	if hints.size():
 		L.append("[font_size=12]" + grey % "　".join(hints) + "[/font_size]")
+	if int(m.get("cave", 0)) > 0:
+		L.append("[font_size=12]试剑洞最深连破 %d 阵[/font_size]" % int(m.cave))
 	if int(m.runs) > 0:
 		L.append("[font_size=12]走到结局 %d 次 · 最快 %s[/font_size]" % [int(m.runs), time_txt(int(m.best))])
 	return "\n".join(L)

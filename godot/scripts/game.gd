@@ -9,6 +9,7 @@ signal look_changed            # the hero's gear changed: rebuild the body
 signal skills_changed          # the skill bar changed
 signal rose(lv: int)          # the hero rose a level: the light of 突破 (see LevelFx)
 signal leveled(text: String)   # level up or an art broke through
+signal hailed(title: String, sub: String)   # something worth a banner of its own (a 试剑 milestone)
 signal ended(key: String)
 signal learned(k: String)       # a new art: the lesson card
 

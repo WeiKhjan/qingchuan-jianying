@@ -161,6 +161,7 @@ func _ready() -> void:
 	root.add_child(fade_r)
 	Game.toast.connect(toast)
 	Game.leveled.connect(func(t): banner(t, ""))
+	Game.hailed.connect(banner)
 	Game.ended.connect(show_ending)
 	Game.learned.connect(func(k):
 		if not Coop.on:         # between co-op waves there is no time for the lesson card
@@ -2392,6 +2393,8 @@ func _record(into: Control) -> void:
 		var h := rich("[color=#8f8676]%s[/color]" % "　".join(hints.slice(0, 4)), 17)
 		h.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		into.add_child(h)
+	if int(m.get("cave", 0)) > 0:
+		into.add_child(label(Lang.t("试剑洞最深连破 %d 阵") % int(m["cave"]), 18, DIM))
 	if int(m["runs"]) > 0:
 		into.add_child(label(Lang.t("走到结局 %d 次") % int(m["runs"]) + " · " + Lang.t("最快") + " " + Lang.t(Game.time_txt(int(m["best"]))), 18, DIM))
 

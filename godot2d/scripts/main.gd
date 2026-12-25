@@ -13,6 +13,49 @@ const INK := preload("res://shaders/ink.gdshader")
 
 var AREA: Dictionary = {}
 var AREA_ID := ""
+
+## 试剑: the groups beaten one after another on this visit to the cave. Each is a little
+## harder than the last, every fifth is kept by a champion, and every fifth pays.
+const TRIAL_STEP := 5
+var trial_n := 0
+
+func trial_best() -> int:
+	return int(G.S.get("trial", {}).get("best", 0))
+
+func trial_sub() -> String:
+	var best := trial_best()
+	return "连破五阵有赏 · 你最深连破 %d 阵" % best if best > 0 else "连破五阵有赏 · 一阵比一阵凶"
+
+func _trial_clear(x: float, z: float) -> void:
+	trial_n += 1
+	var rec: Dictionary = G.S.get("trial", {})
+	var deepest := trial_n > int(rec.get("best", 0))
+	rec["best"] = maxi(int(rec.get("best", 0)), trial_n)
+	G.S["trial"] = rec
+	var m: Dictionary = Saga.rec()
+	if trial_n > int(m.get("cave", 0)):
+		m["cave"] = trial_n
+		Saga.save_meta()
+	if trial_n % TRIAL_STEP != 0:
+		toast(("试剑 · 连破 %d 阵　新的最深" if deepest else "试剑 · 连破 %d 阵") % trial_n)
+		return
+	@warning_ignore("integer_division")
+	var tier := trial_n / TRIAL_STEP
+	var pages := mini(tier, 3)
+	for i in pages:
+		later(0.3 + i * 0.35, func(): give_page(x, z))
+	var sub := "残页 %d 张" % pages
+	if tier > int(rec.get("paid", 0)):
+		# The first time this deep in a journey pays in silver too, and now and then in a manual.
+		rec["paid"] = tier
+		G.S.silver += 40 * tier
+		sub = "初次至此 · 赏银 %d 两 · 残页 %d 张" % [40 * tier, pages]
+		if tier % 2 == 1:
+			later(0.5 + pages * 0.35, func(): give_book(x, z))
+	if G.U:
+		G.U.banner("连破 %d 阵" % trial_n, sub)
+	sfx("lvl")
+	G.save()
 var LIGHTS: Array = []
 var AV := {"c": [], "seg": []}
 var SHAPES: Array = []
@@ -973,6 +1016,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 		sz = -2.0
 	if not peek:
 		Saga.place(id, sx, sz)
+	trial_n = 0
 	P.shield = 0.0
 	CINE = null
 	CAMX = null
@@ -986,7 +1030,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 	A_music_reset()
 	if not peek:
 		if G.U:
-			G.U.banner(A.name, A.sub)
+			G.U.banner(A.name, trial_sub() if id == "cave" else A.sub)
 		G.save()
 
 func A_music_reset() -> void:
@@ -1127,6 +1171,8 @@ func upd_world(dt: float) -> void:
 				if not e.dead:
 					left += 1
 			if left == 0:
+				if not s.has("wait") and s.has("mul"):
+					_trial_clear(s.x, s.z)
 				s.wait = float(s.get("wait", s.again)) - dt
 				if s.wait <= 0.0:
 					s.done = false
@@ -1136,6 +1182,11 @@ func upd_world(dt: float) -> void:
 		if hyp(s.x - P.x, s.z - P.z) < 14:
 			s.done = true
 			var eli := randf() < float(s.get("elite", D.ELITE_RATE))
+			var keeper: bool = s.has("mul") and trial_n % TRIAL_STEP == TRIAL_STEP - 1
+			if s.has("mul"):
+				eli = keeper or randf() < float(s.get("elite", D.ELITE_RATE)) + 0.03 * trial_n
+				if keeper:
+					toast("第 %d 阵 · 守关者" % (trial_n + 1))
 			var ks: Array = s.ks.duplicate()
 			if ks.size() >= 3:
 				ks.remove_at(1)      # foes are far tougher now, so packs run one smaller
@@ -1144,8 +1195,8 @@ func upd_world(dt: float) -> void:
 				# Cave enemies keep pace with the hero, so the cave stays worth fighting in.
 				var lv := float(G.S.lv) - 1.0
 				var mul: float = s.mul
-				opts = {"hp_mul": mul * (1.0 + lv * 0.12), "dmg_mul": (0.85 + mul * 0.15) * (1.0 + lv * 0.06),
-					"xp_mul": mul * (1.0 + lv * 0.1), "pages": float(s.get("pages", D.PAGE_RATE))}
+				opts = {"hp_mul": mul * (1.0 + lv * 0.12) * (1.0 + 0.07 * trial_n), "dmg_mul": (0.85 + mul * 0.15) * (1.0 + lv * 0.06) * (1.0 + 0.03 * trial_n),
+					"xp_mul": mul * (1.0 + lv * 0.1) * (1.0 + 0.05 * trial_n), "pages": float(s.get("pages", D.PAGE_RATE))}
 			s.mobs = []
 			for i in ks.size():
 				var k: String = ks[i]
