@@ -90,6 +90,7 @@ func _ready() -> void:
 	ui.main = self
 	add_child(ui)
 	ui.touch.hero = hero
+	rig.controls = ui.touch
 	ui.touch.look.connect(func(d): rig.look(d))
 	ui.touch.zoom.connect(func(f): rig.zoom(f))
 	ui.touch.attack.connect(_attack_or_talk)
@@ -169,6 +170,8 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	area.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(area)
 	area.build()
+	if id in ["town","mountain","temple","huashan"]:
+		preload("res://scripts/scenery.gd").swallows(area)
 	if area.landmark == null:
 		var ornament := preload("res://scripts/landmark.gd").new()
 		ornament.build(area)
@@ -309,6 +312,13 @@ func retry(to_town: bool) -> void:
 	hero.revive()
 	await go("town" if to_town else area.area_id, "" if to_town else str(st.get("from", "")))
 
+var _daylight := true
+
+func _flock_visibility() -> void:
+	var birds := area.get_node_or_null("Swallows") as MeshInstance3D
+	if birds:
+		birds.visible = _daylight and Q.fine_detail()
+
 func _apply_mood() -> void:
 	var m: Dictionary = MOOD.duplicate()
 	m.merge(area.mood, true)
@@ -316,6 +326,8 @@ func _apply_mood() -> void:
 	Saga.tint(m)
 	_mood_k = _mood_key()
 	var dark: bool = m["dark"]
+	_daylight = not dark and not m["night"]
+	_flock_visibility()
 	ps.sky_top_color = m["top"]
 	ps.sky_horizon_color = m["horizon"]
 	ps.ground_horizon_color = (m["horizon"] as Color).darkened(0.25)
@@ -548,6 +560,13 @@ func _apply_quality(_l: int) -> void:
 	RenderingServer.global_shader_parameter_set("air_rain", rain)
 	if area.turf:
 		area.turf.sow()
+	_flock_visibility()
+	var runoff := area.get_node_or_null("Runoff") as CPUParticles3D
+	if runoff:
+		runoff.emitting = Q.fine_detail()
+	var incense := area.get_node_or_null("Incense") as MeshInstance3D
+	if incense:
+		incense.visible = Q.level > 0
 	for a in area.airs:
 		a.visible = Q.level > 0
 	var shadows := Q.lamp_shadows()
@@ -567,6 +586,7 @@ func _talk() -> bool:
 	var n: Npc = world.talk_target if world else null
 	if n == null or not is_instance_valid(n) or not world.fight.is_empty() or ui.blocking() or hero.dead or hero.busy():
 		return false
+	ui.speaker = n
 	n.face_to(hero)
 	var d := n.global_position - hero.global_position
 	hero.facing = atan2(d.x, d.z)
@@ -638,12 +658,13 @@ func _take_shots() -> void:
 		["hero", Vector3(1.0, 0.0, 5.0), 0.3, Vector3(2.0, 1.55, 7.6), Vector3(0.9, 1.1, 5.0)],
 		["street", Vector3(-6.0, 0.0, 0.0), 2.4, Vector3(-3.0, 1.7, 10.0), Vector3(-12, 2.5, -6)],
 		["gate", Vector3(0.0, 0.0, 12.0), 0.0, Vector3(0.0, 4.0, -6.0), Vector3(0, 2.6, 19)],
-		["portrait", Vector3(1.0, 0.0, 5.0), 0.25, Vector3(1.5, 1.55, 7.1), Vector3(1.0, 1.15, 5.0)],
-		["face", Vector3(1.0, 0.0, 5.0), 0.0, Vector3(1.0, 1.66, 5.75), Vector3(1.0, 1.62, 5.0)],
+		["portrait", Vector3(1.0, 0.0, 5.0), 0.25, Vector3(2.15, 1.34, 6.82), Vector3(1.0, 1.14, 5.0)],
+		["face", Vector3(1.0, 0.0, 5.0), 0.0, Vector3(1.25, 1.34, 5.63), Vector3(1.0, 1.57, 5.0)],
+		["market", Vector3(-4.4, 0.0, -4.5), PI, Vector3(-5.1,1.55,-3.2), Vector3(-6.4,1.3,-7.6)],
 		["folk", Vector3(-4.0, 0.0, 9.5), PI, Vector3(-5.2, 1.6, 9.6), Vector3(-8.0, 1.0, 3.6)],
 	]
 	var wild := {
-		"bamboo": [["camp", Vector3(10, 0, -6), 2.2, Vector3(4, 3, -1), Vector3(18, 1.5, -10)], ["road", Vector3(-20, 0, 1), 1.6, Vector3(-25, 2.2, 3), Vector3(-8, 2.5, 0)]],
+		"bamboo": [["camp", Vector3(10, 0, -6), 2.2, Vector3(2.5, 3.25, -0.4), Vector3(18, 2.72, -10)], ["road", Vector3(-20, 0, 1), 1.6, Vector3(-25, 2.2, 3), Vector3(-8, 2.5, 0)]],
 		"mountain": [["gate", Vector3(0, 0, 2), PI, Vector3(2, 2.4, 8), Vector3(0, 2.5, -12)]],
 		"marsh": [["altar", Vector3(-12, 0, -4), -2.6, Vector3(-8, 2.5, 2), Vector3(-16, 1.5, -14)]],
 		"valley": [["stele", Vector3(0, 0, 2), 0.0, Vector3(2, 2, -4), Vector3(0, 4, 15)]],
@@ -843,6 +864,12 @@ func _take_shots() -> void:
 		for i in settle:
 			hero.global_position = v[1]
 			await get_tree().process_frame
+		if v[0] == "face":
+			var head: Transform3D = hero.skel.get_bone_global_pose(hero.skel.find_bone("Head"))
+			var eyes: Vector3 = hero.skel.global_transform * (head.origin + Vector3.UP * 0.095)
+			cam.look_at_from_position(eyes + Vector3(0.20, -0.18, 0.58), eyes)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(shots_dir.path_join(v[0] + ".png"))
 		print("SHOT ", v[0])

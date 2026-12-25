@@ -42,9 +42,15 @@ void fragment() {
 	float gap = along - progress * reach;
 	float front = band(gap, 0.045, aa);
 	float fill = 1.0 - smoothstep(-aa, aa, gap);
-	float light = max(front, rim);
+	// A pair of forward-facing chevrons inside the exact lane boundary.
+	float guide = 0.0;
+	if (lane && clash) {
+		float tick = mod(ground.y + abs(ground.x) * 0.55 - progress * 1.5, 1.5);
+		guide = band(tick - 0.75, 0.024, aa) * (1.0 - smoothstep(0.24,0.48,abs(ground.x)));
+	}
+	float light = max(max(front, rim), guide * 0.72);
 	float urgent = smoothstep(0.72, 1.0, progress);
 	vec3 base = tint * (0.58 + 0.42 * fill) * (1.0 - 0.85 * ink) * (1.0 - 0.72 * stripe);
 	ALBEDO = mix(base, mix(tint, vec3(1.0), 0.22 + 0.48 * urgent), light);
-	ALPHA = mix(0.12 + 0.2 * fill + 0.35 * stripe, 0.94, max(light, ink * 0.7));
+	ALPHA = mix(0.095 + 0.13 * fill + 0.36 * stripe + urgent * 0.045, 0.94, max(light, ink * 0.7));
 }

@@ -1,6 +1,7 @@
 extends "res://scripts/town.gd"
 ## Country beyond the town. main.gd sets area_id before calling build().
 
+const Scenery := preload("res://scripts/scenery.gd")
 const Riverfront := preload("res://scripts/riverfront.gd")
 const FrostSeal := preload("res://scripts/frost_seal.gd")
 var _seal: FrostSeal
@@ -199,7 +200,7 @@ func _cones(n: int, rmin: float, rmax: float, leaf: String, bare := false) -> vo
 		var out := Vector2(x, z).length()
 		var far := out > radius + 3.0 or (Q.is_mobile and out > 20.0)
 		if bare:
-			grown.dead(p, h, "deadwood", far)
+			grown.dead(p, h, "deadwood" if far else "wet_bark", far)
 		elif not far and not Q.is_mobile and leaf == "pine" and roll < 0.14:
 			# the odd broadleaf (not on phones: each is its own mesh)
 			_tree(p, "broad")
@@ -359,7 +360,7 @@ func _plants(n: int, ids: Array) -> void:
 		_green(ids[rng.randi() % ids.size()], Vector3(x, 0, z), rng.randf_range(0, TAU), rng.randf_range(0.8, 1.4)), 0.2)
 
 func _pool(b: Kit.Batch, x: float, z: float, r: float, key := "water") -> void:
-	b.lathe(key, Vector3(x, 0.03, z), [Vector2(0.02, 0), Vector2(r, 0)], 20)
+	Scenery.shore(b, Vector3(x, 0.03, z), r, key)
 	_avoid.append([x, z, r])
 
 func _glow(b: Kit.Batch, key: String, p: Vector3, r: float) -> void:
@@ -994,19 +995,7 @@ func _build_dock() -> void:
 	Kit.solid_cyl(self, Vector3(-10.9, 0, -2.6), 0.8, 1.5)
 	Kit.solid_cyl(self, Vector3(18.9, 0, -2.6), 0.9, 1.5)
 	# 孙掌柜's stall.
-	b.box("wood_old", Vector3(0, 0.48, 5.2), Vector3(3.4, 0.95, 1.1))
-	for sd in [-1.0, 1.0]:
-		b.cyl("wood", Vector3(sd * 1.7, 0, 6.2), 0.07, 2.6, 6)
-	# Pitched fabric awning with a scalloped, bound edge.
-	for side in [-1.0, 1.0]:
-		for i in 10:
-			b.box("tent" if i % 2 else "flag_red", Vector3(-1.8 + i * 0.4, 2.78, 5.8 + 0.6 * side), Vector3(0.4, 0.06, 1.28), Basis(Vector3.RIGHT, side * 0.29))
-			var h := 0.19 if i % 2 else 0.23
-			var x := -1.8 + i * 0.4
-			b.box("tent" if i % 2 else "flag_red", Vector3(x, 2.6 - h * 0.5, 5.8 + 1.2 * side), Vector3(0.395, h, 0.04))
-			b.box("cloth_yellow", Vector3(x, 2.62 - h, 5.8 + 1.2 * side), Vector3(0.395, 0.035, 0.05))
-	b.box("iron", Vector3(-0.9, 1.1, 5.2), Vector3(0.5, 0.3, 0.4))
-	b.box("steel", Vector3(0.6, 1.02, 5.2), Vector3(0.9, 0.12, 0.25), Basis(Vector3.UP, 0.3))
+	Scenery.awning(b, self)
 	Kit.solid(self, Vector3(0, 0.6, 5.2), Vector3(3.6, 1.2, 1.2))
 	# Flags.
 	for f in [[-21.5, -1.5, "flag_red", "镖"], [9.0, -1.5, "flag_blue", "刀"]]:
@@ -1087,9 +1076,10 @@ func _build_temple() -> void:
 	_path(b, -32, 0, -13, 0, 3.6)
 	_gate(b, Vector3(-12, 0, 0), false, 2.8, "少林寺")
 	# Incense burner.
-	b.lathe("bronze", Vector3(0, 0, -6), [Vector2(0.75, 0), Vector2(0.95, 1.1), Vector2(1.05, 1.1), Vector2(1.05, 1.22), Vector2(0.02, 1.22)], 12)
+	Scenery.censer(b,Vector3(0,0,-6))
+	Scenery.incense(self)
 	for i in 3:
-		b.cyl("bamboo", Vector3(-0.25 + i * 0.25, 1.2, -6), 0.02, 0.9, 4)
+		b.cyl("bamboo", Vector3(-0.25 + i * 0.25, 1.1, -6), 0.014, 1.02, 4)
 		_glow(b, "glow_fire", Vector3(-0.25 + i * 0.25, 2.12, -6), 0.045)
 	Kit.solid_cyl(self, Vector3(0, 0, -6), 1.2, 1.3)
 	# Bell tower.

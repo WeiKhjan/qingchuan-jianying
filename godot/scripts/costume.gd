@@ -49,9 +49,12 @@ static func _traveler(sk: Skeleton3D, o: Dictionary) -> void:
 	_tail(part, Vector3(0.032, 1.01, -0.18), 0.37, 0.056, o.trim.darkened(0.12), 1.0)
 	var mantle := Kit.Batch.new()
 	mantle.xf = Transform3D(Basis.from_scale(Vector3(1, 1, 0.85)),Vector3(0,1.5,-0.02))
-	mantle.lathe("indigo", Vector3.ZERO, [Vector2(0.21,-0.051),Vector2(0.155,-0.006),
-		Vector2(0.124,0.048),Vector2(0.096,0.063)], 28)
-	mantle.lathe("bronze", Vector3.ZERO, [Vector2(0.212,-0.051), Vector2(0.202,-0.043)], 28)
+	# High folded collar with separate piping and an inner facing.
+	mantle.lathe("indigo", Vector3.ZERO, [Vector2(0.171,-0.053),Vector2(0.135,-0.008),
+		Vector2(0.099,0.043),Vector2(0.1,0.061),Vector2(0.078,0.061)], 28)
+	mantle.lathe("bronze", Vector3.ZERO, [Vector2(0.172,-0.053), Vector2(0.166,-0.044)], 28)
+	mantle.lathe("cloth", Vector3.ZERO, [Vector2(0.102,0.055),Vector2(0.095,0.068),
+		Vector2(0.066,0.067),Vector2(0.071,0.049)], 28)
 	_fit(sk, "spine_03", mantle, "TravelCollar")
 
 static func _hair(sk: Skeleton3D, o: Dictionary) -> void:

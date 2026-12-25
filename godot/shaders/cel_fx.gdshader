@@ -85,9 +85,9 @@ void fragment() {
 		float behind = head - u;   // 0 at the head, growing toward the tail
 		if (behind > 0.0 && behind < 1.25) {
 			float taper = pow(max(sin(clamp(u, 0.0, 1.0) * 3.14159), 0.0), 0.55);
-			float body = smoothstep(1.25, 0.25, behind);
+			float body = 1.0 - smoothstep(0.25, 1.25, behind);
 			float tip = smoothstep(0.0, 0.1, behind);
-			float force = taper * body * tip;
+			float force = taper * body * tip * mix(0.61 + 0.13 * taper, 1.0, foe);
 			if (v > 1.0) {
 				// the sheet stands up along the edge, so the cut is seen from low and from behind
 				float q = (v - 1.0) / 0.35;
@@ -202,5 +202,5 @@ void fragment() {
 	if (tone < 0.0) discard;
 	ALBEDO = tone > 2.5 ? ink : (tone > 1.5 ? core : (tone > 0.5 ? bright : deep));
 	ALPHA = col.a * (tone > 0.5 && tone < 2.5 ? 1.0 : 0.88);
-	if (mode == 1 && tone < 1.5) { ALPHA *= 0.82; }       // the foe behind a cut still shows through
+	if (mode == 1 && tone < 1.5) { ALPHA *= mix(0.62, 0.82, foe); }       // the foe behind a cut still shows through
 }

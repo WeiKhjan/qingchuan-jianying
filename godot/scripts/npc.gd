@@ -13,6 +13,10 @@ var _label: Label3D
 var _mark: Label3D
 var _h := 2.15
 var life: BodyLife
+var home_clip := "Idle"
+var _home_yaw := 0.0
+var _turn: Tween
+var _phase := 0.0
 
 static func create(id: String, nm: String, dlg_key: String, outfit: Dictionary, clip := "Idle", scale := 1.0) -> Npc:
 	var n := Npc.new()
@@ -30,7 +34,10 @@ static func create(id: String, nm: String, dlg_key: String, outfit: Dictionary, 
 		sk.add_child(n.life)
 	n.anim = n.body.find_child("AnimationPlayer", true, false)
 	if n.anim and n.anim.has_animation(clip):
+		n.home_clip = clip
+		n._phase = float(hash(id) % 101) / 101.0
 		n.anim.play(clip)
+		n.anim.seek(n._phase * n.anim.get_animation(clip).length)
 	var sb := StaticBody3D.new()
 	sb.collision_layer = Game.L_WORLD
 	var cs := CollisionShape3D.new()
@@ -82,7 +89,13 @@ func tick_mark(now: float) -> void:
 	var W = Game.world
 	if life and W and W.hero:
 		var hp: Vector3 = W.hero.global_position
-		life.watch(hp + Vector3(0, 1.5, 0), hp.distance_squared_to(global_position) < 64.0)
+		if hp.distance_squared_to(global_position) < 64.0:
+			life.watch(hp + Vector3(0, 1.5, 0))
+		else:
+			# Occasional glances along the street between longer rests.
+			var t := now * 0.68 + TAU * _phase
+			var glance := Vector3(sin(t * 0.53) * 2.3, 1.55, 3.0)
+			life.watch(global_position + global_basis * glance, sin(t) > 0.62 and home_clip == "Idle")
 	_mark.visible = on and not _label.visible
 	if on:
 		_mark.position.y = _h + 0.35 + sin(now * 4.0) * 0.06
@@ -90,7 +103,18 @@ func tick_mark(now: float) -> void:
 ## Turn to face whoever is talking.
 func face_to(to: Node3D) -> void:
 	var d := to.global_position - global_position
-	var tw := create_tween()
-	tw.tween_property(self, "rotation:y", lerp_angle(rotation.y, atan2(d.x, d.z), 1.0), 0.25)
+	_home_yaw = rotation.y
+	_turn_towards(atan2(d.x, d.z), 0.25)
 	if anim and anim.has_animation("Idle_Talking"):
 		anim.play("Idle_Talking", 0.3)
+
+func _turn_towards(angle: float, seconds: float) -> void:
+	if _turn and _turn.is_valid():
+		_turn.kill()
+	_turn = create_tween().set_trans(Tween.TRANS_SINE)
+	_turn.tween_property(self, "rotation:y", lerp_angle(rotation.y, angle, 1.0), seconds)
+
+func resume_idle() -> void:
+	_turn_towards(_home_yaw, 0.65)
+	if anim and anim.has_animation(home_clip):
+		anim.play(home_clip, 0.42)

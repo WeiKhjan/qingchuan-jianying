@@ -22,6 +22,7 @@ var looks := {}                # fingers on the view (not the stick or a button)
 var pinch_d := 0.0
 var stick_origin := Vector2.ZERO
 var stick_pos := Vector2.ZERO
+var cluster_left := 0.0  # left edge of the action buttons in viewport units
 var buttons := {}   # name -> [centre, radius, icon ID]
 var pressed_btn := {}
 var safe := Vector4.ZERO   # left, top, right, bottom insets (notch, home bar) in canvas units
@@ -68,6 +69,9 @@ func _layout() -> void:
 	for i in sk.size():
 		var a := deg_to_rad(175.0 - i * 35.0)
 		buttons["skill%d" % i] = [ac + Vector2(cos(a), -sin(a)) * u * 0.3, u * 0.058, sk[i]]
+	cluster_left = size.x
+	for button in buttons.values():
+		cluster_left = minf(cluster_left, button[0].x - button[1])
 
 func _input(e: InputEvent) -> void:
 	if not visible:

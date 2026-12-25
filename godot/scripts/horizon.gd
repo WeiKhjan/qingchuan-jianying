@@ -24,12 +24,20 @@ static func build(area: GameArea) -> void:
 	for i in forest.instance_count:
 		var a := TAU * i / forest.instance_count
 		var radius := distance + rng.randf_range(1.0,16.0)
-		var width := rng.randf_range(0.62,1.6)
+		var width := rng.randf_range(0.84,1.94)
 		var height := (0.9 + 0.29*cos(7*a) + 0.24*sin(15*a))*rng.randf_range(0.65,1.7)
+		# Overlapping outcrops form a middle slope beyond the play space.
+		var alpine := area.area_id in ["mountain","huashan","kunlun","valley"]
+		var rise := 0.5 + 0.32*cos(5*a + 1.0) + 0.18*sin(9*a)
+		height *= 0.63 + 0.41*rise
 		var p := Vector3(cos(a)*radius,-0.08,sin(a)*radius)
 		forest.set_instance_transform(i, Transform3D(Basis(Vector3.UP,a).scaled(Vector3(width,height,width)),p))
 		if i % 6 == 0:
-			border.lathe("rock_dark", p, [Vector2(4.9,-0.2),Vector2(3.3,1.1*height),Vector2(0.15,1.9*height)],7)
+			var crest := 1.2 + rise * (10.0 if alpine else 3.6)
+			var shelf := p + Vector3(cos(a),0,sin(a))*5.5
+			border.crag("rock_dark", shelf, 8.5, crest, rng, 8, 4, 0.45, 0.23, "snow_pine" if winter else "moss")
+			if alpine and i % 12 == 0:
+				border.crag("rock",p,4.6,crest*0.54,rng,7,3,0.52)
 	var grove := MultiMeshInstance3D.new()
 	grove.name = "OuterGrove"
 	grove.multimesh = forest
@@ -50,13 +58,15 @@ static func _pagoda(b: Kit.Batch, base: Vector3, floors: int) -> void:
 		var y := 2.55 + 3.18 * level
 		b.cyl("plaster",Vector3.UP*y,r,2.74,8)
 		b.cyl("wood",Vector3.UP*y,r + 0.24,0.23,8)
+		b.cyl("wood",Vector3.UP*(y+2.08),r+0.45,0.22,8)
+		b.cyl("lacquer",Vector3.UP*(y+2.3),r+0.77,0.27,8)
 		for i in 8:
 			var a := TAU*i/8.0
 			var direction := Vector3(cos(a),0,sin(a))
 			b.cyl("lacquer",direction*r+Vector3.UP*y,0.16,2.65,6)
 			var face := Basis(Vector3.UP,-a-PI/8.0)
 			b.box("wood",face.x * (r*0.926) + Vector3.UP*(y+1.58),Vector3(0.09,1.32,r*0.45),face)
-		b.eaves("roof", Vector3.UP * (y + 2.3), 8, r - 0.45, r + 1.75, 1.2, 0.0, 0.62, 0.0, "", 4, 3, "")
+		b.eaves("roof", Vector3.UP * (y + 2.3), 8, r - 0.45, r + 1.75, 1.2, 0.0, 0.62, 0.0, "", 4, 3, "wood")
 	var top := Vector3.UP * (2.55 + floors*3.18)
 	b.lathe("roof",top,[Vector2(3.1-floors*0.265,0),Vector2(0.2,2.65)],8)
 	b.cyl("bronze",top+Vector3.UP*2.6,0.095,2.2)

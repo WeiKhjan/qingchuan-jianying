@@ -45,6 +45,23 @@ func _ready() -> void:
 	var h = main.hero
 	var rig = main.rig
 	await frames(8)
+	# Movement drives only the local hem, never the shared cloth on other actors.
+	var skirt: MeshInstance3D = h.skel.get_node("RobeHem")
+	var shared := skirt.mesh.surface_get_material(0)
+	check(h._hem != null and h._hem != shared and skirt.get_active_material(0) == h._hem, "Local hem material")
+	var quality := Q.level
+	Q.level = 2
+	for i in 8:
+		h._drape_tick(1.0/60, Vector3.FORWARD * 0.1)
+	check(h._drape.length() > 0.01 and h._drape.length() < 0.15, "Controlled trail during a stride")
+	for i in 100:
+		h._drape_tick(1.0/60, Vector3.ZERO)
+	check(h._drape.length() < 0.001, "Hem settles without residual drift")
+	h._drape_tick(1.0/60, Vector3.FORWARD * 0.1)
+	Q.level = 0
+	h._drape_tick(1.0/60, Vector3.ZERO)
+	check(h._hem.get_shader_parameter("drape") == Vector3.ZERO and h._drape_rate == Vector3.ZERO, "Disable cloth motion on low")
+	Q.level = quality
 	var start: Vector3 = h.global_position
 	Input.action_press("move_fwd")
 	await frames(3)
@@ -80,11 +97,33 @@ func _ready() -> void:
 	var side := w.spawn_enemy("brute", start + Vector3.RIGHT * 2.5)
 	for e in [front, side]:
 		e.set_physics_process(false)
+	var first := front.damage_origin()
+	var second := front.damage_origin()
+	var third := front.damage_origin()
+	check(first.y > front.bar_bg.global_position.y + 0.35, "Damage clears the bar")
+	check(first.distance_to(second) > 0.5 and second.distance_to(third) > 1.0, "Repeated hits occupy distinct lanes")
+	var old_pos := front.global_position
+	front.global_position = rig.cam.global_position - rig.cam.global_basis.z * 2.0 - Vector3.UP * front.bar_bg.position.y
+	front._fit_bar()
+	check(front.bar_bg.pixel_size < front.BAR_PX and is_equal_approx(front.bar_fg.pixel_size, front.bar_lag.pixel_size), "Close bar shrinks as a unit")
+	front.global_position = old_pos
+	front._fit_bar()
 	w.toggle_focus()
 	await frames(2)
 	check(w.focused() == front, "Prefer a centered enemy over the nearer rival and post")
 	main.ui.touch._layout()
 	check(main.ui.touch.buttons.has("focus_foe"), "Touch lock button in combat")
+	var touch: Control = main.ui.touch
+	var was_visible := touch.visible
+	var insets: Vector4 = touch.safe
+	touch.visible = true
+	var offset: float = rig._combat_offset()
+	touch.safe.z += 90.0
+	touch._layout()
+	check(rig._combat_offset() > offset, "Lock framing adapts to the actual button positions")
+	touch.safe = insets
+	touch.visible = was_visible
+	touch._layout()
 	main.ui.touch.focus_foe.emit()
 	await frames(2)
 	check(w.focused() == null, "Release via touch action")

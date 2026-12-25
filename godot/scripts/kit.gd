@@ -69,6 +69,8 @@ const MATS := {
 	"pine": ["", 1.0, Color(0.1, 0.24, 0.15), 0.9],
 	"teal": ["", 1.0, Color(0.1, 0.27, 0.25), 0.9],
 	"autumn": ["", 1.0, Color(0.75, 0.33, 0.14), 0.9],
+	"wet_bark": ["sakura_bark", 1.7, Color("595069"), 0.65],
+	"patina": ["damaged_plaster", 1.4, Color("567065"), 0.56],
 	"deadwood": ["", 1.0, Color(0.2, 0.17, 0.19), 0.95],
 	"grove": ["", 1.0, Color(0.12, 0.32, 0.18), 0.73],
 	"bamboo_g": ["", 1.0, Color(0.36, 0.55, 0.25), 0.5],
@@ -113,6 +115,12 @@ static func mat(key: String) -> Material:
 		water.set_shader_parameter("strength", 1.0 if key == "water" else 0.5)
 		_cache[key] = water
 		return water
+	if key in ["forged", "honed"]:
+		var blade := ShaderMaterial.new()
+		blade.shader = preload("res://shaders/forged.gdshader")
+		blade.set_shader_parameter("bevel", key == "honed")
+		_cache[key] = blade
+		return blade
 	if key in ["silk_red", "silk_ivory"]:
 		var silk := ShaderMaterial.new()
 		silk.shader = preload("res://shaders/lantern.gdshader")
@@ -164,6 +172,8 @@ static func mat(key: String) -> Material:
 			m.emission_energy_multiplier = 0.54 if key == "paper_red" else 0.72
 			m.backlight_enabled = true
 			m.backlight = Color(1, 0.6, 0.3)
+		"patina":
+			m.metallic = 0.48
 		"bronze":
 			m.metallic = 0.8
 		"crys_blue", "crys_green", "crys_purple", "ice":

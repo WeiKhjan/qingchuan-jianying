@@ -99,9 +99,16 @@ static func material(id: String, paths: Array, floors: Array, bare: Array, town:
 	var look: Dictionary = LOOKS[id]
 	# Town extends farther south than the country masks shared with Turf.
 	var width := 352 if town else SIZE
-	var img := Image.create(width, width, false, Image.FORMAT_RGB8)
+	# Dock alpha stores two compacted wheel tracks in the existing trail mask.
+	var tracks := id == "dock"
+	var img := Image.create(width, width, false, Image.FORMAT_RGBA8 if tracks else Image.FORMAT_RGB8)
 	for p in paths:
 		_stroke(img, p[0], p[1], float(p[2]) * 0.5, 1 if p[3] else 0, 0.7 if p[3] else 0.95)
+		if tracks and not p[3]:
+			var axis: Vector3 = (p[1] - p[0]).normalized()
+			var offset := Vector3(-axis.z,0,axis.x) * 0.69
+			for v: Vector3 in [offset, -offset]:
+				_stroke(img, p[0]+v, p[1]+v, 0.14, 3, 0.19)
 	for r in floors:
 		_slab(img, r, 1)
 		# earth trodden up to the stones
@@ -122,6 +129,7 @@ static func material(id: String, paths: Array, floors: Array, bare: Array, town:
 	m.set_shader_parameter("pave_relief", load(pave + "/nor.jpg"))
 	m.set_shader_parameter("soil_arm", load(tex + "/arm.jpg"))
 	m.set_shader_parameter("pave_arm", load(pave + "/arm.jpg"))
+	m.set_shader_parameter("tracks", tracks)
 	m.set_shader_parameter("square", town != null)
 	m.set_shader_parameter("span", width / SCALE)
 	m.set_shader_parameter("low", look["g"][0])

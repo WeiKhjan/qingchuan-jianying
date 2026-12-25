@@ -3,6 +3,7 @@ extends Node3D
 ## Zoom: the wheel, - and =, or a two-finger pinch on a phone. The distance is kept in the save,
 ## one for the story and one for 同道共战.
 
+var controls: Control
 var target: Node3D
 var yaw := 0.0
 var pitch := -0.3
@@ -162,6 +163,16 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseMotion and dragging:
 		look(e.relative)
 
+# Move the action towards the open part of the screen. Convert the
+# occupied screen fraction to world units at the hero's actual zoom.
+func _combat_offset() -> float:
+	if not controls or not controls.visible or controls.cluster_left <= 0.0:
+		return 0.6
+	var span := controls.size
+	var covered: float = span.x - controls.cluster_left
+	var metres := 2.0 * arm.spring_length * tan(deg_to_rad(cam.fov * 0.5))
+	return clampf(0.23 * covered / maxf(span.y, 1.0) * metres, 0.55, minf(1.32, arm.spring_length * 0.21))
+
 func _process(dt: float) -> void:
 	var rs := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 	var hi := high()
@@ -194,7 +205,8 @@ func _process(dt: float) -> void:
 		# When a roll crosses the enemy, avoid a one-frame 180 degree turn.
 		if Vector2(to.x, to.z).length() > 0.55:
 			# A slight three-quarter view keeps the two silhouettes apart.
-			var desired := atan2(-to.x, -to.z) + (0.22 if Q.is_mobile else 0.34)
+			var close := 1.0 - smoothstep(1.5, 4.5, Vector2(to.x, to.z).length())
+			var desired := atan2(-to.x, -to.z) + (0.22 if controls and controls.visible else 0.34) + close * 0.18
 			var turn := angle_difference(yaw, desired) * (1.0 - exp(-9.0 * dt))
 			yaw += clampf(turn, -4.5 * dt, 4.5 * dt)
 		pitch = lerpf(pitch, pose["duel"], 1.0 - exp(-5.0 * dt))
@@ -209,7 +221,7 @@ func _process(dt: float) -> void:
 		if hi and watch == null and Coop.pvp and Coop.I != null:
 			tp.x -= LEAD * Pvp.sgn(Coop.I.pv.team)
 		if framing:
-			tp += Vector3(cos(yaw), 0, -sin(yaw)) * (0.88 if Q.is_mobile else 0.6)
+			tp += Vector3(cos(yaw), 0, -sin(yaw)) * _combat_offset()
 			tp.y += clampf((foe.sc - 1.0) * 0.51,0.0,0.56)
 		global_position = global_position.lerp(tp, 1.0 - exp(-10.0 * dt))
 	rotation = Vector3(pitch, yaw, 0)

@@ -60,6 +60,27 @@ const FOE_ATTACKS := {
 static var _lib: AnimationLibrary
 static var _noise_nrm: Texture2D
 
+# Keep the imported texture maps shared. Never tint the source resource,
+# which also supplies materials to undressed animation tests.
+static var _complexions := {}
+
+static func _complexion(body: MeshInstance3D, eyes: MeshInstance3D, female: bool, build: float) -> void:
+	var tone := 0 if female else (1 if build > 0.2 else 2)
+	if not _complexions.has(tone):
+		var skin := body.mesh.surface_get_material(0).duplicate() as BaseMaterial3D
+		skin.albedo_color = [Color("fff4ee"), Color("fff6ec"), Color("e1b499")][tone]
+		skin.normal_scale = 0.66
+		skin.metallic_specular = 0.24
+		skin.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+		var iris := eyes.mesh.surface_get_material(0).duplicate() as BaseMaterial3D
+		iris.roughness = 0.21
+		iris.metallic_specular = 0.63
+		iris.clearcoat_enabled = true
+		iris.clearcoat = 0.34
+		_complexions[tone] = [skin, iris]
+	body.material_override = _complexions[tone][0]
+	eyes.material_override = _complexions[tone][1]
+
 static func create(outfit: Dictionary = {}) -> Node3D:
 	var female: bool = outfit.get("female", false)
 	var root: Node3D = load(BODY_F if female else BODY).instantiate()
@@ -71,6 +92,9 @@ static func create(outfit: Dictionary = {}) -> Node3D:
 	var build: float = 0.0 if female else float(outfit.get("build", 0.34))
 	if build > 0.0:
 		body.mesh = _slimmed(body, skel, build)
+	var eyes := root.find_child("Eyes", true, false) as MeshInstance3D
+	if eyes:
+		_complexion(body, eyes, female, build)
 	if female:
 		var brows: MeshInstance3D = root.find_child("Eyebrows", true, false)
 		if brows:
@@ -172,6 +196,13 @@ static func _cloth_mat() -> ShaderMaterial:
 # A rising sun above two peaks, embroidered in the rest pose so the
 # thread bends with the spine. Transparent margins leave the robe dye intact.
 static var _mantle: ShaderMaterial
+static var _tunic: ShaderMaterial
+
+static func _tunic_mat() -> ShaderMaterial:
+	if not _tunic:
+		_tunic = _cloth_mat().duplicate()
+		_tunic.set_shader_parameter("tunic", true)
+	return _tunic
 
 static func _mantle_mat() -> ShaderMaterial:
 	if _mantle:
@@ -190,7 +221,7 @@ static func _mantle_mat() -> ShaderMaterial:
 			elif r < 24.0 and p.y > peak + 3.0 and y % 6 < 2:
 				img.set_pixel(x, y, Color("b7dfd6"))
 	img.generate_mipmaps()
-	_mantle = _cloth_mat().duplicate()
+	_mantle = _tunic_mat().duplicate()
 	_mantle.set_shader_parameter("use_detail", true)
 	_mantle.set_shader_parameter("detail_tex", ImageTexture.create_from_image(img))
 	return _mantle
@@ -295,6 +326,9 @@ static func _slimmed(body: MeshInstance3D, skel: Skeleton3D, amount: float) -> A
 			var off: Vector3 = rel - ax[1] * rel.dot(ax[1])
 			d -= off * (w * float(ax[2]))
 		P[v] += d
+		# Soften the jawline on leaner builds, keeping ears and eye sockets fixed.
+		var jaw := smoothstep(1.56, 1.61, P[v].y) * (1.0 - smoothstep(1.63, 1.68, P[v].y))
+		P[v].x *= 1.0 - jaw * amount * 0.28
 	arrays[Mesh.ARRAY_VERTEX] = P
 	var m := ArrayMesh.new()
 	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
@@ -396,17 +430,11 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	var gP := PackedVector3Array()
 	gP.resize(bP.size())
 	var traveler: bool = o.get("traveler", false)
-	var back_uv := PackedVector2Array()
-	if traveler:
-		back_uv.resize(bP.size())
+	# Rest-space coordinates keep the lapel and cuffs attached to the skin.
+	var tailoring := PackedVector2Array()
+	tailoring.resize(bP.size())
 	var gC := PackedColorArray()
 	gC.resize(bP.size())
-	# Cross-over collar (交领, right over left): a trim band from the left of
-	# the neck down to the right armpit.
-	var a0 := Vector2(-0.075, 1.52)
-	var a1 := Vector2(0.17, 1.24)
-	var e := (a1 - a0).normalized()
-	var elen := (a1 - a0).length()
 	for i in bP.size():
 		var p := bR[i]
 		var ax := absf(p.x)
@@ -420,15 +448,11 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 					if p.y > edge and ax < 0.32:
 						o_ += 0.018
 						cc = robe.darkened(0.42) if p.y > edge + 0.025 else trim
-					if p.z < -0.025 and ax < 0.18:
-						back_uv[i] = Vector2(p.x / 0.36 + 0.5, (1.56 - p.y) / 0.36).clamp(Vector2.ZERO, Vector2.ONE)
 					if ax > 0.48 and ax < 0.59:
 						cc = robe.darkened(0.38)
-				if p.z > 0.02 and p.y > 1.2:
-					var q := Vector2(p.x, p.y)
-					var along := (q - a0).dot(e)
-					if along > -0.02 and along < elen + 0.02 and absf((q - a0).cross(e)) < 0.026:
-						cc = trim
+				if p.z > 0.02 and p.y > 1.22:
+					var seam := absf(p.x + (p.y - 1.415) * 0.85)
+					o_ += 0.009 * (1.0 - smoothstep(0.012, 0.045, seam))
 				if ax > 0.25:
 					var t := clampf((ax - 0.25) / 0.38, 0.0, 1.0)
 					o_ += sleeve * t * t
@@ -452,6 +476,8 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 			4:
 				cc = hair
 				o_ = 0.009 if p.y < 1.8 else 0.014
+		tailoring[i] = Vector2(p.x, p.y)
+		cc.a = clampf(p.z + 0.5, 0.0, 1.0)
 		gC[i] = cc
 		gP[i] = bP[i] + bN[i] * o_
 	var st := ArrayMesh.new()
@@ -461,14 +487,13 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	ga[Mesh.ARRAY_NORMAL] = bN
 	ga[Mesh.ARRAY_TEX_UV] = base["UV"]
 	ga[Mesh.ARRAY_COLOR] = gC
-	if traveler:
-		ga[Mesh.ARRAY_TEX_UV2] = back_uv
+	ga[Mesh.ARRAY_TEX_UV2] = tailoring
 	ga[Mesh.ARRAY_BONES] = base["B"]
 	ga[Mesh.ARRAY_WEIGHTS] = base["W"]
 	ga[Mesh.ARRAY_INDEX] = base["I"]
 	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if int(base["per"]) == 8 else 0
 	st.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ga, [], {}, flags)
-	st.surface_set_material(0, _mantle_mat() if traveler else _cloth_mat())
+	st.surface_set_material(0, _mantle_mat() if traveler else _tunic_mat())
 	_add_skinned(skel, body, st, "Clothes")
 
 	if skirt:
@@ -476,7 +501,7 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	var style := _hairstyle(o)
 	if style != "":
 		wear_hair(skel, style, hair)
-	elif o.get("bun", true):
+	elif o.get("bun", true) and not o.get("hat", false):
 		_bun(skel, hair, trim)
 	if o.get("plates", false):
 		preload("res://scripts/wolf_armor.gd").dress(skel)
@@ -522,8 +547,8 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 		var row := []
 		for s in segs + 1:
 			# Leave a small gap at the front centre so the hem parts when walking.
-			var gap := 0.18 * t
-			var a := lerpf(-PI + gap * 0.5, PI - gap * 0.5, float(s) / segs) + PI * 0.5
+			var gap := 0.36 * t * t
+			var a := lerpf(-PI + gap * 0.5, PI - gap * 0.5, float(s) / segs) - PI * 0.5
 			var fold: float = fold_at.call(a, t)
 			var pleat := fold * deep
 			# The way the cloth faces, folds and all, so light and shade follow each pleat.
@@ -532,10 +557,12 @@ static func _skirt(skel: Skeleton3D, skin: Skin, robe: Color, trim: Color, apron
 			var x := cos(a) * (rx + pleat)
 			var z := sin(a) * (rz + pleat) - 0.03
 			var p := Vector3(x, y, z)
-			var side := clampf(x / 0.12, -1.0, 1.0)
+			# Separate the panels over the knees and leave ease across the back.
+			var front := smoothstep(0.01, 0.12, z)
+			var side := clampf(x / lerpf(0.136, 0.045, front), -1.0, 1.0)
 			var wl := clampf(0.5 + 0.5 * side, 0.0, 1.0)
-			var leg := smoothstep(0.0, 0.55, t)
-			var low := smoothstep(0.55, 1.0, t) * 0.5
+			var leg := smoothstep(0.0, 0.66, t) * (0.83 + 0.17 * front)
+			var low := smoothstep(0.64, 1.0, t) * 0.35
 			var c := robe.darkened(clampf(0.16 - fold * 0.2, 0.0, 0.4) * (0.3 + 0.7 * t))
 			# The overlapping panel and piping follow the weighted pleats.
 			if z < -0.095 and absf(x) < 0.074 + t * 0.039:
@@ -645,11 +672,14 @@ static func _hat(skel: Skeleton3D) -> void:
 		st.generate_normals()
 		st.generate_tangents()
 		_straw_hat = st.commit()
-		_straw_hat.surface_set_material(0, _cloth_mat())
+		var straw_mat := ShaderMaterial.new()
+		straw_mat.shader = preload("res://shaders/straw.gdshader")
+		_straw_hat.surface_set_material(0, straw_mat)
 	var hat := MeshInstance3D.new()
 	hat.mesh = _straw_hat
 	at.add_child(hat)
-	hat.position = Vector3(0, 0.25, -0.01)
+	hat.position = Vector3(0, 0.207, -0.012)
+	hat.rotation.x = -0.15
 
 ## The modelled hairstyle a figure wears, if any: women wear the long hair or
 ## the paired buns, a man with a short dark beard wears the modelled beard.

@@ -14,6 +14,7 @@ uniform sampler2D pave_relief : hint_normal, filter_linear_mipmap, repeat_enable
 // ARM is data, not sRGB. Red is cavity occlusion, green is roughness.
 uniform sampler2D soil_arm : filter_linear_mipmap, repeat_enable;
 uniform sampler2D pave_arm : filter_linear_mipmap, repeat_enable;
+uniform bool tracks = false;
 uniform bool square = false;
 uniform sampler2D trails : filter_linear_mipmap, repeat_disable;
 uniform float soil_m = 3.0;      // metres one repeat covers
@@ -38,7 +39,7 @@ void fragment() {
 	vec3 broad = texture(soil, uv * 0.14).rgb;
 	if (snow > 0.0) litter = vec3(dot(litter, vec3(0.3, 0.55, 0.15))) * vec3(0.94, 0.98, 1.06);
 	vec3 wide = texture(soil, uv * 0.031 + 0.37).rgb;
-	vec3 mask = texture(trails, at / span + 0.5).rgb;
+	vec4 mask = texture(trails, at / span + 0.5);
 	vec2 masks = soil_masks(broad.g, litter.g, wide.g);
 	float grain = masks.x;
 	float drift = masks.y;
@@ -90,12 +91,13 @@ void fragment() {
 		// path collect standing water, with broken edges around raised stones.
 		float wet = max(worn, bare * 0.58);
 		float level = 0.55 * (1.0 - grain) + 0.25 * drift + 0.2 * (1.0 - surface.r);
-		float pool = smoothstep(0.44, 0.57, level) * wet * (1.0 - laid);
-		ground *= 0.8 - 0.16 * wet;
+		float rut = tracks ? smoothstep(0.16, 0.75, mask.a + 0.4 * (drift - grain)) * worn : 0.0;
+		float pool = smoothstep(0.49, 0.62, level + rut * 0.15) * wet * (1.0 - laid);
+		ground *= 0.8 - 0.16 * wet - 0.12 * rut;
 		depth *= 1.0 - 0.96 * pool;
 		rough = mix(rough * 0.82, 0.16, pool);
 		vec3 eye = CAMERA_POSITION_WORLD - vec3(at.x, 0.0, at.y);
-		vec2 ripple = rain_wave(at, length(eye));
+		vec2 ripple = pool > 0.01 ? rain_wave(at, length(eye)) : vec2(0.0);
 		vec3 up = normalize(vec3(ripple.x * 0.35, 1.0, ripple.y * 0.35));
 		vec3 ray = reflect(-normalize(eye), up);
 		float fresnel = 0.045 + 0.72 * pow(1.0 - clamp(ray.y, 0.0, 1.0), 4.0);

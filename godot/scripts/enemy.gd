@@ -235,6 +235,37 @@ static func bar_tex(key: String, col: Color) -> ImageTexture:
 	_bar_tex[key] = tex
 	return tex
 
+var _number_window := 0.0
+var _number_lane := 0
+
+func damage_origin() -> Vector3:
+	# Separate closely spaced hits horizontally, always above the health bar.
+	var y := bar_bg.position.y if bar_bg else (0.9 if scorp else 2.05 * sc)
+	var right := Vector3.RIGHT
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		right = cam.global_basis.x
+	var lane := _number_lane if _number_window > 0.0 else 0
+	_number_lane = (lane + 1) % 3
+	_number_window = 0.35
+	var shift: float = [0.0, -0.56, 0.56][lane]
+	return global_position + Vector3.UP * (y + 0.42) + right * shift
+
+func _fit_bar() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if not cam:
+		return
+	# Cap a close enemy's bar at roughly one sixth of the viewport height.
+	var depth := (cam.global_position - bar_bg.global_position).dot(cam.global_basis.z)
+	var px := clampf(0.34 * depth * tan(deg_to_rad(cam.fov * 0.5)) / BAR_W, BAR_PX * 0.38, BAR_PX)
+	if absf(bar_bg.pixel_size - px) < 0.006 * BAR_PX and (not bar_sg or is_equal_approx(bar_sg.pixel_size, bar_bg.pixel_size)):
+		return
+	bar_bg.pixel_size = px
+	bar_fg.pixel_size = px
+	bar_lag.pixel_size = px
+	if bar_sg:
+		bar_sg.pixel_size = px
+
 func _bar() -> void:
 	var y := (0.9 if scorp else 2.05 * sc) + 0.25
 	bar_bg = _bar_sprite(bar_tex("bed_e", Color(1.0, 0.8, 0.4)) if elite else bar_tex("bed", Color(0.62, 0.52, 0.4)), y, 0)
@@ -853,6 +884,7 @@ func _physics_process(dt: float) -> void:
 	if dt <= 0.0:
 		return
 	var real_dt := dt
+	_number_window = maxf(_number_window - dt, 0.0)
 	var cold := 1.0 - 0.2 * int(fx.get("chill", {}).get("n", 0))   # 寒霜 slows wind-ups, rests and steps
 	dt *= cold
 	if _flash_t > 0.0:
@@ -886,6 +918,7 @@ func _physics_process(dt: float) -> void:
 			Fx.dust(W, global_position, 4, Color("b39d77"), 0.85)
 		born -= dt
 	if bar_fg and bar_fg.visible:
+		_fit_bar()
 		var hf := clampf(float(hp) / max_hp, 0.0, 1.0)
 		_lag = hf if _lag < hf else maxf(hf, _lag - real_dt * 0.45)
 		bar_fg.region_rect = Rect2(0, 0, BAR_W * hf, BAR_H)

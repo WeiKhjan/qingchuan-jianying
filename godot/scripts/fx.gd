@@ -395,13 +395,13 @@ static func impact(parent: Node, at: Vector3, dir: Vector3, col: Color, heavy :=
 	m.set_shader_parameter("elem", ElemFx.of(col))
 	m.render_priority = 2
 	var mi := _mi(parent, _quad(), m, at)
-	mi.scale = Vector3.ONE * (1.55 if heavy else 0.95)
+	mi.scale = Vector3.ONE * (1.24 if heavy else 0.81)
 	_run(mi, m, life).tween_callback(mi.queue_free)
 	if ElemFx.afford(1.0):
 		ElemFx.spray(parent, at, ElemFx.of(col), col, 12 if heavy else 6, 7.5 if heavy else 5.0, 0.0, dir)
 	_flare(parent, at, col, 1.5 if heavy else 0.9)
 	_pressure(parent, at + dir.normalized() * 0.25 if dir.length() > 0.01 else at, col, 1.9 if heavy else 1.2, 0.05, 0.2 if heavy else 0.16)
-	burst(parent, at, 14 if heavy else 7, Color(1.0, 0.86, 0.55).lerp(col, 0.3), 11.0 if heavy else 7.5, 0.34, 1.0, dir)
+	burst(parent, at, 14 if heavy else 7, Color(1.0, 0.86, 0.55).lerp(col, 0.3), 8.4 if heavy else 5.9, 0.31, 1.0, dir)
 	if heavy and not Q.is_mobile:
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.85, 0.6).lerp(col, 0.4)

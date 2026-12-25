@@ -123,6 +123,10 @@ var want_skill := -1
 var _swing_n := 0
 var react: HitReact
 var life: BodyLife
+var _hem: ShaderMaterial
+var _drape := Vector3.ZERO
+var _drape_rate := Vector3.ZERO
+var _last_yaw := 0.0
 var emp := {}               # 借势: {sect, until} - the next plain blow carries the last art's sect
 var st2 := {}               # a second press waits: {k, start, until, ...}
 var guide := preload("res://scripts/art_guide.gd").new()
@@ -182,6 +186,15 @@ func rebuild() -> void:
 	skel = model.find_child("Skeleton3D", true, false)
 	react = model.find_child("HitReact", true, false)
 	life = model.find_child("BodyLife", true, false)
+	var skirt := skel.get_node_or_null("RobeHem") as MeshInstance3D
+	_hem = null
+	if skirt:
+		# Only the local hero needs a private material. NPCs share the static one.
+		_hem = skirt.mesh.surface_get_material(0).duplicate()
+		skirt.material_override = _hem
+	_drape = Vector3.ZERO
+	_drape_rate = Vector3.ZERO
+	_last_yaw = facing
 	footwork = DuelStride.new()
 	footwork.name = "DuelStride"
 	skel.add_child(footwork)
@@ -212,6 +225,28 @@ func _replay(a: String, dur: float, blend := 0.05) -> void:
 	anim.play(a, blend, anim.get_animation(a).length / maxf(0.05, dur))
 
 ## Breathing, the head following a foe, and the body leaning into what it does.
+# Displacement in the model frame drives only the loose cloth below the
+# knees. Use actual travel so the fabric can settle against an obstacle.
+func _drape_tick(dt: float, travel: Vector3) -> void:
+	if _hem == null or dt <= 0.0:
+		return
+	var twist := angle_difference(_last_yaw, facing + spin) / dt
+	_last_yaw = facing + spin
+	if not Q.fine_detail() or roll > 0.0 or travel.length_squared() > 1.0:
+		if not _drape.is_zero_approx():
+			_hem.set_shader_parameter("drape", Vector3.ZERO)
+		_drape = Vector3.ZERO
+		_drape_rate = Vector3.ZERO
+		return
+	var local := travel.rotated(Vector3.UP, -_last_yaw) / dt
+	var offset := Vector2(-local.x, -local.z).limit_length(8.0) * 0.009
+	var goal := Vector3(offset.x, offset.y, clampf(twist * 0.023, -0.23, 0.23))
+	var step := minf(dt * 0.5, 0.025)
+	for i in 2:
+		_drape_rate += ((goal - _drape) * 126.0 - _drape_rate * 14.0) * step
+		_drape += _drape_rate * step
+	_hem.set_shader_parameter("drape", _drape)
+
 func _life_tick(dt: float, mv: Vector3) -> void:
 	if life == null or dt <= 0.0:
 		return
@@ -2375,6 +2410,7 @@ func _physics_process(rdt: float) -> void:
 	velocity.y = 0.0 if is_on_floor() else -9.0
 	move_and_slide()
 	W.keep_inside(self)
+	_drape_tick(dt, global_position - before)
 	if guarding:
 		var delta_local := (global_position - before).rotated(Vector3.UP, -facing)
 		if footwork.travel(delta_local, dt):

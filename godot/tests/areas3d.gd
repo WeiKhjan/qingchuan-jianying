@@ -71,6 +71,15 @@ func ground_ok(area: Node3D, id: String) -> bool:
 		var span: float = sheet.get_shader_parameter("span")
 		if mask.get_width() != int(span * Terrain.SCALE) or sheet.get_shader_parameter("square") != (id == "town"):
 			return false
+		if sheet.get_shader_parameter("tracks") != (id == "dock"):
+			return false
+		if id == "dock":
+			# The track mask follows the centreline without filling the gap
+			# between wheels. Check the real path down to the jetty.
+			var tracks := Image.create(mask.get_width(), mask.get_height(), false, Image.FORMAT_RGBA8)
+			Terrain._stroke(tracks, Vector3(0.69,0,1), Vector3(0.69,0,-14), 0.14,3,0.19)
+			var mid := tracks.get_size() / 2 + Vector2i(0,-28)
+			return tracks.get_pixelv(mid).a < 0.05 and tracks.get_pixelv(mid+Vector2i(2,0)).a > 0.7
 		if id == "town":
 			# The well should cast contact shade, the open road should stay clear.
 			var img := Image.create(mask.get_width(), mask.get_height(), false, Image.FORMAT_RGB8)
@@ -81,6 +90,29 @@ func ground_ok(area: Node3D, id: String) -> bool:
 			return img.get_pixelv(well).b > 0.9 and img.get_pixelv(road).b < 0.08
 		return true
 	return false
+
+func detail_ok(main, id: String) -> bool:
+	var names := {"town":"Swallows","mountain":"Swallows","huashan":"Swallows","temple":"Incense","dock":"Runoff"}
+	if not names.has(id):
+		return true
+	var effect: Node = main.area.get_node_or_null(names[id])
+	if effect == null:
+		return false
+	if names[id] == "Swallows":
+		if effect.mesh.get_surface_count() != 1 or effect.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			return false
+	var saved := Q.level
+	var ok := true
+	for level in [0,2,saved]:
+		Q.level = level
+		main._apply_quality(level)
+		if id == "dock":
+			ok = ok and effect.emitting == Q.fine_detail()
+		elif id == "temple":
+			ok = ok and effect.visible == (level > 0)
+		else:
+			ok = ok and effect.visible == (main._daylight and Q.fine_detail())
+	return ok
 
 func _ready() -> void:
 	var main = load("res://scenes/main.tscn").instantiate()
@@ -97,6 +129,10 @@ func _ready() -> void:
 		if main.area.area_id != id or Game.world.area != main.area or Game.world.focused() != null \
 				or not main.hero.global_position.is_finite() or saved.get("area") != id:
 			push_error("Area entry failed: " + id)
+			get_tree().quit(1)
+			return
+		if not detail_ok(main, id):
+			push_error("Quality or detail transition failed in " + id)
 			get_tree().quit(1)
 			return
 		if not ground_ok(main.area, id):

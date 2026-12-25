@@ -534,14 +534,30 @@ func _stall(p: Vector3, rot: float, cloth: String) -> void:
 	for i in nx:
 		var a2: Vector3 = grid[i][nz]
 		var c2: Vector3 = grid[i + 1][nz]
-		var fn := Vector3(0, 0, 1)
-		b.quad(cloth, [a2, c2, c2 + Vector3(0, -0.3, 0), a2 + Vector3(0, -0.3, 0)], [fn, fn, fn, fn],
-			[Vector2(i, 0), Vector2(i + 1, 0), Vector2(i + 1, 1), Vector2(i, 1)])
+		preload("res://scripts/scenery.gd").valance(b, cloth, a2, c2, "flag_red" if cloth == "cloth_yellow" else "cloth_blue")
+	# The tea house and fruit seller share the frame, with different displays.
+	var tea := cloth == "cloth"
+	for x: float in [-1.6,1.6]:
+		for j in 4:
+			b.cyl("hemp", Vector3(x,1.7+j*0.032,0.9), 0.082,0.029,8)
+	b.box("wood", Vector3(-0.42,0.94,0.43), Vector3(1.86,0.04,0.33))
+	for i in 6:
+		var pos := Vector3(-1.15 + i * 0.29,0.96,0.43)
+		if tea:
+			b.lathe("porcelain", pos, [Vector2(0.052,0),Vector2(0.084,0.11),Vector2(0.072,0.11),
+				Vector2(0.055,0.025),Vector2(0.0,0.025)],10)
+			b.cyl("indigo", pos + Vector3.UP*0.085,0.08,0.012,10)
+		else:
+			b.lathe("hemp", pos, [Vector2(0.09,0), Vector2(0.13,0.07),Vector2(0.106,0.07)],10)
+			var fruit := "gourd" if i < 3 else "lacquer"
+			b.lathe(fruit, pos, [Vector2(0.06,0.04),Vector2(0.104,0.11),Vector2(0.082,0.18),
+				Vector2(0.05,0.202),Vector2(0,0.19)],10)
+			b.rod("pine",pos+Vector3.UP*0.19,pos+Vector3(0.08,0.25,0.015),0.022,0.002,4)
 	b.instance(root, "Stall")
 	# Wares on the table.
 	_prop(root, "ceramic_vase_02", Vector3(-1.1, 0.92, 0), 0.4, 1.0)
 	_prop(root, "ceramic_vase_04", Vector3(-0.6, 0.92, -0.1), 1.2, 1.0)
-	_prop(root, "food_pears_asian_01", Vector3(0.2, 0.92, 0.05), 0.0, 1.0)
+	_prop(root, "ceramic_vase_04" if tea else "food_pears_asian_01", Vector3(0.2, 0.92, 0.05), 0.0, 0.73 if tea else 1.0)
 	_prop(root, "wicker_basket_01", Vector3(0.95, 0.92, 0.0), 0.3, 0.8)
 	_prop(root, "wooden_bowl_01", Vector3(0.45, 0.92, -0.25), 0.0, 1.0)
 	_prop(root, "chinese_stool", Vector3(0.6, 0, -1.4), 0.3, 1.0)
@@ -773,43 +789,39 @@ func _strand(st: SurfaceTool, top: Vector3, ang: float, L: float, w: float, cent
 		st.add_vertex(pts[i])
 
 # ---------------------------------------------------------------- town life
-var _burlap: StandardMaterial3D
+# One shared mesh for each cut, including the flared mouth and cord.
+var _sack_meshes := {}
 
-func _burlap_mat() -> StandardMaterial3D:
-	if _burlap:
-		return _burlap
-	_burlap = StandardMaterial3D.new()
-	_burlap.albedo_color = Color(0.52, 0.48, 0.4)
-	_burlap.roughness = 0.95
-	_burlap.normal_enabled = true
-	_burlap.normal_texture = WuxiaBody._fabric_normal()
-	_burlap.normal_scale = 1.2
-	_burlap.uv1_scale = Vector3(4, 4, 4)
-	return _burlap
+func _sack_mesh(tall: bool) -> ArrayMesh:
+	if _sack_meshes.has(tall):
+		return _sack_meshes[tall]
+	var b := Kit.Batch.new()
+	b.lathe("cloth", Vector3.ZERO, [Vector2(0.0,0), Vector2(0.21,0), Vector2(0.292,0.067),
+		Vector2(0.305,0.18), Vector2(0.265,0.29), Vector2(0.078,0.369), Vector2(0.065,0.414),
+		Vector2(0.116,0.471), Vector2(0.086,0.464), Vector2(0.0,0.428)], 14)
+	for i in 3:
+		b.cyl("hemp", Vector3(0,0.367 + i*0.016,0), 0.09-i*0.004,0.014,10)
+	b.rod("hemp", Vector3(0.07,0.39,0), Vector3(0.225,0.316,0.08),0.012,0.008,5)
+	var mesh := b.build()
+	var fabric := StandardMaterial3D.new()
+	fabric.albedo_color = Color("a99978") if tall else Color("8d7857")
+	fabric.roughness = 0.95
+	fabric.normal_enabled = true
+	fabric.normal_texture = WuxiaBody._fabric_normal()
+	fabric.normal_scale = 1.2
+	fabric.uv1_scale = Vector3(4, 4, 4)
+	mesh.surface_set_material(0, fabric)
+	_sack_meshes[tall] = mesh
+	return mesh
 
 func _sack(parent: Node3D, p: Vector3, rot: float, s := 1.0) -> void:
 	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.3 * s
-	sm.height = 0.5 * s
-	sm.radial_segments = 14
-	sm.rings = 8
-	mi.mesh = sm
-	mi.material_override = _burlap_mat()
-	mi.position = p + Vector3(0, 0.2 * s, 0)
-	mi.rotation = Vector3(rng.randf_range(-0.15, 0.15), rot, rng.randf_range(-0.15, 0.15))
-	mi.scale = Vector3(1.15, 0.72, 0.8)
+	var tall := sin(rot*2.0 + p.x*7.0) > 0.0
+	mi.mesh = _sack_mesh(tall)
+	mi.position = p
+	mi.rotation = Vector3(rng.randf_range(-0.15,0.15), rot, rng.randf_range(-0.15,0.15))
+	mi.scale = Vector3(1.04 if tall else 1.15, 1.11 if tall else 1.0, 0.84) * s
 	parent.add_child(mi)
-	# tied neck
-	var tie := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.05 * s
-	cm.bottom_radius = 0.09 * s
-	cm.height = 0.14 * s
-	tie.mesh = cm
-	tie.material_override = _burlap_mat()
-	tie.position = Vector3(0, 0.27, 0)
-	mi.add_child(tie)
 
 func _sack_pile(p: Vector3, rot: float, n: int) -> void:
 	var root := Node3D.new()
@@ -1207,8 +1219,8 @@ func _hills() -> void:
 	var b := Kit.Batch.new()
 	var n := 512
 	var noise := FastNoiseLite.new()
-	noise.seed = 11
-	noise.frequency = 0.88
+	noise.seed = hash("ridges/" + area_id)
+	noise.frequency = 0.67 if area_id in ["mountain", "huashan", "valley"] else 0.88
 	noise.fractal_octaves = 4
 	for ring in 3:
 		var r := 88.0 + ring * 51.0

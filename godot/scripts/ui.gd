@@ -50,6 +50,7 @@ var boss_meter: ColorRect
 var cut := {}               # a cinematic title on screen: {t, d, title, sub, col}
 var banner_l: Label
 var banner_sub: Label
+var speaker: Npc
 var toast_l: Label
 var combat_notice: Label
 var prompt_l: Label
@@ -735,9 +736,12 @@ func _process(dt: float) -> void:
 	banner_l.visible = hud_on
 	banner_sub.visible = hud_on
 	stats.visible = hud_on
+	# An ambush can start before the player locks on. Keep the notification
+	# at the edge even during free combat, without hiding exploration goals.
 	var fighting := W != null and (not W.fight.is_empty() or W.focused() != null) and not blocking()
-	toast_l.visible = hud_on and not fighting
-	combat_notice.visible = fighting and toast_t > 0.0
+	var compact := fighting or (W != null and W.near > 0 and hud_on and not blocking())
+	toast_l.visible = hud_on and not compact
+	combat_notice.visible = compact and toast_t > 0.0
 	combat_notice.modulate.a = toast_l.modulate.a
 	goal_l.visible = not fighting and not dlg.visible and not dead_ov.visible and goal_l.text != "" and not Coop.on
 	_goal_tick(dt)
@@ -900,6 +904,12 @@ class Overlay extends Control:
 		var total := (n + 2) * (slot + gap) - gap
 		var x := (size.x - total) * 0.5
 		var y := size.y - s.w - slot - 44
+		var gold := Color("cca564")
+		HudBar.frame(self, x - 13, y - 5, total + 26, slot + 10, 11, gold)
+		HudBar.fill(self, x - 13, y - 5, total + 26, slot + 10, 11, 1.0,
+			Color("4d3930"), Color("13242b"), Color("241916"))
+		for end in [x - 10, x + total + 10]:
+			HudBar.diamond(self, Vector2(end,y + slot * 0.5), 5, gold)
 		for i in n + 2:
 			var r := Rect2(x + i * (slot + gap), y, slot, slot)
 			var icon := ""
@@ -978,8 +988,11 @@ class Overlay extends Control:
 				draw_string(font, cp, ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
 			var key_w := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 			var key_size := clampi(int(16 * (slot - 12) / maxf(1, key_w)), 9, 16)
-			draw_string_outline(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, slot - 12, key_size, 4, Color("071020"))
-			draw_string(font, r.position + Vector2(6, 18), key, HORIZONTAL_ALIGNMENT_LEFT, slot - 12, key_size, Color.WHITE)
+			var width := minf(slot - 12, ceilf(font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, key_size).x))
+			var plate := Rect2(r.position - Vector2(2,2), Vector2(width + 10, 21))
+			draw_rect(plate, Color("0c2026"))
+			draw_rect(plate, gold, false, 1.4)
+			draw_string(font, r.position + Vector2(3, 15), key, HORIZONTAL_ALIGNMENT_LEFT, width, key_size, Color("ffedb8"))
 			if i == n:
 				var count := str(int(st["pot"]))
 				var w := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
@@ -1194,6 +1207,9 @@ func _dlg_choose(o: Dictionary) -> void:
 		open_dialogue(go)
 
 func close_dialogue() -> void:
+	if is_instance_valid(speaker):
+		speaker.resume_idle()
+	speaker = null
 	if not dlg.visible:
 		return
 	dlg.visible = false

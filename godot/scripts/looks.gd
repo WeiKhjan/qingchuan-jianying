@@ -226,7 +226,7 @@ static func _blade(b: Kit.Batch, sections: Array) -> void:
 						var u: float = [0.0,0.72,1.0][strip + (1 if k in [1,2] else 0)]
 						pts.append(Vector3(s.y + side * s.z * u, s.x, face * s.w * (1.0 - u * u)))
 					var n := Vector3(side * (0.49 if strip else 0.13),0,face).normalized()
-					b.quad("edge" if strip else "steel", pts, [n,n,n,n], [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN])
+					b.quad("honed" if strip else "forged", pts, [n,n,n,n], [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN])
 
 static var _weapons := {}
 
@@ -288,6 +288,13 @@ static func weapon(kind: String) -> Mesh:
 			b.cyl("dark", Vector3(0, -0.07, 0), 0.016, 0.19, 8)
 			b.lathe("gold", Vector3(0, -0.1, 0), [Vector2(0, 0), Vector2(0.025, 0.0), Vector2(0.025, 0.03), Vector2(0, 0.04)], 8)
 	if kind in ["sword","blade","short","twin","staff","spear","glaive"]:
+		# Bound grip, brass ferrules and a jade inset on each face of the guard.
+		for j in 7:
+			b.cyl("indigo", Vector3(0, -0.054 + j * 0.017, 0), 0.024, 0.014, 8)
+		if kind in ["sword", "short", "twin", "blade"]:
+			b.cyl("bronze", Vector3(0, 0.145, 0), 0.032, 0.029, 8)
+			for side in [-1,1]:
+				b.box("teal", Vector3(0,0.128,side * 0.023), Vector3(0.026,0.026,0.009), Basis(Vector3.BACK,PI/4))
 		for y in [-0.065, 0.07]:
 			b.cyl("bronze", Vector3(0,y,0), 0.027, 0.014, 10)
 	_weapons[kind] = b.build()

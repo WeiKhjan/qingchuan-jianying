@@ -74,6 +74,7 @@ void fragment() {
 	float line = smoothstep(0.64, 0.72, b * 0.6 + c * 0.4) * fine;
 	float sun = pow(max(dot(r, air_dir), 0.0), 60.0);
 	float spark = smoothstep(0.62, 0.8, c) * sun * 3.0 + sun * 0.35;
+	if (air_rain > 0) spark *= 0.22;
 	float shade = cloud_shade(p);
 	ALBEDO = body * 0.55 * shade;
 	EMISSION = (sky * (0.2 + fres * 0.72) * 0.72 + air_sky.rgb * line * 0.13 + air_sun.rgb * spark) * shade * mix(0.35, 1.0, strength);
