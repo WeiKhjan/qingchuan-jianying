@@ -96,6 +96,36 @@ func coop_fresh() -> void:
 	recalc()
 	heal_full()
 
+## 再入江湖: after an ending the journey can begin again with everything the hero has learned
+## and carries. Nobody remembers them, and every foe is stronger each time round.
+const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "known", "sl", "inv", "eq", "boons"]
+const NG_MAX := 5
+
+func ng() -> int:
+	return int(S.get("ng", 0))
+
+## What this journey multiplies in every foe, over the first: x health, y harm, z experience.
+func ng_mul() -> Vector3:
+	var n := mini(ng(), NG_MAX)
+	return Vector3(1.0 + 0.8 * n, 1.0 + 0.4 * n, 1.0 + 0.5 * n)
+
+## How often a group in the wild is led by an elite: more often each time round.
+func elite_rate() -> float:
+	return minf(0.4, float(D.ELITE_RATE) * (1.0 + mini(ng(), NG_MAX)))
+
+## The state the next journey starts from, or {} when this one has not reached an ending.
+func plus_state() -> Dictionary:
+	if not truthy(S.get("ended")):
+		return {}
+	var next := fresh()
+	for k in PREFS + NG_KEEP:
+		if S.has(k):
+			next[k] = S[k]
+	next["ng"] = int(S.get("ng", 0)) + 1
+	if S.has("trial"):
+		next["trial"] = {"best": int(S.trial.get("best", 0))}      # the cave's prizes can be won again
+	return next
+
 func fresh() -> Dictionary:
 	return {"v": 1, "area": "town", "hp": 130, "mhp": 130, "bhp": 120, "qi": 100, "mqi": 100, "bqi": 100, "lv": 1, "xp": 0, "atk": 10,
 		"silver": 20, "al": 0, "sw": 0, "sk": ["dash"], "f": {}, "clues": [], "ended": null, "snd": true, "mus": true, "vib": true, "pot": 2, "from": null,

@@ -3987,6 +3987,14 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 			a.d = maxi(1, int(round(a.d * float(df[1]))))
 		if a.has("w") and df[2] != 1.0:
 			a.w = float(a.w) * float(df[2])
+	# 再入江湖 makes every foe of the journey stronger, and worth more.
+	if G.ng() > 0 and not (Coop.on or G.truthy(o.get("spar")) or o.has("uk")):
+		var again: Vector3 = G.ng_mul()
+		d.hp = int(round(d.hp * again.x))
+		d.xp = int(round(d.xp * again.z))
+		for a in d.atks:
+			if a.has("d"):
+				a.d = int(round(a.d * again.y))
 	# Training-cave enemies: stronger than their kind outside, and growing with the hero.
 	if o.has("hp_mul"):
 		d.hp = int(round(d.hp * float(o.hp_mul)))

@@ -1181,10 +1181,10 @@ func upd_world(dt: float) -> void:
 			continue
 		if hyp(s.x - P.x, s.z - P.z) < 14:
 			s.done = true
-			var eli := randf() < float(s.get("elite", D.ELITE_RATE))
+			var eli := randf() < float(s.get("elite", G.elite_rate()))
 			var keeper: bool = s.has("mul") and trial_n % TRIAL_STEP == TRIAL_STEP - 1
 			if s.has("mul"):
-				eli = keeper or randf() < float(s.get("elite", D.ELITE_RATE)) + 0.03 * trial_n
+				eli = keeper or randf() < float(s.get("elite", G.elite_rate())) + 0.03 * trial_n
 				if keeper:
 					toast("第 %d 阵 · 守关者" % (trial_n + 1))
 			var ks: Array = s.ks.duplicate()
@@ -1413,6 +1413,27 @@ func new_game() -> void:
 		G.U.build_skills()
 	load_area("town")
 	G.later(0.7, func(): G.U.open_dlg("intro"))
+
+## 再入江湖: the same road again, with what was learned on the last.
+func new_game_plus() -> void:
+	var next: Dictionary = G.plus_state()
+	if Coop.on or next.is_empty():
+		return
+	G.S = next
+	G.recalc()
+	G.heal_full()
+	Saga.roll()
+	var m: Dictionary = Saga.rec()
+	if G.ng() > int(m.get("ng", 0)):
+		m["ng"] = G.ng()
+		Saga.save_meta()
+	P.cd = {}
+	if G.U:
+		G.U.build_skills()
+	load_area("town")
+	G.later(0.7, func(): G.U.open_dlg("intro"))
+	if G.U:
+		G.U.banner("再入江湖", "第 %d 次 · 武学装备如故，江湖更险" % (G.ng() + 1))
 
 func start_game(cont: bool) -> void:
 	sfx("ui")

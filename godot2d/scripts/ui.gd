@@ -613,7 +613,8 @@ func _build_overlays() -> void:
 	v.add_child(endX)
 	endR = _rt("", 13)
 	v.add_child(endR)
-	_btns(v, [_btn("继续闯荡", func(): A.sfx("ui"); hide_ov(); W.load_area("town"), "big"), _btn("回到标题", func(): A.sfx("ui"); hide_ov(); show_title(), "alt")])
+	_btns(v, [_btn("继续闯荡", func(): A.sfx("ui"); hide_ov(); W.load_area("town"), "big"), _btn("再入江湖", func(): A.sfx("ui"); hide_ov(); W.new_game_plus(), "big"), _btn("回到标题", func(): A.sfx("ui"); hide_ov(); show_title(), "alt")])
+	v.add_child(_lbl("再入江湖：带着武学、装备和银两从头再走一遍，敌人更强，精英更多", 12, Color("#f6efe290")))
 	# menu
 	v = _ov("menu", 560, true)
 	OV.menu.box.add_theme_stylebox_override("panel", _sb(Color(0.114, 0.09, 0.149, 0.95), Color(0.94, 0.72, 0.29, 0.53), 2, 16, Vector4(16, 16, 16, 16)))

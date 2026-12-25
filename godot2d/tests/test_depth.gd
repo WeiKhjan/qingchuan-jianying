@@ -58,6 +58,25 @@ func _board() -> void:
 	ok(str(D.ED[Dlg.bounty(3)[0]].n) in str(Dlg.node("lei").t), "and the fourth is there to take")
 	G.S.f.erase("bty_i"); G.S.f.erase("bty_base"); G.S.erase("kc")
 
+var arts: Array = []
+var bag: Array = []
+var hp_a := 0
+var harm_a := 0
+var xp_a := 0
+var rate_a := 0.0
+
+## 再入江湖: an ending first, then the road again.
+func _again_setup() -> void:
+	ok(G.plus_state().is_empty() and G.ng() == 0, "there is no beginning again before an ending")
+	var e: Dictionary = M.spawn_enemy("bandit", M.P.x + 6.0, M.P.z, {})
+	hp_a = int(e.mhp); harm_a = int(e.d.atks[0].d); xp_a = int(e.d.xp)
+	e.hp = 0
+	M.kill_enemy(e, true)
+	G.S.ended = "hero"; G.S.lv = 9; G.S.silver = 777; G.S.f.bandit = "fought"; G.S.kc = {"bandit": 3}
+	arts = G.S.known.duplicate(); bag = G.S.inv.duplicate(); rate_a = G.elite_rate()
+	M.new_game_plus()
+	wait = 70
+
 func _ready() -> void:
 	M = load("res://main.tscn").instantiate()
 	add_child(M)
@@ -93,6 +112,18 @@ func _ready() -> void:
 	q.append(func(): M.load_area("cave", "bamboo"); wait = 30)
 	q.append(func():
 		ok(M.trial_n == 0 and M.trial_best() == 5 and M.trial_sub().contains("5"), "coming back starts again, and the cave remembers: " + M.trial_sub())
+		_again_setup())
+	q.append(func():
+		if G.U.dl != null: G.U.close_dlg()
+		ok(G.ng() == 1 and int(G.S.lv) == 9 and int(G.S.silver) == 777 and G.S.known == arts and G.S.inv == bag, "level, silver, arts and gear come along")
+		ok(not G.S.f.has("bandit") and not G.truthy(G.S.ended) and not G.S.has("kc") and str(G.S.area) == "town" and G.S.trial == {"best": 5}, "the story starts clean, and the cave's prizes can be won again")
+		ok(int(Saga.rec().get("ng", 0)) == 1 and is_equal_approx(G.elite_rate(), rate_a * 2.0) and Saga.record_bb().contains("再入江湖 1 次"), "it is written in the record, and elites lead twice as often")
+		var e: Dictionary = M.spawn_enemy("bandit", M.P.x + 6.0, M.P.z, {})
+		ok(absf(int(e.mhp) - hp_a * 1.8) <= 2.0 and absf(int(e.d.atks[0].d) - harm_a * 1.4) <= 1.0 and absf(int(e.d.xp) - xp_a * 1.5) <= 1.0, "every foe is tougher, hits harder and teaches more (%d -> %d)" % [hp_a, int(e.mhp)])
+		var mate: Dictionary = M.spawn_enemy("bandit", M.P.x + 6.0, M.P.z + 3.0, {"spar": true})
+		ok(int(mate.mhp) <= hp_a + 1, "but a sparring partner is as before")
+		G.S.ng = 99
+		ok(G.ng_mul() == Vector3(5.0, 3.0, 3.5) and G.elite_rate() <= 0.4, "and it stops growing after the fifth time")
 		print("DEPTH %s: %d checks, %d failed" % ["PASSED" if fails == 0 else "FAILED", n_ok, fails])
 		get_tree().quit(1 if fails else 0))
 
