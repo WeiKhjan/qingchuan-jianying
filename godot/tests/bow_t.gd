@@ -234,4 +234,5 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	ok(hero.atk == 0, "a blow still starts on the frame it is asked for")
 	print("DONE fails=%d" % fails)
+	await Sfx.finish_review()
 	get_tree().quit(1 if fails else 0)
