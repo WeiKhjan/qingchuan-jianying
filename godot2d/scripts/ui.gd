@@ -31,6 +31,10 @@ var fade_to := 0.0
 var toast_t := 0.0
 var toast_a := 0.0
 var toast_txt := ""
+var grade_t := 0.0             # 战评: its own line under the notices, so neither hides the other
+var grade_a := 0.0
+var grade_txt := ""
+var grade_n := 0
 var banner_t := 0.0
 var banner_a := 0.0
 var banner_txt := ""
@@ -1166,7 +1170,7 @@ func render_menu() -> void:
 			add.call(_li(["名声：" + gold(al) + "（" + str(S.al) + "）"]))
 			if str(S.get("origin", "")) != "" and Dlg.ORIGIN.has(S.origin):
 				add.call(_li(["出身：" + esc(Dlg.ORIGIN[S.origin][0])]))
-			add.call(_li(["这一路：" + Saga.hour() + " · " + Saga.time_txt(int(Saga.day_t())) + "　击败 " + str(int(Saga.st("kills"))) + "　倒下 " + str(int(Saga.st("deaths"))) + " 次"]))
+			add.call(_li(["这一路：" + Saga.hour() + " · " + Saga.time_txt(int(Saga.day_t())) + "　击败 " + str(int(Saga.st("kills"))) + "　倒下 " + str(int(Saga.st("deaths"))) + " 次　甲等战评 " + str(int(Saga.st("jia"))) + " 次"]))
 			var bl := []
 			for bk in S.get("boons", {}):
 				bl.append(gold(str(Saga.BOONS[bk][0])) + (("×" + str(int(S.boons[bk]))) if int(S.boons[bk]) > 1 else "") + " " + str(Saga.BOONS[bk][1]))
@@ -1199,6 +1203,18 @@ func render_menu() -> void:
 				A.sfx("ui")
 				G.save()
 				render_menu(), "gold"))
+			add.call(_eqh("难度"))
+			var dr := HFlowContainer.new()
+			dr.add_theme_constant_override("h_separation", 8)
+			for di in G.DIFF_NAMES.size():
+				var dv: int = di
+				dr.add_child(_btn(("● " if G.diff() == dv else "○ ") + str(G.DIFF_NAMES[dv]), func():
+					S.diff = dv
+					A.sfx("ui")
+					G.save()
+					render_menu(), "gold" if G.diff() == dv else ""))
+			add.call(dr)
+			add.call(_rt(hint(str(G.DIFF_HINT[G.diff()]) + "只影响故事里此后遇到的敌人。")))
 			add.call(_eqh("阅读与操作"))
 			var options := HFlowContainer.new()
 			options.add_theme_constant_override("h_separation", 8)
@@ -1970,6 +1986,8 @@ func _process(delta: float) -> void:
 			b.rdy = maxf(0.0, b.rdy - rdt)
 	toast_t -= rdt
 	toast_a = move_toward(toast_a, 1.0 if toast_t > 0 else 0.0, rdt / 0.3)
+	grade_t -= rdt
+	grade_a = move_toward(grade_a, 1.0 if grade_t > 0 else 0.0, rdt / 0.3)
 	banner_t -= rdt
 	banner_a = move_toward(banner_a, 1.0 if banner_t > 0 else 0.0, rdt / 0.6)
 	if card_on:
@@ -2059,6 +2077,7 @@ func _draw() -> void:
 	_draw_banner()
 	_draw_combo()
 	_draw_toast()
+	_draw_grade()
 	if _ctl_on() and cine_a > 0.01:
 		_draw_controls(cine_a)
 	if W.profile and state == "play":
@@ -2523,10 +2542,18 @@ func _draw_combo() -> void:
 	var sz := 66
 	var w := _tw(FC, s, sz)
 	_text(FC, s, Vector2(r - w, y + 3 + sz * 0.8), sz, Color(Color("#3a1a08"), a))
-	_text(FC, s, Vector2(r - w, y + sz * 0.8), sz, Color(Color("#f0c060"), a), 6, Color(0.94, 0.72, 0.29, 0.25 * a))
+	# 气势: the number takes the colour of the tier the combo has reached
+	var tier: int = W.momentum_tier() if W.P.combo >= 2 else 0
+	var ncol := Color(MOM_HEX[tier])
+	_text(FC, s, Vector2(r - w, y + sz * 0.8), sz, Color(ncol, a), 6, Color(ncol, 0.25 * a))
 	var lw := _tw(FC, "连击", 22)
 	draw_rect(Rect2(r - lw, y + sz * 0.92, lw, 2), Color(GOLD, 0.6 * a))
 	_text(FC, "连击", Vector2(r - lw, y + sz * 0.92 + 24), 22, Color(Color("#f3e0b8"), a), 3)
+	if tier > 0:
+		# beside the number, on open ground: the buttons below it are in the way on a phone
+		var mt := "气势 +%d%%" % (tier * 10)
+		var mw := _tw(FB, mt, 16)
+		_text(FB, mt, Vector2(r - w - 12 - mw, y + sz * 0.66), 16, Color(ncol, a), 4, Color(0.16, 0.07, 0.03, 0.85 * a))
 	var c := combo_n
 	var rk := "神" if c >= 40 else "绝" if c >= 25 else "妙" if c >= 12 else "好" if c >= 5 else ""
 	if rk != "":
@@ -2580,6 +2607,27 @@ func _toast_lines(t: String) -> PackedStringArray:
 		return PackedStringArray([t.substr(0, mid), t.substr(mid)])
 	return PackedStringArray([t.substr(0, cut + 1), t.substr(cut + 1)])
 
+## 战评: how the last fight went (grade 2 甲, 1 乙, 0 丙), for a few seconds
+func grade_note(t: String, grade: int, d := 3.4) -> void:
+	grade_txt = t
+	grade_n = grade
+	grade_t = d
+
+func _draw_grade() -> void:
+	if grade_a <= 0.01 or grade_txt == "" or cut != null or card_a > 0.01 or state != "play":
+		return
+	var a := grade_a
+	var w := minf(_tw(FB, grade_txt, 15), size.x * 0.86 - 32)
+	var r := Rect2(0, 0, w + 32, 38)
+	r.position = _toast_pos(r.size)
+	if toast_a > 0.01 and toast_txt != "":
+		r.position.y += _toast_lines(toast_txt).size() * 22.0 + 16 + 8      # under the notice showing
+	var edge := Color("#f0c060") if grade_n == 2 else Color("#c8d4dc") if grade_n == 1 else Color("#9a8e80")
+	draw_rect(r.grow(3), Color(0, 0, 0, 0.53 * a))
+	draw_rect(r, Color(0.09, 0.063, 0.075, 0.94 * a))
+	draw_rect(r, Color(edge, 0.85 * a), false, 2 if grade_n == 2 else 1)
+	_ctext(self, FB, grade_txt, r.get_center().x, r.position.y + 8 + 17, 15, Color(edge.lerp(CREAM, 0.35), a))
+
 func _draw_toast() -> void:
 	if toast_a <= 0.01 or toast_txt == "" or cut != null or card_a > 0.01:
 		return
@@ -2599,7 +2647,9 @@ func _draw_toast() -> void:
 	for i in lines.size():
 		_ctext(self, FR, lines[i], r.get_center().x, r.position.y + 8 + 16 + i * 22, 15, Color(CREAM, a))
 
+const MOM_HEX := ["#f0c060", "#f0c060", "#ff9a3c", "#ff5a3c"]      # the combo number at 气势 0..3
 const NUMSTY := {
+	"mo": [30, "#ffc866", false],      # 气势: in the sans face, which has the middle dot
 	"": [26, "#ffffff", false], "c": [46, "#ffe07a", true], "p": [30, "#ff6a5a", false], "h": [26, "#7dffa6", false],
 	"t": [34, "#cdf2ff", true], "g": [18, "#ffd76a", false], "v": [17, "#9cff5a", false],
 	# 属性异常: the name when it lands, its ticks, and the combos

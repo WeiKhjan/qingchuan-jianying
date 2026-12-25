@@ -32,6 +32,15 @@ var film: Node                    # a boss is making an entrance (boss_intro.gd)
 var talk_target: Npc
 var combo := 0
 var combo_t := 0.0
+## 气势: a long combo makes every blow land harder. The combo count at which each step begins.
+const MOMENTUM := [6, 12, 20]
+const MOMENTUM_COL := [Color("f0c060"), Color("ff9a3c"), Color("ff5a3c")]
+var _mo_tier := 0
+## 战评: the fight in hand, from the first blow to the quiet after it.
+## {"hurt": 气血 lost, "combo": the longest, "kills", "boss": a boss or elite fell, "silver": dropped, "quiet": seconds}
+var eng := {}
+var hurt_src := Vector3.INF       # where the last blow that hurt the hero came from
+var _calm := 0.0                  # seconds with no enemy near: the hero makes better time on the road
 var _projs: Array = []
 var _clouds: Array = []
 var _hazards: Array = []            # pools elites leave behind
@@ -304,8 +313,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 		var dealt0: int = (e as Actor).take_hit(int(round(dmg * randf_range(0.9, 1.1))), hero)
 		if dealt0 > 0:
 			Fx.impact(self, e.global_position + Vector3(0, 1.2, 0) - dir * 0.3, dir, o.get("col", Color(1.0, 0.94, 0.78)), heavy)
-			combo += 1
-			combo_t = 2.2
+			_combo_up()
 			Sfx.play("hit")
 		return dealt0
 	var en: Enemy = e
@@ -316,6 +324,8 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	var ao: bool = Brawl.ao_live(hero, sk)
 	if ao:
 		dmg *= Brawl.AO_MUL + 0.2 * Saga.boon_n("tongming")
+	if not exact:
+		dmg *= momentum_mul()
 	var art: bool = Game.skills.has(sk)
 	var crit: bool = (randf() < Game.crit() or o.get("crit", false)) and not exact
 	if art and sk != "zhi" and en.fx.has("seal"):
@@ -359,8 +369,9 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 		Sfx.play("thump")
 	hitstop(float(o.get("hs", 0.1 if heavy else 0.06)) * 1.3)
 	shake(0.42 if heavy else 0.2)
-	combo += 1
-	combo_t = 2.2
+	if not en.spar:
+		_eng_open()
+	_combo_up()
 	var st := Game.state
 	st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 3.0)
 	Sfx.weapon_hit(sk, heavy or crit)
@@ -410,6 +421,12 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 		var s := 40 if boss else randi_range(1, 4)
 		st["silver"] = int(st["silver"]) + s
 		Fx.number(self, at + Vector3(0, 1.4, 0), "+%d两" % s, Color(1.0, 0.82, 0.25), 56)
+		_eng_open()
+		if not eng.is_empty():
+			eng["kills"] += 1
+			eng["silver"] += s
+			if boss or e.elite:
+				eng["boss"] = true
 		if not boss and randf() < 0.24:
 			_spawn_orb(at)
 		if Game.drops.has(e.kind) and randf() < 0.25:
@@ -448,6 +465,91 @@ func _check_fight() -> void:
 	fight = {}
 	if k != "":
 		_pending = {"k": k, "t": 1.3}
+	_eng_close()
+
+# ---------------------------------------------------------------- 气势 and 战评
+## How far the combo has carried the hero: 0, or 1 to 3. Not in 门派争锋.
+func momentum_tier() -> int:
+	if Coop.pvp:
+		return 0
+	var n := 0
+	for need in MOMENTUM:
+		if combo >= need:
+			n += 1
+	return n
+
+## What 气势 does to the hero's blows.
+func momentum_mul() -> float:
+	return 1.0 + 0.1 * momentum_tier()
+
+func _combo_up() -> void:
+	combo += 1
+	combo_t = 2.2
+	if not eng.is_empty():
+		eng["combo"] = maxi(int(eng["combo"]), combo)
+	var n := momentum_tier()
+	if n > _mo_tier and hero:
+		var col: Color = MOMENTUM_COL[n - 1]
+		Fx.ring(self, hero.global_position + Vector3(0, 0.1, 0), 1.8 + 0.7 * n, col, 0.35)
+		Fx.number(self, hero.global_position + Vector3(0, 2.6, 0), "气势·" + Game.CN[n], col, 84)
+		Sfx.play("coin", 0.7 + 0.15 * n)
+	_mo_tier = n
+
+## How fast the hero travels with no enemy about: 1.0 in a fight, up to 1.3 on an empty road.
+func travel_k() -> float:
+	return 1.0 + 0.3 * clampf((_calm - 1.0) / 0.4, 0.0, 1.0)
+
+func _eng_open() -> void:
+	if eng.is_empty() and not Coop.on and not fight.get("spar", false):
+		eng = {"hurt": 0.0, "combo": combo, "kills": 0, "boss": false, "silver": 0, "quiet": 0.0}
+
+## The hero lost that much 气血 to a blow from there.
+func took(dmg: float, src: Vector3) -> void:
+	hurt_src = src
+	_eng_open()
+	if not eng.is_empty():
+		eng["hurt"] += dmg
+
+## 甲 (2), 乙 (1) or 丙 (0), from the share of 气血 lost and the longest combo.
+static func fight_grade(hurt: float, best: int, boss: bool) -> int:
+	var pts := 0
+	if hurt <= 0.0:
+		pts = 3
+	elif hurt <= (0.30 if boss else 0.15):
+		pts = 2
+	elif hurt <= (0.60 if boss else 0.40):
+		pts = 1
+	pts += 2 if best >= 15 else 1 if best >= 8 else 0
+	return 2 if pts >= 4 else 1 if pts >= 2 else 0
+
+## The fight is over: one line says how it went, and a good one pays a little.
+func _eng_close() -> void:
+	var g := eng
+	eng = {}
+	if g.is_empty() or Coop.on or hero == null or hero.dead or (int(g["kills"]) < 3 and not g["boss"]):
+		return
+	var st := Game.state
+	var grade := fight_grade(float(g["hurt"]) / maxf(1.0, float(st["mhp"])), int(g["combo"]), g["boss"])
+	var parts: Array = [Lang.t("战评 " + "丙乙甲"[grade])]
+	if float(g["hurt"]) <= 0.0:
+		parts.append(Lang.t("无伤"))
+	if int(g["combo"]) >= 2:
+		parts.append(Lang.t("%d 连" % int(g["combo"])))
+	var practice: bool = area != null and area.area_id == "cave"      # 试剑洞 fills again: its fights are called but not paid
+	if grade > 0 and not practice:
+		var pay := maxi(6 if grade == 2 else 3, int(round(int(g["silver"]) * (0.3 if grade == 2 else 0.15))))
+		st["silver"] = int(st["silver"]) + pay
+		parts.append(Lang.t("赏银 +%d" % pay))
+	if grade == 2:
+		if not practice:
+			Game.stat("jia")
+		Sfx.play("coin")
+	var line := " · ".join(parts)
+	if _pending.is_empty():
+		Game.say(line)
+	else:
+		delay(1.5, func(): Game.say(line))      # words follow this fight: the verdict waits behind them
+	Game.state_changed.emit()
 
 func _loot_books(e: Enemy, at: Vector3) -> void:
 	var boss: bool = e.d.has("boss")
@@ -683,11 +785,21 @@ func _physics_process(dt: float) -> void:
 	combo_t -= dt
 	if combo_t <= 0.0:
 		combo = 0
+		_mo_tier = 0
 	var hp := hero.global_position
 	near = 0
 	for e in enemies:
 		if not e.dead and _d2(e.global_position, hp) < 15.0:
 			near += 1
+	var quiet := near == 0 and fight.is_empty()
+	_calm = _calm + dt if quiet and not Coop.pvp else 0.0
+	if not eng.is_empty():
+		eng["quiet"] = float(eng["quiet"]) + dt if quiet else 0.0
+		if float(eng["quiet"]) > 1.0 or hero.dead:
+			if hero.dead:
+				eng = {}
+			else:
+				_eng_close()
 	_delays_tick(dt)
 	_projs_tick(dt)
 	_clouds_tick(dt)

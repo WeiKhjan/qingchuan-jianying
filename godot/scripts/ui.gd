@@ -96,6 +96,7 @@ var _lesson_gap := 0.0
 var banner_t := 0.0
 var toast_t := 0.0
 var flash := 0.0
+var hurt_a := 0.0               # the arc that shows where a blow came from, fading
 var _toasts: Array[String] = []
 var goal_l: Label               # the thing to do next, always in view
 var tip_l: Label                # one-time advice for new players
@@ -127,6 +128,7 @@ const TIPS := {
 		"内力够了：点右侧的武学按钮施展。武学越用越熟，层数越高威力越大。"],
 	"salve": ["气血不多了：按 %s 服一剂金创药。", "气血不多了：按 %s 服一剂金创药。", "气血不多了，点绿色药瓶服一剂金创药。"],
 	"weapon": ["你有了第二件兵器：按 %s 轮换，不同兵器招式不同。", "你有了第二件兵器：按 %s 轮换，不同兵器招式不同。", "你有了第二件兵器，点双箭头切换。不同兵器招式不同。"],
+	"momentum": ["连击到六、十二、二十，出手各重一成；挨打则气势尽散。"],
 	"rage": ["首领有三重：气血到六成、三成各变一次，添新招，出手更快。黄圈可拼，红圈只能闪。"],
 	"status": ["敌人头上冒出「寒霜」「中毒」这类字，就是中了属性异常。冰冻时重击可以碎冰，中毒的敌人再被火烧会毒爆。每门武学带什么属性，翻开江湖志的武学页就能看到。"],
 }
@@ -586,6 +588,8 @@ func _goal_tick(dt: float) -> void:
 		tip("rage")
 	elif hurt_fx and not _tipped("status"):
 		tip("status")
+	elif W.momentum_tier() > 0 and not _tipped("momentum"):
+		tip("momentum")
 	elif float(st["hp"]) < float(st["mhp"]) * 0.45 and int(st["pot"]) > 0 and not hero.dead and not _tipped("salve"):
 		tip("salve")
 	elif near and _tipped("fight") and st["sk"].size() > 0 and float(st["qi"]) >= Game.sk_q(st["sk"][0]) and not _tipped("skill"):
@@ -668,6 +672,7 @@ func dodge_flash() -> void:
 
 func hurt_flash() -> void:
 	flash = 1.0
+	hurt_a = 1.0
 	hurt_tip()
 
 func _process(dt: float) -> void:
@@ -706,6 +711,7 @@ func _process(dt: float) -> void:
 	if not dlg.visible and toast_t <= 0.0 and _toasts.size():
 		toast(_toasts.pop_front())
 	flash = maxf(0.0, flash - dt * 3.0)
+	hurt_a = maxf(0.0, hurt_a - dt * 1.25)
 	cold_a = maxf(0.0, cold_a - dt * 1.6)
 	var flashes: bool = st.get("flashes", true)
 	cold.color.a = cold_a * 0.4 if flashes else 0.0
@@ -825,8 +831,17 @@ class Overlay extends Control:
 			var t := Lang.t("%d 连" % W.combo)
 			var fs := 44 + mini(W.combo, 30)
 			var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var tier := W.momentum_tier()
+			var ccol: Color = World.MOMENTUM_COL[tier - 1] if tier > 0 else Color(1.0, 0.85, 0.45)
 			draw_string_outline(font, Vector2(size.x - s.z - w - 40, size.y * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0, 0, 0, 0.6))
-			draw_string(font, Vector2(size.x - s.z - w - 40, size.y * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.85, 0.45))
+			draw_string(font, Vector2(size.x - s.z - w - 40, size.y * 0.36), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ccol)
+			if tier > 0:
+				# 气势: what the combo is worth to every blow
+				var mt := Lang.t("气势 +%d%%" % (tier * 10))
+				var mw := font.get_string_size(mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+				var mp := Vector2(size.x - s.z - mw - 40, size.y * 0.36 + 34)
+				draw_string_outline(font, mp, mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, 6, Color(0, 0, 0, 0.6))
+				draw_string(font, mp, mt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, ccol)
 		# Arrows toward enemies that are off screen.
 		var cam := get_viewport().get_camera_3d()
 		if cam:
@@ -854,7 +869,21 @@ class Overlay extends Control:
 					dir = -dir
 				var edge := c + dir * (minf(size.x, size.y) * 0.5 - 46.0)
 				var side := Vector2(-dir.y, dir.x)
-				draw_colored_polygon(PackedVector2Array([edge + dir * 16, edge - dir * 8 + side * 11, edge - dir * 8 - side * 11]), Color(1.0, 0.3, 0.2, 0.8))
+				if e.st == "wind" and st.get("flashes", true):
+					# About to strike from out of sight: the arrow swells and turns bright.
+					var beat := 1.5 + 0.25 * sin(Time.get_ticks_msec() * 0.02)
+					draw_colored_polygon(PackedVector2Array([edge + dir * 16 * beat, edge - dir * 8 * beat + side * 11 * beat, edge - dir * 8 * beat - side * 11 * beat]), Color(1.0, 0.9, 0.35, 0.95))
+				else:
+					draw_colored_polygon(PackedVector2Array([edge + dir * 16, edge - dir * 8 + side * 11, edge - dir * 8 - side * 11]), Color(1.0, 0.3, 0.2, 0.8))
+			# Where the last blow came from: a red arc on that side of the view.
+			if ui.hurt_a > 0.0 and W.hurt_src != Vector3.INF and st.get("flashes", true):
+				var to: Vector3 = cam.global_transform.basis.inverse() * (W.hurt_src - hero.global_position)
+				var hd := Vector2(to.x, to.z)
+				if hd.length() > 0.2:
+					var ang := hd.angle()            # +x is screen right, -z (ahead) is screen up
+					var rad := minf(size.x, size.y) * 0.5 - 30.0
+					draw_arc(c, rad, ang - 0.36, ang + 0.36, 20, Color(1.0, 0.22, 0.16, 0.75 * ui.hurt_a), 10.0, true)
+					draw_arc(c, rad + 9.0, ang - 0.22, ang + 0.22, 14, Color(1.0, 0.5, 0.35, 0.6 * ui.hurt_a), 4.0, true)
 		# The way to the followed quest: a gold marker in the world, or at the screen edge.
 		var wp: Dictionary = ui.waypoint()
 		if cam and not wp.is_empty():
@@ -1877,6 +1906,7 @@ func _render_menu() -> void:
 			rf.add_child(chip("历时", Game.time_txt(Game.stat_get("t")), Color("9fd8ff")))
 			rf.add_child(chip("击败", str(Game.stat_get("kills")), Color("ff9a5a")))
 			rf.add_child(chip("最高连击", str(Game.stat_get("combo")), Color("f0c060")))
+			rf.add_child(chip("甲等战评", str(Game.stat_get("jia")), Color("ffd27a")))
 			rf.add_child(chip("身法闪避", str(Game.stat_get("perf")), Color("8fd0c0")))
 			rf.add_child(chip("倒下", str(Game.stat_get("deaths")), Color("d06a6a")))
 			_head("江湖名录")
