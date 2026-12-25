@@ -911,7 +911,15 @@ func _build_marsh() -> void:
 	# The scorpion altar.
 	b.cyl("rock_dark", Vector3(-16, 0, -14), 5.2, 0.5, 24)
 	for p in [[-20, -18], [-12, -18], [-20, -10.5], [-12, -10.5]]:
-		b.cyl("deadwood", Vector3(p[0], 0, p[1]), 0.36, 3.7, 8)
+		var foot := Vector3(p[0],0,p[1])
+		var chip := 0.035 * sin(p[0]*3.0 + p[1])
+		b.lathe("rock_dark",foot,[Vector2(0.46,0),Vector2(0.45,0.42),Vector2(0.38,0.5+chip),
+			Vector2(0.43,0.52+chip),Vector2(0.41,0.65),Vector2(0.31,0.72)],8)
+		b.rod("deadwood",foot+Vector3.UP*0.59,foot+Vector3.UP*3.65,0.355,0.295,9)
+		b.lathe("rock_dark",foot,[Vector2(0.315,3.33+chip),Vector2(0.33,3.49),
+			Vector2(0.43,3.58),Vector2(0.45,3.71+chip),Vector2(0.36,3.78),Vector2(0.0,3.78)],8)
+		for y in [0.77,3.27]:
+			b.cyl("bronze",foot+Vector3.UP*y,0.369 if y < 1.0 else 0.323,0.065,9)
 		_glow(b, "glow_purple", Vector3(p[0], 4.1, p[1]), 0.3)
 		_lamp(Vector3(p[0], 4.0, p[1]), Color(0.75, 0.3, 1.0), 1.8, 8.0)
 		Kit.solid_cyl(self, Vector3(p[0], 0, p[1]), 0.45, 3.5)

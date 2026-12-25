@@ -3,7 +3,10 @@ extends RefCounted
 ## rolls, road clearances and the layout of the playable map unchanged.
 
 static func build(area: GameArea) -> void:
-	if area.area_id in ["cave","dock","marsh","firefly","cliff"]:
+	if area.area_id == "marsh":
+		_marsh(area)
+		return
+	if area.area_id in ["cave","dock","firefly","cliff"]:
 		return
 	var town := area.area_id == "town"
 	var winter := area.area_id == "kunlun"
@@ -36,6 +39,9 @@ static func build(area: GameArea) -> void:
 		forest.set_instance_transform((i * 97) % forest.instance_count, Transform3D(Basis(Vector3.UP,a).scaled(Vector3(width,height,width)),p))
 		if i % 6 == 0:
 			var crest := 1.2 + rise * (10.0 if alpine else 3.6)
+			# Leave the sightline along the valley road open behind the gold stele.
+			if area.area_id == "valley":
+				crest *= 1.0 + smoothstep(0.48,0.96,absf(cos(a))) * (0.31+0.46*cos(13*a))
 			var shelf := p + Vector3(cos(a),0,sin(a))*5.5
 			border.crag("rock_dark", shelf, 8.5, crest, rng, 8, 4, 0.45, 0.23, "snow_pine" if winter else "moss")
 			if alpine and i % 12 == 0:
@@ -51,6 +57,35 @@ static func build(area: GameArea) -> void:
 	elif area.area_id in ["temple","mountain","huashan","kunlun"]:
 		_pagoda(border,Vector3(0,0,-distance), 7 if area.area_id == "temple" else 4)
 	border.instance(area, "DistantLandmarks").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Two broken banks overlap in the mist, with a sparse line of bare trees.
+## Use a private stream so this cannot move a spawn or a walkable rock.
+static func _marsh(area: GameArea) -> void:
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = hash("marsh shoreline")
+	var bank := Kit.Batch.new()
+	for tier in 2:
+		var count := 38 if tier == 0 else 31
+		for i in count:
+			var a := TAU * (i + tier * 0.45 + rnd.randf_range(-0.14,0.14)) / count
+			var outward := Vector3(cos(a),0,sin(a))
+			var side := outward.cross(Vector3.UP)
+			var p := outward * (area.radius + 22.0 + 16.0*tier + rnd.randf_range(-2.0,2.0))
+			var height := 2.4 + 1.2*sin(7*a) + rnd.randf_range(0.4,2.3)
+			bank.crag("rock_dark" if tier else "dirt_dark",p-Vector3.UP*0.46,
+				9.8 + tier*2.9,height*(1.0 + tier*1.4),rnd,8,3,0.32,0.18)
+			if tier or i % 3 == 2:
+				continue
+			var foot := p - outward*8.0
+			var lean := side * rnd.randf_range(-1.6,1.6)
+			var fork := foot + lean + Vector3.UP*rnd.randf_range(3.2,6.1)
+			bank.rod("deadwood",foot,fork,0.48,0.21,6)
+			for sign_: int in [-1,1]:
+				var elbow := fork + side*sign_*rnd.randf_range(1.0,2.6) + Vector3.UP*rnd.randf_range(0.7,2.2)
+				bank.rod("deadwood",fork,elbow,0.22,0.11,5)
+				bank.rod("deadwood",elbow,elbow+lean*0.63+Vector3.UP*1.72,0.12,0.015,4)
+				bank.rod("deadwood",elbow,elbow+side*sign_*1.4+outward,0.09,0.016,4)
+	bank.instance(area, "MarshBanks").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func _pagoda(b: Kit.Batch, base: Vector3, floors: int) -> void:
 	b.xf = Transform3D(Basis.IDENTITY,base)
