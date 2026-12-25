@@ -231,12 +231,14 @@ func _play(a: String, blend := 0.15, speed := 1.0) -> void:
 	if a == cur_anim or not anim.has_animation(a):
 		return
 	cur_anim = a
+	_stroke = {}
 	anim.play(a, blend, speed)
 
 func _replay(a: String, dur: float, blend := 0.05) -> void:
 	if not anim.has_animation(a):
 		return
 	cur_anim = a
+	_stroke = {}
 	anim.stop()
 	anim.play(a, blend, anim.get_animation(a).length / maxf(0.05, dur))
 
@@ -342,6 +344,7 @@ func _replay_hit(a: String, hit_t: float, blend := 0.05) -> void:
 	var rate := minf(contact / maxf(0.05, hit_t), 2.8)
 	anim.play(a, blend, rate)
 	anim.seek(maxf(0.0, contact - hit_t * rate), true)
+	_stroke = {"rate": rate}
 
 ## For blows dealt on the spot (inside an art): jump into the clip just before
 ## its impact so the strike visibly lands `lead` seconds from now.
@@ -349,9 +352,38 @@ func _strike(a: String, lead := 0.06, speed := 1.6) -> void:
 	if not anim.has_animation(a):
 		return
 	cur_anim = a
+	_stroke = {}
 	anim.stop()
 	anim.play(a, 0.04, speed)
 	anim.seek(maxf(0.0, float(IMPACT.get(a, 0.0)) - lead * speed), true)
+
+## The pace of a weapon blow within its step. The body gathers, whips through the contact
+## and lets the stroke run out; a short clip is then carried back to the guard, so that
+## no blow ends as a held frame. The contact stays where the step puts it.
+var _stroke := {}
+
+func _stroke_pace(c: Dictionary) -> float:
+	if _stroke.is_empty() or c["fx"] == "shot":
+		return 1.0
+	var h := float(c["h"])
+	if at < h:
+		return 0.55 + 0.9 * at / h
+	var after := at - h - (int(c.get("hits", 1)) - 1) * 0.14
+	if after < 0.0:
+		return 1.0                                  # between the hits of one stroke
+	var room := float(c["d"]) - at + after
+	if c["fx"] == "spin":
+		return 1.0
+	# The stroke runs on at about the pace it was made at, slowing; then the body comes
+	# back to its guard for the rest of the step, where there is time for that.
+	var follow := 0.17 if c.get("hv", false) else 0.11
+	if room - follow >= 0.1:
+		if after >= follow:
+			_play("Sword_Idle", minf(room - after, 0.3))
+			return 1.0
+	else:
+		follow = room
+	return minf(1.0, 1.15 / float(_stroke["rate"])) * (1.3 - 0.6 * after / follow)
 
 func fwd() -> Vector3:
 	return Vector3(sin(facing), 0, cos(facing))
@@ -2535,6 +2567,7 @@ func _physics_process(rdt: float) -> void:
 			atk = 0
 		var c: Dictionary = cb[atk]
 		at += dt
+		stride_rate = _stroke_pace(c)
 		var contact := float(c["h"])
 		var lead := at / contact
 		_trail.follow(c.fx != "shot" and at >= contact - 0.115 and at < contact + 0.09 + (int(c.get("hits",1)) - 1) * 0.14)
@@ -2544,7 +2577,9 @@ func _physics_process(rdt: float) -> void:
 			mv = fwd() * 3.0 * (1.0 - weight * cos(TAU * lead))
 
 		if c["fx"] == "spin":
-			spin = clampf(at / float(c["d"]), 0.0, 1.0) * TAU
+			# The turn is thrown and then carried round, not wound like a clock.
+			var turned := clampf(at / float(c["d"]), 0.0, 1.0)
+			spin = lerpf(turned, 1.0 - (1.0 - turned) * (1.0 - turned), 0.55) * TAU
 		var hits := int(c.get("hits", 1))
 		while ahit < hits and at >= float(c["h"]) + ahit * 0.14:
 			ahit += 1
