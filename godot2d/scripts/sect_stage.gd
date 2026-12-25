@@ -14,6 +14,7 @@ const MOVES := {
 	"staff": [{"ty": "clip", "c": "Spear_Thrust_A", "hp": 0.42, "dir": 1}, {"ty": "spin", "dir": 1}, {"ty": "heavy", "dir": 1}],
 	"claw": [{"ty": "clip", "c": "Melee_Hook", "hp": 0.4, "dir": 1}, {"ty": "clip", "c": "Punch_Jab", "hp": 0.4, "dir": 1}, {"ty": "clip", "c": "Melee_Uppercut", "hp": 0.4, "dir": 1}],
 	"twin": [{"ty": "slash", "dir": 1}, {"ty": "slash", "dir": -1}, {"ty": "spin", "dir": 1}],
+	"bow": [{"ty": "draw", "hp": 0.5, "dir": 1}, {"ty": "draw", "hp": 0.5, "dir": 1}, {"ty": "draw", "hp": 0.62, "dir": 1}],
 }
 const MOVE_T := 0.6
 

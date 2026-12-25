@@ -6,8 +6,15 @@ const PALM_L := Vector3(0.033, 0.084, 0.004)
 const READY_AIM := Vector3(0.42, 0.2, 0.88)
 const READY := ["Sword_Idle", "Idle", "Walk", "Walk_Formal", "Jog_Fwd", "Sprint"]
 
+## Clips during which a bow is raised and drawn: the string is let go at the clip's impact.
+const SHOOT := ["OverhandThrow", "Spell_Simple_Shoot"]
+
 var kind: String
 var player: AnimationPlayer
+## Set from 0 to 1 to hold the bow drawn that far whatever clip plays (a charged shot); below 0 the clip decides.
+var hold := -1.0
+var _aim := 0.0
+var _bow: MeshInstance3D
 var _guard := -1.0
 var _fingers := {}
 var _left: Vector3i
@@ -40,6 +47,11 @@ func _set_basis(sk: Skeleton3D, id: int, basis: Basis) -> void:
 func _process_modification() -> void:
 	var sk := get_skeleton()
 	var clip := player.current_animation
+	if kind == "bow":
+		_draw(sk, clip)
+		for id in _fingers:
+			sk.set_bone_pose_rotation(id, _fingers[id])
+		return
 	var claws := kind == "talon"
 	var ready := clip == "Sword_Idle" if claws else clip in READY
 	var want := 1.0 if ready else 0.0
@@ -114,3 +126,70 @@ func _pole(sk: Skeleton3D, weight: float, clip: String) -> float:
 	_set_basis(sk, _left.y, elbow.basis.slerp(Basis(low) * elbow.basis, blend))
 	_set_basis(sk, _left.z, wrist.basis.slerp(basis, blend))
 	return blend
+
+## The archer: bow arm straight out at the mark, string hand drawn back to
+## the jaw, then let go. `pull` runs 0 -> 1 up to the clip's impact.
+func _draw(sk: Skeleton3D, clip: String) -> void:
+	var pull := 0.0
+	var on := hold >= 0.0
+	if on:
+		pull = clampf(hold, 0.0, 1.0)
+	elif clip in SHOOT and player.is_playing():
+		var t := player.current_animation_position
+		var at: float = WuxiaBody.IMPACT.get(clip, player.current_animation_length * 0.45)
+		on = t < at + 0.3
+		pull = smoothstep(0.0, at * 0.82, t) if t < at else 0.0
+	_aim = move_toward(_aim, 1.0 if on else 0.0, (16.0 if on else 7.0) * get_process_delta_time())
+	if _bow == null:
+		_bow = sk.get_node_or_null("WepL/Weapon")
+	if _bow:
+		string(_bow, pull if _aim > 0.5 else 0.0)
+	if _aim <= 0.0:
+		return
+	var w := smoothstep(0.0, 1.0, _aim)
+	var chest := sk.get_bone_global_pose(_left.x).origin.lerp(sk.get_bone_global_pose(_right.x).origin, 0.5)
+	# The bow canted a little, its back to the mark; the palm of the bow hand faces across the body.
+	var up := Vector3(-0.2, 0.98, 0.0).normalized()
+	var fore := Vector3(-0.06, 0.03, 1.0).slide(up).normalized()
+	var grip := Basis(fore.cross(up), fore, up)
+	var palm := chest + Vector3(0.05, 0.02, 0.6)
+	_reach(sk, _left, palm - grip * PALM_L, grip, Vector3(0.7, -0.7, -0.1), w)
+	# The string hand follows the nock back along the arrow.
+	var nock := palm + fore * (Looks.BOW_BACK - DRAW * pull)
+	var draw := Basis(fore.cross(Vector3.UP).normalized(), fore, Vector3.UP.slide(fore).normalized())
+	_reach(sk, _right, nock - draw * PALM_R, draw, Vector3(-0.75, 0.25, -0.6), w)
+
+const DRAW := 0.5
+
+## Bend the string of a bow mesh to its nock `pull` (0..1) of the way back, and show the arrow on it.
+static func string(bow: MeshInstance3D, pull: float) -> void:
+	var nock := Vector3(Looks.BOW_BACK - DRAW * pull, 0, 0)
+	for side in 2:
+		var part := bow.get_child(side) as MeshInstance3D
+		var tip := Vector3(Looks.BOW_BACK - 0.02, Looks.BOW_HALF * (1 - side * 2), 0)
+		var run := nock - tip
+		var x := run.cross(Vector3.BACK).normalized()
+		part.transform = Transform3D(Basis(x, run, x.cross(run.normalized())), tip)
+	var arrow := bow.get_child(2) as MeshInstance3D
+	arrow.visible = pull > 0.03
+	arrow.transform = Transform3D(Basis(Vector3.DOWN, Vector3.RIGHT, Vector3.BACK), nock)
+
+## Two-bone reach: put the wrist at `at` with the hand turned to `basis`.
+func _reach(sk: Skeleton3D, ids: Vector3i, at: Vector3, basis: Basis, bend_to: Vector3, blend: float) -> void:
+	var upper := sk.get_bone_global_pose(ids.x)
+	var elbow := sk.get_bone_global_pose(ids.y)
+	var wrist := sk.get_bone_global_pose(ids.z)
+	var delta := at - upper.origin
+	var a := upper.origin.distance_to(elbow.origin)
+	var b := elbow.origin.distance_to(wrist.origin)
+	var dist := clampf(delta.length(), absf(a - b) + 0.001, a + b - 0.001)
+	var dir := delta.normalized()
+	var along := (a * a + dist * dist - b * b) / (2.0 * dist)
+	var bend := bend_to.slide(dir).normalized()
+	var to_elbow := dir * along + bend * sqrt(maxf(0.0, a * a - along * along))
+	var top := Quaternion((elbow.origin - upper.origin).normalized(), to_elbow.normalized())
+	var low := Quaternion((wrist.origin - elbow.origin).normalized(), (dir * dist - to_elbow).normalized())
+	upper.basis = upper.basis.slerp(Basis(top) * upper.basis, blend)
+	sk.set_bone_global_pose(ids.x, upper)
+	_set_basis(sk, ids.y, elbow.basis.slerp(Basis(low) * elbow.basis, blend))
+	_set_basis(sk, ids.z, wrist.basis.slerp(basis, blend))

@@ -771,6 +771,8 @@ func pick_sect(sec: String) -> void:
 		Game.learn(str(Game.sects["arts"][sec][0]))
 	# The fight's hero wears that sect's body and clothes (this state is never saved).
 	Game.state["origin"] = sec
+	if Pvp.BOT_WEP.get(sec) == "bow":
+		Game.give_item("w17", true)        # an archer comes with a bow, not the sword
 	Game.look_changed.emit()
 	_send_me(-1)
 	offered.emit()
@@ -1003,9 +1005,13 @@ func staged(e: Enemy) -> void:
 		send({"t": "stg", "e": e.nid})
 
 # ---------------------------------------------------------------- the other heroes' moves
-func swung(c: Dictionary) -> void:
-	if on:
-		send({"t": "sw", "r": float(c.get("r", 2.4)), "ang": float(c.get("ang", 120)), "hv": bool(c.get("hv", false))})
+func swung(c: Dictionary, face := 0.0) -> void:
+	if not on:
+		return
+	var o := {"t": "sw", "r": float(c.get("r", 2.4)), "ang": float(c.get("ang", 120)), "hv": bool(c.get("hv", false))}
+	if c.get("fx") == "shot":
+		o["bow"] = [snappedf(face, 0.01), int(c.get("n", 1))]     # an arrow, not a cut
+	send(o)
 
 func cast(k: String, L: int, face: float, dur: float) -> void:
 	if on:
@@ -1040,6 +1046,16 @@ func _rx_swing(from: int, o: Dictionary) -> void:
 	if g == null or W == null:
 		return
 	var col := Color(0.8, 0.94, 1.0)
+	if o.get("bow") is Array and (o["bow"] as Array).size() == 2:
+		# another archer's arrows are only drawn here: their own game works out the hits
+		var n := clampi(int(o["bow"][1]), 1, 3)
+		for i in n:
+			var a := float(o["bow"][0]) + (i - (n - 1) * 0.5) * 0.17
+			var dir := Vector3(sin(a), 0, cos(a))
+			Fx.arrow_fly(W, g.global_position + dir + Vector3(0, 1.0, 0), dir, clampf(float(o["r"]), 2.0, 22.0) - 1.0, 34.0, Color(0.84, 0.92, 0.44))
+		if W.hero and W.hero.global_position.distance_to(g.global_position) < 16.0:
+			Sfx.play("bow")
+		return
 	Fx.slash(W, g.global_position, g.facing, float(o["r"]) + 0.15, deg_to_rad(float(o["ang"])) * 0.9, col, 0.2, 1.05, 0.42 if randf() < 0.5 else -0.42)
 	if W.hero and W.hero.global_position.distance_to(g.global_position) < 12.0:
 		Sfx.play("swing_heavy" if o.get("hv", false) else "swing")

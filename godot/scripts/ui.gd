@@ -33,7 +33,8 @@ var sel_slot := "wep"
 var show_help := false
 const SECT_COL := {"武当": Color("8fd0c0"), "少林": Color("f0c060"), "峨眉": Color("f09ac0"), "血蝎教": Color("d06a6a"),
 	"怒涛刀堂": Color("6ab0ff"), "杨家枪": Color("ff9a5a"), "恒山": Color("b8a0f0"), "星宿": Color("9ad06a"),
-	"华山": Color("8ab8ff"), "丐帮": Color("d8b060"), "唐门": Color("b080ff"), "昆仑": Color("a8e0ff")}
+	"华山": Color("8ab8ff"), "丐帮": Color("d8b060"), "唐门": Color("b080ff"), "昆仑": Color("a8e0ff"),
+	"神箭山庄": Color("d6ea70")}
 const JH_COL := Color("9fd8ff")
 const SLOT_GLYPH := {"wep": "w_sword", "body": "g_body", "head": "g_head", "acc": "g_acc"}   # pictures in the icon sheet
 

@@ -33,6 +33,12 @@ const COMBOS := {
 		{"d": 0.44, "h": 0.17, "dm": 1.0, "kb": 10, "ang": 210, "r": 3.4, "fx": "slash"},
 		{"d": 0.8, "h": 0.3, "dm": 0.5, "kb": 5, "ang": 360, "r": 3.1, "fx": "spin", "hits": 3},
 		{"d": 0.7, "h": 0.36, "dm": 2.0, "kb": 18, "ang": 360, "r": 3.4, "hv": true, "fx": "slam", "fin": true}],
+	# Every plain shot of a bow is an arrow: "r" is how far it flies, "n" how many leave the string.
+	"bow": [
+		{"d": 0.40, "h": 0.16, "dm": 0.8, "kb": 3, "ang": 60, "r": 14.0, "fx": "shot"},
+		{"d": 0.40, "h": 0.16, "dm": 0.85, "kb": 3, "ang": 60, "r": 14.0, "fx": "shot"},
+		{"d": 0.50, "h": 0.20, "dm": 0.6, "kb": 3, "ang": 60, "r": 14.0, "fx": "shot", "n": 2},
+		{"d": 0.74, "h": 0.40, "dm": 2.0, "kb": 12, "ang": 60, "r": 18.0, "hv": true, "fx": "shot", "pierce": true, "fin": true}],
 	"talon": [
 		{"d": 0.26, "h": 0.1, "dm": 0.65, "kb": 3, "ang": 130, "r": 2.3, "fx": "slash"},
 		{"d": 0.26, "h": 0.1, "dm": 0.65, "kb": 3, "ang": 130, "r": 2.3, "fx": "slash"},
@@ -59,7 +65,9 @@ const CAST := {
 	"xiewei": [0.5, "Spear_Lunge"], "duanlang": [0.75, "Sword_Heavy_B"], "hengsao": [0.7, "Sword_Regular_C"], "yunxia": [0.7, "Spell_Simple_Shoot"],
 	"dubao": [0.7, "Sword_GroundPound"], "chuanlin": [0.4, "Spear_Lunge"], "zuibu": [1.0, "Sword_Heavy_D"], "huixuan": [0.45, "OverhandThrow"],
 	"binglao": [0.6, "Spell_Simple_Shoot"],
+	"lianzhu": [0.84, "OverhandThrow"], "chuanyun": [0.6, "OverhandThrow"], "jianyu": [0.7, "OverhandThrow"],
 }
+const ARROW_SPEED := 34.0
 
 ## The clip for each blow of each weapon's combo (Animation Library 2, and the
 ## spear strikes we captured from video). Missing clips fall back to the old pair.
@@ -71,10 +79,17 @@ const COMBO_CLIPS := {
 	"staff": ["Spear_Thrust_A", "Sword_UpperCut", "Sword_Regular_C", "Sword_Heavy_D"],
 	"talon": ["Melee_Hook", "Punch_Jab", "Melee_Knee", "Melee_Uppercut", "Melee_Combo"],
 	"twin": ["Sword_Light_A", "Sword_Light_B", "Sword_Light_C", "Sword_Regular_C", "Sword_GroundPound"],
+	"bow": ["OverhandThrow", "OverhandThrow", "OverhandThrow", "OverhandThrow"],
 }
 
 ## When the blow lands inside each clip (see WuxiaBody.IMPACT).
 const IMPACT := WuxiaBody.IMPACT
+
+## How quickly a run picks up and dies away (metres a second, each second).
+const RUN_ACCEL := 62.0
+const RUN_BRAKE := 78.0
+var _run := Vector3.ZERO
+var _bowp: Node
 
 const DuelStride := preload("res://scripts/duel_stride.gd")
 var footwork: DuelStride
@@ -186,6 +201,7 @@ func rebuild() -> void:
 	skel = model.find_child("Skeleton3D", true, false)
 	react = model.find_child("HitReact", true, false)
 	life = model.find_child("BodyLife", true, false)
+	_bowp = skel.get_node_or_null("WeaponPose") if look.get("wep") == "bow" else null
 	var skirt := skel.get_node_or_null("RobeHem") as MeshInstance3D
 	_hem = null
 	if skirt:
@@ -405,7 +421,16 @@ func _auto_face() -> void:
 		var to := foe.global_position - global_position
 		facing = atan2(to.x, to.z)
 		return
-	if Controls.mouse_mode() and controls_on:
+	var mouse := Controls.mouse_mode() and controls_on
+	if Game.wc_cur() == "bow":
+		# An archer picks a mark far off: the one most nearly ahead (or where the stick points).
+		var w0 := _wish()
+		var mark := bow_mark(_cam_face() if mouse else atan2(w0.x, w0.z) if w0.length() > 0.2 else facing, 0.35 if mouse else 0.6)
+		if mark:
+			var bearing := mark.global_position - global_position
+			facing = atan2(bearing.x, bearing.z)
+			return
+	if mouse:
 		# Keyboard-and-mouse play: blows go where the camera looks.
 		facing = _cam_face()
 		return
@@ -417,6 +442,27 @@ func _auto_face() -> void:
 	var w := _wish()
 	if w.length() > 0.2:
 		facing = atan2(w.x, w.z)
+
+## The foe an arrow should go to: within bowshot and within `half` radians of `base`,
+## weighing how far off the line it stands against how far away it is.
+func bow_mark(base: float, half: float, reach := 15.0) -> Node3D:
+	var W = Game.world
+	var best: Node3D = null
+	var score := INF
+	for e in W.targets():
+		var to: Vector3 = e.global_position - global_position
+		to.y = 0.0
+		var dist: float = to.length() - e.hit_radius
+		if dist > reach or not W._clear_sight(e):
+			continue
+		var off := absf(angle_difference(base, atan2(to.x, to.z)))
+		if off > half and dist > 2.5:
+			continue
+		var sc := dist + off * 9.0
+		if sc < score:
+			score = sc
+			best = e
+	return best
 
 func _start_atk(i: int) -> void:
 	atk = i
@@ -474,8 +520,14 @@ func _melee(c: Dictionary) -> void:
 		heavy = heavy or es in ["少林", "丐帮"]
 		var ecol: Color = Brawl.AO[es][2] if Brawl.AO.has(es) else GOLD
 		Fx.number(W, global_position + Vector3(0, 2.6, 0), str(Arts.EMP[es][0]), ecol, 64)
-		Fx.slash(W, global_position, facing, float(c["r"]) + 0.8, deg_to_rad(float(c["ang"])) + 0.4, ecol, 0.2, 1.15)
+		if c["fx"] != "shot":
+			Fx.slash(W, global_position, facing, float(c["r"]) + 0.8, deg_to_rad(float(c["ang"])) + 0.4, ecol, 0.2, 1.15)
 		match es:
+			"神箭山庄":
+				if c["fx"] != "shot":      # a bow turns its own shot into three instead
+					Sfx.play("bow")
+					for da in [-0.16, 0.0, 0.16]:
+						_arrow(facing + da, 14.0, 0.6 * Game.sk_mul(wc), {"sk": wc, "col": ecol})
 			"唐门":
 				_proj(facing, 30.0, 0.5, 0.8, 1.2 * Game.sk_mul(wc), ecol, wc, {"w": 0.3, "len": 1.4, "once": true, "emp": "唐门"})
 			"杨家枪":
@@ -483,6 +535,9 @@ func _melee(c: Dictionary) -> void:
 				_lane_hit(global_position, f, 7.5, 1.0, 1.1 * Game.sk_mul(wc), 6.0, false, wc, ecol)
 			"怒涛刀堂":
 				_proj(facing, 18.0, 0.45, 1.6, 1.1 * Game.sk_mul(wc), ecol, wc, {"w": 2.4, "len": 1.4})
+	if c["fx"] == "shot":
+		_shoot(c, es, dmul, kmul, heavy)
+		return
 	var got := []
 	for e in W.targets():
 		var dv: Vector3 = e.global_position - global_position
@@ -502,8 +557,14 @@ func _melee(c: Dictionary) -> void:
 		var dealt: int = W.hit(e, Game.attack() * float(c["dm"]) * Game.sk_mul(wc) * dmul, float(c["kb"]) * Game.kbm() * kmul, dv.normalized() if dist > 0.01 else f, heavy, o)
 		if dealt > 0:
 			got.append([e, dealt])
-	if es == "" or got.is_empty():
-		return
+	if es != "" and not got.is_empty():
+		_emp_land(es, got, c)
+
+## What a sect's 借势 does once the blow has landed. `got` is [[foe, damage dealt], ...].
+func _emp_land(es: String, got: Array, c: Dictionary) -> void:
+	var W = Game.world
+	var wc := Game.wc_cur()
+	var f := fwd()
 	var st := Game.state
 	var tot := 0
 	for r in got:
@@ -530,10 +591,54 @@ func _melee(c: Dictionary) -> void:
 			st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h)
 			Fx.number(W, global_position + Vector3(0, 2.2, 0), "+%d" % int(h), Color(0.5, 1.0, 0.6), 56)
 
+## Let the string go: each plain attack of a bow is one or more arrows, which do
+## the hitting when they arrive (see World._projs_tick).
+func _shoot(c: Dictionary, es: String, dmul: float, kmul: float, heavy: bool) -> void:
+	_auto_face()                 # the mark may have moved while the bow was drawn
+	var n := 3 if es == "神箭山庄" else int(c.get("n", 1))
+	var pierce: bool = c.get("pierce", false)
+	var one := {"burst": pierce and Game.slv("bow") >= 5}
+	var step := deg_to_rad(10.0 if n == 2 else 9.0)
+	for i in n:
+		_arrow(facing + (i - (n - 1) * 0.5) * step, float(c["r"]), float(c["dm"]) * Game.sk_mul("bow") * dmul, {
+			"kb": float(c["kb"]) * Game.kbm() * kmul, "once": not pierce, "hv": heavy, "big": pierce,
+			"on_hit": func(e, dealt): _arrow_hit(e, dealt, c, es, one)})
+	if life:
+		life.nudge(Vector3(-0.16 if pierce else -0.08, 0, 0))    # the bow kicks back
+	if pierce:
+		Game.world.shake(0.3)
+
+func _arrow_hit(e: Node3D, dealt: int, c: Dictionary, es: String, one: Dictionary) -> void:
+	if dealt <= 0 or not is_inside_tree():
+		return
+	var W = Game.world
+	if e is TrainingDummy and c.get("fin", false):
+		Game.practice("post")
+	if one["burst"]:
+		# 第五重: the heavy arrow bursts on the first foe it meets
+		one["burst"] = false
+		var at: Vector3 = e.global_position
+		Fx.ring(W, at, 2.2, _wcol(), 0.3)
+		Fx.burst(W, at + Vector3(0, 1.0, 0), 14, _wcol(), 6.0, 0.4)
+		for o in W.targets():
+			if o != e and World._d2(o.global_position, at) < 2.2 + o.hit_radius and W._clear_sight(o):
+				W.hit(o, Game.attack() * float(c["dm"]) * 0.5 * Game.sk_mul("bow"), 5.0, (o.global_position - at).normalized(), false, {"col": _wcol(), "hs": 0.03, "sk": "bow"})
+	if es != "":
+		_emp_land(es, [[e, dealt]], c)
+
+## One arrow from the hero's bow along `face`. dm is the multiple of attack.
+func _arrow(face: float, reach: float, dm: float, extra := {}) -> void:
+	var q := {"w": 0.3, "len": 1.5, "arrow": true, "once": true, "kb": 3.0}
+	q.merge(extra, true)
+	_proj(face, ARROW_SPEED, maxf(0.05, (reach - 1.0) / ARROW_SPEED), 0.55, dm, q.get("col", _wcol()), str(q.get("sk", "bow")), q)
+
 func _strike_fx(c: Dictionary) -> void:
 	var W = Game.world
 	if Coop.on:
-		Coop.I.swung(c)
+		Coop.I.swung(c, facing)
+	if c["fx"] == "shot":
+		Sfx.play("bow", 0.8 if c.get("pierce", false) else 1.0)
+		return
 	var col := _wcol()
 	var f := fwd()
 	var p := global_position
@@ -970,6 +1075,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 			"xuan": dur = 1.15 if L >= 5 else 0.9
 			"juanchao": dur = 1.25 if L >= 5 else 0.95
 			"qianxing": dur = 0.25 + (16 if L >= 10 else 12 if L >= 5 else 8) * 0.07
+			"lianzhu": dur = 0.24 + (7 if L >= 5 else 5) * 0.12
 		cast = {"k": k, "L": L, "t": 0.0, "d": dur, "f": false, "n": 0, "tk": 0.05, "f0": facing, "i": i, "pw": maxf(1.0, pw)}
 		if k in ["star", "tide", "xiegou"]:
 			st2 = {"k": k, "start": W.now, "until": W.now + dur}
@@ -983,6 +1089,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 			"lianhua": cast["d"] = 1.15 if L >= 5 else 0.9
 			"juanchao": cast["tk"] = 0.12
 			"qianxing": cast["nn"] = 16 if L >= 10 else 12 if L >= 5 else 8
+			"lianzhu": cast["nn"] = 7 if L >= 5 else 5
 			"qingying":
 				var tg: Array = W.foes().filter(func(e): return World._d2(e.global_position, global_position) < 9.0 and W._clear_sight(e))
 				W.prioritize(tg)
@@ -992,7 +1099,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 				invulnerable = float(cast["d"]) + 0.1
 			"xiegou": cast["tg"] = []
 		var clip: String = CAST[k][1]
-		if k in ["claw", "fuhu", "qianxing", "star", "pofeng", "luoyan"]:
+		if k in ["claw", "fuhu", "qianxing", "star", "pofeng", "luoyan", "lianzhu"]:
 			_replay_hit(clip, 0.16)
 		elif IMPACT.has(clip) and not (k in ["lianhua", "juanchao"]):
 			# Land the art's blow about a third of the way in, then let the clip recover.
@@ -1645,6 +1752,50 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				_ring_hit(p + f * 2.0, 3.0, 2.0 * m, 11.0, true, k, col, f, 0.1)
 				if L >= 10:
 					_proj(facing, 18.0, 0.5, 1.6, 1.2 * m, col, k, {"w": 2.2, "len": 1.6})
+		# ---- 神箭山庄
+		"lianzhu":
+			var nn: int = C["nn"]
+			if w.length() > 0.3:
+				facing = lerp_angle(facing, atan2(w.x, w.z), 1.0 - exp(-dt * 6.0))
+			else:
+				var mk := bow_mark(facing, 0.5)
+				if mk:
+					var to_mk := mk.global_position - p
+					facing = lerp_angle(facing, atan2(to_mk.x, to_mk.z), 1.0 - exp(-dt * 12.0))
+			if C["n"] < nn and t >= 0.1 + C["n"] * 0.12:
+				C["n"] += 1
+				var last: bool = C["n"] == nn and L >= 10
+				_strike("OverhandThrow", 0.045, 2.2)
+				Sfx.play("bow", 1.25)
+				_arrow(facing + (0.0 if w.length() > 0.3 else randf_range(-0.025, 0.025)), 14.0, 0.55 * m,
+					{"sk": k, "col": Color(0.84, 0.92, 0.44), "once": not last, "kb": 12.0 if last else 2.0, "big": last})
+		"chuanyun":
+			if not C["f"] and pr >= 0.35:
+				C["f"] = true
+				_cloud_arrow(L, pw, m)
+		"jianyu":
+			if not C["f"] and pr >= 0.35:
+				C["f"] = true
+				var cy := Color(0.91, 0.94, 0.63)
+				var c0 := p + f * minf(8.0, W.clear_distance(p, f, 8.0))
+				var mk2: Enemy = W.focused()
+				if mk2 and World._d2(mk2.global_position, p) < 12.0 and W._clear_sight(mk2):
+					c0 = mk2.global_position
+				c0.y = p.y
+				Sfx.play("bow", 0.9)
+				Fx.arrow_fly(W, p + Vector3(0, 1.5, 0) + f * 0.6, (f * 0.3 + Vector3.UP).normalized(), 12.0, 40.0, cy)
+				Fx.disc(W, c0, 3.4, cy, 1.95, 0.2)
+				Fx.ring(W, c0, 3.4, cy, 0.5)
+				for i in 6:
+					W.delay(0.4 + i * 0.25, func():
+						if not is_inside_tree() or dead:
+							return
+						Fx.arrow_rain(W, c0, 3.4, cy, 8)
+						Sfx.play("thrust", 1.3)
+						for e in _ring_hit(c0, 3.4, 0.5 * m, 0.0, false, k, cy, Vector3.ZERO, 0.02):
+							# two layers of cold slow them; a third from anywhere else would freeze
+							if i % 3 == 0 and e is Enemy and not e.dead:
+								e.afflict("chill", 2.5))
 		# ---- 唐门
 		"xingyu":
 			if C.get("s2", false) and pr < 0.38:
@@ -1943,6 +2094,45 @@ func _beam(L: int, mul: float, power := 1.0) -> void:
 		if along < -0.5 or along > length + e.hit_radius or side > wd * 0.5 + e.hit_radius or not W._clear_sight(e):
 			continue
 		W.hit(e, Game.attack() * 3.0 * mul * Game.sk_mul("chunyang"), 14.0, f, true, {"col": Color(1.0, 0.94, 0.69), "hs": 0.08, "sk": "chunyang"})
+
+## 穿云箭: one arrow straight through everything on its line. `m` is the art's multiple.
+func _cloud_arrow(L: int, pw: float, m: float) -> void:
+	var W = Game.world
+	var f := fwd()
+	var o := global_position
+	var col := Color(0.75, 0.94, 1.0)
+	var reach: float = W.clear_distance(o, f, Arts.arrow_reach(pw))
+	if reach < 1.2:
+		return
+	Fx.beam(W, o + f * 0.8, facing, reach - 0.8, 0.5, col, 0.28, 1.15)
+	Fx.beam(W, o + f * 0.8, facing, reach - 0.8, 0.13, Color.WHITE, 0.4, 1.17)
+	Fx.arrow_fly(W, o + f + Vector3(0, 1.15, 0), f, reach - 1.0, 80.0, col, 2.2)
+	Sfx.play("bow", 0.7)
+	Sfx.play("thrust")
+	W.shake(0.5)
+	if pw >= 1.95:
+		W.slowmo(0.22, 0.3)          # a full draw: the world holds its breath as the string goes
+	if life:
+		life.nudge(Vector3(-0.2, 0, 0))
+	var sure := L >= 10 and pw >= 1.95       # 第十重: a full draw always strikes true
+	for e in W.targets():
+		var dv: Vector3 = e.global_position - o
+		dv.y = 0.0
+		var along := dv.dot(f)
+		var side := absf(dv.x * f.z - dv.z * f.x)
+		if along < -0.5 or along > reach + e.hit_radius or side > Arts.ARROW_W * 0.5 + e.hit_radius or not W._clear_sight(e):
+			continue
+		var how := {"col": col, "hs": 0.08, "sk": "chuanyun"}
+		if sure:
+			how["crit"] = true
+		W.hit(e, Game.attack() * 2.4 * m, 14.0, f, true, how)
+	if L >= 5:
+		# 第五重: the streak hangs in the air and cuts once more
+		W.delay(0.4, func():
+			if not is_inside_tree():
+				return
+			Fx.beam(W, o + f * 0.8, atan2(f.x, f.z), reach - 0.8, 0.3, col, 0.25, 1.15)
+			_lane_hit(o, f, reach, Arts.ARROW_W * 0.5, 2.4 * m * 0.4, 2.0, false, "chuanyun", col))
 
 func _frost(c: Vector3, R: float, sec: float, mul: float) -> void:
 	var W = Game.world
@@ -2332,8 +2522,8 @@ func _physics_process(rdt: float) -> void:
 		at += dt
 		var contact := float(c["h"])
 		var lead := at / contact
-		_trail.follow(at >= contact - 0.115 and at < contact + 0.09 + (int(c.get("hits",1)) - 1) * 0.14)
-		if at < contact:
+		_trail.follow(c.fx != "shot" and at >= contact - 0.115 and at < contact + 0.09 + (int(c.get("hits",1)) - 1) * 0.14)
+		if at < contact and c.fx != "shot":
 			# Accelerate into a thrust, then plant the front foot at contact.
 			var weight := 0.44 if c.fx == "thrust" else 0.18
 			mv = fwd() * 3.0 * (1.0 - weight * cos(TAU * lead))
@@ -2377,7 +2567,10 @@ func _physics_process(rdt: float) -> void:
 		facing = lerp_angle(facing, aim, 1.0 - exp(-dt * 18.0))
 		var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.05
 		var sp := w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0)
-		mv = w.normalized() * sp
+		# Weight in the legs: a run builds and dies over a tenth of a second
+		# instead of switching on. Blows, dodges and arts stay instant.
+		_run = _run.move_toward(w.normalized() * sp, RUN_ACCEL * dt)
+		mv = _run
 		if guarding:
 			_play("Sword_Idle", 0.15)
 		else:
@@ -2393,7 +2586,13 @@ func _physics_process(rdt: float) -> void:
 			facing = lerp_angle(facing, atan2(to.x, to.z), 1.0 - exp(-dt * 18.0))
 		elif Controls.mouse_mode() and controls_on:
 			facing = lerp_angle(facing, _cam_face(), 1.0 - exp(-dt * 18.0))
+		_run = _run.move_toward(Vector3.ZERO, RUN_BRAKE * dt)
+		mv = _run
 		_play("Sword_Idle", 0.2)
+	if not (atk < 0 and cast.is_empty() and roll <= 0.0 and dashing.is_empty() and charge.is_empty()):
+		_run = Vector3.ZERO            # whatever the body does next starts from its own motion
+	if _bowp:
+		_bowp.hold = clampf(Arts.charge_power(charge.t) - 0.75, 0.0, 1.0) if not charge.is_empty() and charge.k == "chuanyun" else -1.0
 	_orbs_tick(dt)
 	_life_tick(dt, mv)
 	model.rotation = Vector3(_tilt.x, facing + spin, _tilt.z)

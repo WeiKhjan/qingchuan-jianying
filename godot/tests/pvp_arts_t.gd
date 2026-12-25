@@ -1,5 +1,5 @@
 extends Node
-## 门派争锋's nine sect-only arts, each cast at a foe: the blow lands and leaves what it says it leaves.
+## 门派争锋's ten sect-only arts, each cast at a foe: the blow lands and leaves what it says it leaves.
 ## Run like arts_t.gd: -- --quality=0 --run=res://tests/pvp_arts_t.gd
 var fails := 0
 var m; var W; var hero; var st
@@ -42,7 +42,7 @@ func _ready() -> void:
 			ok(Game.skills.has(a) and Arts.sect(a) == s, "%s's %s is its own art" % [s, a])
 		if Game.skills[k].get("pv", false):
 			third.append(k)
-	ok(third.size() == 9, "nine sects have an art taught only in a match (%d)" % third.size())
+	ok(third.size() == 10, "ten sects have an art taught only in a match (%d)" % third.size())
 	ok(Pvp.ITEMS.all(func(i): return GearStrip.Icons.CELLS.has(i["id"])), "everything in the shop has a picture")
 	var strip := GearStrip.new().setup(20.0, 6)
 	ok(not strip.show_items([]) and not strip.visible, "nothing bought, nothing shown")
@@ -56,7 +56,7 @@ func _ready() -> void:
 	pg.bought.assign(had)
 	# art -> [distance of the foe, seconds to wait, status it leaves ("" for none)]
 	var plan := {"xiewei": [4.0, 0.7, "stun"], "duanlang": [5.0, 1.0, "break"], "hengsao": [3.0, 0.8, "chill"], "yunxia": [2.0, 1.4, ""],
-		"dubao": [2.5, 0.8, ""], "chuanlin": [3.0, 0.6, "break"], "zuibu": [5.0, 1.2, "stun"], "huixuan": [5.0, 1.4, ""], "binglao": [5.5, 1.6, "freeze"]}
+		"dubao": [2.5, 0.8, ""], "chuanlin": [3.0, 0.6, "break"], "zuibu": [5.0, 1.2, "stun"], "huixuan": [5.0, 1.4, ""], "binglao": [5.5, 1.6, "freeze"], "jianyu": [8.0, 1.6, "chill"]}
 	# stand where there is open ground ahead and behind
 	var home: Vector3 = hero.global_position
 	var best := 0.0

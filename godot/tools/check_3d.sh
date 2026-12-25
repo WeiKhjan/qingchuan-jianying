@@ -53,3 +53,12 @@ if grep -Eq 'SCRIPT ERROR|^FAIL ' "$run_dir/pvp_arts.log" || ! grep -qx 'DONE fa
     echo "Failed 门派争锋 arts. Check $run_dir/pvp_arts.log" >&2
     exit 1
 fi
+
+# 神箭山庄: the bow, its arrows and arts, the master's lessons, and the weight in a run.
+mkdir "$run_dir/bow"
+QC_DISPOSABLE_TEST=1 XDG_DATA_HOME="$run_dir/bow" "${GODOT:-godot}" --headless --fixed-fps 60 \
+    --quit-after 15000 --path . -- --quality=0 --run=res://tests/bow_t.gd 2>&1 | tee "$run_dir/bow.log"
+if grep -Eq 'SCRIPT ERROR|^FAIL ' "$run_dir/bow.log" || ! grep -qx 'DONE fails=0' "$run_dir/bow.log"; then
+    echo "Failed the bow. Check $run_dir/bow.log" >&2
+    exit 1
+fi

@@ -239,8 +239,8 @@ func _build_reward() -> void:
 		side.add_child(stage)
 		var nm := _mid(ui._lbl("", 18, Color("f3cf7a")))
 		side.add_child(nm)
-		var cols := 4
-		var gw := minf(vp.x - sh * 0.68 - 50.0, 560.0)
+		var cols := maxi(4, ceili(Coop.sects().size() / 3.0))       # three rows, however many sects there are
+		var gw := minf(vp.x - sh * 0.68 - 50.0, 140.0 * cols)
 		var bw := minf(124.0, (gw - 8.0 * (cols - 1)) / cols)
 		var bh := minf(bw * 0.9, (sh + 30.0) / 3.0 - 8.0)
 		var g := GridContainer.new()
@@ -257,7 +257,7 @@ func _build_reward() -> void:
 			var sc: Color = _sect_col(sec)
 			stage.show_sect(sec, sc)
 			nm.text = sec
-			nm.add_theme_color_override("font_color", sc)
+			nm.add_theme_color_override("font_color", RewardCard.deep(sc) if RewardCard.paper else sc)     # a pale sect colour would vanish on paper
 		var go: Button = ui._btn("入此门派", func():
 			A.sfx("ui")
 			co.pick_sect(picked[0]))

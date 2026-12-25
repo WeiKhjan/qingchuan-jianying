@@ -43,9 +43,9 @@ const DIFF := [[1.0, 1.0, 1.0, 1.0], [1.4, 1.3, 0.88, 0.75], [1.9, 1.7, 0.78, 0.
 
 func diff() -> int:
 	return clampi(int(state.get("diff", 1)), 0, 2)
-const SECT_LV := {"恒山": [0, 7], "星宿": [0, 7], "华山": [0, 6], "丐帮": [0, 6], "唐门": [0, 6], "昆仑": [0, 6]}
+const SECT_LV := {"恒山": [0, 7], "星宿": [0, 7], "华山": [0, 6], "丐帮": [0, 6], "唐门": [0, 6], "昆仑": [0, 6], "神箭山庄": [0, 6]}
 const SECT_LV0 := [0, 5, 9]
-const SKCOL := {"xiewei": 0xd8306a, "duanlang": 0x58b8ff, "hengsao": 0xffc870, "yunxia": 0xffb8d8, "dubao": 0x9a50e0, "chuanlin": 0xa8d0ff, "zuibu": 0xe8b050, "huixuan": 0xc0a0ff, "binglao": 0x90d8ff, "guajian": 0x9ac4ff, "luoyan": 0xc0d8ff, "lianhua": 0xe0b860, "pofeng": 0xf0b050, "xingyu": 0xb890ff, "jili": 0xa8a8c0, "hanfeng": 0xb0e4ff, "binghe": 0x90d4ff, "dash": 0x9fe8ff, "arc": 0xbff6ff, "palm": 0x9fdcff, "claw": 0xff3a5a, "tide": 0xffc070, "star": 0xff8a5a, "bell": 0xffd060, "fly": 0x9affd0, "lie": 0xffb870, "xuan": 0xffe0a0, "zhi": 0xe8dcff, "gui": 0x8affb0, "chun": 0x8affc8, "lian": 0xffd860, "dupalm": 0x8aff4a, "duwu": 0x9aff5a, "liuyun": 0xbff6ff, "chunyang": 0xfff0b0, "fuhu": 0xffc060, "fanyin": 0xffd860, "qingying": 0x9affd0, "hanyue": 0xcfeeff, "xiegou": 0xff3a5a, "juanchao": 0x6ac8ff, "qianxing": 0xff8a5a}
+const SKCOL := {"lianzhu": 0xd6ea70, "chuanyun": 0xbff0ff, "jianyu": 0xe8f0a0, "xiewei": 0xd8306a, "duanlang": 0x58b8ff, "hengsao": 0xffc870, "yunxia": 0xffb8d8, "dubao": 0x9a50e0, "chuanlin": 0xa8d0ff, "zuibu": 0xe8b050, "huixuan": 0xc0a0ff, "binglao": 0x90d8ff, "guajian": 0x9ac4ff, "luoyan": 0xc0d8ff, "lianhua": 0xe0b860, "pofeng": 0xf0b050, "xingyu": 0xb890ff, "jili": 0xa8a8c0, "hanfeng": 0xb0e4ff, "binghe": 0x90d4ff, "dash": 0x9fe8ff, "arc": 0xbff6ff, "palm": 0x9fdcff, "claw": 0xff3a5a, "tide": 0xffc070, "star": 0xff8a5a, "bell": 0xffd060, "fly": 0x9affd0, "lie": 0xffb870, "xuan": 0xffe0a0, "zhi": 0xe8dcff, "gui": 0x8affb0, "chun": 0x8affc8, "lian": 0xffd860, "dupalm": 0x8aff4a, "duwu": 0x9aff5a, "liuyun": 0xbff6ff, "chunyang": 0xfff0b0, "fuhu": 0xffc060, "fanyin": 0xffd860, "qingying": 0x9affd0, "hanyue": 0xcfeeff, "xiegou": 0xff3a5a, "juanchao": 0x6ac8ff, "qianxing": 0xff8a5a}
 
 var state := {}
 var has_save := false

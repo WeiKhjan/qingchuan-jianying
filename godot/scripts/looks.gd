@@ -53,6 +53,7 @@ const SECT_LOOK := {
 	"丐帮": {"robe": 0x6a5a44, "trim": 0x3a3426, "sash": 0x8a6a3a, "hair": 0x2a2018, "band": 0x8a6a3a, "bun": false, "build": 0.15},
 	"唐门": {"female": true, "robe": 0x4a2a6a, "trim": 0xd8b0f0, "sash": 0xd8b0f0, "hair": 0x140c18, "long": true, "pin": 0xe0c060},
 	"昆仑": {"robe": 0xe8eef6, "trim": 0x4a7aa0, "sash": 0x4a7aa0, "hair": 0x1a1410, "band": 0x4a7aa0, "build": 0.2, "scale": 1.04},
+	"神箭山庄": {"robe": 0x2f5a3c, "trim": 0xd8c890, "sash": 0x8a5a2a, "hair": 0x1a1410, "band": 0xd6ea70, "build": 0.3},
 }
 
 ## Whether the hero is a heroine (for the body and for how people speak to her).
@@ -159,6 +160,10 @@ const WeaponPose := preload("res://scripts/weapon_pose.gd")
 const POLE := ["glaive", "spear", "staff"]
 const POLE_HOLD := -0.05
 # The handle crosses the fingers, with the blade extending past the thumb.
+## The bow: half its height, how far its tips sit behind the grip, and an arrow's length.
+const BOW_HALF := 0.62
+const BOW_BACK := -0.17
+const ARROW := 0.82
 const HOLD_BASIS := Basis(Vector3.UP, Vector3.BACK, Vector3.RIGHT)
 
 ## Removes any weapon in hand and attaches the one named.
@@ -175,13 +180,14 @@ static func arm(skel: Skeleton3D, wep: String) -> void:
 	var r := bone(skel, HAND_R)
 	if r == "":
 		return
-	_hold(skel, r, wep, true)
-	if wep in ["talon", "twin"] or wep in POLE:
+	if wep != "bow":
+		_hold(skel, r, wep, true)
+	if wep in ["talon", "twin", "bow"] or wep in POLE:
 		var l := bone(skel, HAND_L)
 		if l == "":
 			return
-		if wep in ["talon", "twin"]:
-			_hold(skel, l, "talon" if wep == "talon" else "short", false)
+		if wep in ["talon", "twin", "bow"]:
+			_hold(skel, l, "short" if wep == "twin" else wep, false)
 		if skel.owner == null:
 			return
 		var pose := WeaponPose.new()
@@ -212,6 +218,16 @@ static func _hold(skel: Skeleton3D, bone_name: String, wep: String, right: bool)
 		var hold := POLE_HOLD if wep in POLE else 0.0
 		mi.transform = Transform3D(HOLD_BASIS, palm - HOLD_BASIS.y * hold)
 	att.add_child(mi)
+	if wep == "bow":
+		# The string is two straight runs to the nock, so it can be drawn; the
+		# arrow on it shows only while the bow is bent (see WeaponPose).
+		for nm in ["StrA", "StrB", "Arrow"]:
+			var part := MeshInstance3D.new()
+			part.name = nm
+			part.mesh = weapon("arrow" if nm == "Arrow" else "string")
+			part.visible = nm != "Arrow"
+			mi.add_child(part)
+		WeaponPose.string(mi, 0.0)
 
 ## Blade sections are [height, sideways offset, half-width, ridge depth].
 ## A narrow polished bevel catches the light as the wrist turns.
@@ -276,6 +292,33 @@ static func weapon(kind: String) -> Mesh:
 				b.cyl("bronze", Vector3.ZERO + Vector3.UP*0.09,0.016,0.044,8)
 				_blade(b, [Vector4(0.12,0,0.014,0.007),Vector4(0.34,x*0.1,0.01,0.006),
 					Vector4(0.46-absf(x)*0.6,x*0.24,0.001,0.001)])
+		"bow":
+			# The grip sits at the origin; the limbs sweep back towards the
+			# archer (-X) so the string clears the forearm.
+			var pts := []
+			for i in 15:
+				var t := i / 7.0 - 1.0
+				pts.append(Vector3(BOW_BACK * (t * t + 0.16 * sin(absf(t) * PI) * (t * t - 0.4)), t * BOW_HALF, 0))
+			for i in 14:
+				var mid := absf((i + 0.5) / 7.0 - 1.0)
+				b.rod("wood" if mid > 0.14 else "indigo", pts[i], pts[i + 1], 0.027 - 0.015 * absf(i / 7.0 - 1.0), 0.027 - 0.015 * absf((i + 1) / 7.0 - 1.0), 7)
+			for e in [0, 14]:
+				b.rod("gold", pts[e], pts[e] + Vector3(-0.03, 0.05 * (1 if e else -1), 0), 0.014, 0.004, 6)
+			for y in [-0.085, 0.085]:
+				b.rod("bronze", Vector3(BOW_BACK * (y * y) / (BOW_HALF * BOW_HALF), y - 0.008, 0), Vector3(BOW_BACK * (y * y) / (BOW_HALF * BOW_HALF), y + 0.008, 0), 0.031, 0.031, 8)
+		"string":
+			b.cyl("silk_ivory", Vector3.ZERO, 0.0045, 1.0, 5)
+		"arrow", "arrow_z":
+			# Nock at the origin, point at +Y; "arrow_z" is the one in flight (it flies along +Z, centred).
+			if kind == "arrow_z":
+				b.xf = Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(0, 0, -ARROW * 0.5))
+			b.cyl("bamboo", Vector3.ZERO, 0.008, ARROW - 0.07, 6)
+			b.rod("steel", Vector3(0, ARROW - 0.085, 0), Vector3(0, ARROW, 0), 0.022, 0.001, 4)
+			for a in 3:
+				var out := Basis(Vector3.UP, a * TAU / 3.0) * Vector3(0.034, 0, 0)
+				var n := out.cross(Vector3.UP).normalized()
+				b.quad("paper", [Vector3(0, 0.03, 0), Vector3(0, 0.2, 0), out * 0.5 + Vector3(0, 0.2, 0), out + Vector3(0, 0.02, 0)], [n, n, n, n], [Vector2.ZERO, Vector2.DOWN, Vector2.ONE, Vector2.RIGHT])
+				b.quad("paper", [out + Vector3(0, 0.02, 0), out * 0.5 + Vector3(0, 0.2, 0), Vector3(0, 0.2, 0), Vector3(0, 0.03, 0)], [-n, -n, -n, -n], [Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, Vector2.ZERO])
 		"short":
 			_blade(b,[Vector4(0.125,0,0.023,0.006),Vector4(0.55,0,0.016,0.005),Vector4(0.63,0,0.001,0.001)])
 			b.box("gold", Vector3(0, 0.12, 0), Vector3(0.1, 0.03, 0.04))

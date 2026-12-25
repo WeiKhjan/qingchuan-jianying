@@ -864,8 +864,8 @@ func _build_sects() -> void:
 	var nm: Label = ui.label("", 30, ui.GOLD)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	side.add_child(nm)
-	var cols := 4
-	var gw := minf(vp.x - sh * 0.7 - 60.0, 760.0)
+	var cols := 4 if Coop.sects().size() <= 12 else 5      # never more than three rows beside the figure
+	var gw := minf(vp.x - sh * 0.7 - 60.0, 760.0 if cols == 4 else 860.0)
 	var bw := minf(180.0, (gw - 10.0 * (cols - 1)) / cols)
 	var bh := minf(bw * 0.86, (sh + 40.0) / 3.0 - 10.0)
 	var g := GridContainer.new()

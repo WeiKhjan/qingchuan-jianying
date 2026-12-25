@@ -321,7 +321,16 @@ func start_atk(i: int) -> void:
 	P.at = 0.0
 	P.ahit = 0
 	P.aq = false
-	auto_face()
+	if G.wc_cur() == "bow":
+		var CB := cur_combo()
+		var m := move_vec()
+		if locked == null and m[2] > 0.2:
+			P.face = atan2(m[0], m[1])
+		P.face = bow_aim(float(CB[clampi(i, 0, CB.size() - 1)].r))
+		if i == CB.size() - 1:
+			sfx("bow_draw")
+	else:
+		auto_face()
 
 func press_atk() -> void:
 	P.swT = now   # the moment of the swing, for 拼招
@@ -359,30 +368,11 @@ func do_melee(C: Dictionary) -> int:
 	if Coop.on:
 		Coop.I.swung(float(C.r), C.ang * PI / 180.0, G.truthy(C.get("hv", 0)))
 	# 借势: the first blow after an art carries that art's sect
-	var es := ""
-	if P.emp != null and P.ahit <= 1:
-		if now < P.emp.until:
-			es = str(P.emp.sect)
-		P.emp = null
-	var dmul := 1.0
-	var kmul := 1.0
-	var heavy = C.get("hv", 0)
-	if es != "":
-		dmul = 1.4 if es == "江湖" else (1.3 if es == "少林" else 1.2)
-		kmul = 2.6 if es == "武当" else 1.0
-		if es == "少林" or es == "丐帮":
-			heavy = true
-		var ecol: int = int(AO[es][2]) if AO.has(es) else 0xffd27a
-		num(P.x, 2.7, P.z, str(Arts.EMP[es][0]), "t")
-		slash(P.x, P.z, P.face, 0.6, float(C.r) + 0.8, half * 2.0 + 0.4, ecol, 1.15, 0.2, 0)
-		match es:
-			"唐门":
-				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 30.0, "l": 0.5, "r": 0.8, "own": "p", "dmg": G.ATK() * 1.2 * wm, "col": ecol, "sk": wc, "once": true, "emp": "唐门", "vis": {"t": "needle"}})
-			"杨家枪":
-				fx_hi.add({"k": "beam", "x": P.x, "z": P.z, "face": P.face, "len": 7.5, "w": 0.35, "col": D.col(ecol), "l": 0.25})
-				_line_hit(P.x, P.z, P.face, 7.5, 1.0, 1.1 * wm, 6, {"col": ecol, "hs": 0.04, "sk": wc})
-			"怒涛刀堂":
-				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 18.0, "l": 0.45, "r": 1.6, "own": "p", "dmg": G.ATK() * 1.1 * wm, "col": ecol, "sk": wc, "y": 0.6, "vis": {"t": "sector", "r0": 1.0, "r1": 1.8, "ang": 1.4}})
+	var es := _emp_take()
+	var em := _emp_open(es, wc, wm, float(C.r) + 0.8, half * 2.0 + 0.4)
+	var dmul: float = em[0]
+	var kmul: float = em[1]
+	var heavy = true if em[2] else C.get("hv", 0)
 	var tot := 0
 	var got := []
 	if post and in_view(post):
@@ -417,6 +407,48 @@ func do_melee(C: Dictionary) -> int:
 			got.append([e, di])
 	if es == "" or got.is_empty():
 		return hit
+	_emp_after(es, got, tot, G.ATK() * C.dm * wm * 0.7, wc, fx, fz, float(C.r) + 0.4)
+	return hit
+
+## 借势: the sect the first blow after an art carries ("" when there is none waiting)
+func _emp_take() -> String:
+	var es := ""
+	if P.emp != null and P.ahit <= 1:
+		if now < P.emp.until:
+			es = str(P.emp.sect)
+		P.emp = null
+	return es
+
+## The moment a 借势 blow goes out: its name over the hero, and what flies out with it.
+## Returns [damage x, knockback x, it lands as a heavy blow]. A bow puts all of it into
+## its arrows, so it draws no arc and sends nothing extra.
+func _emp_open(es: String, wc: String, wm: float, reach: float, ang: float, bow := false) -> Array:
+	if es == "":
+		return [1.0, 1.0, false]
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	var ecol: int = int(AO[es][2]) if AO.has(es) else 0xffd27a
+	num(P.x, 2.7, P.z, str(Arts.EMP[es][0]), "t")
+	if not bow:
+		slash(P.x, P.z, P.face, 0.6, reach, ang, ecol, 1.15, 0.2, 0)
+		match es:
+			"唐门":
+				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 30.0, "l": 0.5, "r": 0.8, "own": "p", "dmg": G.ATK() * 1.2 * wm, "col": ecol, "sk": wc, "once": true, "emp": "唐门", "vis": {"t": "needle"}})
+			"杨家枪":
+				fx_hi.add({"k": "beam", "x": P.x, "z": P.z, "face": P.face, "len": 7.5, "w": 0.35, "col": D.col(ecol), "l": 0.25})
+				_line_hit(P.x, P.z, P.face, 7.5, 1.0, 1.1 * wm, 6, {"col": ecol, "hs": 0.04, "sk": wc})
+			"怒涛刀堂":
+				proj({"x": P.x + fx, "z": P.z + fz, "dx": fx, "dz": fz, "sp": 18.0, "l": 0.45, "r": 1.6, "own": "p", "dmg": G.ATK() * 1.1 * wm, "col": ecol, "sk": wc, "y": 0.6, "vis": {"t": "sector", "r0": 1.0, "r1": 1.8, "ang": 1.4}})
+			"神箭山庄":
+				# 回马箭 with a blade in hand: three arrows off the back of the swing
+				sfx("bow")
+				for da in [-0.2, 0.0, 0.2]:
+					arrow(P.face + da, 0.6 * wm, {"col": ecol, "sk": wc})
+	return [1.4 if es == "江湖" else (1.3 if es == "少林" else 1.2), 2.6 if es == "武当" else 1.0, es == "少林" or es == "丐帮"]
+
+## What a 借势 blow leaves on those it struck (got: [[foe, damage]...]) and, when "me",
+## what it gives the hero back. dm2 is 峨眉's second cut; reach <= 0 draws no arc for it.
+func _emp_after(es: String, got: Array, tot: int, dm2: float, wc: String, fx: float, fz: float, reach: float, me := true) -> void:
 	for r in got:
 		var e2: Dictionary = r[0]
 		if e2.dead:
@@ -427,13 +459,17 @@ func do_melee(C: Dictionary) -> int:
 			"丐帮":
 				if not e2.d.get("boss", 0):
 					afflict(e2, "stun", 0.7)
-			"星宿": poison_e(e2, G.ATK() * 0.4, 4)
+			"星宿", "唐门":
+				if es == "星宿" or wc == "bow":      # with a bow the 袖箭 is the arrow itself
+					poison_e(e2, G.ATK() * 0.4, 4)
 			"峨眉":
-				var dm2: float = G.ATK() * C.dm * wm * 0.7
 				later(0.1, func():
 					if not e2.dead:
-						slash(P.x, P.z, P.face, 0.6, float(C.r) + 0.4, 0.5, 0x9affd0, 1.1, 0.12, 0)
+						if reach > 0.0:
+							slash(P.x, P.z, P.face, 0.6, reach, 0.5, 0x9affd0, 1.1, 0.12, 0)
 						hit_e(e2, dm2, 2, fx, fz, false, {"sk": wc, "hs": 0.03, "col": 0x9affd0}))
+	if not me:
+		return
 	var S: Dictionary = G.S
 	match es:
 		"武当": S.qi = minf(S.mqi, S.qi + 8)
@@ -441,7 +477,102 @@ func do_melee(C: Dictionary) -> int:
 			var h := int(round(S.mhp * 0.04)) if es == "恒山" else int(round(tot * 0.3))
 			S.hp = mini(S.mhp, S.hp + h)
 			num(P.x, 2.2, P.z, "+" + str(h), "h")
-	return hit
+
+# ---- the bow: every plain attack is an arrow ---------------------------------------------------
+const ARROW_SP := 34.0          # how fast an arrow flies
+const ARROW_R := 0.55           # and how near it must pass to strike
+
+## Where a shot goes: at the locked foe; else at the nearest foe within 30 degrees of the
+## facing and in reach; else (with no foe about) at the practice post; else straight ahead.
+func bow_aim(reach: float) -> float:
+	if locked != null and not locked.dead and in_view(locked):
+		return atan2(locked.x - P.x, locked.z - P.z)
+	var b = null
+	var bd := reach
+	for e in EN:
+		if e.dead or e.get("ally", false):
+			continue
+		var dx: float = e.x - P.x
+		var dz: float = e.z - P.z
+		var d: float = hyp(dx, dz) - e.rad
+		if d < bd and absf(ang_d(P.face, atan2(dx, dz))) <= PI / 6.0 and in_view(e):
+			bd = d
+			b = e
+	if b != null:
+		return atan2(b.x - P.x, b.z - P.z)
+	if post and in_view(post):
+		var pa := atan2(post.x - P.x, post.z - P.z)
+		if hyp(post.x - P.x, post.z - P.z) < reach and absf(ang_d(P.face, pa)) <= PI / 6.0:
+			return pa
+	return P.face
+
+## One arrow off the hero's string, mul times the hero's attack.
+## o: reach, kb, pierce (goes through every foe on its line), big, col, sk, crit,
+## es + estok (借势 riding on it), aoe {r, k} (bursts on its first hit)
+func arrow(face: float, mul: float, o := {}) -> void:
+	var dx := sin(face)
+	var dz := cos(face)
+	var reach: float = o.get("reach", 14.0)
+	var pierce: bool = o.get("pierce", false)
+	var q := {"x": P.x + dx * 0.9, "z": P.z + dz * 0.9, "dx": dx, "dz": dz, "sp": ARROW_SP, "l": (reach - 0.9) / ARROW_SP, "r": ARROW_R, "own": "p",
+		"dmg": G.ATK() * mul, "col": o.get("col", D.WC.bow.col), "sk": o.get("sk", "bow"), "y": 1.2, "kb": o.get("kb", 3.0),
+		"hv": o.get("hv", pierce), "arrow": true, "vis": {"t": "shaft", "big": o.get("big", pierce)}}
+	if not pierce:
+		q.once = true
+	for k in ["crit", "es", "estok", "aoe", "dm2"]:
+		if o.has(k):
+			q[k] = o[k]
+	proj(q)
+
+## A plain attack with the bow in hand: step C of the chain looses its arrow (or arrows).
+func bow_shot(C: Dictionary) -> void:
+	var wm: float = G.sk_mul("bow")
+	var reach: float = C.r
+	P.face = bow_aim(reach)
+	var fx := sin(P.face)
+	var fz := cos(P.face)
+	var pierce: bool = G.truthy(C.get("pierce", 0))
+	var es := _emp_take()
+	var em := _emp_open(es, "bow", wm, reach, 0.3, true)
+	var faces: Array = [P.face]
+	if int(C.get("n", 1)) == 2:
+		faces = [P.face - deg_to_rad(5.0), P.face + deg_to_rad(5.0)]
+	if es == "神箭山庄":
+		faces = [P.face - 0.17, P.face, P.face + 0.17]       # 回马箭: three in a fan
+	var col: int = D.WC.bow.col
+	var o := {"reach": reach, "kb": float(C.kb) * G.KBM() * float(em[1]), "pierce": pierce, "hv": pierce or em[2], "big": pierce}
+	if es != "":
+		col = int(AO[es][2]) if AO.has(es) else 0xffd27a
+		o.merge({"es": es, "estok": {"n": 0}, "col": col, "dm2": G.ATK() * float(C.dm) * wm * 0.7})
+	if pierce and G.slv("bow") >= 5:
+		o.aoe = {"r": 2.2, "k": 0.5}
+	for f in faces:
+		arrow(f, float(C.dm) * wm * float(em[0]), o)
+	sfx("bow_heavy" if pierce else "bow")
+	burst(P.x + fx * 1.1, 1.25, P.z + fz * 1.1, 9 if pierce else 4, col, 5, {"life": 0.22, "gr": 0, "dx": fx * 12, "dz": fz * 12})
+	if pierce:
+		shake(0.28); punch(0.35); buzz(14)
+		slash(P.x, P.z, P.face, 0.5, 1.7, 1.5, 0xffffff, 1.2, 0.12, 0)
+	if post and in_view(post):
+		# the practice post takes arrows too
+		var px: float = post.x - P.x
+		var pz: float = post.z - P.z
+		var along := px * fx + pz * fz
+		if along > 0.0 and along < reach and absf(px * fz - pz * fx) < ARROW_R + 0.53:
+			var last: bool = P.atk == cur_combo().size() - 1
+			var dmg := int(G.ATK() * float(C.dm) * wm * float(em[0]))
+			later(along / ARROW_SP, func():
+				if post == null:
+					return
+				sparks(post.x, 1.3, post.z, 9, 0xffe5a3, 7, -fx, -fz)
+				sfx("thud")
+				if post.get("node"):
+					post.node.struck(fx, last)
+				num(post.x, 1.9, post.z, dmg, "c")
+				if last:
+					G.practice("post"))
+	if Coop.on:
+		Coop.I.shot(faces, reach, pierce)
 
 ## a flying slash or other projectile
 func proj(o: Dictionary) -> void:
@@ -1229,6 +1360,7 @@ const AO := {
 	"丐帮": ["金猴", "monkey", 0xffcc5c, "金猴翻着筋斗一棍砸落，一片敌人破甲、眩晕。"],
 	"唐门": ["蜂群", "wasps", 0xcc99ff, "机关蜂群扑向一处，圈中的敌人中毒、封穴。"],
 	"昆仑": ["雪狼", "wolf", 0xd1edff, "雪狼向前扑出，扑中的敌人尽数冰冻。"],
+	"神箭山庄": ["白羽雕", "eagle", 0xd6ea70, "白羽雕沿一线俯冲而过，抓中的敌人破甲、迟缓。"],
 }
 
 ## seconds left in which casting art k would be an 奥义 (0 when it would not)
@@ -1409,6 +1541,13 @@ func _spirit(k: String, sect: String, tx: float, tz: float, f: float) -> void:
 				_area_hit(tx, tz, 3.4, 1.4 * m, 2, o, func(e):
 					afflict(e, "poison", 6.0, G.ATK() * 0.5 * m)
 					afflict(e, "seal", 2.0)))
+		"神箭山庄":
+			later(at, func():
+				fx_hi.add({"k": "beam", "x": px, "z": pz, "face": f, "len": 13.0, "w": 0.6, "col": D.col(col), "l": 0.3})
+				shake(0.5)
+				_line_hit(px, pz, f, 13.0, 1.5, 1.8 * m, 8, o, func(e):
+					afflict(e, "break", 6.0)
+					afflict(e, "chill", 3.0)))
 		"昆仑":
 			var kx := px + sin(f) * 4.6
 			var kz := pz + cos(f) * 4.6
@@ -1447,10 +1586,11 @@ const FX_ARTS := {
 	"guajian": ["bleed", 4.0, 0.3, 1.0], "luoyan": ["break", 5.0, 0.0, 0.5], "pofeng": ["break", 6.0, 0.0, 0.4],
 	"xingyu": ["poison", 5.0, 0.3, 1.0], "jili": ["bleed", 3.0, 0.2, 1.0], "hanfeng": ["chill", 4.0, 0.0, 1.0],
 	"duanlang": ["break", 6.0, 0.0, 1.0], "chuanlin": ["break", 4.0, 0.0, 1.0],
+	"chuanyun": ["break", 4.0, 0.0, 1.0],
 }
 ## arts whose own code applies their status
 const FX_OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison", "lianhua": "stun", "binghe": "freeze",
-	"xiewei": "poison", "hengsao": "chill", "dubao": "stun", "zuibu": "stun", "binglao": "stun"}
+	"xiewei": "poison", "hengsao": "chill", "dubao": "stun", "zuibu": "stun", "binglao": "stun", "jianyu": "chill"}
 const FX_TX := {
 	"freeze": "冰冻：动弹不得；这时重击可以碎冰，伤害大增。",
 	"seal": "点穴：被定在原地，动弹不得。",
@@ -2019,6 +2159,8 @@ func use_skill(i: int, pw := -1.0) -> void:
 			P.multi = null
 	P.atk = -1
 	auto_face()
+	if k == "lianzhu" or k == "chuanyun":
+		P.face = bow_aim(22.0 if k == "chuanyun" else 14.0)     # an archer's art looks down its own line
 	var m := move_vec()
 	sfx("skill")
 	var sect := str(D.SECT.get(k, ""))
@@ -2107,6 +2249,21 @@ func use_skill(i: int, pw := -1.0) -> void:
 		"jili": c.d = 0.5
 		"hanfeng": c.d = 0.55
 		"binghe": c.d = 0.8
+		# ---- 神箭山庄
+		"lianzhu":
+			c.nn = 7 if L >= 5 else 5
+			c.d = 0.18 + c.nn * 0.12 + 0.2
+		"chuanyun": c.d = 0.6
+		"jianyu":
+			# the patch of ground the rain will fall on: ahead, or on the locked foe when near
+			c.d = 0.7
+			c.cx = P.x + sin(P.face) * 8.0
+			c.cz = P.z + cos(P.face) * 8.0
+			if locked != null and not locked.dead and hyp(locked.x - P.x, locked.z - P.z) < 12.0:
+				c.cx = locked.x
+				c.cz = locked.z
+			fx_lo.add({"k": "haz", "x": c.cx, "z": c.cz, "r": 3.4, "col": D.col(0xe8f0a0), "l": 0.7 * 0.4 + 0.3 + 6 * 0.25})
+			shock_base(c.cx, c.cz, 3.4, 0xe8f0a0, 0.5)
 		# ---- 门派争锋 third arts
 		"xiewei": c.d = 0.5
 		"duanlang": c.d = 0.7
@@ -2463,6 +2620,20 @@ func art_pose(k: String, p: float, c: Dictionary) -> Dictionary:
 		var nn2: int = maxi(1, int(c.get("nn", 6)))
 		var u3 := clampf((p - 0.06) / 0.62, 0.0, 0.999) * nn2
 		return {"ty": "thrust" if int(u3) % 2 == 0 else "slash", "p": 0.15 + fmod(u3, 1.0) * 0.6, "dir": 1.0 if int(u3) % 2 == 0 else -1.0}
+	if k == "lianzhu":
+		# one draw and loose for every arrow
+		var na: int = maxi(1, int(c.get("nn", 5)))
+		var d0: float = float(c.get("d", 1.0))
+		var ua := (p * d0 - 0.18) / 0.12
+		if ua < 0.0:
+			return {"ty": "draw", "p": 0.5 * clampf(p * d0 / 0.18, 0.0, 0.99), "hp": 0.5, "dir": 1.0}
+		if ua >= na - 1:
+			return {"ty": "draw", "p": 0.5 + 0.5 * clampf((ua - (na - 1)) * 0.12 / 0.32, 0.0, 1.0), "hp": 0.5, "dir": 1.0}
+		return {"ty": "draw", "p": 0.5 * (0.45 + 0.54 * fmod(ua, 1.0)), "hp": 0.5, "dir": 1.0}
+	if k == "chuanyun":
+		return {"ty": "draw", "p": 0.3 + 0.7 * p, "hp": 0.51, "dir": 1.0}       # it comes off the charge already drawn
+	if k == "jianyu":
+		return {"ty": "draw", "p": p, "hp": 0.4, "dir": 1.0, "sky": true}
 	if k == "claw" or k == "qingying":
 		# one cut each way for every blow
 		var hits: float = 3.0 if k == "claw" else float(maxi(1, c.get("tg", []).size()))
@@ -3325,6 +3496,93 @@ func upd_cast(dt: float, m: Array) -> void:
 						hit_e(e, G.ATK() * mm, 10 if last else 3, dx / maxf(d, 0.001), dz / maxf(d, 0.001), last, {"col": col, "hs": 0.06 if last else 0.02, "sk": "zuibu"})
 						if last and not e.dead:
 							afflict(e, "stun", 0.8)
+		# ---- 神箭山庄
+		"lianzhu":
+			# the arrows can be walked across the field while they go
+			if locked != null and not locked.dead and in_view(locked):
+				P.face = atan2(locked.x - P.x, locked.z - P.z)
+			elif m[2] > 0.2:
+				P.face += ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 7.0))
+			var nn4: int = C.nn
+			while int(C.n) < nn4 and C.t >= 0.18 + int(C.n) * 0.12:
+				C.n = int(C.n) + 1
+				var o4 := {"reach": 14.0, "col": 0xd6ea70, "sk": "lianzhu"}
+				if int(C.n) == nn4 and L >= 10:
+					o4.merge({"pierce": true, "kb": 12.0})       # the last one goes through, and throws them back
+				arrow(P.face, 0.55 * G.sk_mul("lianzhu"), o4)
+				sfx("bow_heavy" if o4.has("pierce") else "bow")
+				burst(P.x + sin(P.face) * 1.1, 1.25, P.z + cos(P.face) * 1.1, 4, 0xd6ea70, 5, {"life": 0.2, "gr": 0, "dx": sin(P.face) * 12, "dz": cos(P.face) * 12})
+				if Coop.on:
+					Coop.I.shot([P.face], 14.0, o4.has("pierce"))
+		"chuanyun":
+			if pr < 0.3 and randf() < 0.7:
+				var a5 := rand(0, TAU)
+				burst(P.x + cos(a5) * 2.0, rand(0.6, 1.8), P.z + sin(a5) * 2.0, 1, 0xbff0ff, 2, {"life": 0.3, "gr": 0, "dx": -cos(a5) * 7, "dz": -sin(a5) * 7})
+			if not C.f and pr >= 0.3:
+				C.f = true
+				var col := 0xbff0ff
+				var ln := 22.0 * wid
+				var f5: float = P.face
+				var ox: float = P.x
+				var oz: float = P.z
+				var mm5: float = 2.4 * G.sk_mul("chuanyun") * pwr
+				var o5 := {"col": col, "hs": 0.07, "sk": "chuanyun"}
+				if L >= 10 and pw >= 1.99:
+					o5.crit = true                 # a full draw never misses the heart
+				sfx("bow_heavy"); sfx("thrust"); shake(0.5); punch(0.6); impact(0.35); flash(0.1); buzz(30)
+				fx_hi.add({"k": "beam", "x": ox, "z": oz, "face": f5, "len": ln, "w": 0.45, "col": D.col(col), "l": 0.28})
+				PROJ.append({"x": ox + fx, "z": oz + fz, "dx": fx, "dz": fz, "sp": 80.0, "l": (ln - 1.0) / 80.0, "r": 0.0, "own": "v",
+					"col": col, "colc": D.col(col), "y": 1.2, "hit": {}, "vis": {"t": "shaft", "big": true}})
+				for i in range(1, 9):
+					var d5 := i * ln / 8.0
+					burst(ox + fx * d5, 1.15, oz + fz * d5, 5, col, 4, {"life": 0.35, "gr": 0, "dx": fx * 6, "dz": fz * 6})
+				_line_hit(ox, oz, f5, ln, 0.5, mm5, 14, o5)        # 破甲 comes with the art (FX_ARTS)
+				P.x -= fx * 0.35
+				P.z -= fz * 0.35
+				if Coop.on:
+					Coop.I.shot([f5], ln, true)
+				if L >= 5:
+					# the line it cut stays in the air a moment, and cuts again
+					fx_lo.add({"k": "haz", "x": ox + fx * ln * 0.5, "z": oz + fz * ln * 0.5, "r": 0.01, "col": D.col(col), "l": 0.4})
+					later(0.14, func(): fx_hi.add({"k": "beam", "x": ox, "z": oz, "face": f5, "len": ln, "w": 0.22, "col": D.col(col), "l": 0.3}))
+					later(0.4, func():
+						if P.dead:
+							return
+						fx_hi.add({"k": "beam", "x": ox, "z": oz, "face": f5, "len": ln, "w": 0.35, "col": D.col(col), "l": 0.2})
+						_line_hit(ox, oz, f5, ln, 0.5, mm5 * 0.4, 2, {"col": col, "hs": 0.03, "sk": "chuanyun"}))
+		"jianyu":
+			if not C.f and pr >= 0.4:
+				C.f = true
+				var col := 0xe8f0a0
+				var cx: float = C.cx
+				var cz: float = C.cz
+				var mm6: float = 0.5 * G.sk_mul("jianyu") * _lv_mul(L)
+				var slowed := {}
+				sfx("bow_heavy")
+				fx_hi.add({"k": "arise", "x": P.x, "z": P.z, "lean": signf(cx - P.x) * minf(1.0, absf(cx - P.x) / 8.0), "col": D.col(col), "l": 0.3})
+				if Coop.on:
+					Coop.I.rain(cx, cz, 3.4)
+				for i in 6:
+					later(0.3 + i * 0.25, func():
+						if P.dead:
+							return
+						for j in 10:
+							var a6 := rand(0, TAU)
+							var r6 := 3.3 * sqrt(randf())
+							fx_hi.add({"k": "afall", "x": cx + cos(a6) * r6, "z": cz + sin(a6) * r6, "col": D.col(col), "l": 0.7, "dl": rand(0.0, 0.14), "lean": rand(0.05, 0.2)})
+						later(0.16, func():
+							if P.dead:
+								return
+							sfx("thrust")
+							burst(cx, 0.2, cz, 8, 0xb8a890, 4, {"life": 0.35, "gr": -4, "up": 3, "flat": true})
+							for e in EN.duplicate():
+								if e.dead or (e.spar and fight == null) or hyp(e.x - cx, e.z - cz) > 3.4 + e.rad or blocked(cx, cz, e.x, e.z):
+									continue
+								hit_e(e, G.ATK() * mm6, 0, 0, 0, false, {"col": col, "hs": 0.0, "sk": "jianyu"})
+								# 迟缓 for a second and a half after every volley, without the cold building into ice
+								if not e.dead and now - float(slowed.get(e.id, -9.0)) >= 1.2:
+									slowed[e.id] = now
+									afflict(e, "chill", 1.5)))
 		"huixuan":
 			if not C.f and pr >= 0.4:
 				C.f = true
@@ -3382,6 +3640,8 @@ func combo_pose(C: Dictionary, i: int) -> Dictionary:
 		return {"ty": "clip", "c": cc[i], "hp": float(hits[0]), "dir": 1.0}
 	var fxk: String = C.get("fx", "")
 	var mv: String = C.mv
+	if fxk == "shot":
+		return {"ty": "draw", "hp": float(D.MOVES.get(mv, {}).get("hits", [0.4])[0]), "dir": 1.0}
 	var ty := "slash"
 	var dir := 1.0 if i % 2 == 0 else -1.0
 	if fxk == "thrust":
@@ -3556,7 +3816,11 @@ func upd_player(dt: float) -> void:
 		P.z += P.rdz * sp * dt
 		ch.roll = clampf(pr, 0, 1)
 	elif P.charge != null:
-		ch.act = art_pose(P.charge.k, 0.08 + 0.04 * sin(now * 14.0), {})
+		if P.charge.k == "chuanyun":
+			# the bow bends further the longer the art is held
+			ch.act = {"ty": "draw", "p": 0.5 * clampf(0.3 + 0.69 * float(P.charge.t) / Arts.CHARGE_T, 0.0, 0.99), "hp": 0.5, "dir": 1.0}
+		else:
+			ch.act = art_pose(P.charge.k, 0.08 + 0.04 * sin(now * 14.0), {})
 	elif P.cast != null:
 		var k: String = P.cast.k
 		ch.act = art_pose(k, clampf(P.cast.t / P.cast.d, 0, 1), P.cast)
@@ -3574,7 +3838,7 @@ func upd_player(dt: float) -> void:
 		if t >= Mv.mv[0] and t <= Mv.mv[1]:
 			P.x += sin(P.face) * Mv.mv[2] * dt
 			P.z += cos(P.face) * Mv.mv[2] * dt
-		if Mv.get("heavy") and t >= Mv.tr[0] and t < 0.5:
+		if Mv.get("heavy") and C.get("fx") != "shot" and t >= Mv.tr[0] and t < 0.5:      # an archer stands still: the afterimages would only pile on top of him
 			P.ghT -= dt
 			if P.ghT <= 0:
 				P.ghT = 0.04
@@ -3583,6 +3847,9 @@ func upd_player(dt: float) -> void:
 		while P.ahit < Mv.hits.size() and t >= Mv.hits[P.ahit]:
 			var hi: int = P.ahit
 			P.ahit += 1
+			if C.get("fx") == "shot":
+				bow_shot(C)
+				continue
 			if C.get("fx") == "thrust":
 				sfx("thrust")
 			elif wc == "glaive" or wc == "staff" or C.get("hv"):
@@ -4191,6 +4458,7 @@ func upd_proj(dt: float) -> void:
 	for i in range(PROJ.size() - 1, -1, -1):
 		var q: Dictionary = PROJ[i]
 		q.l -= dt
+		q.age = float(q.get("age", 0.0)) + dt
 		if q.get("home"):
 			var b = null
 			var bd := 13.0
@@ -4228,19 +4496,39 @@ func upd_proj(dt: float) -> void:
 		q.z = nz
 		if q.own == "p":
 			for e in EN.duplicate():
-				if e.dead or q.hit.has(e.id):
+				if e.dead or q.hit.has(e.id) or e.get("ally", false):
 					continue
 				if hyp(e.x - q.x, e.z - q.z) < q.r + e.rad and not blocked(q.x, q.z, e.x, e.z):
 					q.hit[e.id] = true
-					hit_e(e, q.dmg, q.get("kb", 3 if q.get("once") else 9), q.dx, q.dz, q.get("hv", false), {"col": q.col, "hs": 0.02 if q.get("once") else 0.05, "sk": q.get("sk")})
+					var qo := {"col": q.col, "hs": 0.02 if q.get("once") else 0.05, "sk": q.get("sk")}
+					if q.get("crit", false):
+						qo.crit = true
+					var qd := hit_e(e, q.dmg, q.get("kb", 3 if q.get("once") else 9), q.dx, q.dz, q.get("hv", false), qo)
 					if q.get("emp") == "唐门" and not e.dead:
 						poison_e(e, G.ATK() * 0.4, 4)
+					if q.has("es") and qd > 0:
+						# 借势 riding on an arrow: what it gives the hero comes once, however many it strikes
+						_emp_after(str(q.es), [[e, qd]], qd, float(q.get("dm2", 0.0)), str(q.get("sk", "bow")), q.dx, q.dz, 0.0, int(q.estok.n) == 0)
+						q.estok.n = int(q.estok.n) + 1
+					if q.has("aoe") and qd > 0:
+						# 惊弦弓术 第五重: the fourth arrow bursts where it first strikes
+						var ao5: Dictionary = q.aoe
+						q.erase("aoe")
+						shock(e.x, e.z, float(ao5.r), q.col, 0.3)
+						burst(e.x, 1.0, e.z, 16, q.col, 7, {"life": 0.4, "gr": 1})
+						for e5 in EN.duplicate():
+							var d5 := hyp(e5.x - e.x, e5.z - e.z)
+							if e5.dead or e5.id == e.id or d5 > float(ao5.r) + e5.rad or blocked(e.x, e.z, e5.x, e5.z):
+								continue
+							hit_e(e5, q.dmg * float(ao5.k), 4, (e5.x - e.x) / maxf(d5, 0.001), (e5.z - e.z) / maxf(d5, 0.001), false, {"col": q.col, "hs": 0.02, "sk": q.get("sk")})
 					if q.get("once"):
 						q.l = 0
 						burst(q.x, 1.2, q.z, 8, q.col, 4, {"life": 0.3, "gr": 0})
 						break
 			if randf() < 0.6:
 				burst(q.x, 1, q.z, 1, q.col, 1, {"life": 0.3, "gr": 0, "sx": 0.8})
+		elif q.own == "v":
+			pass                # only a picture: another player's arrow, or the bolt of 穿云箭
 		elif hyp(P.x - q.x, P.z - q.z) < q.r + 0.4 and not blocked(q.x, q.z, P.x, P.z):
 			hurt_src = q.get("src")
 			hurt_p(q.dmg, q.x - q.dx, q.z - q.dz)

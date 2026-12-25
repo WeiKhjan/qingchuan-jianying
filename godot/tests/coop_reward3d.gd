@@ -31,7 +31,7 @@ func _ready() -> void:
 	var co := Coop.new()
 	add_child(co)
 	# The sect comes first: its first art joins the bar.
-	ok(Coop.sects().size() == 12, "twelve sects to choose from, got %d" % Coop.sects().size())
+	ok(Coop.sects().size() == 13, "thirteen sects to choose from, got %d" % Coop.sects().size())
 	co.choosing_sect = true
 	co.pick_sect("峨眉")
 	ok(not co.choosing_sect and co.sect == "峨眉", "picked 峨眉")

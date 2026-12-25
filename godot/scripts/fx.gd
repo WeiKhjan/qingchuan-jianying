@@ -518,6 +518,51 @@ static func bolt(parent: Node, at: Vector3, face: float, width: float, length: f
 		mi.add_child(back)
 	return mi
 
+## An arrow in flight: the shaft itself and a thin bright wake so it reads from far off.
+static func arrow(parent: Node, at: Vector3, face: float, col: Color, size := 1.5) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = Looks.weapon("arrow_z")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	mi.global_position = at
+	mi.rotation.y = face
+	mi.scale = Vector3(size * 1.5, size * 1.5, size)
+	var w := cel(7, col, 1.0, 0.7)
+	w.set_shader_parameter("t", 0.12)
+	var back := MeshInstance3D.new()
+	back.mesh = lane(0.16, 2.6)
+	back.material_override = w
+	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	back.position.z = -1.5
+	mi.add_child(back)
+	return mi
+
+## An arrow that is only seen (the hit is worked out elsewhere): it flies `reach` along `dir` and is gone.
+static func arrow_fly(parent: Node, from: Vector3, dir: Vector3, reach: float, speed: float, col: Color, size := 1.5, stick := 0.0) -> void:
+	var mi := arrow(parent, from, atan2(dir.x, dir.z), col, size)
+	if absf(dir.y) > 0.01:
+		mi.rotation.x = -asin(clampf(dir.y, -1.0, 1.0))
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "global_position", from + dir * reach, maxf(0.03, reach / speed))
+	if stick > 0.0:
+		# it stands where it struck for a moment, its wake gone
+		tw.tween_callback(func(): mi.get_child(0).hide())
+		tw.tween_interval(stick)
+	tw.tween_callback(mi.queue_free)
+
+## A volley coming down on a circle: `n` arrows dropping steeply onto random spots inside it.
+static func arrow_rain(parent: Node, at: Vector3, r: float, col: Color, n := 7) -> void:
+	if not ElemFx.afford(1.0):
+		n = 3
+	for i in n:
+		var a := randf() * TAU
+		var d := sqrt(randf()) * r
+		var spot := at + Vector3(cos(a) * d, 0.0, sin(a) * d)
+		var dir := Vector3(0.22, -1.0, 0.1).normalized()
+		arrow_fly(parent, spot - dir * 9.0 + Vector3(0, 0.45, 0), dir, 9.0, 44.0, col, 1.4, 0.55)
+	ring(parent, at, r * 0.55, col, 0.22)
+	dust(parent, at, 3, Color(0.72, 0.66, 0.56), r * 0.5)
+
 ## A bolt spends itself: a small splash where it ends.
 static func bolt_end(parent: Node, at: Vector3, col: Color) -> void:
 	if ElemFx.afford(1.0):

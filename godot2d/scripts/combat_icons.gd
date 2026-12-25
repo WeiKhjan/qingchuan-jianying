@@ -17,6 +17,7 @@ const CELLS := {
 	"g_body": 56, "g_head": 57, "g_acc": 58,
 	"i_atk1": 59, "i_atk2": 60, "i_atk3": 61, "i_hp1": 62, "i_hp2": 63, "i_hp3": 64,
 	"i_spd": 65, "i_cdr": 66, "i_qi": 67, "i_ls": 68, "i_rev": 69, "i_sge": 70,
+	"w_bow": 71, "lianzhu": 72, "chuanyun": 73, "jianyu": 74,
 }
 
 static func region(id: String) -> Rect2:

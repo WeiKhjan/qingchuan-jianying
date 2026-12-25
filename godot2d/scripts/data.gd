@@ -10,11 +10,11 @@ const EVD = GEN.EVD
 const EVT = GEN.EVT
 var SK: Dictionary = GEN.SK.duplicate(true)
 var SECT: Dictionary = GEN.SECT.duplicate(true)
-const SECT_ART = GEN.SECT_ART
-const SECT_LV = GEN.SECT_LV
+var SECT_ART: Dictionary = GEN.SECT_ART.duplicate(true)
+var SECT_LV: Dictionary = GEN.SECT_LV.duplicate(true)
 const SECT_LV0 = GEN.SECT_LV0
-const SECT_WHO = GEN.SECT_WHO
-const LESSON = GEN.LESSON
+var SECT_WHO: Dictionary = GEN.SECT_WHO.duplicate(true)
+var LESSON: Dictionary = GEN.LESSON.duplicate(true)
 const JH_BOOK = GEN.JH_BOOK
 const PAGE_RATE = 0.4   # faster than the classic game's
 const PAGE_XP = GEN.PAGE_XP
@@ -32,7 +32,7 @@ const SLOTS = GEN.SLOTS
 var MOVES: Dictionary = GEN.MOVES.duplicate(true)
 const LOOK = GEN.LOOK
 const ED = GEN.ED
-const AREAS = GEN.AREAS
+var AREAS: Dictionary = GEN.AREAS.duplicate(true)
 const AMBC = GEN.AMBC
 const RAYS = GEN.RAYS
 const MIST = GEN.MIST
@@ -93,6 +93,7 @@ func _init() -> void:
 		SK[k] = {"n": a[1], "g": a[2], "q": a[3], "cd": a[4], "tx": a[6], "pv": true}
 		SKCOL[k] = a[5]
 		SKM[k] = "第五重：威力更大　第十重：威力再增，调息更快"
+	_bow_sect()
 	for i in COMBOS.talon.size():
 		var step: Dictionary = COMBOS.talon[i]
 		step.mv = "talon" + str(i)
@@ -100,6 +101,53 @@ func _init() -> void:
 		var contact := float(step.h) / float(step.d)
 		MOVES[step.mv] = {"hits": [contact], "tr": [contact - 0.14, contact + 0.1],
 			"mv": [0.12, contact, 7.5 if i == 4 else 5.0], "heavy": i == 4}
+
+## 神箭山庄: the bow, its three arts and its master in 青川镇. The names, numbers and
+## text are the 3D game's; kept here so a Classic data refresh cannot remove them.
+func _bow_sect() -> void:
+	var sec := "神箭山庄"
+	WC.bow = {"n": "弓", "art": "惊弦弓术", "col": 0xd6ea70, "trail": 0xeef6b0,
+		"tx": "四箭连发，远处取敌。第四箭蓄满弓力，贯穿一线。"}
+	SKM.bow = "第五重：第四箭命中时炸开，波及身旁敌人　第十重：会心率 +10%"
+	EQ.w17 = {"s": "wep", "n": "桑木弓", "r": 1, "tx": "猎户常用的桑木弓，弦软易开。",
+		"look": {"wep": "bow", "blade": 0x8a5a2a, "guard": 0xd8c890}}
+	EQ.w18 = {"s": "wep", "n": "铁胎弓", "atk": 9, "price": 150, "r": 2, "tx": "铁胎裹筋，弓力沉雄，箭去如电。",
+		"look": {"wep": "bow", "blade": 0x4a5a6a, "guard": 0x2a2a30}}
+	EQ.w19 = {"s": "wep", "n": "惊弦", "atk": 15, "crit": 0.08, "r": 4, "tx": "神箭山庄庄主的佩弓。弦响时，雁阵也要惊散。",
+		"look": {"wep": "bow", "blade": 0xe8e0c8, "guard": 0x2f5a3c, "glow": 0xd6ea70}}
+	# every plain attack looses an arrow: "r" is how far it flies, "ang" the cone it looks for a foe in
+	COMBOS.bow = [
+		{"d": 0.40, "h": 0.16, "dm": 0.80, "kb": 3, "ang": 60, "r": 14.0, "fx": "shot"},
+		{"d": 0.40, "h": 0.16, "dm": 0.85, "kb": 3, "ang": 60, "r": 14.0, "fx": "shot"},
+		{"d": 0.50, "h": 0.20, "dm": 0.60, "kb": 3, "ang": 60, "r": 14.0, "fx": "shot", "n": 2},
+		{"d": 0.74, "h": 0.40, "dm": 2.00, "kb": 12, "ang": 60, "r": 18.0, "fx": "shot", "hv": 1, "fin": 1, "pierce": 1}]
+	for i in COMBOS.bow.size():
+		var step: Dictionary = COMBOS.bow[i]
+		step.mv = "bow" + str(i)
+		var loose := float(step.h) / float(step.d)
+		MOVES[step.mv] = {"hits": [loose], "tr": [loose - 0.1, loose + 0.1], "mv": [0.0, 0.0, 0.0], "heavy": i == 3}
+	var arts := {
+		"lianzhu": ["连珠箭", "珠", 16, 5.0, 0xd6ea70, "神箭山庄入门弓术。一口气连发五箭，箭箭咬着前一箭的尾羽；出箭时可用摇杆转向。",
+			"第五重：连发七箭　第十重：最后一箭贯穿敌人，并将其击退"],
+		"chuanyun": ["穿云箭", "云", 24, 8.0, 0xbff0ff, "神箭山庄绝技。按住蓄力，松手一箭贯穿一线上所有敌人，中者破甲。",
+			"第五重：箭痕不散，再伤一次　第十重：蓄满时必定会心"],
+		"jianyu": ["箭雨", "雨", 26, 11.0, 0xe8f0a0, "朝天一箭，化作箭雨落在身前一片地上，圈中的敌人连连中箭、行动迟缓。",
+			"第五重：威力更大　第十重：威力再增，调息更快"],
+	}
+	for k in arts:
+		var a: Array = arts[k]
+		SECT[k] = sec
+		SK[k] = {"n": a[0], "g": a[1], "q": a[2], "cd": a[3], "tx": a[5]}
+		SKCOL[k] = a[4]
+		SKM[k] = a[6]
+	SK.jianyu.pv = true            # the sect's third art, taught only in 门派争锋
+	SECT_ART[sec] = ["lianzhu", "chuanyun"]
+	SECT_LV[sec] = [0, 6]
+	SECT_WHO[sec] = "神箭山庄庄主 岳惊弦"
+	LESSON.chuanyun = "弓开如满月，心静如止水。这一式「穿云箭」拿去——蓄得越满，去得越远。这张「惊弦」跟了我二十年，你带着它走。"
+	AREAS.town.npcs.append({"id": "yue", "n": "岳惊弦", "x": 8.5, "z": 4.9, "face": 1.0, "dlg": "yue",
+		"look": {"robe": 0x2f5a3c, "trim": 0xd8c890, "sash": 0x8a5a2a, "hair": 0x1a1410, "beard": 0x1a1410, "band": 0xd6ea70,
+			"wep": "bow", "blade": 0xe8e0c8, "guard": 0x2f5a3c, "slung": true, "scale": 1.04}})
 
 var COND := {}
 
@@ -114,6 +162,7 @@ func _ready() -> void:
 		"town.npc.lei.mark": func(): return (not F.call("q_bandit") and not F.call("bandit")) or (F.call("bandit") == "fought" and not F.call("reward")),
 		"town.npc.xiu.mark": func(): return not F.call("xiu"),
 		"town.npc.dou.mark": func(): return not F.call("dou"),
+		"town.npc.yue.mark": func(): return (not has.call("lianzhu") and G.S.silver >= Dlg.yue_price()) or G.sect_ready("神箭山庄"),
 		"town.trig.shen": func(): return G.ev_n() >= 2 and not F.call("shen"),
 		"bamboo.npc.zhu.mark": func(): return not has.call("arc"),
 		"bamboo.npc.zhaoN.cond": func(): return F.call("bandit") == "joined",

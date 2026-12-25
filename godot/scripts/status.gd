@@ -51,6 +51,7 @@ const ARTS := {
 	"duanlang": ["break", 5.0, 0.0, 1.0],
 	"hengsao": ["chill", 2.0, 0.0, 1.0],
 	"chuanlin": ["break", 4.0, 0.0, 1.0],
+	"chuanyun": ["break", 4.0, 0.0, 1.0],
 	# weapons, on heavy blows only
 	"blade": ["bleed", 3.5, 0.25, 0.35],
 	"talon": ["bleed", 3.5, 0.25, 0.35],
@@ -62,7 +63,7 @@ const ARTS := {
 ## 太极拳 L10 and 裂石拳 L10 daze, 般若梵音 and 蝎尾钩 daze, 寒月凝霜 freezes,
 ## 寒星毒掌 and 星砂毒雾 poison.
 const OWN := {"fanyin": "stun", "xiegou": "stun", "hanyue": "freeze", "dupalm": "poison", "duwu": "poison", "lianhua": "stun", "binghe": "freeze",
-	"xiewei": "poison", "dubao": "stun", "zuibu": "stun", "binglao": "freeze"}
+	"xiewei": "poison", "dubao": "stun", "zuibu": "stun", "binglao": "freeze", "jianyu": "chill"}
 
 static var _mats := {}
 

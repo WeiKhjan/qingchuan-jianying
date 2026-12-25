@@ -17,6 +17,7 @@ const ROLE := {
 	"tide": "爆发", "juanchao": "持续",
 	"dupalm": "印记", "duwu": "持续",
 	"claw": "持续", "xiegou": "控制",
+	"lianzhu": "持续", "chuanyun": "爆发", "jianyu": "控制",
 	"xiewei": "控制", "duanlang": "爆发", "hengsao": "控制", "yunxia": "护体", "dubao": "爆发",
 	"chuanlin": "位移", "zuibu": "控制", "huixuan": "爆发", "binglao": "控制",
 }
@@ -24,7 +25,7 @@ const ROLE_COL := {"位移": 0x8fdbff, "控制": 0xc7a8ff, "爆发": 0xff9966,
 	"持续": 0xffd973, "护体": 0x8cffa6, "印记": 0xff99d9}
 
 ## hold the button to gather strength (seconds to full)
-const CHARGE := ["palm", "chunyang", "fanyin", "lie", "binghe", "chun"]
+const CHARGE := ["palm", "chunyang", "fanyin", "lie", "binghe", "chun", "chuanyun"]
 const CHARGE_T := 1.1
 ## keep the button down to keep the move going: art -> extra seconds at most
 const HOLD := {"xuan": 1.3, "lianhua": 1.1, "juanchao": 1.5, "gui": 3.0}
@@ -75,6 +76,9 @@ const HOW := {
 	"duwu": "二段：毒雾还在时再按一次，引爆毒雾，雾里中毒的敌人伤得更重。",
 	"claw": "嗜血：自己气血越少，吸回来的越多。",
 	"xiegou": "二段：钩中后再按一次，不把人扯过来，自己顺着钩索扑过去。",
+	"lianzhu": "转向：出箭时推摇杆，箭随你转，可以扫过一排敌人；锁定敌人时箭箭追着他去。",
+	"chuanyun": "蓄力：按住不放，弓越拉越满，箭去得更远、更重；一线上的敌人全数破甲。",
+	"jianyu": "落点：箭雨落在身前八步；锁定了近处的敌人，就落在他脚下。",
 }
 
 ## Each sect's 借势: [name, what the next blow does]
@@ -91,6 +95,7 @@ const EMP := {
 	"怒涛刀堂": ["浪斩", "斩出一道潮浪"],
 	"星宿": ["淬毒", "让敌人中毒"],
 	"血蝎教": ["嗜血", "吸取敌人气血"],
+	"神箭山庄": ["回马箭", "化作三支箭，扇面射出"],
 	"江湖": ["乘势", "伤害更高"],
 }
 const EMP_T := 3.0

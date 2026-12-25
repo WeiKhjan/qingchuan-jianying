@@ -28,6 +28,7 @@ const HERO_MUL := 0.8           # a hero's blow on a hero
 const SIEGE := 0.45             # a hero's blow on a tower or hall
 const SIEGE_UNIT := 0.35        # a 弟子's or a game-played hero's
 const SIEGE_ALONE := 0.4        # and that again with none of the hero's 弟子 beside it
+const SIEGE_FAR := 0.4          # arrows loosed from beyond a tower's reach do this much of their damage to it
 const FINAL_T := 900.0          # 决战: from here on the match is driven to its end
 const END_T := 1500.0           # 鸣金: a match still undecided is judged as it stands
 const MAX_LV := 10
@@ -42,14 +43,15 @@ const KIT_LV := [1, 3, 5]
 const KIT := {"武当": ["palm", "liuyun", "chunyang"], "少林": ["fuhu", "bell", "fanyin"], "峨眉": ["fly", "qingying", "hanyue"],
 	"血蝎教": ["claw", "xiegou", "xiewei"], "怒涛刀堂": ["tide", "juanchao", "duanlang"], "杨家枪": ["star", "qianxing", "hengsao"],
 	"恒山": ["chun", "lian", "yunxia"], "星宿": ["dupalm", "duwu", "dubao"], "华山": ["guajian", "luoyan", "chuanlin"],
-	"丐帮": ["lianhua", "pofeng", "zuibu"], "唐门": ["xingyu", "jili", "huixuan"], "昆仑": ["hanfeng", "binghe", "binglao"]}
+	"丐帮": ["lianhua", "pofeng", "zuibu"], "唐门": ["xingyu", "jili", "huixuan"], "昆仑": ["hanfeng", "binghe", "binglao"],
+	"神箭山庄": ["lianzhu", "chuanyun", "jianyu"]}
 const ROLE := {"武当": "游斗", "少林": "肉盾", "峨眉": "远攻", "血蝎教": "毒斗", "怒涛刀堂": "重刀", "杨家枪": "长枪",
-	"恒山": "辅助", "星宿": "毒术", "华山": "刺客", "丐帮": "棍斗", "唐门": "暗器", "昆仑": "控场"}
+	"恒山": "辅助", "星宿": "毒术", "华山": "刺客", "丐帮": "棍斗", "唐门": "暗器", "昆仑": "控场", "神箭山庄": "远射"}
 ## whose blows a game-played hero of each sect borrows
 const BOT_K := {"武当": "he", "少林": "liaochen", "峨眉": "gu", "血蝎教": "liu", "怒涛刀堂": "huo", "杨家枪": "yang",
-	"恒山": "he", "星宿": "liu", "华山": "gu", "丐帮": "ge", "唐门": "tangqi", "昆仑": "nie"}
+	"恒山": "he", "星宿": "liu", "华山": "gu", "丐帮": "ge", "唐门": "tangqi", "昆仑": "nie", "神箭山庄": "tangqi"}
 const BOT_WEP := {"武当": "sword", "少林": "staff", "峨眉": "twin", "血蝎教": "claw", "怒涛刀堂": "glaive", "杨家枪": "spear",
-	"恒山": "sword", "星宿": "claw", "华山": "sword", "丐帮": "staff", "唐门": "twin", "昆仑": "blade"}
+	"恒山": "sword", "星宿": "claw", "华山": "sword", "丐帮": "staff", "唐门": "twin", "昆仑": "blade", "神箭山庄": "bow"}
 const BOT_NAMES := ["阿青", "石破", "小鱼", "铁心", "云溪", "霜刀"]
 const ITEMS := [
 	{"id": "i_atk1", "n": "磨剑石", "tx": "攻击 +6", "cost": 180, "atk": 6},
@@ -77,7 +79,8 @@ const U := 16.0
 const REC := {"武当": ["i_atk1", "i_spd", "i_cdr"], "少林": ["i_hp1", "i_hp2", "i_hp3"], "峨眉": ["i_atk1", "i_cdr", "i_atk2"],
 	"血蝎教": ["i_atk1", "i_ls", "i_cdr"], "怒涛刀堂": ["i_atk1", "i_ls", "i_atk2"], "杨家枪": ["i_atk1", "i_hp1", "i_atk2"],
 	"恒山": ["i_hp1", "i_cdr", "i_qi"], "星宿": ["i_cdr", "i_qi", "i_atk1"], "华山": ["i_atk1", "i_spd", "i_atk2"],
-	"丐帮": ["i_hp1", "i_atk1", "i_ls"], "唐门": ["i_atk1", "i_cdr", "i_spd"], "昆仑": ["i_cdr", "i_qi", "i_hp1"]}
+	"丐帮": ["i_hp1", "i_atk1", "i_ls"], "唐门": ["i_atk1", "i_cdr", "i_spd"], "昆仑": ["i_cdr", "i_qi", "i_hp1"],
+	"神箭山庄": ["i_atk1", "i_spd", "i_atk2"]}
 const PICK_T := 20.0            # seconds to choose a sect; after that the last one played, or 武当
 const VIEW_Z := [0.95, 0.8, 0.68]       # how large the field is drawn: near, middle, far
 const VIEW_N := ["近", "中", "远"]
@@ -156,6 +159,8 @@ static func ensure_ed() -> void:
 		row.erase("boss")
 		row.erase("float")
 		row.atks = row.atks.filter(func(a): return a.ty in ["arc", "charge", "wave", "blast", "slam"])
+		if BOT_WEP.get(sec, "") == "bow":
+			row.atks = row.atks.filter(func(a): return a.ty in ["wave", "blast"])     # an archer keeps to its ranged blows
 		row.n = sec
 		row.sp = 4.6
 		row.scale = 1.0
@@ -184,6 +189,8 @@ func siege_k(e: Dictionary) -> float:
 	var k := SIEGE * sge * final_k()
 	if _allies_near(1 - int(e.tm), e.x, e.z, TOWER_R + 1.5) == 0:
 		k *= SIEGE_ALONE
+	if W != null and _hyp(float(W.P.x) - float(e.x), float(W.P.z) - float(e.z)) > TOWER_R + 1.0:
+		k *= SIEGE_FAR             # an archer has to come within the tower's own reach to hurt it
 	return k
 
 ## how long a hero of that level lies fallen

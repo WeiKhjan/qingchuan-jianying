@@ -590,7 +590,10 @@ func add_proj(q: Dictionary) -> void:
 	if not q.get("far", false) and _blocked(source, q.pos):      # "far": it starts where an earlier bolt ended
 		return
 	q["hit"] = []
-	q["node"] = Fx.bolt(self, q["pos"], atan2(dir.x, dir.z), float(q.get("w", 1.4)), float(q.get("len", 1.4)), q.get("col", Color.WHITE), q.own == "e", not q.get("plain", false))
+	if q.get("arrow", false):
+		q["node"] = Fx.arrow(self, q["pos"], atan2(dir.x, dir.z), q.get("col", Color.WHITE), 1.9 if q.get("big", false) else 1.5)
+	else:
+		q["node"] = Fx.bolt(self, q["pos"], atan2(dir.x, dir.z), float(q.get("w", 1.4)), float(q.get("len", 1.4)), q.get("col", Color.WHITE), q.own == "e", not q.get("plain", false))
 	_projs.append(q)
 
 func add_cloud(at: Vector3, r: float, sec: float, dps: float) -> void:
@@ -835,7 +838,9 @@ func _projs_tick(dt: float) -> void:
 					continue
 				if _d2(e.global_position, pos) < float(q["r"]) + e.hit_radius and not _blocked(pos, e.global_position + Vector3.UP):
 					q["hit"].append(e)
-					hit(e, float(q["dmg"]), float(q.get("kb", 3.0 if q.get("once", false) else 9.0)), dir, false, {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", ""), "emp": q.get("emp", "")})
+					var dealt := hit(e, float(q["dmg"]), float(q.get("kb", 3.0 if q.get("once", false) else 9.0)), dir, q.get("hv", false), {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", ""), "emp": q.get("emp", "")})
+					if q.has("on_hit"):
+						(q["on_hit"] as Callable).call(e, dealt)
 					if q.get("once", false):
 						q["l"] = 0.0
 						break

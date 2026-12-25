@@ -64,10 +64,12 @@ func _ready() -> void:
 	Q.level = quality
 	var start: Vector3 = h.global_position
 	Input.action_press("move_fwd")
-	await frames(3)
+	await frames(2)
+	check(h.cur_anim == "Jog_Fwd" and h.velocity.length() > 0.5 and h.velocity.length() < h.JOG_SPEED, "A jog builds up")
+	await frames(8)
 	check(h.cur_anim == "Jog_Fwd" and is_equal_approx(h.velocity.length(), h.JOG_SPEED), "Unmodified keyboard jog")
 	Input.action_press("sprint")
-	await frames(3)
+	await frames(8)
 	check(h.cur_anim == "Sprint" and is_equal_approx(h.velocity.length(), h.SPEED), "Sprint input")
 	w.slowmo(0.6, 0.4)
 	await frames(3)

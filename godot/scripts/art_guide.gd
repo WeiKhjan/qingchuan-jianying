@@ -21,7 +21,7 @@ func _init() -> void:
 
 func track(world: World, origin: Vector3, face: float, k: String, level: int, t: float) -> void:
 	var power := Arts.charge_power(t)
-	var line := k in ["binghe", "chunyang"]
+	var line := k in ["binghe", "chunyang", "chuanyun"]
 	rotation.y = face if line else 0.0
 	if k == "palm":
 		ink.set_shader_parameter("forward_dir", Vector2(sin(face), cos(face)))
@@ -46,6 +46,10 @@ func track(world: World, origin: Vector3, face: float, k: String, level: int, t:
 			var size := Arts.beam_size(level, power)
 			reach = world.clear_distance(origin, forward, size.y)
 			radius = size.x * 0.5
+		elif k == "chuanyun":
+			mode = 1
+			reach = world.clear_distance(origin, forward, Arts.arrow_reach(power))
+			radius = Arts.ARROW_W * 0.5
 		else:
 			mode = 2
 			var path := world.ice_path(origin, forward, level, power)

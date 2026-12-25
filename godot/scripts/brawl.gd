@@ -32,6 +32,7 @@ const AO := {
 	"丐帮": ["金猴", "monkey", Color(1.0, 0.8, 0.36), "金猴翻着筋斗一棍砸落，一片敌人破甲、眩晕。"],
 	"唐门": ["蜂群", "wasps", Color(0.8, 0.6, 1.0), "机关蜂群扑向一处，圈中的敌人中毒、封穴。"],
 	"昆仑": ["雪狼", "wolf", Color(0.82, 0.93, 1.0), "雪狼向前扑出，扑中的敌人尽数冰冻。"],
+	"神箭山庄": ["白羽雕", "eagle", Color(0.84, 0.92, 0.44), "白羽雕沿一线俯冲而过，抓中的敌人流血、眩晕。"],
 }
 ## sect masters call their sect's spirit against the hero from the second stage on
 const BOSS_SPIRIT := {
@@ -549,7 +550,7 @@ static func _spirit(h, k: String, sect: String, target: Vector3, face: float) ->
 				W.add_cloud(target, 4.0, 4.0, atk * 0.3 * m)
 				Fx.ring(W, target, 4.6, col, 0.5)
 				_area(target, 4.6, 0.9 * m, 2.0, col, func(e): e.afflict("poison", 6.0, atk * 0.6 * m)))
-		"华山":
+		"华山", "神箭山庄":
 			W.delay(wait, func():
 				Fx.beam(W, at, face, 11.0, 0.7, col, 0.3)
 				W.shake(0.5)

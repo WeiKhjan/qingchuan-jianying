@@ -12,6 +12,7 @@ const CLIPS := {
 	"staff": ["Spear_Thrust_A", "Sword_UpperCut", "Sword_Heavy_D"],
 	"claw": ["Melee_Hook", "Punch_Jab", "Melee_Uppercut"],
 	"twin": ["Sword_Light_A", "Sword_Light_B", "Sword_Light_C"],
+	"bow": ["OverhandThrow", "OverhandThrow", "OverhandThrow"],
 }
 const IDLE := "Sword_Idle"
 

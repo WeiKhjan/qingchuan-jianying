@@ -1,0 +1,237 @@
+extends Node
+## 神箭山庄 and the bow: arrows reach far, the fourth runs through a line, each art
+## does what it says, the master teaches at his prices, and a run has a little weight.
+## Run like arts_t.gd: -- --quality=0 --run=res://tests/bow_t.gd
+var fails := 0
+var m; var W; var hero; var st
+var home: Vector3
+var face0 := 0.0
+const HP := 99999
+func ok(c: bool, s: String) -> void:
+	print(("PASS " if c else "FAIL ") + s)
+	if not c: fails += 1
+func wait(sec: float) -> void:
+	var el := 0.0
+	while el < sec:
+		await get_tree().physics_frame
+		el += get_physics_process_delta_time()
+## A foe `ahead` metres along the hero's line and `side` metres off it, standing still.
+func foe(ahead: float, side := 0.0) -> Enemy:
+	var f: Vector3 = hero.fwd()
+	var e: Enemy = W.spawn_enemy("bandit", hero.global_position + f * ahead + Vector3(f.z, 0, -f.x) * side)
+	e.max_hp = HP; e.hp = HP
+	e.stun = 30.0
+	return e
+func lost(e: Enemy) -> int:
+	return HP - int(e.hp) if is_instance_valid(e) else -1
+func clear() -> void:
+	for e in W.enemies.duplicate():
+		if is_instance_valid(e): e.queue_free()
+	W.enemies.clear()
+	hero.cds.clear(); hero.cast = {}; hero.st2 = {}; hero.emp = {}; hero.charge = {}
+	hero.atk = -1; hero.aq = false; hero.last_i = -1
+	st["qi"] = 999; st["hp"] = st["mhp"]
+	await wait(0.5)
+	hero.global_position = home
+	hero.facing = face0
+	await wait(0.1)
+## Keep the attack button going until the combo has loosed its `n`th shot (1-based) and that shot is over.
+func shoot(n: int) -> void:
+	hero.last_i = -1
+	hero._press_atk()
+	var el := 0.0
+	while el < 4.0:
+		await get_tree().physics_frame
+		el += get_physics_process_delta_time()
+		if hero.atk < 0:
+			break
+		if hero.atk < n - 1:
+			hero.aq = true
+	await wait(0.6)
+
+func _ready() -> void:
+	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or get_parent().had_save:
+		push_error("Run in a fresh profile")
+		get_tree().quit(1)
+		return
+	await get_tree().create_timer(0.5).timeout
+	m = get_parent(); W = m.world; hero = m.hero; st = Game.state
+	m.ui.close_dialogue()
+	st["f"]["intro"] = 1
+	m.ui.lessons_on = false
+	var I := GearStrip.Icons
+
+	# ---- what the sect is
+	var sec := "神箭山庄"
+	ok(Game.sects["arts"][sec] == ["lianzhu", "chuanyun"] and Pvp.KIT[sec] == ["lianzhu", "chuanyun", "jianyu"], "two arts in the story, a third in a match")
+	ok(Game.skills["jianyu"].get("pv", false) and Arts.sect("jianyu") == sec, "箭雨 belongs to the sect and is taught only in a match")
+	ok(sec in Coop.sects() and Looks.SECT_LOOK.has(sec) and Brawl.AO.has(sec) and Arts.EMP.has(sec) and Pvp.ROLE[sec] == "远射", "it can be chosen, dressed, and has its 奥义 and 借势")
+	ok(["w_bow", "lianzhu", "chuanyun", "jianyu"].all(func(k): return I.CELLS.has(k)) and I.weapon("bow") == "w_bow", "the bow and its arts have pictures")
+	for k in ["lianzhu", "chuanyun", "jianyu"]:
+		ok(SkillFx.LOOK.has(k) and Game.SKCOL.has(k) and Arts.ROLE.has(k) and Arts.HOW.has(k) and hero.CAST.has(k), "%s is fully described" % k)
+
+	# ---- the master in town: three prices, a bow with the first lesson, his own with the second
+	st["al"] = 0; st["silver"] = 100
+	var n: Dictionary = Story.node("yue")
+	ok(n["o"].size() == 2 and str(n["o"][0]["t"]) == "付80两", "an ordinary traveller pays 80")
+	st["al"] = -30
+	ok(Story.node("yue")["o"].size() == 1, "a villain without 160 is turned away")
+	st["silver"] = 200
+	ok(str(Story.node("yue")["o"][0]["t"]) == "付160两", "and with it pays double")
+	st["al"] = 30; st["silver"] = 0
+	n = Story.node("yue")
+	ok(str(n["o"][0]["t"]) == "请庄主指点", "a known hero is taught for nothing")
+	Story.run(n["o"][0]["a"])
+	Story.node(str(n["o"][0]["go"]))
+	ok(Game.has("lianzhu") and "w17" in st["inv"] and Game.wc_cur() == "sword", "the lesson gives 连珠箭 and a bow, not yet in hand")
+	ok(Story.node("yue")["o"].is_empty(), "nothing more until level six")
+	st["lv"] = 6
+	n = Story.node("yue")
+	ok(n["o"].size() == 1, "at level six he has more to teach")
+	Story.run(n["o"][0]["a"])
+	ok(Game.has("chuanyun") and "w19" in st["inv"], "穿云箭 and his own bow")
+	ok("w18" in Story.SHOPS["shopHu"][1] and int(Game.gear["w18"].get("price", 0)) > 0, "the smith sells a bow")
+
+	# ---- the origin
+	st["known"].erase("lianzhu"); st["known"].erase("chuanyun"); st["sk"].clear()
+	st["inv"].erase("w17"); st["inv"].erase("w19")
+	Story.run([["origin", sec], ["origin_take"]])
+	await wait(0.3)
+	ok(Game.has("lianzhu") and st["eq"]["wep"] == "w17" and Game.wc_cur() == "bow", "an archer by birth starts with the bow in hand and 连珠箭")
+	var sk: Skeleton3D = hero.skel
+	var bowm := sk.get_node_or_null("WepL/Weapon") as MeshInstance3D
+	ok(bowm != null and bowm.get_child_count() == 3 and sk.get_node_or_null("WepR") == null and hero._bowp != null, "the bow is in the left hand, strung, with nothing in the right")
+
+	st["lv"] = 10; st["bhp"] = 3000; Game.recalc(); Game.heal_full()
+	st["mqi"] = 999; st["qi"] = 999
+	# stand where there is open ground ahead
+	home = hero.global_position
+	var best := 0.0
+	for i in 32:
+		var an := i * TAU / 32.0
+		var room: float = W.clear_distance(home, Vector3(sin(an), 0, cos(an)), 24.0)
+		if room > best:
+			best = room
+			face0 = an
+	ok(best > 20.0, "(open ground to shoot over: %.1f)" % best)
+	var A := float(Game.attack())
+
+	# ---- one arrow goes a long way, to the foe ahead and no other
+	await clear()
+	var far := foe(11.0)
+	var beside := foe(1.0, 9.0)
+	var behind := foe(-9.0)
+	await wait(0.1)
+	hero._press_atk()
+	await wait(0.12)
+	ok(hero._bowp._aim > 0.5 and bowm.get_child(2).visible, "the bow comes up and an arrow is on the string")
+	await wait(0.1)
+	ok(lost(far) == 0 and W._projs.size() == 1 and not bowm.get_child(2).visible, "the arrow is in the air before anything is hurt")
+	await wait(0.8)
+	ok(lost(far) > A * 0.5 and lost(far) < A * 2.4, "it reaches a foe eleven metres off (%d of %d)" % [lost(far), int(A)])
+	ok(lost(beside) == 0 and lost(behind) == 0, "and hurts nobody else")
+
+	# ---- the archer turns to the mark nearest the line; out of bowshot nothing is hit
+	await clear()
+	var off := foe(8.0, 3.0)
+	var out := foe(21.0)
+	await wait(0.1)
+	hero._press_atk()
+	await wait(1.0)
+	ok(lost(off) > 0, "a foe a little off the line is still the mark")
+	ok(lost(out) == 0, "one beyond bowshot is not")
+
+	# ---- four shots: the first three stop at the first foe, the fourth runs through the line
+	await clear()
+	var near := foe(6.0)
+	var back := foe(10.0)
+	await wait(0.1)
+	await shoot(3)
+	ok(lost(near) > A * 1.8 and lost(back) == 0, "three shots, four arrows, all into the first foe (%d)" % lost(near))
+	await clear()
+	near = foe(6.0)
+	back = foe(10.0)
+	await wait(0.1)
+	await shoot(4)
+	ok(lost(back) > A * 1.2, "the fourth arrow goes through to the one behind (%d)" % lost(back))
+
+	# ---- 第五重: the fourth arrow bursts on the first it meets
+	await clear()
+	st["sl"]["bow"] = {"lv": 5, "xp": 0}
+	near = foe(7.0)
+	var by := foe(7.0, 1.7)
+	await wait(0.1)
+	await shoot(4)
+	ok(lost(by) > 0 and lost(by) < lost(near), "at the fifth level it bursts onto the foe beside (%d)" % lost(by))
+	st["sl"].erase("bow")
+
+	# ---- 连珠箭
+	await clear()
+	st["sk"] = ["lianzhu", "chuanyun", "jianyu"]
+	if not Game.has("chuanyun"): st["known"].append("chuanyun")
+	if not Game.has("jianyu"): st["known"].append("jianyu")
+	far = foe(10.0)
+	await wait(0.1)
+	hero._use_skill(0)
+	await wait(1.6)
+	ok(lost(far) > A * 0.55 * 3.5, "连珠箭: five arrows into one foe (%d)" % lost(far))
+	# 借势 回马箭: the next plain shot is three arrows
+	hero._press_atk()
+	await wait(0.2)
+	ok(W._projs.size() == 3, "借势: the next shot is three arrows (%d)" % W._projs.size())
+
+	# ---- 穿云箭: through the whole line, further when held, and it breaks armour
+	await clear()
+	near = foe(5.0)
+	back = foe(12.0)
+	out = foe(18.0)
+	await wait(0.1)
+	hero._use_skill(1)
+	await wait(0.8)
+	ok(lost(near) > A * 2.0 and lost(back) > A * 2.0, "穿云箭 runs through both (%d, %d)" % [lost(near), lost(back)])
+	ok(near.fx.has("break") and back.fx.has("break"), "and leaves 破甲")
+	ok(lost(out) == 0, "a quick shot does not carry eighteen metres")
+	await clear()
+	out = foe(18.0)
+	await wait(0.1)
+	hero._use_skill(1, 2.0)
+	await wait(0.8)
+	ok(lost(out) > A * 2.0, "a full draw does (%d)" % lost(out))
+	ok(is_equal_approx(Arts.arrow_reach(1.0), 14.0) and is_equal_approx(Arts.arrow_reach(2.0), 22.0), "14 metres to 22")
+
+	# ---- 箭雨
+	await clear()
+	far = foe(8.0)
+	out = foe(8.0, 6.0)
+	await wait(0.1)
+	hero._use_skill(2)
+	await wait(0.9)
+	var first := lost(far)
+	await wait(1.6)
+	ok(first > 0 and lost(far) > first * 3, "箭雨 keeps falling (%d, then %d)" % [first, lost(far)])
+	ok(far.fx.has("chill") and not far.fx.has("freeze"), "and slows without freezing")
+	ok(lost(out) == 0, "only inside the circle")
+
+	# ---- a run has a little weight; attacks do not wait
+	await clear()
+	Input.action_press("move_fwd")
+	Input.action_press("sprint")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var v0: float = Vector2(hero.velocity.x, hero.velocity.z).length()
+	await wait(0.3)
+	var v1: float = Vector2(hero.velocity.x, hero.velocity.z).length()
+	Input.action_release("move_fwd")
+	Input.action_release("sprint")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var v2: float = Vector2(hero.velocity.x, hero.velocity.z).length()
+	await wait(0.25)
+	var v3: float = Vector2(hero.velocity.x, hero.velocity.z).length()
+	ok(v0 > 0.5 and v0 < v1 * 0.6 and v1 > 6.0, "a run builds up (%.1f, then %.1f)" % [v0, v1])
+	ok(v2 > 1.0 and v2 < v1 and v3 < 0.05, "and dies away (%.1f, then %.1f)" % [v2, v3])
+	hero._press_atk()
+	await get_tree().physics_frame
+	ok(hero.atk == 0, "a blow still starts on the frame it is asked for")
+	print("DONE fails=%d" % fails)
+	get_tree().quit(1 if fails else 0)

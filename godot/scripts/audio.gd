@@ -34,6 +34,11 @@ const LAYERED := {
 	"edge": [0.28,0.29,1.0,3,[
 		{"k":"m","f":892.0,"d":0.092,"g":0.55},
 		{"k":"n","f0":2260.0,"f1":860.0,"q":0.48,"a":0.005,"d":0.024,"g":0.5}]],
+	# a bowstring let go, and the arrow leaving
+	"bow": [0.26, 0.5, 1.1, 3, [
+		{"k": "s", "f0": 330.0, "f1": 196.0, "d": 0.07, "g": 0.9},
+		{"k": "s", "f0": 700.0, "f1": 392.0, "d": 0.035, "g": 0.32},
+		{"k": "n", "f0": 1400.0, "f1": 3800.0, "q": 0.3, "a": 0.03, "d": 0.07, "g": 0.7}]],
 	"swing": [0.22, 0.5, 1.0, 4, [
 		{"k": "n", "f0": 900.0, "f1": 2600.0, "q": 0.41, "a": 0.07, "d": 0.06, "g": 1.0},
 		{"k": "n", "f0": 3200.0, "f1": 4800.0, "q": 0.23, "a": 0.09, "d": 0.035, "g": 0.45}]],
@@ -280,6 +285,7 @@ func weapon_hit(family: String, heavy: bool) -> void:
 		"blade": play("edge",0.86)
 		"glaive": play("edge",0.64)
 		"sword": play("edge",1.0)
+		"bow": play("pole",1.6)
 
 func _set_stream(k: String, list: Array) -> void:
 	_streams[k] = list

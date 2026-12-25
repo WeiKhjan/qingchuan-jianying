@@ -234,6 +234,33 @@ func _ease(x: float) -> float:
 
 ## the weapon's screen angle, how far it reaches (1 = normal) and whether it is
 ## behind the body
+## The bow in an act: [how far the string is drawn 0..1, an arrow is on it, how far the
+## arms are raised 0..1]. A figure with a bow draws and looses where another would swing.
+func _bow_state() -> Array:
+	if act == null or str(o.get("wep", "")) != "bow":
+		return [0.0, false, 0.0]
+	var hpk := 0.4
+	match str(act.ty):
+		"draw": hpk = float(act.get("hp", 0.4))
+		"wind": hpk = 1.01
+		"slash", "thrust", "heavy", "spin": hpk = 0.4
+		_: return [0.0, false, 0.0]
+	var p: float = act.p
+	if p < hpk:
+		var u := p / hpk
+		return [_ease(minf(1.0, u * 1.15)), true, minf(1.0, u * 4.0)]
+	return [0.0, false, 1.0 - _ease(((p - hpk) / maxf(0.01, 1.0 - hpk) - 0.55) / 0.45)]
+
+## the way a drawn bow points on screen: along the facing, or up at the sky for 箭雨
+func _bow_dir() -> Vector2:
+	var F := Vector2(sin(face), cos(face))
+	if act != null and act.get("sky", false):
+		return (F * 0.45 + Vector2(0, -1)).normalized()
+	return F
+
+var _pull := 0.0      # the bowstring, 0..1
+var _nock := false    # an arrow on it
+
 func _wpose(view: int, sx: float) -> Array:
 	var fa := atan2(cos(face), sin(face))
 	var w: String = str(o.get("wep", ""))
@@ -241,6 +268,22 @@ func _wpose(view: int, sx: float) -> Array:
 	var ang: float
 	var ext := 1.0
 	_sm = []
+	if w == "bow":
+		var bs := _bow_state()
+		_pull = bs[0]
+		_nock = bs[1]
+		if bs[2] > 0.0:
+			var bd := _bow_dir()
+			var aim := atan2(bd.y, bd.x)
+			return [aim, 1.0, sin(aim) < -0.35 and view != 1]
+		# at rest: the stave upright in the hand, its belly turned outward
+		var hs0 := -1.0 if view == 0 else 1.0
+		if view == 2:
+			hs0 = sx
+		var rest := (0.3 if hs0 > 0 else PI - 0.3) + (sin(ph) * 0.08 if mv > 0.3 else 0.0)
+		if o.get("slung", false) and act == null:
+			return [-PI * 0.5 + 0.75, 1.0, view != 1]      # across the back
+		return [rest, 1.0, view == 1 and act == null]
 	if pole:
 		ang = -PI / 2 - 0.35 * sx
 	elif view == 2:
@@ -657,6 +700,18 @@ func _pose(wang: float, hs: float) -> Dictionary:
 		return q
 	if act.ty == "clip" and _cf.size() >= 22:
 		return _clip_pose(q, wang, hs)
+	var bs := _bow_state()
+	if bs[2] > 0.0:
+		# the bow arm straight out along the aim, the string hand drawn back to the far shoulder
+		var A := _bow_dir()
+		var up: float = bs[2]
+		var pl: float = bs[0]
+		var loosed: bool = not bs[1]
+		q.st = 1.5 * up; q.cr = 0.7 * up
+		q.ln = (-1.5 * pl if not loosed else 1.2 * up) * (0.4 if act.get("sky", false) else 1.0)
+		q.hp = (A * 6.5 + Vector2(0, -0.5)) * up + Vector2(5.0 * hs, 4.0) * (1.0 - up)
+		q.fp = (A * ((3.3 - 5.5 * pl) if not loosed else -2.4) + Vector2(0, -0.5)) * up + Vector2(-5.0 * hs, 4.0) * (1.0 - up)
+		return q
 	var p: float = act.p
 	var dir: float = act.get("dir", 1.0)
 	match act.ty:
@@ -992,9 +1047,13 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 	var lean := Transform2D(Vector2(1, 0), Vector2(-shx, syy), Vector2(_base.x + shx * hem, _base.y + hem * (1.0 - syy)))
 	if _posed:
 		draw_set_transform_matrix(lean)
+	var slung: bool = o.get("slung", false) and act == null and o.get("wep") == "bow"
+	var wh := hand
+	if slung:
+		wh = Vector2(0.8 * hand_side, b - 11.0)
 	# the weapon behind the body
 	if wp[2] and not claws:
-		_weapon(hand, wp[0], wp[1], hand_side, view)
+		_weapon(wh, wp[0], wp[1], hand_side, view)
 	# long hair behind (front view)
 	if o.get("long", false) and hairv != null and view == 0:
 		_r(-6.6, b - 21, 13.2, 10, hair)
@@ -1127,7 +1186,7 @@ func _body(view: int, off: Vector2, sx: float, bobw: float) -> void:
 		_talon(hand, 1.0, view)
 		return
 	if not wp[2]:
-		_weapon(hand, wp[0], wp[1], hand_side, view)
+		_weapon(wh, wp[0], wp[1], hand_side, view)
 	_smear(hand, wp[1])
 	if o.get("wep") == "twin":
 		var a2: float = wp[0] + (0.5 if act == null else 0.0)
@@ -1359,6 +1418,34 @@ func _weapon(h: Vector2, ang: float, ext: float, side: float, view: int, second 
 			if o.get("rings") and not _ol:
 				for i in 3:
 					draw_arc(tip2 - d * (1 + i * 1.5) - n * 1.5, 1.0, 0, TAU, 6, K(0xc8963c), 1)
+		"bow":
+			# "ang" is the way the arrow points; the stave stands across it, bent back at the tips
+			var wood := K(o.get("blade", 0x8a5a2a)) if o.get("glow") == null and not o.get("ghost", false) else steel
+			var grip := K(o.get("guard", 0xd8c890))
+			var R := 9.6
+			var bend := 3.2 + 1.5 * _pull
+			var tips := [h + n * R * (1.0 - 0.07 * _pull) - d * bend, h - n * R * (1.0 - 0.07 * _pull) - d * bend]
+			for i in 2:
+				var sg := 1.0 if i == 0 else -1.0
+				var mid: Vector2 = h + n * sg * R * 0.56 + d * 0.9
+				_l(h + n * sg * 1.2, mid, 1.8, wood)
+				_l(mid, tips[i], 1.3, wood)
+				_l(tips[i], tips[i] - d * 1.5 + n * sg * 0.9, 1.0, grip)       # the ears the string hooks on
+			_l(h - n * 1.7, h + n * 1.7, 2.4, grip)
+			var nock := h - d * (bend + 5.5 * _pull)
+			if not _ol:
+				var sc := Color(0.96, 0.94, 0.86, 0.95)
+				draw_line(tips[0], nock, sc, 0.6)
+				draw_line(nock, tips[1], sc, 0.6)
+				if o.get("glow") != null:
+					draw_line(h + n * 2.2, h + n * R * 0.5 + d * 0.9, Color(1, 1, 1, 0.55), 0.6)
+			if _nock:
+				var tip3 := nock + d * 14.5
+				_l(nock, tip3, 0.9, K(0x4a3524))
+				_p(PackedVector2Array([tip3 + d * 3.2, tip3 - d * 0.6 + n * 1.5, tip3 - d * 0.6 - n * 1.5]), K(0xe4ecf2))
+				if not _ol:
+					draw_line(nock + d * 0.6, nock + d * 3.4 + n * 1.5, K(0xf4f0e0), 0.9)
+					draw_line(nock + d * 0.6, nock + d * 3.4 - n * 1.5, K(0xf4f0e0), 0.9)
 		"staff":
 			_l(h - d * 12 * ext, h + d * 15 * ext, 1.6, K(o.get("pole", 0xb8925a)))
 			_c(h + d * 15 * ext, 1.4, K(o.get("cap", 0x8a6a3a)))

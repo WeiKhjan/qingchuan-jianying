@@ -54,6 +54,7 @@ const FOE_ATTACKS := {
 	"staff": ["Sword_UpperCut", "Sword_Heavy_B"],
 	"claw": ["Melee_Hook", "Melee_Uppercut", "Melee_Knee"],
 	"twin": ["Sword_Light_A", "Sword_Light_B", "Sword_Light_C"],
+	"bow": ["OverhandThrow"],
 	"": ["Melee_Hook", "Melee_Uppercut", "Melee_Knee"],
 }
 

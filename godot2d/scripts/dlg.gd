@@ -47,6 +47,7 @@ const ORIGIN := {
 	"恒山": ["恒山俗家弟子", "chun", 8, 0, 0, "你自幼在恒山白云庵长大。师太们教你念经，也教你一手回春手。下山那天，师太只嘱咐一句：出手之前，先想着救人。"],
 	"星宿": ["星宿派逃徒", "dupalm", -8, 0, 0, "你在西域星宿海边长大，个子小，心眼多。那里只教你一件事：寒星毒掌，要先打最强的那个。"],
 	"血蝎教": ["血蝎教弃徒", "claw", -12, 0, 0, "你是在黑水泽的毒雾里长大的。逃出血蝎教那年，你只带走了一门噬血爪——和一身洗不掉的名声。"],
+	"神箭山庄": ["神箭山庄猎户", "lianzhu", 4, 0, 0, "你是神箭山庄脚下的猎户之子，七岁开弓，十岁能射落飞雁。庄主看过你一箭，只说了一句：这孩子的眼睛，比手还稳。"],
 	"无门无派": ["江湖散人", "", 0, 60, 1, "你没进过任何山门。跟着师父走南闯北，学得杂，也攒下了些盘缠和一瓶上好的金创药。"],
 }
 
@@ -64,6 +65,7 @@ func take_origin() -> void:
 		G.align(int(og[2]))
 	S.silver += int(og[3])
 	S.pot = mini(5, int(S.pot) + int(og[4]))
+	G.sect_arm(str(S.get("origin", "")))       # the hunter sets out with the bow in hand, not the sword
 
 func d_origin():
 	var oo := []
@@ -147,7 +149,38 @@ func d_huOre():
 	G.toast("寒潭玄铁入刃：攻击 +8")
 	return {"n": "铁匠阿虎", "t": "（炉火一下子窜得老高，玄铁在锤下发出龙吟般的声响）成了！这刃口，削铁如泥。（攻击 +8）"}
 
-func d_shopHu(): return G.shop_dlg("铁匠阿虎", ["w1", "w5", "w8", "w10", "w15", "b2", "a2"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！")
+func d_shopHu(): return G.shop_dlg("铁匠阿虎", ["w1", "w5", "w8", "w10", "w15", "w18", "b2", "a2"], "寒铁剑、玄铁软甲、护心镜，都是我亲手打的。买了当场给你换上！")
+
+# ---- 神箭山庄: 岳惊弦, by the practice ground in 青川镇 ---------------------------------
+## what he asks for the first lesson: nothing of the upright, double of the wicked
+func yue_price() -> int:
+	return 0 if S.al >= 25 else (160 if S.al <= -25 else 80)
+
+func d_yue():
+	var N := "神箭山庄庄主 岳惊弦"
+	if not G.has("lianzhu"):
+		var price := yue_price()
+		var tt := "（背弓的中年人正在给弓上弦）想学箭？八十两学费，一张桑木弓算我送的。"
+		if price == 0:
+			tt = "（背弓的中年人打量你片刻）名声走在你前头了。神箭山庄的箭，教给站得直的人，不收钱。"
+		elif price == 160:
+			tt = "（背弓的中年人眯起眼）我的箭不教恶人。……除非你出得起一百六十两，让我少看你两眼。"
+		return {"n": N, "t": tt, "o": [
+			{"t": "请庄主指点" if price == 0 else "付" + str(price) + "两", "c": func(): return S.silver >= price, "go": "yueLearn", "f": func():
+				S.silver -= price
+				if price > 0:
+					A.sfx("coin")},
+			{"t": "告辞"}]}
+	if G.sect_ready("神箭山庄"):
+		return {"n": N, "t": str(D.LESSON.chuanyun), "o": [{"t": "拜谢师父", "go": "yue", "f": func(): G.learn("chuanyun"); G.give_item("w19"); G.align(2)}]}
+	if G.has("chuanyun"):
+		return {"n": N, "t": "箭离了弦，就不归你管了。所以松手之前，把该想的都想完。"}
+	return {"n": N, "t": "箭是直的，路是弯的。修为到了六级，再来找我。"}
+
+func d_yueLearn():
+	G.learn("lianzhu")
+	G.give_item("w17")
+	return {"n": "神箭山庄庄主 岳惊弦", "t": "弓给你了。记住：先看清，再松手。"}
 
 func d_xiu():
 	F.xiu = 1

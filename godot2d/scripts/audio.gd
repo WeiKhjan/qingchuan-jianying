@@ -16,6 +16,9 @@ const DEFS := {
 	"coin": [1320.0, 1980.0, 0.14, 0.0, 0.35, "sin"],
 	"lvl": [523.0, 1047.0, 0.6, 0.0, 0.5, "bell"],
 	"ui": [880.0, 700.0, 0.05, 0.0, 0.25, "sin"],
+	"bow": [470.0, 150.0, 0.17, 0.3, 0.6, "bell"],        # the string let go, and the arrow's hiss after it
+	"bow_heavy": [330.0, 82.0, 0.3, 0.38, 0.8, "bell"],   # a full draw
+	"bow_draw": [140.0, 230.0, 0.3, 0.55, 0.22, "saw"],   # the stave creaking as it bends
 }
 # Recorded sounds: name -> loudness in dB. Files are assets/audio/sfx/<name>_<n>.wav.
 const SAMPLES := {
@@ -24,7 +27,7 @@ const SAMPLES := {
 	"clang": -6.0, "parry": -5.0, "skill": -6.0, "coin": -9.0, "ui": -12.0,
 }
 # An edged weapon sings through the air and bites; a staff or a fist does not.
-const EDGED := ["sword", "blade", "glaive", "twin", "talon"]
+const EDGED := ["sword", "blade", "glaive", "twin", "talon", "bow"]
 const EDGED_SWAP := {"swing": "slash", "swing_heavy": "slash_heavy", "thrust": "stab"}
 # Music: track -> loudness in dB. Files are assets/audio/music/<track>.ogg.
 const TRACKS := {"town": -7.0, "wild": -6.5, "dark": -6.0, "battle": -5.0, "boss": -5.0}
@@ -192,7 +195,8 @@ func sfx(nm: String, _vol := 0.0, pitch := 1.0) -> void:
 	p.volume_db = randf_range(-1.5, 0.0) + (float(SAMPLES[nm]) if _real.has(nm) else 0.0) + _fx_db
 	p.play()
 
-const HIT_PITCH := {"sword": 1.05, "blade": 0.91, "glaive": 0.77, "spear": 1.14, "staff": 0.86, "twin": 1.22, "talon": 1.32}
+const HIT_PITCH := {"sword": 1.05, "blade": 0.91, "glaive": 0.77, "spear": 1.14, "staff": 0.86, "twin": 1.22, "talon": 1.32, "bow": 1.26,
+	"lianzhu": 1.3, "chuanyun": 0.9, "jianyu": 1.2}
 
 func hit(heavy: bool, family := "") -> void:
 	sfx("hit_heavy" if heavy else "hit", 0.0, HIT_PITCH.get(family, 1.0))

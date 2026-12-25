@@ -453,6 +453,15 @@ func _draw_top() -> void:
 				draw_line(p0, p0.lerp(p1, maxf(0.05, k)), Color(1.0, 0.23, 0.35, k), 2.0)
 			"arrow":
 				_arrow(it, 1.0 - k)
+			"afall":
+				_afall(it, 1.0 - k)
+			"arise":
+				# 箭雨: the one arrow sent up at the sky
+				var ar: float = 1.0 - k
+				var a0 := P(it.x, it.z, 1.6 + ar * 13.0) + Vector2(it.lean * ar * 3.0 * U, 0)
+				var dn := Vector2(-it.lean * 0.25, 1.0).normalized()
+				draw_line(a0 + dn * 30.0, a0, Color(it.col, 0.5 * k), 2.0)
+				_shaft(a0, -dn, 1.0, it.col, minf(1.0, k * 2.0))
 			"lock":
 				_lock(it, k)
 			"rise":
@@ -560,11 +569,54 @@ func _proj(q: Dictionary) -> void:
 			var d := Vector2(q.dx, q.dz) * U
 			draw_line(p0 - d * 0.6, p0 + d * 0.45, Color(col, a * 0.5), 3.0)
 			draw_line(p0 - d * 0.2, p0 + d * 0.45, Color(1, 1, 1, a), 1.0)
+		"shaft":
+			# an arrow: a faint shadow under it, a pale streak behind it, the shaft, head and feathers
+			var g := 1.4 if v.get("big", false) else 1.0
+			var d := Vector2(q.dx, q.dz)
+			var g0 := P(q.x, q.z, 0.0)
+			draw_line(g0 - d * 9.0 * g, g0 + d * 3.0 * g, Color(0.05, 0.08, 0.02, 0.16 * a), 1.6)
+			var p0 := P(q.x, q.z, q.get("y", 1.2))
+			var n := Vector2(-d.y, d.x)
+			var back := minf(52.0 * g, float(q.get("age", 1.0)) * float(q.sp) * U)
+			draw_polygon(PackedVector2Array([p0 - d * back, p0 - d * 9.0 * g + n * 1.5 * g, p0 - d * 9.0 * g - n * 1.5 * g]),
+				PackedColorArray([Color(col, 0.0), Color(col, 0.55 * a), Color(col, 0.55 * a)]))
+			if v.get("big", false):
+				draw_line(p0 - d * back * 0.8, p0 - d * 6.0, Color(1, 1, 1, 0.5 * a), 1.0)
+			_shaft(p0, d, g, col, a)
 		"blade":
 			var p0 := P(q.x, q.z, 1.05)
 			var d := Vector2(q.dx, q.dz) * U
 			draw_line(p0 - d * 0.5, p0 + d * 0.5, Color(col, a * 0.5), 4.0)
 			draw_line(p0 - d * 0.5, p0 + d * 0.5, Color(0.9, 0.98, 1.0, a), 1.5)
+
+## one arrow with its head at tip, flying along d
+func _shaft(tip: Vector2, d: Vector2, g: float, col: Color, a: float) -> void:
+	var n := Vector2(-d.y, d.x)
+	var tail := tip - d * 15.0 * g
+	draw_line(tail, tip - d * 3.0 * g, Color(0.16, 0.1, 0.07, a), 2.4 * g)
+	draw_line(tail, tip - d * 3.0 * g, Color(0.62, 0.45, 0.28, a), 1.2 * g)
+	cpoly(PackedVector2Array([tip + d * 1.5 * g, tip - d * 4.0 * g + n * 2.3 * g, tip - d * 2.8 * g, tip - d * 4.0 * g - n * 2.3 * g]), Color(0.93, 0.96, 1.0, a))
+	var fc := Color(col.lightened(0.45), a)
+	for sg in [1.0, -1.0]:
+		cpoly(PackedVector2Array([tail + d * 0.5 * g, tail - d * 2.6 * g + n * sg * 2.4 * g, tail + d * 3.6 * g + n * sg * 0.4 * g]), fc)
+
+## 箭雨: an arrow coming down out of the sky, then standing in the ground
+func _afall(it: Dictionary, age: float) -> void:
+	var col: Color = it.col
+	var u := (age * float(it.m) - float(it.get("dl", 0.0))) / 0.16
+	if u < 0.0:
+		return
+	var dn := Vector2(float(it.get("lean", 0.12)), 1.0).normalized()
+	if u < 1.0:
+		var tip := P(it.x, it.z, (1.0 - u) * 9.0) - Vector2(dn.x, 0) * (1.0 - u) * 9.0 * U
+		draw_line(tip - dn * 34.0, tip - dn * 8.0, Color(col, 0.45), 1.6)
+		_shaft(tip, dn, 0.9, col, 1.0)
+		return
+	var g0 := P(it.x, it.z, 0.0)
+	var al := clampf((1.0 - age) * 4.0, 0.0, 1.0)
+	if u < 1.6:
+		draw_arc(g0, (u - 1.0) * 12.0, 0, TAU, 12, Color(col, 0.5 * (1.6 - u)), 1.0)
+	_shaft(g0 + dn * 2.0, dn, 0.9, col, al * 0.9)
 
 func _orbs() -> void:
 	var O = W.P.get("orb")

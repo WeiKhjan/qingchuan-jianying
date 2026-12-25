@@ -403,8 +403,23 @@ const SECT_LOOK := {
 	"丐帮": {"robe": 0x6a5a44, "trim": 0x3a3426, "sash": 0x8a6a3a, "scarf": null, "band": 0x8a6a3a, "bun": false},
 	"唐门": {"female": true, "robe": 0x4a2a6a, "trim": 0xd8b0f0, "sash": 0xd8b0f0, "scarf": 0xd8b0f0, "long": true, "pin": 0xe0c060, "scale": 0.96},
 	"昆仑": {"robe": 0xe8eef6, "trim": 0x4a7aa0, "sash": 0x4a7aa0, "scarf": null, "band": 0x4a7aa0, "scale": 1.04},
+	"神箭山庄": {"robe": 0x2f5a3c, "trim": 0xd8c890, "sash": 0x8a5a2a, "scarf": null, "hair": 0x1a1410, "band": 0xd6ea70, "wep": "bow",
+		"blade": 0x8a5a2a, "guard": 0xd8c890},
 	"无门无派": {},
 }
+
+## The weapon a sect's disciple sets out with, where it is not the sword ("" otherwise).
+func sect_wep(sec: String) -> String:
+	return "w17" if str(SECT_LOOK.get(sec, {}).get("wep", "")) == "bow" else ""
+
+## Puts that weapon in the hero's hand (the story's 出身, a co-op or 门派争锋 sect).
+func sect_arm(sec: String) -> void:
+	var id := sect_wep(sec)
+	if id == "":
+		return
+	if not S.inv.has(id):
+		S.inv.append(id)
+	equip(id)
 
 func player_female() -> bool:
 	return bool(SECT_LOOK.get(str(S.get("origin", "")), {}).get("female", false))
@@ -417,6 +432,9 @@ func player_look() -> Dictionary:
 		var id = S.eq.get(sl)
 		# a sect disciple shows the sect robe and hair, not the starter gown and straw hat
 		if not sect.is_empty() and id in ["b0", "h0"]:
+			continue
+		# trying a bow sect on, before its bow is in the bag: the sect's weapon, not the sword
+		if id == "w0" and sect.has("wep") and not S.inv.has(sect_wep(str(S.get("origin", "")))):
 			continue
 		var it = D.EQ.get(id) if id != null else null
 		if it and it.has("look"):
@@ -608,6 +626,10 @@ func quests() -> Array:
 			q.append({"t": "你学得了" + sq[2] + "的武学", "d": 1})
 		elif t.call("v_" + sq[3]):
 			q.append({"t": sq[4]})
+	if has("lianzhu"):
+		q.append({"t": "你学得了神箭山庄的武学", "d": 1})
+	elif t.call("intro"):
+		q.append({"t": "青川镇试招木桩旁，神箭山庄庄主岳惊弦在教人射箭"})
 	if not t.call("q_bandit") and not t.call("bandit"):
 		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息"})
 	if t.call("dusk") and not t.call("vboss") and f.get("hall") != "done":
@@ -677,4 +699,6 @@ func epilogue() -> String:
 		L.append("唐门：唐七娘托人带话，说你那笔账两清了——下回再来，价钱另算。")
 	if has("hanfeng"):
 		L.append("昆仑：雪岭上的老人还站在雪里。他说，山下总算有个接得住他三招的人。")
+	if has("chuanyun"):
+		L.append("神箭山庄：岳惊弦回山庄去了。临走他说，你那一箭，已经比他当年稳。")
 	return ("\n\n" + "\n".join(L)) if L.size() else ""

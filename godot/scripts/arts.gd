@@ -17,6 +17,7 @@ const ROLE := {
 	"tide": "爆发", "juanchao": "持续",
 	"dupalm": "印记", "duwu": "持续",
 	"claw": "持续", "xiegou": "控制",
+	"lianzhu": "持续", "chuanyun": "爆发", "jianyu": "控制",
 	# 门派争锋: each sect's third art
 	"xiewei": "控制", "duanlang": "爆发", "hengsao": "爆发", "yunxia": "护体", "dubao": "爆发",
 	"chuanlin": "位移", "zuibu": "控制", "huixuan": "持续", "binglao": "控制",
@@ -25,7 +26,7 @@ const ROLE_COL := {"位移": Color(0.56, 0.86, 1.0), "控制": Color(0.78, 0.66,
 	"持续": Color(1.0, 0.85, 0.45), "护体": Color(0.55, 1.0, 0.65), "印记": Color(1.0, 0.6, 0.85)}
 
 ## hold the button to gather strength (seconds to full)
-const CHARGE := ["palm", "chunyang", "fanyin", "lie", "binghe", "chun"]
+const CHARGE := ["palm", "chunyang", "fanyin", "lie", "binghe", "chun", "chuanyun"]
 const CHARGE_T := 1.1
 ## keep the button down to keep the move going: art -> extra seconds at most
 const HOLD := {"xuan": 1.3, "lianhua": 1.1, "juanchao": 1.5, "gui": 3.0}
@@ -85,6 +86,9 @@ const HOW := {
 	"zuibu": "三步：三记砸地一步步向前，第三记最重，砸得人眼冒金星。",
 	"huixuan": "来回：镖飞出去伤一次，折回来再伤一次；站位让回程也穿过敌人。",
 	"binglao": "预判：冰牢过一息才拔地而起，按在敌人要去的地方。",
+	"lianzhu": "转向：出箭时推摇杆，可以一边射一边换目标；不推摇杆，箭自己追着眼前的敌人。",
+	"chuanyun": "蓄力：按住不放，弓拉得越满，箭飞得越远、越重；敌人排成一线时最划算。",
+	"jianyu": "落点：箭雨落在身前八步；锁定了敌人，就落在那人脚下。圈里的敌人行动迟缓。",
 }
 
 ## Each sect's 借势: [name, what the next blow does]
@@ -97,6 +101,7 @@ const EMP := {
 	"恒山": ["慈航", "打中后回复少许气血"],
 	"丐帮": ["扫堂", "扫得敌人眼冒金星"],
 	"唐门": ["袖箭", "顺手打出一枚淬毒袖箭，可及远处"],
+	"神箭山庄": ["回马箭", "下一箭分作三支，扇面射出"],
 	"杨家枪": ["贯枪", "枪劲贯穿身前一线"],
 	"怒涛刀堂": ["浪斩", "斩出一道潮浪"],
 	"星宿": ["淬毒", "让敌人中毒"],
@@ -139,6 +144,11 @@ static func radius(k: String, level: int, power: float) -> float:
 		"lie": return (5.2 if level >= 5 else 4.4) * scale
 		"fanyin": return (7.5 if level >= 10 else 6.0) * scale
 	return 0.0
+
+## 穿云箭: how far the arrow carries for how long the bow was held, and how wide it cuts.
+const ARROW_W := 1.0
+static func arrow_reach(power: float) -> float:
+	return 14.0 + 8.0 * clampf(power - 1.0, 0.0, 1.0)
 
 static func beam_size(level: int, power: float) -> Vector2:
 	# The original beam started 0.4 m ahead of the caster. Include this in

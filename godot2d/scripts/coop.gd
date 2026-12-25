@@ -289,6 +289,10 @@ func _msg(o: Dictionary) -> void:
 			_rx_swing(from, o)
 		"cast":
 			_rx_cast(from, o)
+		"ar":
+			_rx_arrows(from, o)
+		"rn":
+			_rx_rain(from, o)
 		_:
 			if phase == "play" and not _arena:
 				_queue.append(o)        # the arena is still being built
@@ -831,6 +835,7 @@ func pick_sect(sec: String) -> void:
 		pv.picked(sec)
 	else:
 		G.learn(str(D.SECT_ART[sec][0]))
+	G.sect_arm(sec)                 # 神箭山庄 comes with the bow in hand
 	# The fight's hero wears that sect's body and robe (this state is never saved).
 	G.S.origin = sec
 	if W:
@@ -891,7 +896,7 @@ static func gear_tier(it: Dictionary) -> int:
 	return clampi(ceili(p / 6.0), 1, 4)
 
 static func _gear_pick(slots: Array, tier: int, rng: RandomNumberGenerator) -> String:
-	var starter: Array = G.fresh().inv
+	var starter: Array = G.fresh().inv + ["w17"]     # the hunter's bow is a starter too
 	var best := []
 	var near := []
 	for id in D.EQ:
@@ -1113,6 +1118,64 @@ func swung(r: float, ang: float, heavy: bool) -> void:
 func cast(k: String, L: int) -> void:
 	if on:
 		send({"t": "cast", "k": k, "L": L})
+
+## Arrows off this hero's bow, and 箭雨 coming down: the others see them. Who is hurt is
+## still counted by the archer's own game, like every blow.
+func shot(faces: Array, reach: float, pierce: bool) -> void:
+	if on:
+		send({"t": "ar", "f": faces.map(func(a): return snappedf(float(a), 0.01)), "r": snappedf(reach, 0.1), "pc": pierce})
+
+func rain(x: float, z: float, r: float) -> void:
+	if on:
+		send({"t": "rn", "x": snappedf(x, 0.01), "z": snappedf(z, 0.01), "r": snappedf(r, 0.1)})
+
+func _rx_arrows(from: int, o: Dictionary) -> void:
+	var g = ghost(from)
+	if g == null or W == null or not on or not o.get("f") is Array:
+		return
+	var reach := clampf(float(o.get("r", 14.0)), 1.0, 40.0)
+	var pierce := bool(o.get("pc", false))
+	var tm := pv.team_of(from) if pvp else -9
+	var col: int = D.WC.bow.col
+	for fv in (o["f"] as Array).slice(0, 3):
+		var f := float(fv)
+		var dx := sin(f)
+		var dz := cos(f)
+		var ln := reach
+		for i in range(1, int(reach) + 1):       # a wall stops it
+			if W.blocked(g.x, g.z, g.x + dx * i, g.z + dz * i):
+				ln = float(i)
+				break
+		if not pierce:
+			# and so does the first one standing in its way
+			var marks: Array = W.EN.filter(func(e): return not e.dead and (not pvp or int(e.get("tm", -1)) != tm))
+			if pvp and pv.team != tm and not W.P.dead:
+				marks.append(W.P)
+			for e in marks:
+				var ex: float = float(e.x) - float(g.x)
+				var ez: float = float(e.z) - float(g.z)
+				var along := ex * dx + ez * dz
+				if along > 0.0 and along < ln and absf(ex * dz - ez * dx) < 0.55 + float(e.get("rad", 0.4)):
+					ln = along
+		W.PROJ.append({"x": g.x + dx * 0.9, "z": g.z + dz * 0.9, "dx": dx, "dz": dz, "sp": W.ARROW_SP, "l": maxf(0.02, (ln - 0.9) / W.ARROW_SP),
+			"r": 0.0, "own": "v", "col": col, "colc": D.col(col), "y": 1.2, "hit": {}, "vis": {"t": "shaft", "big": pierce}})
+	if hyp(W.P.x - g.x, W.P.z - g.z) < 14.0:
+		W.sfx("bow_heavy" if pierce else "bow")
+
+func _rx_rain(from: int, o: Dictionary) -> void:
+	if ghost(from) == null or W == null or not on:
+		return
+	var x := float(o.get("x", 0.0))
+	var z := float(o.get("z", 0.0))
+	var r := clampf(float(o.get("r", 3.4)), 1.0, 6.0)
+	var col: Color = D.col(D.SKCOL.get("jianyu", 0xe8f0a0))
+	W.fx_lo.add({"k": "haz", "x": x, "z": z, "r": r, "col": col, "l": 0.3 + 6 * 0.25})
+	for i in 6:
+		W.later(0.3 + i * 0.25, func():
+			for j in 10:
+				var a := randf() * TAU
+				var rr := (r - 0.1) * sqrt(randf())
+				W.fx_hi.add({"k": "afall", "x": x + cos(a) * rr, "z": z + sin(a) * rr, "col": col, "l": 0.7, "dl": randf() * 0.14, "lean": 0.05 + randf() * 0.15}))
 
 ## A healing or guarding art was cast at (x, z): every ally that near gets it too.
 func aid(k: String, L: int, pw: float, x: float, z: float, col: int) -> void:

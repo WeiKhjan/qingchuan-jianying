@@ -1058,6 +1058,9 @@ func _townsfolk() -> void:
 	add_npc({"id": "hu", "n": "铁匠阿虎", "pos": Vector3(12.2, 0, 2.6), "face": -PI * 0.5,
 		"look": {"robe": 0x3a3a40, "trim": 0x8a5a2a, "skin": 0xd8a070, "armSkin": true, "bare": true, "band": 0x2a2a2a, "hair": 0x1a1010, "bun": false, "wep": "hammer", "scale": 1.1},
 		"mark": func(): return int(S.call()["sw"]) < 3 and int(S.call()["silver"]) >= [30, 70, 120][int(S.call()["sw"])]})
+	add_npc({"id": "yue", "n": "岳惊弦", "pos": Vector3(10.4, 0, -6.6), "face": 0.9, "clip": "Idle_FoldArms",
+		"look": {"robe": 0x2f5a3c, "trim": 0xd8c890, "sash": 0x8a5a2a, "hair": 0x3a3632, "band": 0xd6ea70, "beard": 0x3a3632, "build": 0.34, "scale": 1.04, "wep": "bow"},
+		"mark": func(): return not Game.has("lianzhu") or Game.sect_ready("神箭山庄")})
 	add_npc({"id": "xiu", "n": "绣娘阿秀", "pos": Vector3(-12.2, 0, 1.4), "face": PI * 0.5,
 		"look": {"female": true, "robe": 0xb04a5a, "trim": 0xf2e2c8, "sash": 0x6a2a3a, "hair": 0x1a1210, "scarf": 0xe8c8a0},
 		"mark": func(): return not Game.flag("xiu")})

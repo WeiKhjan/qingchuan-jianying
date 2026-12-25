@@ -14,6 +14,7 @@ const CASES := {
 	"xiewei": [5.5, ["poison", "stun"], 1.0], "duanlang": [6.0, ["break"], 1.4], "hengsao": [3.0, ["chill"], 1.2],
 	"yunxia": [2.0, [], 3.0], "dubao": [2.5, ["stun"], 1.2], "chuanlin": [3.5, ["break"], 0.7],
 	"zuibu": [5.5, ["stun"], 1.6], "huixuan": [5.0, [], 1.8], "binglao": [5.5, ["stun", "chill"], 2.6],
+	"jianyu": [8.0, ["chill"], 2.6],
 }
 
 func ok(c: bool, s: String) -> void:
@@ -30,7 +31,7 @@ func _ready() -> void:
 	q.append(func():
 		ok(Pvp.KIT.values().all(func(a): return a.size() == 3 and a.all(func(k): return D.SK.has(k))), "every sect has three arts the game knows")
 		var thirds: Array = Pvp.KIT.values().map(func(a): return a[2])
-		ok(CASES.keys().all(func(k): return k in thirds), "the nine new arts are the third of their sects")
+		ok(CASES.keys().all(func(k): return k in thirds), "the arts made for the match are the third of their sects")
 		ok(CASES.keys().all(func(k): return D.SK[k].get("pv", false) and D.SECT.has(k) and not (k in D.SECT_ART[D.SECT[k]])), "and are arts of the match only"))
 	q.append(func():
 		ok(Pvp.ITEMS.all(func(i): return GearStrip.Icons.CELLS.has(i["id"])), "everything in the shop has a picture")
@@ -87,6 +88,8 @@ func _ready() -> void:
 				ok(float(G.S.hp) > 400.0, "云霞剑阵 heals its caster (%d)" % int(G.S.hp))
 			if kk == "huixuan":
 				ok(int(seen.get("_hits", 0)) >= 2, "回旋镖 strikes going out and coming back (%d)" % int(seen.get("_hits", 0)))
+			if kk == "jianyu":
+				ok(int(seen.get("_hits", 0)) >= 5 and not seen.has("freeze"), "箭雨 falls in volleys and slows without freezing (%d)" % int(seen.get("_hits", 0)))
 			if kk == "zuibu":
 				ok(int(seen.get("_hits", 0)) >= 2, "醉步连环 lands more than one slam (%d)" % int(seen.get("_hits", 0)))
 			if kk == "chuanlin":
