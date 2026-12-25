@@ -473,6 +473,7 @@ func _start_atk(i: int) -> void:
 	var c: Dictionary = _combo()[i]
 	var seq: Array = COMBO_CLIPS.get(Game.wc_cur(), [])
 	if i < seq.size() and anim.has_animation(seq[i]):
+		_trail.begin_stroke(seq[i])
 		_replay_hit(seq[i], float(c["h"]))
 		return
 	# Long weapons never use the punching clips: the fist would fly out while the weapon hangs behind.
@@ -644,10 +645,19 @@ func _strike_fx(c: Dictionary) -> void:
 	var p := global_position
 	# Short parallel cuts read as fingers even at the lowest graphics setting.
 	if Game.wc_cur() == "talon":
+		if cur_anim == "Melee_Knee":
+			var knee := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("calf_r")).origin
+			Fx.burst(W, knee + f * 0.08, 5, col, 2.2, 0.14, 0.35, f, Game.state.get("flashes", true))
+			Sfx.play("thump")
+			return
+		# The trail follows the attacking hand. Keep the shorter cut near
+		# the tips, leaving the target's own hit spark to mark contact.
 		var tilt := 0.43 if atk % 2 == 0 else -0.43
+		var high := cur_anim in ["Punch_Jab", "Melee_Uppercut"]
+		var level := 1.38 if high else 0.73
 		for i in [-1,0,1]:
-			Fx.slash(W, p, facing, float(c.r), deg_to_rad(c.ang) * 0.78, col, 0.105,
-				1.08 + i * 0.095, tilt, tilt < 0, 0.87)
+			Fx.slash(W, p, facing, 1.32 if high else 1.58, deg_to_rad(c.ang) * 0.48, col, 0.09,
+				p.y + level + i * 0.065, tilt, tilt < 0, 0.86)
 		Sfx.play("swing_heavy" if c.get("hv",false) else "swing")
 		if c.get("fin", false) and Game.slv("talon") >= 5:
 			_finisher()

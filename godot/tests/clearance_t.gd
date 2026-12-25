@@ -66,6 +66,12 @@ func _ready() -> void:
 				previous = h.atk
 				if previous+1 < h._combo().size():
 					h.press_attack()
+				if family == "talon":
+					var first := 3 if h.cur_anim in ["Punch_Jab","Melee_Uppercut"] else 0
+					var count := 0 if h.cur_anim == "Melee_Knee" else 3
+					if h._trail._first != first or h._trail._end - first != count:
+						push_error("Wrong claw trail for " + h.cur_anim)
+						fails += 1
 			frames += 1
 			for weapon in weapons:
 				if intersects(hat, surface, weapon):
