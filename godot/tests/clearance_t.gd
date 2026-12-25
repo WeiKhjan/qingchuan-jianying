@@ -1,7 +1,7 @@
 extends Node
 ## Sample final bone attachments in an input-driven combo. Hit markers alone
 ## miss the off hand and most of the wind-up. Run from tools/check_3d.sh.
-const GEAR := ["w17"]
+const GEAR := ["w15", "w0", "w3", "w6", "w8", "w10", "w12", "w17"]
 
 func intersects(hat: MeshInstance3D, surface: TriangleMesh, weapon: MeshInstance3D) -> bool:
 	var xf := hat.global_transform.affine_inverse() * weapon.global_transform

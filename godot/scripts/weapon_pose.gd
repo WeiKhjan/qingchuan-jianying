@@ -16,14 +16,18 @@ var hold := -1.0
 var _aim := 0.0
 var _bow: MeshInstance3D
 var _guard := -1.0
+var _head: int
 var _fingers := {}
 var _left: Vector3i
 var _right: Vector3i
 
 func _ready() -> void:
 	var sk := get_skeleton()
+	_head = sk.find_bone("Head")
 	_left = _arm(sk, "_l")
 	_right = _arm(sk, "_r")
+	if kind == "blade":
+		return
 	# Sword clips leave the free hand open. Use the rig's existing closed
 	# fist when the left hand also carries a weapon.
 	var fist := player.get_animation("Punch_Jab")
@@ -60,11 +64,14 @@ func _process_modification() -> void:
 	var weight := smoothstep(0.0, 1.0, _guard)
 	var close := 1.0
 	if claws:
-		if weight > 0.0:
-			_claw_guard(sk, _right, -1.0, weight)
-			_claw_guard(sk, _left, 1.0, weight)
-	elif kind != "twin":
+		_claw_guard(sk, _right, -1.0, weight)
+		_claw_guard(sk, _left, 1.0, weight)
+	elif kind in Looks.POLE:
+		_clear_shaft(sk)
 		close = _pole(sk, weight, clip)
+	elif kind == "blade":
+		_clear_shaft(sk)
+		return
 	for id in _fingers:
 		sk.set_bone_pose_rotation(id, sk.get_bone_pose_rotation(id).slerp(_fingers[id], close))
 
@@ -74,6 +81,14 @@ func _claw_guard(sk: Skeleton3D, ids: Vector3i, side: float, weight: float) -> v
 	var upper := sk.get_bone_global_pose(ids.x)
 	var elbow := sk.get_bone_global_pose(ids.y)
 	var wrist := sk.get_bone_global_pose(ids.z)
+	# A bare-fist guard can tuck the knuckles against the cheek. Ease that
+	# arm out into the claw guard as its blades approach the head.
+	var head := sk.get_bone_global_pose(_head) * Vector3(0,0.14,0)
+	var reach := wrist.basis.y
+	var near := wrist.origin + reach * clampf((head - wrist.origin).dot(reach), 0.04, 0.51)
+	weight = maxf(weight, 1.0 - smoothstep(0.30, 0.51, head.distance_to(near)))
+	if weight <= 0.0:
+		return
 	# Keep the lead hand higher so the two sets of blades read separately.
 	var aim := Vector3(-0.11 * side, 0.13 + 0.23 * side, 1.0).normalized()
 	var down := Vector3(side * 0.46, -0.88, 0.26 + 0.20 * side).normalized()
@@ -84,6 +99,37 @@ func _claw_guard(sk: Skeleton3D, ids: Vector3i, side: float, weight: float) -> v
 	sk.set_bone_global_pose(ids.x, upper)
 	_set_basis(sk, ids.y, elbow.basis.slerp(Basis(curl) * elbow.basis, weight))
 	_set_basis(sk, ids.z, wrist.basis.slerp(Basis(across, aim, across.cross(aim)), weight))
+
+## Swing the handle out around the wrist before fitting the supporting
+## hand. The nearer end of a long pole can be the butt during a lunge.
+func _clear_shaft(sk: Skeleton3D) -> void:
+	if not sk.has_meta("brim"):
+		return
+	var hand := sk.get_bone_global_pose(_right.z)
+	var brim := sk.get_bone_global_pose(_head) * Vector3(0,0.175,-0.012)
+	var to_hat := brim - hand.origin
+	# At the top of a rising cut the grip itself can reach the brim.
+	# Extend the arm before turning the shaft, keeping both hands on it.
+	if to_hat.length() < 0.435:
+		var target := brim - to_hat.normalized() * 0.435
+		_reach(sk, _right, target, hand.basis, Vector3(-0.7,-1,0), 1.0)
+		hand = sk.get_bone_global_pose(_right.z)
+		to_hat = brim - hand.origin
+	var axis := hand.basis.z
+	if axis.dot(to_hat) < 0.0:
+		if kind == "blade":
+			return
+		axis = -axis
+	var radius := 0.44
+	var distance := axis.cross(to_hat).length()
+	if distance >= radius:
+		return
+	var turn := to_hat.cross(axis)
+	if turn.is_zero_approx():
+		turn = hand.basis.x
+	turn = turn.normalized()
+	var angle := asin(clampf(radius / to_hat.length(), 0, 1)) - axis.angle_to(to_hat)
+	_set_basis(sk, _right.z, Basis(turn, angle) * hand.basis)
 
 ## Keep the right fist aligned with the shaft. The left hand slides to a
 ## reachable point and releases on wide one-handed swings.

@@ -644,6 +644,7 @@ static func _bun(skel: Skeleton3D, hair: Color, trim: Color) -> void:
 static var _straw_hat: ArrayMesh
 
 static func _hat(skel: Skeleton3D) -> void:
+	skel.set_meta("brim", true)
 	var at := BoneAttachment3D.new()
 	at.bone_name = "Head"
 	skel.add_child(at)

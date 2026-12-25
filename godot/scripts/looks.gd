@@ -182,7 +182,7 @@ static func arm(skel: Skeleton3D, wep: String) -> void:
 		return
 	if wep != "bow":
 		_hold(skel, r, wep, true)
-	if wep in ["talon", "twin", "bow"] or wep in POLE:
+	if wep in ["talon", "twin", "bow"] or wep in POLE or (wep == "blade" and skel.has_meta("brim")):
 		var l := bone(skel, HAND_L)
 		if l == "":
 			return
