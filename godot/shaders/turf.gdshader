@@ -17,11 +17,13 @@ uniform float tile = 30.0;            // metres the carpet covers
 uniform vec3 low : source_color;
 uniform vec3 high : source_color;
 uniform vec3 tip : source_color;
+uniform bool night_grass = false;
 uniform vec3 feet = vec3(0.0, -100.0, 0.0);
 
 varying float h;
 varying vec3 dye;
 varying float sheen;
+varying float tip_light;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -35,7 +37,8 @@ void vertex() {
 	vec2 off = VERTEX.xz - home;
 	vec2 uv = at / span + 0.5;
 	vec3 worn = textureLod(trails, uv, 0.0).rgb;
-	float free = textureLod(room, uv, 0.0).r;
+	vec2 space = textureLod(room, uv, 0.0).rg;
+	float free = space.r;
 	vec3 litter = textureLod(soil, at / soil_m, 6.0).rgb;
 	vec2 masks = soil_masks(textureLod(soil, at / soil_m * 0.14, 2.0).g, litter.g,
 		textureLod(soil, at / soil_m * 0.031 + 0.37, 3.0).g);
@@ -60,17 +63,19 @@ void vertex() {
 
 	float tone = clamp(masks.x * 0.6 + drift * 0.5, 0.0, 1.0);
 	dye = litter * mix(low, high, tone) * (0.88 + 0.24 * r);
-	sheen = g * h;
+	// Drift is anchored to the soil, so highlights do not pop when the camera moves.
+	tip_light = night_grass ? mix(0.31 + 0.30 * drift, 0.94, space.g) : 1.0;
+	sheen = g * h * tip_light;
 	NORMAL = normalize(vec3(lean.x * 0.7, 1.0, lean.y * 0.7));
 }
 
 void fragment() {
-	vec3 blade = mix(dye * 0.78, mix(dye * 1.75, tip, 0.38), h * h * 0.8 + h * 0.2);
+	vec3 blade = mix(dye * 0.78, mix(dye * (1.0 + 0.75 * tip_light), tip, 0.38 * tip_light), h * h * 0.8 + h * 0.2);
 	blade *= 1.0 + 0.32 * sheen;
 	vec3 w = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	ALBEDO = blade * cloud_shade(w.xz) * (air_rain > 0 ? 0.8 : 1.0);
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.1;
-	BACKLIGHT = tip * 0.22 * h;
+	BACKLIGHT = tip * 0.22 * h * tip_light;
 }

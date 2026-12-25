@@ -35,7 +35,9 @@ static func grow(area: GameArea, ground: Material, keep_out: Array, rects: Array
 	var sm := ground as ShaderMaterial
 	for k in ["soil", "trails"]:
 		m.set_shader_parameter(k, sm.get_shader_parameter(k))
-	m.set_shader_parameter("room", _room(keep_out, rects))
+	var pond := area.area_id == "firefly"
+	m.set_shader_parameter("night_grass", pond)
+	m.set_shader_parameter("room", _room(keep_out, rects, area.lamp_lights if pond else []))
 	t.material_override = m
 	t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	t.custom_aabb = AABB(Vector3(-200, -2, -200), Vector3(400, 6, 400))      # it is wherever the camera is
@@ -77,9 +79,9 @@ func _process(_dt: float) -> void:
 		(material_override as ShaderMaterial).set_shader_parameter("feet", w.hero.global_position)
 
 ## White where grass may grow, black on laid floors and in the clearings.
-static func _room(keep_out: Array, rects: Array) -> ImageTexture:
-	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_L8)
-	img.fill(Color.WHITE)
+static func _room(keep_out: Array, rects: Array, lamps: Array = []) -> ImageTexture:
+	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_L8 if lamps.is_empty() else Image.FORMAT_RG8)
+	img.fill(Color.WHITE if lamps.is_empty() else Color.RED)
 	var half := SIZE * 0.5
 	for q in keep_out:
 		if float(q[2]) < 3.3:
@@ -90,11 +92,21 @@ static func _room(keep_out: Array, rects: Array) -> ImageTexture:
 			for x in range(maxi(0, int(c.x - r)), mini(SIZE, int(c.x + r) + 1)):
 				var v := smoothstep(r - 4.0, r, Vector2(x + 0.5, y + 0.5).distance_to(c))
 				if v < img.get_pixel(x, y).r:
-					img.set_pixel(x, y, Color(v, v, v))
+					img.set_pixel(x, y, Color(v, v, v) if lamps.is_empty() else Color(v,0,0))
 	for q in rects:
 		var a := (Vector2(q.position) * PX + Vector2.ONE * half).floor()
 		var s := Rect2i(Vector2i(a), Vector2i((Vector2(q.size) * PX).ceil()))
 		img.fill_rect(s.intersection(Rect2i(0, 0, SIZE, SIZE)), Color.BLACK)
+	# On the night path, bake lamp pools into the spare channel once. The red
+	# clearance mask and the number of blades remain identical at every hour.
+	for lamp: OmniLight3D in lamps:
+		var at := Vector2(lamp.position.x,lamp.position.z)*PX + Vector2.ONE*half
+		var reach := lamp.omni_range * 0.6 * PX
+		for y in range(maxi(0,floori(at.y-reach)),mini(SIZE,ceili(at.y+reach))):
+			for x in range(maxi(0,floori(at.x-reach)),mini(SIZE,ceili(at.x+reach))):
+				var glow := 1.0-smoothstep(0.8*PX,reach,Vector2(x+0.5,y+0.5).distance_to(at))
+				var c := img.get_pixel(x,y)
+				img.set_pixel(x,y,Color(c.r,maxf(c.g,glow),0))
 	return ImageTexture.create_from_image(img)
 
 ## Seven blades spread over a hand's breadth.

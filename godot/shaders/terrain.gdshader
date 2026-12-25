@@ -92,15 +92,20 @@ void fragment() {
 		float wet = max(worn, bare * 0.58);
 		float level = 0.55 * (1.0 - grain) + 0.25 * drift + 0.2 * (1.0 - surface.r);
 		float rut = tracks ? smoothstep(0.16, 0.75, mask.a + 0.4 * (drift - grain)) * worn : 0.0;
-		float pool = smoothstep(0.49, 0.62, level + rut * 0.15) * wet * (1.0 - laid);
-		ground *= 0.8 - 0.16 * wet - 0.12 * rut;
-		depth *= 1.0 - 0.96 * pool;
-		rough = mix(rough * 0.82, 0.16, pool);
+		// Break up long silver strips along the wheel tracks. Keep pooled
+		// water in hollows and leave the rough banks dark and damp.
+		float flood = level + rut * 0.15;
+		float bank = tracks ? smoothstep(0.38, 0.81, surface.g + 0.22 * (grain - drift)) : 0.0;
+		float pool = smoothstep(0.49, 0.62, flood - bank * 0.093) * wet * (1.0 - laid);
+		ground *= 0.8 - 0.16 * wet - 0.12 * rut - 0.085 * bank * rut;
+		depth *= 1.0 - (0.96 - 0.24 * bank) * pool;
+		rough = mix(rough * 0.82, 0.16 + bank * 0.19, pool);
 		vec3 eye = CAMERA_POSITION_WORLD - vec3(at.x, 0.0, at.y);
 		vec2 ripple = pool > 0.01 ? rain_wave(at, length(eye)) : vec2(0.0);
 		vec3 up = normalize(vec3(ripple.x * 0.35, 1.0, ripple.y * 0.35));
 		vec3 ray = reflect(-normalize(eye), up);
 		float fresnel = 0.045 + 0.72 * pow(1.0 - clamp(ray.y, 0.0, 1.0), 4.0);
+		fresnel *= 1.0 - bank * 0.47;
 		vec3 sky = mix(air_sky.rgb, air_top.rgb, smoothstep(0.1, 0.68, ray.y));
 		EMISSION = pool * (fresnel * sky + 0.2 * length(ripple) * air_sky.rgb);
 		ground *= 1.0 - pool * fresnel;

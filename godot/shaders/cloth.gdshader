@@ -80,5 +80,10 @@ void light() {
 	// Velvet-like reflection is brightest at a grazing angle in backlight.
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	float sheen = mix(0.045, 0.25, max(-dot(LIGHT, VIEW), 0.0));
+	// A soft warm edge on cloth inside a lantern's actual light volume.
+	if (!LIGHT_IS_DIRECTIONAL) {
+		float warm = smoothstep(0.0, 0.6, LIGHT_COLOR.r - LIGHT_COLOR.b);
+		SPECULAR_LIGHT += 0.12 * warm * rim * smoothstep(-0.45, 0.28, ndl) * ATTENUATION * LIGHT_COLOR / PI;
+	}
 	SPECULAR_LIGHT += rim * sheen * smoothstep(-0.05, 0.45, ndl) * ATTENUATION * LIGHT_COLOR / PI;
 }
