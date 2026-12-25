@@ -648,6 +648,47 @@ func _process(_dt: float) -> void:
 	hero.touch_move = ui.touch.move if ui.touch.visible and not block and world.film == null else Vector2.ZERO
 
 # ---------------------------------------------------------------- screenshots for review
+## Record live input at one physics tick per rendered frame, even on a slow
+## software renderer. Damage must coincide with the combo's contact event.
+func _capture_strike() -> bool:
+	var target := world.spawn_enemy("bandit", hero.global_position + hero.fwd()*2.05, {"hp_mul":3.0})
+	target.born = 0.0
+	target.cd = 4.0
+	var hp := target.hp
+	var previous := Engine.max_physics_steps_per_frame
+	Engine.max_physics_steps_per_frame = 1
+	var phase := 0
+	var names := ["ui_windup", "ui_contact", "ui_recovery"]
+	var move: Dictionary = hero._combo()[0]
+	hero.press_attack()
+	for tick in 90:
+		await get_tree().physics_frame
+		await RenderingServer.frame_post_draw
+		if hero.atk != 0:
+			if phase > 0:
+				break
+			continue
+		if (hero.ahit == 1) != (target.hp < hp):
+			break
+		var capture := false
+		match phase:
+			0: capture = hero.ahit == 0 and hero.at >= move.h * 0.65
+			1: capture = hero.ahit == 1 and hero.at >= move.h
+			2: capture = hero.ahit == 1 and hero.at >= lerpf(move.h, move.d, 0.6)
+		if not capture:
+			continue
+		var file: String = names[phase]
+		if get_viewport().get_texture().get_image().save_png(shots_dir.path_join(file+".png")) != OK:
+			break
+		print("SHOT ", file, " clip=",hero.cur_anim," at=",hero.at," hp=",target.hp)
+		phase += 1
+		if phase == names.size():
+			break
+	Engine.max_physics_steps_per_frame = previous
+	world.enemies.erase(target)
+	target.queue_free()
+	return phase == names.size()
+
 func _take_shots() -> void:
 	get_tree().create_timer(1400.0).timeout.connect(func(): get_tree().quit(1))
 	set_process(false)
@@ -687,10 +728,9 @@ func _take_shots() -> void:
 	# Views of the screen as the player sees it (HUD, a conversation, the menu).
 	views.append(["ui_hud", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_title", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
-	views.append(["ui_fight", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_dlg", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_menu", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
-	for extra in ["ui_gear", "ui_char", "ui_quest", "ui_fx", "ui_sk"]:
+	for extra in ["ui_gear", "ui_char", "ui_quest", "ui_strike", "ui_fight", "ui_fx", "ui_sk"]:
 		views.append([extra, hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	views.append(["ui_map", hero.global_position, hero.facing, Vector3.ZERO, Vector3.ZERO])
 	var only := ""
@@ -742,6 +782,13 @@ func _take_shots() -> void:
 				ui.close_map()
 			if ui.dlg.visible:
 				ui.close_dialogue()
+			if v[0] in ["ui_strike", "ui_fight"]:
+				hero.global_position = v[1]
+				hero.velocity = Vector3.ZERO
+				hero.facing = v[2]
+				hero.model.rotation.y = hero.facing
+				rig.yaw = hero.facing + PI
+				rig.global_position = hero.global_position + Vector3.UP * rig.lift()
 			match v[0]:
 				"ui_title": ui.show_title()
 				"ui_zhao":
@@ -776,7 +823,15 @@ func _take_shots() -> void:
 					for e in world.enemies:
 						e.cd = 0.0
 				"ui_dlg":
-					world.kill_quiet("!none")
+					# Visit Lei before combat so hit markers and dying actors cannot linger.
+					for npc in area.npcs:
+						if npc.npc_id == "lei":
+							hero.global_position = npc.global_position + Vector3.FORWARD * 2.3
+							hero.facing = 0.0
+							hero.model.rotation.y = 0.0
+							rig.yaw = PI
+							rig.global_position = hero.global_position + Vector3.UP * rig.lift()
+							break
 					ui.open_dialogue("lei")
 				"ui_menu":
 					ui.close_dialogue()
@@ -816,6 +871,17 @@ func _take_shots() -> void:
 				ui.dlg_t = 1e6
 				Game.state["hp"] = Game.state["mhp"]
 				await get_tree().process_frame
+			if v[0] == "ui_strike":
+				# A fixed three-quarter view keeps the target clear of the hero's silhouette.
+				var forward: Vector3 = hero.fwd()
+				var center := hero.global_position + Vector3.UP * 1.1 + forward * 1.3
+				cam.look_at_from_position(center + forward.cross(Vector3.UP)*3.1 - forward*1.45 + Vector3.UP*0.6, center)
+				cam.make_current()
+				if not await _capture_strike():
+					push_error("Missing live attack phase or damage event")
+					get_tree().quit(1)
+					return
+				continue
 			if String(v[0]).begins_with("ui_sk"):
 				# One art's signature effect, part-way through. --art=ID --lv=N choose which.
 				world.kill_quiet("!none")
@@ -835,7 +901,7 @@ func _take_shots() -> void:
 					await get_tree().process_frame
 					el2 += get_process_delta_time()
 			if v[0] == "ui_fx":
-				# A blow landing on one enemy straight ahead, caught part-way through
+				# Isolated effects reference. Use ui_strike for actual contact timing
 				# (slowed right down, because the test renderer is far below real time).
 				world.kill_quiet("!none")
 				var e: Enemy = world.spawn_enemy("bandit", hero.global_position + hero.fwd() * 2.0, {})

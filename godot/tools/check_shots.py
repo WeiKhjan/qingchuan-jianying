@@ -7,7 +7,8 @@ SCENES = dict(bamboo="camp", mountain="gate", marsh="altar", valley="stele",
               dock="river", temple="court", firefly="pond")
 REQUIRED = [f"{preset}/{view}.png" for preset in ("high", "phone")
             for view in ("plaza", "hero", "gate", "ui_hud", "ui_fight", "ui_menu")]
-REQUIRED.extend(f"high/{view}.png" for view in ("face", "portrait", "market", "ui_fx"))
+REQUIRED.extend(f"high/{view}.png" for view in ("face", "portrait", "market", "ui_fx", "ui_dlg",
+                                                   "ui_windup", "ui_contact", "ui_recovery"))
 REQUIRED.extend(f"areas/{area}/{view}.png" for area, view in SCENES.items())
 
 
