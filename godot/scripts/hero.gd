@@ -327,6 +327,13 @@ func _life_tick(dt: float, mv: Vector3) -> void:
 			see = W.talk_target
 	if see:
 		life.watch(see.global_position + Vector3(0, 1.5, 0))
+	elif _ease_t > 2.0:
+		# Standing about, the eyes wander: a look to one side, held, and back.
+		var beat := fmod(_ease_t - 2.0, 5.2)
+		if beat < dt:
+			_glance = Vector3(randf_range(1.6, 3.2) * (1.0 if randf() < 0.5 else -1.0), randf_range(1.3, 1.9), 3.0)
+		life.watch(global_position + _glance.rotated(Vector3.UP, facing), beat < 2.1)
+		life.bend_to.z = 0.035 * sin(_ease_t * 0.5)        # and the weight shifts from hip to hip
 	else:
 		life.watch(Vector3.ZERO, false)
 
@@ -356,6 +363,23 @@ func _strike(a: String, lead := 0.06, speed := 1.6) -> void:
 	anim.stop()
 	anim.play(a, 0.04, speed)
 	anim.seek(maxf(0.0, float(IMPACT.get(a, 0.0)) - lead * speed), true)
+
+## Away from any fight the hero stands at ease, weight on one leg and the weapon low;
+## the crouched guard is kept for when there is someone to guard against.
+var _alert := 0.0
+var _hop := false
+var _ease_t := 0.0
+var _glance := Vector3.ZERO
+
+func _rest() -> String:
+	return "Sword_Idle" if _alert > 0.0 or not anim.has_animation("Idle") else "Idle"
+
+func _alert_tick(dt: float, W) -> void:
+	if W.near > 0 or not W.fight.is_empty() or Coop.pvp or atk >= 0 or busy() or not charge.is_empty() or stagger > 0.0 or W.focused():
+		_alert = 3.0
+	else:
+		_alert = maxf(0.0, _alert - dt)
+	_ease_t = _ease_t + dt if _alert <= 0.0 and cur_anim == "Idle" else 0.0
 
 ## The pace of a weapon blow within its step. The body gathers, whips through the contact
 ## and lets the stroke run out; a short clip is then carried back to the guard, so that
@@ -2386,6 +2410,10 @@ func _physics_process(rdt: float) -> void:
 		footwork.influence = 0.0
 	var st := Game.state
 	stride_rate = 1.0
+	if _hop and roll <= 0.0:
+		_hop = false
+		model.position.y = 0.0
+	_alert_tick(dt, W)
 	tick_actor(dt)
 	rcd -= dt
 	salve_cd -= dt
@@ -2508,14 +2536,22 @@ func _physics_process(rdt: float) -> void:
 			atk = -1
 			_interrupt_art()
 			roll_dir = w.normalized() if w.length() > 0.2 else fwd()
-			facing = atan2(roll_dir.x, roll_dir.z)
+			# Giving ground to a foe one is squared up to is a spring backwards, eyes still on them.
+			var held: Enemy = W.focused()
+			_hop = held != null and roll_dir.dot((held.global_position - global_position).normalized()) < -0.45
+			if not _hop:
+				facing = atan2(roll_dir.x, roll_dir.z)
 			roll = 0.36
 			invulnerable = maxf(invulnerable, 0.36)
 			rcd = 0.55
 			perf = false
 			Sfx.play("dodge")
 			Fx.dust(Game.world, global_position, 5, Color(0.62, 0.56, 0.48), 0.7)
-			_replay("Roll", 0.42)
+			if _hop and anim.has_animation("Jump"):
+				_play("Jump", 0.07)
+			else:
+				_hop = false
+				_replay("Roll", 0.42)
 	if want_skill >= 0:
 		_use_skill(want_skill)
 		want_skill = -1
@@ -2557,8 +2593,14 @@ func _physics_process(rdt: float) -> void:
 		roll -= dt
 		var prr := 1.0 - roll / 0.36
 		mv = roll_dir * 16.0 * (1.0 - prr * 0.65)
+		if _hop:
+			model.position.y = sin(clampf(prr, 0.0, 1.0) * PI) * 0.3
 		if roll <= 0.0:
 			cur_anim = ""
+			if _hop:
+				_hop = false
+				model.position.y = 0.0
+				Fx.dust(W, global_position, 4, Color(0.62, 0.56, 0.48), 0.5)
 	elif not cast.is_empty():
 		mv = _cast_tick(dt, w)
 	elif atk >= 0:
@@ -2635,7 +2677,7 @@ func _physics_process(rdt: float) -> void:
 			facing = lerp_angle(facing, _cam_face(), 1.0 - exp(-dt * 18.0))
 		_run = _run.move_toward(Vector3.ZERO, RUN_BRAKE * dt)
 		mv = _run
-		_play("Sword_Idle", 0.2)
+		_play(_rest(), 0.2 if _alert > 0.0 or cur_anim != "Sword_Idle" else 0.55)
 	if not (atk < 0 and cast.is_empty() and roll <= 0.0 and dashing.is_empty() and charge.is_empty()):
 		_run = Vector3.ZERO            # whatever the body does next starts from its own motion
 	if _bowp:
@@ -2646,13 +2688,19 @@ func _physics_process(rdt: float) -> void:
 		_ghost_t -= dt
 		if _ghost_t <= 0.0 and Q.level > 0:
 			var fast := not dashing.is_empty() or roll > 0.0
-			_ghost_t = 0.045 if fast else 0.09
+			_ghost_t = 0.09 if roll > 0.0 else 0.045 if fast else 0.09
 			if _meshes.is_empty():
 				for m in model.find_children("*", "MeshInstance3D", true, false):
 					_meshes.append(m)
 			var gk: String = cast.get("k", "dash")
 			var gc: Color = Game.col(int(SkillFx.LOOK[gk][0])) if SkillFx.LOOK.has(gk) else Color(0.62, 0.9, 1.0)
-			Fx.afterimage(W, _meshes, Color(0.75, 0.9, 1.0) if roll > 0.0 else gc, 0.3 if fast else 0.42, 0.3 if roll > 0.0 else 0.42 if velocity.length() > 1.5 or spin != 0.0 else 0.2)
+			if roll > 0.0:
+				# A dodge leaves a faint trace where it began, never a white figure over the body:
+				# the camera is usually behind, with every copy between it and the hero.
+				if roll > 0.15:
+					Fx.afterimage(W, _meshes, Color(0.6, 0.8, 1.0), 0.2, 0.11, 0.08)
+			else:
+				Fx.afterimage(W, _meshes, gc, 0.3 if fast else 0.42, 0.42 if velocity.length() > 1.5 or spin != 0.0 else 0.2)
 	else:
 		_ghost_t = 0.0
 	kvel *= exp(-dt * 8.0)
@@ -2668,7 +2716,7 @@ func _physics_process(rdt: float) -> void:
 	var speed := distance / maxf(dt, 0.0001)
 	if locomotion:
 		if speed < 0.35:
-			_play("Sword_Idle", 0.12)
+			_play(_rest(), 0.12)
 		else:
 			var fast := speed > 5.6
 			var clip := "Sprint" if fast else "Jog_Fwd" if speed > 1.7 else "Walk"

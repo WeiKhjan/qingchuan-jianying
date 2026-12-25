@@ -103,7 +103,7 @@ func _ready() -> void:
 	Input.action_press("sprint")
 	Input.action_press("move_fwd")
 	await frames(32)
-	check(h.is_on_wall() and h.cur_anim == "Sword_Idle" and h._step_d == 0.0, "No running or steps into a wall")
+	check(h.is_on_wall() and h.cur_anim == h._rest() and h._step_d == 0.0, "No running or steps into a wall")
 	Input.action_press("move_right")
 	await frames(9)
 	check(h.is_on_wall() and h.cur_anim == "Jog_Fwd", "Glancing slide follows actual movement speed")

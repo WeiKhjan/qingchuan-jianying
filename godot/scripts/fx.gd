@@ -75,11 +75,12 @@ static func glow(col: Color, alpha := 0.9, add := true) -> StandardMaterial3D:
 	return m
 
 ## 残影: a glowing copy of a body frozen in its current pose, fading out where it stood.
-static func afterimage(parent: Node, meshes: Array, col: Color, life := 0.38, alpha := 0.42) -> void:
+## With `rise`, the copy comes up only once the body has left it, so that it never lies over the body itself.
+static func afterimage(parent: Node, meshes: Array, col: Color, life := 0.38, alpha := 0.42, rise := 0.0) -> void:
 	# Without a renderer (headless runs) poses cannot be captured.
 	if DisplayServer.get_name() == "headless":
 		return
-	var mat := glow(col, alpha, true)
+	var mat := glow(col, 0.0 if rise > 0.0 else alpha, true)
 	var root := Node3D.new()
 	parent.add_child(root)
 	for m in meshes:
@@ -97,6 +98,8 @@ static func afterimage(parent: Node, meshes: Array, col: Color, life := 0.38, al
 		root.add_child(g)
 		g.global_transform = src.global_transform
 	var tw := root.create_tween()
+	if rise > 0.0:
+		tw.tween_property(mat, "albedo_color:a", alpha, rise)
 	tw.tween_property(mat, "albedo_color:a", 0.0, life).set_ease(Tween.EASE_IN)
 	tw.tween_callback(root.queue_free)
 
