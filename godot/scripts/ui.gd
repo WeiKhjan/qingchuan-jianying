@@ -1082,7 +1082,7 @@ class Overlay extends Control:
 			var pv: Pvp = Coop.I.pv
 			var P: Vector3 = main.hero.global_position
 			for e in pv.live():
-				if e.dead:
+				if not is_instance_valid(e) or e.dead:      # a unit freed as the match ends
 					continue
 				var mine: bool = e.tm == pv.team
 				if not mine and e.uk != "struct" and pv._hidden_from(e.global_position, P):
