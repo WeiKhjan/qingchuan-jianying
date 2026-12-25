@@ -62,3 +62,11 @@ if grep -Eq 'SCRIPT ERROR|^FAIL ' "$run_dir/bow.log" || ! grep -qx 'DONE fails=0
     echo "Failed the bow. Check $run_dir/bow.log" >&2
     exit 1
 fi
+
+mkdir "$run_dir/clearance"
+QC_DISPOSABLE_TEST=1 XDG_DATA_HOME="$run_dir/clearance" "${GODOT:-godot}" --headless --fixed-fps 60 \
+    --quit-after 4500 --path . -- --quality=2 --run=res://tests/clearance_t.gd 2>&1 | tee "$run_dir/clearance.log"
+if grep -Eq 'ERROR:|ObjectDB instances leaked' "$run_dir/clearance.log" || ! grep -qx 'CLEARANCE DONE fails=0' "$run_dir/clearance.log"; then
+    echo "Weapon clearance failed. Check $run_dir/clearance.log" >&2
+    exit 1
+fi

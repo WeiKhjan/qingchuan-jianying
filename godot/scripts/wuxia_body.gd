@@ -39,7 +39,7 @@ const IMPACT := {
 	"Sword_Heavy_B": 0.38, "Sword_Heavy_C": 0.508, "Sword_Heavy_D": 1.0, "Sword_Light_A": 0.263, "Sword_Light_B": 0.25,
 	"Sword_Light_C": 0.473, "Sword_Dash": 0.333, "Sword_GroundPound": 0.45, "Sword_UpperCut": 0.22,
 	"Sword_Aerial_A": 0.267, "Sword_Aerial_B": 0.333, "Melee_Hook": 0.267, "Melee_Knee": 0.30,
-	"Punch_Jab": 0.2, "Melee_Uppercut": 0.233, "Melee_Combo": 1.133, "OverhandThrow": 0.4, "Shield_OneShot": 0.1,
+	"Punch_Jab": 0.2, "Melee_Uppercut": 0.233, "Melee_Combo": 1.133, "OverhandThrow": 0.4, "Bow_Draw": 0.4, "Shield_OneShot": 0.1,
 	"Spear_Thrust_A": 0.27, "Spear_Thrust_B": 0.24, "Spear_Lunge": 0.72,
 }
 
@@ -119,6 +119,11 @@ static func _library() -> AnimationLibrary:
 		return _lib
 	_lib = AnimationLibrary.new()
 	_take([ANIMS] + ANIMS_MORE)
+	# A planted base for the procedural draw. Keep the throw clip intact
+	# for thrown weapons and preserve the existing arrow release marker.
+	var draw := _lib.get_animation("Sword_Idle").duplicate() as Animation
+	draw.loop_mode = Animation.LOOP_NONE
+	_lib.add_animation("Bow_Draw", draw)
 	return _lib
 
 ## Adds the clips of one more file to the shared library (the bosses' entrances are not

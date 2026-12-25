@@ -7,7 +7,7 @@ const READY_AIM := Vector3(0.42, 0.2, 0.88)
 const READY := ["Sword_Idle", "Idle", "Walk", "Walk_Formal", "Jog_Fwd", "Sprint"]
 
 ## Clips during which a bow is raised and drawn: the string is let go at the clip's impact.
-const SHOOT := ["OverhandThrow", "Spell_Simple_Shoot"]
+const SHOOT := ["Bow_Draw", "OverhandThrow", "Spell_Simple_Shoot"]
 
 var kind: String
 var player: AnimationPlayer
@@ -131,6 +131,7 @@ func _pole(sk: Skeleton3D, weight: float, clip: String) -> float:
 ## the jaw, then let go. `pull` runs 0 -> 1 up to the clip's impact.
 func _draw(sk: Skeleton3D, clip: String) -> void:
 	var pull := 0.0
+	var follow := 0.0
 	var on := hold >= 0.0
 	if on:
 		pull = clampf(hold, 0.0, 1.0)
@@ -138,6 +139,9 @@ func _draw(sk: Skeleton3D, clip: String) -> void:
 		var t := player.current_animation_position
 		var at: float = WuxiaBody.IMPACT.get(clip, player.current_animation_length * 0.45)
 		on = t < at + 0.3
+		if t >= at:
+			# The fingers remain by the jaw while the string springs forward.
+			follow = 1.0 - smoothstep(at + 0.08, at + 0.33, t)
 		pull = smoothstep(0.0, at * 0.82, t) if t < at else 0.0
 	_aim = move_toward(_aim, 1.0 if on else 0.0, (16.0 if on else 7.0) * get_process_delta_time())
 	if _bow == null:
@@ -149,17 +153,18 @@ func _draw(sk: Skeleton3D, clip: String) -> void:
 	var w := smoothstep(0.0, 1.0, _aim)
 	var chest := sk.get_bone_global_pose(_left.x).origin.lerp(sk.get_bone_global_pose(_right.x).origin, 0.5)
 	# The bow canted a little, its back to the mark; the palm of the bow hand faces across the body.
-	var up := Vector3(-0.2, 0.98, 0.0).normalized()
-	var fore := Vector3(-0.06, 0.03, 1.0).slide(up).normalized()
+	# Cant outboard so the upper string clears the broad straw brim.
+	var up := Vector3(0.46, 0.89, 0.0).normalized()
+	var fore := Vector3.BACK
 	var grip := Basis(fore.cross(up), fore, up)
-	var palm := chest + Vector3(0.05, 0.02, 0.6)
+	var palm := chest + Vector3(0.21, -0.02 + 0.04 * pull, 0.62)
 	_reach(sk, _left, palm - grip * PALM_L, grip, Vector3(0.7, -0.7, -0.1), w)
 	# The string hand follows the nock back along the arrow.
-	var nock := palm + fore * (Looks.BOW_BACK - DRAW * pull)
+	var nock := palm + fore * (Looks.BOW_BACK - DRAW * maxf(pull, follow))
 	var draw := Basis(fore.cross(Vector3.UP).normalized(), fore, Vector3.UP.slide(fore).normalized())
 	_reach(sk, _right, nock - draw * PALM_R, draw, Vector3(-0.75, 0.25, -0.6), w)
 
-const DRAW := 0.5
+const DRAW := 0.44
 
 ## Bend the string of a bow mesh to its nock `pull` (0..1) of the way back, and show the arrow on it.
 static func string(bow: MeshInstance3D, pull: float) -> void:

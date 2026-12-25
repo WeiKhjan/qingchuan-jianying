@@ -79,7 +79,7 @@ const COMBO_CLIPS := {
 	"staff": ["Spear_Thrust_A", "Sword_UpperCut", "Sword_Regular_C", "Sword_Heavy_D"],
 	"talon": ["Melee_Hook", "Punch_Jab", "Melee_Knee", "Melee_Uppercut", "Melee_Combo"],
 	"twin": ["Sword_Light_A", "Sword_Light_B", "Sword_Light_C", "Sword_Regular_C", "Sword_GroundPound"],
-	"bow": ["OverhandThrow", "OverhandThrow", "OverhandThrow", "OverhandThrow"],
+	"bow": ["Bow_Draw", "Bow_Draw", "Bow_Draw", "Bow_Draw"],
 }
 
 ## When the blow lands inside each clip (see WuxiaBody.IMPACT).
@@ -1099,6 +1099,8 @@ func _use_skill(i: int, pw := -1.0) -> void:
 				invulnerable = float(cast["d"]) + 0.1
 			"xiegou": cast["tg"] = []
 		var clip: String = CAST[k][1]
+		if _bowp and k in ["lianzhu", "chuanyun", "jianyu"]:
+			clip = "Bow_Draw"
 		if k in ["claw", "fuhu", "qianxing", "star", "pofeng", "luoyan", "lianzhu"]:
 			_replay_hit(clip, 0.16)
 		elif IMPACT.has(clip) and not (k in ["lianhua", "juanchao"]):
@@ -1765,7 +1767,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			if C["n"] < nn and t >= 0.1 + C["n"] * 0.12:
 				C["n"] += 1
 				var last: bool = C["n"] == nn and L >= 10
-				_strike("OverhandThrow", 0.045, 2.2)
+				_strike("Bow_Draw" if _bowp else "OverhandThrow", 0.045, 2.2)
 				Sfx.play("bow", 1.25)
 				_arrow(facing + (0.0 if w.length() > 0.3 else randf_range(-0.025, 0.025)), 14.0, 0.55 * m,
 					{"sk": k, "col": Color(0.84, 0.92, 0.44), "once": not last, "kb": 12.0 if last else 2.0, "big": last})
