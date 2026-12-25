@@ -1353,7 +1353,7 @@ func new_game() -> void:
 		return
 	var previous := G.S
 	G.S = G.fresh()
-	for key in ["snd", "mus", "vib", "blood", "shake", "flashes", "cine", "large_text", "layout", "weather", "ink"]:
+	for key in ["snd", "mus", "vib", "blood", "shake", "flashes", "cine", "large_text", "layout", "weather", "ink", "diff"]:
 		if previous.has(key):
 			G.S[key] = previous[key]
 	Saga.roll()

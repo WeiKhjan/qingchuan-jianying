@@ -63,6 +63,15 @@ if grep -Eq 'ERROR:|ObjectDB instances leaked|^FAIL ' "$run_dir/bow.log" || ! gr
     exit 1
 fi
 
+# 气势, 战评 and the pace on an empty road.
+mkdir "$run_dir/flow"
+QC_DISPOSABLE_TEST=1 XDG_DATA_HOME="$run_dir/flow" "${GODOT:-godot}" --headless --fixed-fps 60 \
+    --quit-after 9000 --path . -- --quality=0 --run=res://tests/flow_t.gd 2>&1 | tee "$run_dir/flow.log"
+if grep -Eq 'ERROR:|ObjectDB instances leaked|^FAIL ' "$run_dir/flow.log" || ! grep -qx 'DONE fails=0' "$run_dir/flow.log"; then
+    echo "Failed momentum, fight grades or travel pace. Check $run_dir/flow.log" >&2
+    exit 1
+fi
+
 mkdir "$run_dir/clearance"
 QC_DISPOSABLE_TEST=1 XDG_DATA_HOME="$run_dir/clearance" "${GODOT:-godot}" --headless --fixed-fps 60 \
     --quit-after 4500 --path . -- --quality=2 --run=res://tests/clearance_t.gd 2>&1 | tee "$run_dir/clearance.log"

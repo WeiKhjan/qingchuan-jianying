@@ -370,6 +370,7 @@ func _clear() -> void:
 	M.P.dead = false
 
 func _process(_d: float) -> void:
+	M.P.combo = 0                # no 气势: the numbers here are compared with each other
 	for i in foes.size():
 		var e: Dictionary = foes[i]
 		if e.dead:

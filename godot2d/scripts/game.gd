@@ -75,7 +75,16 @@ func bind_key(action: int = KEY_NONE, code: int = KEY_NONE) -> bool:
 	return true
 
 ## Settings a player keeps through a new game and through 同道共战.
-const PREFS := ["snd", "mus", "vib", "large_text", "flashes", "shake", "layout", "cine", "blood", "weather", "pvz", "pvsect", "ink"]
+const PREFS := ["snd", "mus", "vib", "large_text", "flashes", "shake", "layout", "cine", "blood", "weather", "pvz", "pvsect", "ink", "diff"]
+
+## 难度, for the story only: [enemy 气血, enemy damage, wind-up time, rest between attacks].
+## 江湖 is the game as it always was.
+const DIFF_NAMES := ["从容", "江湖", "宗师"]
+const DIFF := [[0.75, 0.7, 1.15, 1.25], [1.0, 1.0, 1.0, 1.0], [1.4, 1.3, 0.88, 0.75]]
+const DIFF_HINT := ["敌人血少、下手轻、出招慢，适合只想看故事。", "原本的江湖（默认）。", "敌人更耐打、下手更重、出招更快。"]
+
+func diff() -> int:
+	return clampi(int(S.get("diff", 1)), 0, 2)
 
 ## 同道共战 starts every hero from nothing (the save is read back on leaving).
 func coop_fresh() -> void:

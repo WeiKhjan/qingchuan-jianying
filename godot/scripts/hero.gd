@@ -847,6 +847,7 @@ func hurt(dmg: float, src: Vector3) -> void:
 		bell_abs += dmg * 0.7
 		dmg = maxf(1.0, round(dmg * 0.3))
 		st["hp"] = maxf(1.0, float(st["hp"]) - dmg)
+		W.took(dmg, src)
 		invulnerable = 0.3
 		Fx.number(W, top, str(int(dmg)), Color(1, 0.5, 0.4))
 		Sfx.play("bell")
@@ -856,6 +857,7 @@ func hurt(dmg: float, src: Vector3) -> void:
 		Game.state_changed.emit()
 		return
 	st["hp"] = float(st["hp"]) - dmg
+	W.took(dmg, src)
 	invulnerable = 0.25 if Coop.pvp else 0.55
 	Fx.number(W, top, str(int(dmg)), Color(1, 0.4, 0.35), 80)
 	W.shake(0.5)
@@ -2579,7 +2581,7 @@ func _physics_process(rdt: float) -> void:
 			aim = atan2(bearing.x, bearing.z) if bearing.length_squared() > 0.16 else facing
 		facing = lerp_angle(facing, aim, 1.0 - exp(-dt * 18.0))
 		var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.05
-		var sp := w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0)
+		var sp: float = w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0) * Game.world.travel_k()
 		# Weight in the legs: a run builds and dies over a tenth of a second
 		# instead of switching on. Blows, dodges and arts stay instant.
 		_run = _run.move_toward(w.normalized() * sp, RUN_ACCEL * dt)

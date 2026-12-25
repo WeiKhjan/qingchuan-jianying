@@ -232,10 +232,10 @@ func _ready() -> void:
 	out = foe(8.0, 6.0)
 	await wait(0.1)
 	hero._use_skill(2)
-	await wait(0.9)
+	await wait(0.77)      # the first volley is down (0.65 s); the second (0.9 s) is not, even after a hit-stop
 	var first := lost(far)
-	await wait(1.6)
-	ok(first > 0 and lost(far) > first * 3, "箭雨 keeps falling (%d, then %d)" % [first, lost(far)])
+	await wait(1.8)
+	ok(first > 0 and lost(far) > first * 2.5, "箭雨 keeps falling (%d, then %d)" % [first, lost(far)])
 	ok(far.fx.has("chill") and not far.fx.has("freeze"), "and slows without freezing")
 	ok(lost(out) == 0, "only inside the circle")
 

@@ -34,6 +34,10 @@ var FXK := 0.0
 var IN := {"jx": 0.0, "jy": 0.0, "keys": {}, "dodgeP": false, "skP": -1, "atkP": false, "atkHeld": false, "skHeld": {}}
 var talk_target = null
 var salve_cd := 0.0
+var eng = null           # 战评: the engagement being counted {hurt, combo, kills, boss, big, silver, q0, done}
+var _hp_seen := -1.0     # the hero's 气血 a frame ago, to count what a fight costs
+var _calm_t := 0.0       # 赶路: how long no enemy has been near
+var _travel := 1.0
 var eid := 0
 var _shock_in := false
 
@@ -54,6 +58,8 @@ var fx_sp: Node         # 奥义 spirits
 var player_ch: Node2D = null
 
 func reset_player() -> void:
+	eng = null
+	_hp_seen = -1.0
 	P = {"x": 0.0, "z": 6.0, "face": PI, "kx": 0.0, "kz": 0.0, "atk": -1, "at": 0.0, "ahit": 0, "aq": false, "lastI": -1, "lastT": 0.0,
 		"roll": 0.0, "rdx": 0.0, "rdz": 1.0, "rcd": 0.0, "inv": 0.0, "perf": false, "dash": null, "cast": null, "cd": {}, "combo": 0, "ct": 0.0,
 		"dead": false, "dt": 0.0, "stepT": 0.0, "shield": 0.0, "bellT": 0.0, "buf": null, "regen": null, "regT": 0.0, "orb": null, "fin": null,
@@ -767,6 +773,9 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		dmg *= AO_MUL + 0.2 * Saga.boon_n("tongming")
 	if not net and Coop.pvp and e.get("uk", "") == "struct":
 		dmg *= Coop.I.pv.siege_k(e)     # towers and halls give way slowly, slower still with no 弟子 beside the hero
+	var mom0 := momentum_tier()
+	if not net and not exact:
+		dmg *= momentum_mul()           # 气势: a long combo hits harder
 	var di := maxi(1, int(round(dmg * (1.0 if exact else rand(0.9, 1.1)))))
 	var sc := sc_of(e)
 	if e.fx.has("break") and not exact:
@@ -832,6 +841,13 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		return di
 	P.combo += 1
 	P.ct = 2.2
+	var mom1 := momentum_tier()
+	if mom1 > mom0:
+		_momentum_up(mom1)
+	if not e.spar:
+		_eng_open()
+		if eng != null:
+			eng.combo = maxi(int(eng.combo), int(P.combo))
 	G.S.qi = mini(G.S.mqi, G.S.qi + 3)
 	A.hit(heavy or crit, str(o.get("sk", "")))
 	if Coop.on:
@@ -876,6 +892,12 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 		G.S.xp += int(e.d.xp)
 		var s := 40 if boss else ri(1, 4)
 		G.S.silver += s
+		_eng_open()
+		if eng != null:
+			eng.kills += 1
+			eng.silver += s
+			eng.boss = eng.boss or boss
+			eng.big = eng.big or boss or G.truthy(e.get("elite", false))
 		num(e.x, 1.4, e.z, "+" + str(s) + "两", "g")
 		burst(e.x, 1, e.z, 6, 0xffd040, 5, {"life": 0.6, "gr": -12, "up": 4})
 	if not boss and not e.spar and not co and randf() < 0.24:
@@ -3689,6 +3711,7 @@ func upd_player(dt: float) -> void:
 	P.ct -= dt
 	if P.ct <= 0:
 		P.combo = 0
+	_flow_tick(dt)
 	var ch := player_ch
 	ch.act = null
 	ch.roll = 0.0
@@ -3869,12 +3892,12 @@ func upd_player(dt: float) -> void:
 	elif m[2] > 0.05:
 		if locked == null:
 			P.face += ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 18))
-		var wsp := 6.6 * (0.5 if float(P.get("slowT", 0.0)) > 0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0)
+		var wsp := 6.6 * travel_k() * (0.5 if float(P.get("slowT", 0.0)) > 0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0)
 		P.x += m[0] * wsp * dt
 		P.z += m[1] * wsp * dt
-		ch.mv = m[2]
+		ch.mv = m[2] * (1.0 + (travel_k() - 1.0) * 0.6)     # the legs keep up with the pace
 		P.mvN = 1
-		P.stepT -= dt
+		P.stepT -= dt * travel_k()
 		if P.stepT <= 0:
 			P.stepT = 0.28
 			burst(P.x, 0.2, P.z, 1, 0xd8c8a8, 1, {"life": 0.3, "gr": 1})
@@ -3951,6 +3974,15 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		for a in d.atks:
 			if a.has("d"):
 				a.d = int(round(a.d * 1.3))
+	# 难度 (the story only): 气血, damage and wind-up here; the rest between attacks in upd_enemy.
+	var df: Array = diff_of(o)
+	if df[0] != 1.0:
+		d.hp = maxi(1, int(round(d.hp * float(df[0]))))
+	for a in d.atks:
+		if a.has("d") and df[1] != 1.0:
+			a.d = maxi(1, int(round(a.d * float(df[1]))))
+		if a.has("w") and df[2] != 1.0:
+			a.w = float(a.w) * float(df[2])
 	# Training-cave enemies: stronger than their kind outside, and growing with the hero.
 	if o.has("hp_mul"):
 		d.hp = int(round(d.hp * float(o.hp_mul)))
@@ -4002,6 +4034,7 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	e.remote = e.nid != 0           # a copy of the host's enemy
 	e.tg = -1                       # the player it is after
 	e.dmm = float(o.get("dmg_mul", 1.0))
+	e.dfk = float(df[3])            # 难度: how long it rests between attacks
 	if e.elite:
 		_elite_trait(e, str(o.get("trait", "")))
 	if not d.get("boss"):
@@ -4325,7 +4358,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 					ch.act = {"ty": "heavy", "p": 0.9, "dir": 1}
 			if e.t <= 0:
 				e.st = "chase"
-				e.cd = (rand(0.3, 0.9) if boss else rand(0.7, 1.6)) * e.cdk
+				e.cd = (rand(0.3, 0.9) if boss else rand(0.7, 1.6)) * e.cdk * float(e.get("dfk", 1.0))
 				e.a = null
 	if remote and e.st != "chase" and e.get("nx") != null:
 		var k := minf(1.0, dt * 1.5)     # drift back towards the host's copy
@@ -4583,12 +4616,125 @@ func upd_delay(dt: float) -> void:
 			d.f.call()
 
 # ---- fights ----------------------------------------------------------------------------
+# ---- 气势, 战评, 赶路, 难度 ---------------------------------------------------------------
+const MOM_AT := [6, 12, 20]
+const MOM_COL := [0xf0c060, 0xff9a3c, 0xff5a3c]
+const MOM_CN := ["一", "二", "三"]
+const GRADE_CN := ["丙", "乙", "甲"]
+
+## 气势: how far the combo has carried the hero (0 none, 1..3). Not in 门派争锋.
+func momentum_tier() -> int:
+	if Coop.pvp:
+		return 0
+	var c: int = int(P.combo)
+	return 3 if c >= MOM_AT[2] else 2 if c >= MOM_AT[1] else 1 if c >= MOM_AT[0] else 0
+
+## and what it does to every blow: +10% a tier
+func momentum_mul() -> float:
+	return 1.0 + 0.1 * momentum_tier()
+
+func _momentum_up(t: int) -> void:
+	var col: int = MOM_COL[t - 1]
+	shock(P.x, P.z, 2.0 + 0.5 * t, col, 0.4)
+	burst(P.x, 1.0, P.z, 8 + 4 * t, col, 5, {"life": 0.45, "gr": 2})
+	num(P.x, 2.7, P.z, "气势·" + MOM_CN[t - 1], "mo")
+	sfx("lvl" if t == 3 else "bell")
+
+## 赶路: with no enemy about, the hero covers ground faster (1.0 .. 1.3)
+func travel_k() -> float:
+	return _travel
+
+## the 难度 multipliers for an enemy about to be made: the story only
+func diff_of(o: Dictionary) -> Array:
+	if Coop.on or o.get("spar", false) == true or G.truthy(o.get("spar")) or o.has("uk"):
+		return G.DIFF[1]
+	return G.DIFF[G.diff()]
+
+## 战评: 2 甲, 1 乙, 0 丙, from how much of the hero's 气血 the fight cost and the longest combo
+static func fight_grade(hurt_frac: float, combo: int, boss: bool) -> int:
+	var a := 0.30 if boss else 0.15
+	var b := 0.60 if boss else 0.40
+	var pts := 3 if hurt_frac <= 0.0 else 2 if hurt_frac <= a else 1 if hurt_frac <= b else 0
+	pts += 2 if combo >= 15 else 1 if combo >= 8 else 0
+	return 2 if pts >= 4 else 1 if pts >= 2 else 0
+
+## what a grade pays, from the silver that fell in the fight
+static func grade_silver(grade: int, silver: int) -> int:
+	if grade == 2:
+		return maxi(6, int(round(silver * 0.3)))
+	if grade == 1:
+		return maxi(3, int(round(silver * 0.15)))
+	return 0
+
+## the one line a fight ends with
+static func grade_line(grade: int, clean: bool, combo: int, bonus: int) -> String:
+	var parts := ["战评 " + GRADE_CN[grade]]
+	if clean:
+		parts.append("无伤")
+	if combo >= 2:
+		parts.append("%d 连" % combo)
+	if bonus > 0:
+		parts.append("赏银 +%d" % bonus)
+	return " · ".join(parts)
+
+func _eng_open() -> void:
+	if eng != null or Coop.on or (fight != null and fight.get("spar")):
+		return
+	eng = {"hurt": 0.0, "combo": 0, "kills": 0, "boss": false, "big": false, "silver": 0, "q0": -1.0, "done": false}
+
+func _eng_close() -> void:
+	var g: Dictionary = eng
+	eng = null
+	if Coop.on or (int(g.kills) < 3 and not g.big) or int(g.kills) < 1:
+		return
+	var grade := fight_grade(float(g.hurt) / maxf(1.0, float(G.S.mhp)), int(g.combo), bool(g.boss))
+	var practice: bool = str(G.S.area) == "cave"      # 试剑洞 fills again: its fights are called but not paid
+	var bonus := 0 if practice else grade_silver(grade, int(g.silver))
+	G.S.silver += bonus
+	if grade == 2:
+		if not practice:
+			Saga.count("jia")
+		sfx("coin")
+	if G.U:
+		G.U.grade_note(grade_line(grade, float(g.hurt) <= 0.0, int(g.combo), bonus), grade)
+	G.save_soon()
+
+## each frame of play: what the fight has cost so far, when it is over, and the pace of travel
+func _flow_tick(dt: float) -> void:
+	var hp := float(G.S.hp)
+	var busy_now: bool = near > 0 or fight != null
+	if _hp_seen >= 0.0 and hp < _hp_seen and not P.dead and busy_now:
+		_eng_open()
+		if eng != null:
+			eng.hurt += _hp_seen - hp
+	_hp_seen = hp
+	if eng != null:
+		if P.dead or Coop.on:
+			eng = null                   # a fight lost is not graded
+		elif eng.done or not busy_now:
+			# about a second after it goes quiet, by the clock on the wall (a boss falls in slow motion)
+			if float(eng.q0) < 0.0:
+				eng.q0 = now
+			elif now - float(eng.q0) >= 1.0:
+				_eng_close()
+		else:
+			eng.q0 = -1.0
+	if Coop.pvp or busy_now or P.dead:
+		_calm_t = 0.0
+		_travel = 1.0
+	else:
+		_calm_t += dt
+		if _calm_t >= 1.0:
+			_travel = minf(1.3, _travel + dt * 0.3 / 0.4)
+
 func check_fight() -> void:
 	if fight == null:
 		return
 	if fight.list.all(func(e): return e.dead):
 		var k = fight.get("onClear")
 		fight = null
+		if eng != null:
+			eng.done = true          # 战评: the fight is over, whoever else is about
 		if G.U:
 			G.U.boss_bar(null)
 		if k:
