@@ -80,6 +80,24 @@ const BOUNTY := [
 	["shade", 8, 80, "断碑谷和试剑洞里的剑影夜里游荡到了镇外"],
 	["assassin", 10, 120, "无面堂的刺客在各处杀人灭口"],
 ]
+## When the three are done the yamen posts another, and another: there is always trouble
+## somewhere. These are foes that can always be found again. [enemy kind, why]
+const BOUNTY_MORE := [
+	["scorpion", "黑水泽的毒蝎爬进了药田"],
+	["shade", "夜里又有剑影游荡到镇外"],
+	["cultist", "血蝎教的教徒在各处设坛"],
+	["assassin", "无面堂的刺客又露了面"],
+	["bronze", "不知谁放出了少林的铜人，在山道上伤人"],
+]
+
+## The `i`th bounty on the board, in the form of BOUNTY.
+static func bounty(i: int) -> Array:
+	if i < BOUNTY.size():
+		return BOUNTY[i]
+	var j := i - BOUNTY.size()
+	var row: Array = BOUNTY_MORE[(j * 2 + 4) % BOUNTY_MORE.size()]
+	return [row[0], 6 + (j % 3) * 2, mini(60 + 10 * j, 120), row[1]]
+
 static var shop_of := {}
 static var shop_at := {}         # gear -> the page it was last seen on
 
@@ -196,9 +214,7 @@ static func _kills(kind: String) -> int:
 static func _bounty() -> Dictionary:
 	var f := F()
 	var i := int(f.get("bty_i", 0))
-	if i >= BOUNTY.size():
-		return _n("雷捕头", "悬赏榜都让你揭完了。青川镇有你在，是福气。")
-	var b: Array = BOUNTY[i]
+	var b: Array = bounty(i)
 	var nm: String = Game.enemies[b[0]]["n"]
 	if not f.get("bty_on"):
 		return _n("雷捕头", "镇上太平多了，可外头还不安生：%s。官府悬赏——除掉%d个「%s」，赏银%d两。" % [b[3], b[1], nm, b[2]], [
@@ -910,7 +926,7 @@ static func quests() -> Array:
 		elif f.get("v_" + sq[3]):
 			add.call(sq[4], false, sq[3])
 	if f.get("bty_on"):
-		var b: Array = BOUNTY[mini(int(f.get("bty_i", 0)), BOUNTY.size() - 1)]
+		var b: Array = bounty(int(f.get("bty_i", 0)))
 		add.call("悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [Game.enemies[b[0]]["n"], mini(int(b[1]), _kills(b[0]) - int(f.get("bty_base", 0))), int(b[1])])
 	if int(f.get("ore", 0)) == 1:
 		add.call("把寒潭玄铁带给青川镇的铁匠阿虎", false, "town")

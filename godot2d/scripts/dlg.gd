@@ -97,13 +97,53 @@ func d_origin():
 func d_origin2(): return {"n": "旁白", "t": str(ORIGIN[str(S.get("origin", "无门无派"))][5]), "o": [{"t": "（往事如烟）", "go": "intro2", "f": take_origin}, {"t": "（换一个出身）", "go": "origin"}]}
 func d_intro2(): return {"n": "旁白", "t": "如今你背剑下山，来到江湖人往来的青川镇。镇上的人，或许知道断碑谷的事。", "o": [{"t": "（踏入青川镇）", "f": func(): F.intro = 1; G.toast("靠近头顶有「！」的人物，点对话气泡交谈", 3.5)}]}
 
+## 雷捕头's bounty board: [enemy kind, how many, silver, why]. One at a time.
+const BOUNTY := [
+	["scorpion", 8, 50, "黑水泽的毒蝎伤了好几个采药人"],
+	["shade", 8, 80, "断碑谷和试剑洞里的剑影夜里游荡到了镇外"],
+	["assassin", 10, 120, "无面堂的刺客在各处杀人灭口"],
+]
+## When the three are done the yamen posts another, and another: there is always trouble
+## somewhere. These are foes that can always be found again. [enemy kind, why]
+const BOUNTY_MORE := [
+	["scorpion", "黑水泽的毒蝎爬进了药田"],
+	["shade", "夜里又有剑影游荡到镇外"],
+	["cultist", "血蝎教的教徒在各处设坛"],
+	["assassin", "无面堂的刺客又露了面"],
+	["bronze", "不知谁放出了少林的铜人，在山道上伤人"],
+]
+
+## The `i`th bounty on the board, in the form of BOUNTY.
+static func bounty(i: int) -> Array:
+	if i < BOUNTY.size():
+		return BOUNTY[i]
+	var j := i - BOUNTY.size()
+	var row: Array = BOUNTY_MORE[(j * 2 + 4) % BOUNTY_MORE.size()]
+	return [row[0], 6 + (j % 3) * 2, mini(60 + 10 * j, 120), row[1]]
+
+static func kills(kind: String) -> int:
+	return int(G.S.get("kc", {}).get(kind, 0))
+
+func d_bounty():
+	var i := int(F.get("bty_i", 0))
+	var b: Array = bounty(i)
+	var nm := str(D.ED[b[0]].n)
+	if not t("bty_on"):
+		return {"n": "雷捕头", "t": "镇上太平多了，可外头还不安生：%s。官府悬赏——除掉%d个「%s」，赏银%d两。" % [b[3], b[1], nm, b[2]], "o": [
+			{"t": "揭榜", "f": func(): F.bty_on = 1; F.bty_base = kills(b[0]); G.toast("悬赏：除掉%d个「%s」" % [b[1], nm])},
+			{"t": "改日再说"}]}
+	var have := kills(b[0]) - int(F.get("bty_base", 0))
+	if have >= int(b[1]):
+		return {"n": "雷捕头", "t": "干得漂亮！%d个，一个不少。这是赏银。" % int(b[1]), "o": [{"t": "领赏", "f": func(): F.bty_on = 0; F.bty_i = i + 1; G.gain(int(b[2])); G.align(3)}]}
+	return {"n": "雷捕头", "t": "「%s」还差 %d 个。小心行事。" % [nm, int(b[1]) - have]}
+
 func d_lei():
 	if F.get("bandit") == "fought" and not t("reward"):
 		return {"n": "雷捕头", "t": "赵铁背的事已经传遍全镇了！这是官府的赏银，青川镇欠你一个人情。", "o": [{"t": "举手之劳", "f": func(): F.reward = 1; G.gain(50); G.align(5)}]}
 	if F.get("bandit") == "joined":
 		return {"n": "雷捕头", "t": "有人看见你跟山贼称兄道弟……哼，别让我抓住把柄。"}
 	if t("reward"):
-		return {"n": "雷捕头", "t": "镇上太平多了。听说北边武当山的武当派最近也不安生，有黑衣人在山里转悠。"}
+		return d_bounty()
 	if t("q_bandit"):
 		return {"n": "雷捕头", "t": "竹海就在镇子东边。山贼人多，别逞强，打不过就回茶馆歇歇。"}
 	return {"n": "雷捕头", "t": "少侠面生。东边竹海有伙山贼，头目叫赵铁背，劫了好几趟商队。你若能摆平他，官府赏银五十两。", "o": [{"t": "包在我身上", "f": func(): F.q_bandit = 1; G.toast("新的江湖事：竹海山贼")}, {"t": "与我无关"}]}

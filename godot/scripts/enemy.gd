@@ -144,10 +144,12 @@ static func make(k: String, opts := {}) -> Enemy:
 	e.spar = opts.get("spar", false)
 	# Difficulty, and the extra strength of training-cave enemies, on top of the base numbers.
 	var df: Array = Game.DIFF[Game.diff()] if not e.spar else Game.DIFF[0]
-	var hp_mul := float(df[0]) * float(opts.get("hp_mul", 1.0))
-	var dmg_mul := float(df[1]) * float(opts.get("dmg_mul", 1.0))
+	# 再入江湖 makes every foe of the journey stronger, and worth more.
+	var again := Game.ng_mul() if not e.spar and not Coop.on else Vector3.ONE
+	var hp_mul := float(df[0]) * float(opts.get("hp_mul", 1.0)) * again.x
+	var dmg_mul := float(df[1]) * float(opts.get("dmg_mul", 1.0)) * again.y
 	e.d["hp"] = int(round(float(e.d["hp"]) * hp_mul))
-	e.d["xp"] = int(round(float(e.d["xp"]) * float(opts.get("xp_mul", 1.0))))
+	e.d["xp"] = int(round(float(e.d["xp"]) * float(opts.get("xp_mul", 1.0)) * again.z))
 	for at in e.d["atks"]:
 		if at.has("d"):
 			at["d"] = int(round(float(at["d"]) * dmg_mul))

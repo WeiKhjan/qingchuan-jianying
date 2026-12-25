@@ -884,6 +884,10 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 	var co := Coop.on           # 同道共战 gives nothing to keep
 	if not e.spar and not co:
 		Saga.count("kills")
+		# Kill counts feed the bounty board.
+		var kc: Dictionary = G.S.get("kc", {})
+		kc[e.k] = int(kc.get(e.k, 0)) + 1
+		G.S["kc"] = kc
 		if boss:
 			Saga.boss_down(e.k)
 		var lust := Saga.boon_n("shizhan")

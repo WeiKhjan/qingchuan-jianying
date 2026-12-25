@@ -141,6 +141,16 @@ func new_game() -> void:
 	await go("town", "")
 	ui.open_dialogue("intro")
 
+## 再入江湖: the same road again, with what was learned on the last.
+func new_game_plus() -> void:
+	if not Game.new_game_plus():
+		return
+	hero.revive()
+	hero.cds = {}
+	await go("town", "")
+	ui.open_dialogue("intro")
+	Game.hailed.emit("再入江湖", "第 %d 次 · 武学装备如故，江湖更险" % (Game.ng() + 1))
+
 ## Walks the hero to another area (fade out, build, fade in).
 func go(id: String, from: String) -> void:
 	if moving:

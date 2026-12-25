@@ -115,6 +115,31 @@ func _ready() -> void:
 	ok(small.life.bend_to == Vector3.ZERO, "and straightens when it has its breath back")
 	await clear()
 
+	# ---- the bounty board never runs dry
+	var kinds := {}
+	var fair := true
+	for i in range(3, 13):
+		var b: Array = Story.bounty(i)
+		kinds[b[0]] = 1
+		fair = fair and Game.enemies.has(b[0]) and int(b[1]) in [6, 8, 10] and int(b[2]) >= 60 and int(b[2]) <= 120 and str(b[3]) != ""
+	ok(Story.bounty(1) == Story.BOUNTY[1] and fair and kinds.size() == 5 and Story.bounty(3)[0] != Story.bounty(2)[0], "after the three, the yamen keeps posting: %s" % str(kinds.keys()))
+	st["f"]["reward"] = 1; st["f"]["bty_i"] = 3; st["f"]["bty_on"] = 0
+	var post: Dictionary = Story.node("lei")
+	var b3: Array = Story.bounty(3)
+	ok(str(post["t"]).contains(str(b3[3])) and post["o"].size() == 2, "雷捕头 offers the fourth: %s" % str(post["t"]))
+	st["f"]["bty_on"] = 1; st["f"]["bty_base"] = 0
+	st["kc"] = {b3[0]: int(b3[1]) - 1}
+	ok(str(Story.node("lei")["t"]).contains("还差 1 个"), "one short is one short")
+	st["kc"][b3[0]] = int(b3[1])
+	var paid: Dictionary = Story.node("lei")
+	var purse := int(st["silver"])
+	Story.run(paid["o"][0]["a"])
+	ok(int(st["silver"]) == purse + int(b3[2]) and int(st["f"]["bty_i"]) == 4 and not st["f"].get("bty_on"), "and the full count is paid, with the next one posted")
+	Lang.set_lang("en")
+	ok(not Lang.t(str(Story.node("lei")["t"])).contains("铜") and Lang._cjk.search(Lang.t(str(Story.node("lei")["t"]))) == null, "it reads in English: %s" % Lang.t(str(Story.node("lei")["t"])))
+	Lang.set_lang("zh")
+	st["f"].erase("reward"); st["f"].erase("bty_i"); st["f"].erase("bty_on"); st.erase("kc")
+
 	# ---- 试剑: the cave counts the groups beaten in a row
 	await m.go("cave", "")
 	W = m.world; hero = m.hero
@@ -154,6 +179,33 @@ func _ready() -> void:
 	ok(W.trial_n == 0 and W.trial_best() == 5 and m.area.subtitle.contains("5"), "coming back starts again, and the cave remembers: %s" % m.area.subtitle)
 	Lang.set_lang("en")
 	ok(Lang.t("试剑 · 连破 %d 阵" % 7) == "Trial · 7 bouts in a row" and Lang.t(m.area.subtitle).contains("record is 5"), "and it reads in English")
+	Lang.set_lang("zh")
+	# ---- 再入江湖: the road again, with what was learned on the last
+	st = Game.state
+	ok(not Game.new_game_plus() and Game.ng() == 0, "there is no beginning again before an ending")
+	var first: Enemy = W.spawn_enemy("bandit", hero.global_position + Vector3(6.0, 0, 0))
+	var hp_a: int = first.max_hp
+	var xp_a := int(first.d["xp"])
+	var harm_a := int(first.d["atks"][0]["d"])
+	first.queue_free()
+	st["ended"] = "hero"; st["lv"] = 9; st["silver"] = 777; st["f"]["bandit"] = "fought"; st["kc"] = {"bandit": 3}
+	var arts: Array = st["known"].duplicate()
+	var bag: Array = st["inv"].duplicate()
+	var rate_a: float = Game.elite_rate()
+	ok(Game.new_game_plus(), "after an ending the journey can begin again")
+	st = Game.state
+	ok(Game.ng() == 1 and int(st["lv"]) == 9 and int(st["silver"]) == 777 and st["known"] == arts and st["inv"] == bag and st["eq"]["wep"] == "w1", "level, silver, arts and gear come along")
+	ok(st["f"].is_empty() and str(st["ended"]) == "" and not st.has("kc") and st["area"] == "town" and st["trial"] == {"best": 5}, "the story starts clean, and the cave's prizes can be won again")
+	ok(int(Saga.rec().get("ng", 0)) == 1 and is_equal_approx(Game.elite_rate(), rate_a * 2.0), "it is written in the record, and elites lead twice as often")
+	var again: Enemy = W.spawn_enemy("bandit", hero.global_position + Vector3(6.0, 0, 0))
+	ok(absf(again.max_hp - hp_a * 1.8) <= 2.0 and absf(int(again.d["atks"][0]["d"]) - harm_a * 1.4) <= 1.0 and absf(int(again.d["xp"]) - xp_a * 1.5) <= 1.0, "every foe is tougher, hits harder and teaches more (%d -> %d, %d -> %d, %d -> %d)" % [hp_a, again.max_hp, harm_a, int(again.d["atks"][0]["d"]), xp_a, int(again.d["xp"])])
+	var mate: Enemy = W.spawn_enemy("bandit", hero.global_position + Vector3(6.0, 0, 3.0), {"spar": true})
+	ok(mate.max_hp < hp_a + 1, "but a sparring partner is as before")
+	st["ng"] = 99
+	ok(Game.ng_mul() == Vector3(5.0, 3.0, 3.5) and Game.elite_rate() <= 0.4, "and it stops growing after the fifth time")
+	st["ng"] = 1
+	Lang.set_lang("en")
+	ok(Lang.t("再入江湖") == "Into the World Again" and Lang._cjk.search(Lang.t("第 %d 次 · 武学装备如故，江湖更险" % 2)) == null, "it reads in English")
 	Lang.set_lang("zh")
 	await Sfx.finish_review()
 	print("DONE fails=%d" % fails)

@@ -867,10 +867,10 @@ func _physics_process(dt: float) -> void:
 		var sp: Vector3 = s["pos"]
 		if _d2(sp, hp) < 14.0:
 			s["done"] = true
-			var eli := randf() < float(s.get("elite", Game.ELITE_RATE))
+			var eli := randf() < float(s.get("elite", Game.elite_rate()))
 			var keeper: bool = s.has("mul") and trial_n % TRIAL_STEP == TRIAL_STEP - 1
 			if s.has("mul"):
-				eli = keeper or randf() < float(s.get("elite", Game.ELITE_RATE)) + 0.03 * trial_n
+				eli = keeper or randf() < float(s.get("elite", Game.elite_rate())) + 0.03 * trial_n
 				if keeper:
 					Game.say("第 %d 阵 · 守关者" % (trial_n + 1))
 			var ks: Array = (s["ks"] as Array).duplicate()

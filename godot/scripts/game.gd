@@ -170,6 +170,50 @@ func new_game() -> bool:
 	skills_changed.emit()
 	return true
 
+## 再入江湖: after an ending the journey can begin again with everything the hero has learned
+## and carries. Nobody remembers them, and every foe is stronger each time round.
+const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "known", "sl", "inv", "eq", "boons", "tips"]
+const NG_MAX := 5
+
+func ng() -> int:
+	return int(state.get("ng", 0))
+
+## What this journey multiplies in every foe, over the first: x health, y harm, z experience.
+func ng_mul() -> Vector3:
+	var n := mini(ng(), NG_MAX)
+	return Vector3(1.0 + 0.8 * n, 1.0 + 0.4 * n, 1.0 + 0.5 * n)
+
+## How often a group in the wild is led by an elite: more often each time round.
+func elite_rate() -> float:
+	return minf(0.4, ELITE_RATE * (1.0 + mini(ng(), NG_MAX)))
+
+func new_game_plus() -> bool:
+	if needs_recovery() or str(state.get("ended", "")) == "":
+		return false
+	var previous := state
+	state = fresh()
+	for k in PREFS + NG_KEEP:
+		if previous.has(k):
+			state[k] = previous[k]
+	state["ng"] = int(previous.get("ng", 0)) + 1
+	if previous.has("trial"):
+		state["trial"] = {"best": int(previous["trial"].get("best", 0))}     # the cave's prizes can be won again
+	recalc()
+	state["hp"] = state["mhp"]
+	state["qi"] = state["mqi"]
+	Saga.roll()
+	if not save_game():
+		state = previous
+		return false
+	var m := Saga.rec()
+	if ng() > int(m.get("ng", 0)):
+		m["ng"] = ng()
+		Saga.save_meta()
+	state_changed.emit()
+	look_changed.emit()
+	skills_changed.emit()
+	return true
+
 # ---------------------------------------------------------------- settings and records
 const VOL_DB := [-80.0, -16.0, -9.0, -4.0, 0.0]        # 关, 25%, 50%, 75%, 100%
 const VOL_NAMES := ["关", "25%", "50%", "75%", "100%"]

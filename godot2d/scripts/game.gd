@@ -592,6 +592,9 @@ func quests() -> Array:
 		q.append({"t": "前往东边竹海，摆平山贼头目赵铁背"})
 	if f.get("bandit") == "fought" and not t.call("reward"):
 		q.append({"t": "回青川镇找雷捕头领赏"})
+	if t.call("bty_on"):
+		var b: Array = Dlg.bounty(int(f.get("bty_i", 0)))
+		q.append({"t": "悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [D.ED[b[0]].n, mini(int(b[1]), Dlg.kills(b[0]) - int(f.get("bty_base", 0))), int(b[1])]})
 	if has("arc"):
 		q.append({"t": "竹翁传你月弧剑", "d": 1})
 	elif t.call("wine"):

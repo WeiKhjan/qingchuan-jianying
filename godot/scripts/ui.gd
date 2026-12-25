@@ -1895,6 +1895,8 @@ func _render_menu() -> void:
 			sf.add_child(chip("金创药", str(int(st["pot"])), Color("7ad08a")))
 			if str(st.get("ended", "")) != "":
 				_row("已达成结局：[b]%s[/b]" % Story.ENDS[st["ended"]][0])
+			if Game.ng() > 0:
+				_row("再入江湖：第 %d 次" % (Game.ng() + 1))
 			if str(st.get("origin", "")) != "":
 				_row("出身：%s" % Lang.t(str(Story.ORIGIN[st["origin"]][0])))
 			var bn: Dictionary = st.get("boons", {})
@@ -2364,6 +2366,12 @@ func show_ending(key: String) -> void:
 	_record(rb)
 	var big := Vector2(340, 72)
 	v.add_child(button("继续闯荡", func(): end_ov.visible = false, 30, big))
+	v.add_child(button("再入江湖", func():
+		end_ov.visible = false
+		main.new_game_plus(), 30, big))
+	var hint := label("再入江湖：带着武学、装备和银两从头再走一遍，敌人更强，精英更多", 20, DIM)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
 	v.add_child(button("重新开始", func():
 		end_ov.visible = false
 		show_title(true), 30, big))
@@ -2395,6 +2403,8 @@ func _record(into: Control) -> void:
 		into.add_child(h)
 	if int(m.get("cave", 0)) > 0:
 		into.add_child(label(Lang.t("试剑洞最深连破 %d 阵") % int(m["cave"]), 18, DIM))
+	if int(m.get("ng", 0)) > 0:
+		into.add_child(label(Lang.t("再入江湖 %d 次") % int(m["ng"]), 18, DIM))
 	if int(m["runs"]) > 0:
 		into.add_child(label(Lang.t("走到结局 %d 次") % int(m["runs"]) + " · " + Lang.t("最快") + " " + Lang.t(Game.time_txt(int(m["best"]))), 18, DIM))
 
