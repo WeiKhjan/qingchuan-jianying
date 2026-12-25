@@ -129,4 +129,5 @@ func _ready() -> void:
 	await wait(1.0)
 	ok(once > 0 and 99999 - int(c2.hp) > once, "回旋镖 strikes going and coming (%d, %d)" % [once, 99999 - int(c2.hp)])
 	print("DONE fails=%d" % fails)
+	await Sfx.finish_review()
 	get_tree().quit(1 if fails else 0)
