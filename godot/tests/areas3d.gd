@@ -104,9 +104,21 @@ func detail_ok(main, id: String) -> bool:
 			return false
 	var saved := Q.level
 	var ok := true
-	for level in [0,2,saved]:
+	for level in [0,2,0,saved]:
 		Q.level = level
 		main._apply_quality(level)
+		if id == "town":
+			var grove: MultiMeshInstance3D = main.area.get_node("OuterGrove")
+			ok = ok and grove.multimesh.visible_instance_count == (140 if level == 0 or Q.is_mobile else 260)
+			for roof in main.area._roof_nodes:
+				ok = ok and roof.visible == Q.fine_detail()
+			if Q.fine_detail():
+				ok = ok and not main.area._roof_nodes.is_empty()
+			var planted := 0
+			for plant in main.area._green_slots:
+				if plant.node and plant.node.visible:
+					planted += 1
+			ok = ok and planted == floori(main.area._green_slots.size() * Q.density())
 		if id == "dock":
 			ok = ok and effect.emitting == Q.fine_detail()
 		elif id == "temple":

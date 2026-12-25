@@ -20,7 +20,7 @@ static func build(area: GameArea) -> void:
 	var forest := MultiMesh.new()
 	forest.transform_format = MultiMesh.TRANSFORM_3D
 	forest.mesh = tree.build()
-	forest.instance_count = 260 if Q.level > 0 and not Q.is_mobile else 140
+	forest.instance_count = 140 if Q.is_mobile else 260
 	var alpine := area.area_id in ["mountain","huashan","kunlun","valley"]
 	for i in forest.instance_count:
 		var a := TAU * i / forest.instance_count
@@ -31,7 +31,9 @@ static func build(area: GameArea) -> void:
 		var rise := 0.5 + 0.32*cos(5*a + 1.0) + 0.18*sin(9*a)
 		height *= 0.63 + 0.41*rise
 		var p := Vector3(cos(a)*radius,-0.08,sin(a)*radius)
-		forest.set_instance_transform(i, Transform3D(Basis(Vector3.UP,a).scaled(Vector3(width,height,width)),p))
+		# Interleave angular positions so the low-detail prefix covers the
+		# entire horizon. 97 is coprime to both ring sizes.
+		forest.set_instance_transform((i * 97) % forest.instance_count, Transform3D(Basis(Vector3.UP,a).scaled(Vector3(width,height,width)),p))
 		if i % 6 == 0:
 			var crest := 1.2 + rise * (10.0 if alpine else 3.6)
 			var shelf := p + Vector3(cos(a),0,sin(a))*5.5

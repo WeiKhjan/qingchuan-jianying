@@ -137,29 +137,31 @@ func _house(pos: Vector3, rot: float, w: float, d: float, floors: int, wall_key:
 		y += h
 		if f < floors - 1:
 			# Waist eave between storeys, front and back.
-			_roof_side(b, 1, y + 0.05, 0.55, d * 0.5 - 0.02, 0.95, w + 0.9, 0.22, false)
-			_roof_side(b, -1, y + 0.05, 0.55, d * 0.5 - 0.02, 0.95, w + 0.9, 0.22, false)
+			_roof_side(b, 1, y + 0.05, 0.55, d * 0.5 - 0.02, 0.95, w + 0.9, 0.22, false, root)
+			_roof_side(b, -1, y + 0.05, 0.55, d * 0.5 - 0.02, 0.95, w + 0.9, 0.22, false, root)
 			b.box("wood", Vector3(0, y, 0), Vector3(w + 0.15, 0.24, d + 0.15))
 	# Main roof.
 	var over := 1.15
 	var H := d * 0.42
-	_roof_side(b, 1, y + 0.08, H, 0.0, d * 0.5 + over, w + over * 2.0, 0.55, true)
-	_roof_side(b, -1, y + 0.08, H, 0.0, d * 0.5 + over, w + over * 2.0, 0.55, true)
+	_roof_side(b, 1, y + 0.08, H, 0.0, d * 0.5 + over, w + over * 2.0, 0.55, true, root)
+	_roof_side(b, -1, y + 0.08, H, 0.0, d * 0.5 + over, w + over * 2.0, 0.55, true, root)
 	_gable(b, w * 0.5, y + 0.08, H, d * 0.5 + over, d * 0.5, wall_key)
 	_gable(b, -w * 0.5, y + 0.08, H, d * 0.5 + over, d * 0.5, wall_key)
 	_ridge(b, y + 0.08 + H, w + over * 1.7, 1.0)
-	if Q.fine_detail():
-		# Bracket sets carry the front eave from every post.
-		var nb := maxi(2, int(round(w / 2.3)))
-		for i in nb + 1:
-			for side in [-1.0, 1.0]:
-				_bracket(b, Vector3(-w * 0.5 + i * w / nb, y - 0.2, side * (d * 0.5 + 0.2)), 0.55)
+	_roof_jobs[root].append(_brackets.bind(w, d, y))
 	b.instance(root, "House")
 	# Red paper lanterns under the front eave.
 	for sx in [-1.0, 1.0]:
 		var lp := Vector3(sx * (w * 0.5 - 0.6), base + 2.55, d * 0.5 + 0.55)
 		_paper_lantern(root, lp, 0.32, true)
 	Kit.solid(root, Vector3(0, 2.0, 0), Vector3(w + 0.5, 4.0, d + 0.5))
+
+func _brackets(b: Kit.Batch, w: float, d: float, y: float) -> void:
+	b.xf = Transform3D.IDENTITY
+	var nb := maxi(2, int(round(w / 2.3)))
+	for i in nb + 1:
+		for side in [-1.0, 1.0]:
+			_bracket(b, Vector3(-w * 0.5 + i * w / nb, y - 0.2, side * (d * 0.5 + 0.2)), 0.55)
 
 func _storey(b: Kit.Batch, y0: float, h: float, w: float, d: float, ground: bool, wall_key: String) -> void:
 	b.box(wall_key, Vector3(0, y0 + h * 0.5, 0), Vector3(w - 0.06, h, d - 0.06))
@@ -260,7 +262,7 @@ func _bracket(b: Kit.Batch, p: Vector3, s: float) -> void:
 
 ## One slope of a curved Chinese roof. side = +1 front, -1 back.
 ## The slope starts at z0 (ridge or wall) and runs zlen outwards, dropping H.
-func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zlen: float, L: float, lift: float, main: bool) -> void:
+func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zlen: float, L: float, lift: float, main: bool, parent: Node3D = null) -> void:
 	var nx := 18
 	var nz := 9
 	var t_ := Kit.tile("roof")
@@ -307,27 +309,12 @@ func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zle
 		var fn := Vector3(0, 0, side)
 		b.quad("wood", [a, c, c + Vector3(0, -thick - 0.08, 0), a + Vector3(0, -thick - 0.08, 0)], [fn, fn, fn, fn],
 			[Vector2(a.x, 0), Vector2(c.x, 0), Vector2(c.x, 0.2), Vector2(a.x, 0.2)])
-	# Rows of raised tiles running down the slope (skipped on low settings).
-	if Q.fine_detail():
-		var step := 0.36
-		var cnt := int(L / step)
-		for r in cnt + 1:
-			var x := -L * 0.5 + (L - cnt * step) * 0.5 + r * step
-			var fi := clampf((x + L * 0.5) / L * nx, 0.0, nx - 0.001)
-			var i0 := int(fi)
-			var ft := fi - i0
-			for j in nz:
-				var pa: Vector3 = (top[i0][j] as Vector3).lerp(top[i0 + 1][j], ft)
-				var pb: Vector3 = (top[i0][j + 1] as Vector3).lerp(top[i0 + 1][j + 1], ft)
-				var d := pb - pa
-				var zb := d.normalized()
-				var xb := Vector3.RIGHT
-				var yb := zb.cross(xb).normalized()
-				if yb.y < 0.0:
-					yb = -yb
-				b.box("roof", (pa + pb) * 0.5 + yb * 0.02, Vector3(0.11, 0.07, d.length() + 0.02), Basis(xb, yb, zb))
-				if j == nz - 1:     # 瓦当, the round tile that ends each row
-					b.rod("stone", pb - zb * 0.03, pb + zb * 0.045, 0.075 if main else 0.055, 0.075 if main else 0.055, 6)
+	# Store the original roof grid until fine geometry is requested.
+	if not parent:
+		parent = self
+	if not _roof_jobs.has(parent):
+		_roof_jobs[parent] = []
+	_roof_jobs[parent].append(_tiles.bind(b.xf, top, L, main))
 	# Rafter ends under the eave.
 	if main:
 		var k := int(L / 0.45)
@@ -348,6 +335,30 @@ func _roof_side(b: Kit.Batch, side: int, y_eave: float, H: float, z0: float, zle
 				var pb: Vector3 = top[i][j + 1]
 				var zb := (pb - pa).normalized()
 				b.box("wood", (pa + pb) * 0.5 - Vector3(0, 0.17, 0), Vector3(0.09, 0.32, pa.distance_to(pb) + 0.04), Basis(Vector3.RIGHT, zb.cross(Vector3.RIGHT).normalized(), zb))
+
+func _tiles(b: Kit.Batch, xf: Transform3D, top: Array, L: float, main: bool) -> void:
+	b.xf = xf
+	var nx := top.size() - 1
+	var nz: int = top[0].size() - 1
+	var step := 0.36
+	var cnt := int(L / step)
+	for r in cnt + 1:
+		var x := -L * 0.5 + (L - cnt * step) * 0.5 + r * step
+		var fi := clampf((x + L * 0.5) / L * nx, 0.0, nx - 0.001)
+		var i0 := int(fi)
+		var ft := fi - i0
+		for j in nz:
+			var pa: Vector3 = (top[i0][j] as Vector3).lerp(top[i0 + 1][j], ft)
+			var pb: Vector3 = (top[i0][j + 1] as Vector3).lerp(top[i0 + 1][j + 1], ft)
+			var d := pb - pa
+			var zb := d.normalized()
+			var xb := Vector3.RIGHT
+			var yb := zb.cross(xb).normalized()
+			if yb.y < 0.0:
+				yb = -yb
+			b.box("roof", (pa + pb) * 0.5 + yb * 0.02, Vector3(0.11, 0.07, d.length() + 0.02), Basis(xb, yb, zb))
+			if j == nz - 1:     # 瓦当, the round tile that ends each row
+				b.rod("stone", pb - zb * 0.03, pb + zb * 0.045, 0.075 if main else 0.055, 0.075 if main else 0.055, 6)
 
 func _gable(b: Kit.Batch, x: float, y_eave: float, H: float, hz: float, wall_half: float, wall_key: String) -> void:
 	var nz := 8
@@ -1079,27 +1090,49 @@ func _townsfolk() -> void:
 		add_npc({"id": f[0], "n": f[1], "pos": f[2], "face": f[3], "clip": f[4], "outfit": f[5]})
 
 # ---------------------------------------------------------------- props
-var _green_n := 0
+# Keep collision and the buildings themselves independent of quality.
+# A low entry pays for neither the fine tile meshes nor the extra plants.
+var _roof_jobs := {}
+var _roof_nodes: Array[MeshInstance3D] = []
+var _green_slots: Array[Dictionary] = []
 
-## A scattered plant. Fewer are placed on lower settings and on phones; they
-## cast no shadows and are not drawn far away, which is most of the saving.
-func _green(id: String, pos: Vector3, rot: float, scale: float) -> void:
-	_green_n += 1
-	# Deterministic thinning: keep an even share of the plants.
+func apply_detail() -> void:
+	super.apply_detail()
+	var fine := Q.fine_detail()
+	if fine and not _roof_jobs.is_empty():
+		for parent in _roof_jobs:
+			var b := Kit.Batch.new()
+			for job in _roof_jobs[parent]:
+				job.call(b)
+			_roof_nodes.append(b.instance(parent, "RoofDetail"))
+		_roof_jobs.clear()
+	for roof in _roof_nodes:
+		roof.visible = fine
 	var keep := Q.density()
-	if floorf(_green_n * keep) == floorf((_green_n - 1) * keep):
-		return
+	for i in _green_slots.size():
+		var plant := _green_slots[i]
+		var show := floorf((i+1) * keep) != floorf(i * keep)
+		if show and not plant.node:
+			plant.node = _sprout(plant.id, plant.pos, plant.rot, plant.size_factor)
+		if plant.node:
+			plant.node.visible = show
+
+func _green(id: String, pos: Vector3, rot: float, scale: float) -> void:
+	_green_slots.append({"id":id, "pos":pos, "rot":rot, "size_factor":scale, "node":null})
+
+func _sprout(id: String, pos: Vector3, rot: float, scale: float) -> Node3D:
 	if Q.is_mobile and id.begins_with("shrub"):
 		id = "fern_02"
 	var n := _prop(self, id, pos, rot, scale)
 	if n == null:
-		return
+		return null
 	for m in n.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = GREEN_RANGE
 		mi.visibility_range_end_margin = 8.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	return n
 
 func _prop(parent: Node3D, id: String, pos: Vector3, rot: float, scale: float) -> Node3D:
 	if Q.is_mobile and id == "potted_plant_01":

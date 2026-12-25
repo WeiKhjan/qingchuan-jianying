@@ -551,6 +551,7 @@ func _clouds() -> void:
 	add_child(mi)
 
 func _apply_quality(_l: int) -> void:
+	area.apply_detail()
 	_ink_visible()
 	Q.apply_viewport(get_viewport())
 	Q.apply_env(env)

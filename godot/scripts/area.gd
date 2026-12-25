@@ -26,6 +26,11 @@ var airs: Array[Node3D] = []   # beams, mist and halos: not drawn at the lowest 
 var halos: Array[ShaderMaterial] = []
 var mood := {}                 # sky, sun and fog for this place (see main.gd)
 
+func apply_detail() -> void:
+	var grove := get_node_or_null("OuterGrove") as MultiMeshInstance3D
+	if grove:
+		grove.multimesh.visible_instance_count = 140 if Q.is_mobile or Q.level == 0 else grove.multimesh.instance_count
+
 func build() -> void:
 	pass
 
