@@ -117,6 +117,8 @@ func _ready() -> void:
 	await wait(0.2)
 	ok(a.mark_lbl != null and a.mark_lbl.visible, "the mark shows over the foe")
 	var hp0: float = a.hp
+	a.stun = 9.0                         # a blow landing just now would keep the art from being cast
+	hero.stagger = 0.0
 	hero._use_skill(3)
 	await idle()
 	await wait(0.3)

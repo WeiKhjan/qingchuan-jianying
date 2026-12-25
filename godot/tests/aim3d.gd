@@ -169,6 +169,9 @@ func _ready() -> void:
 	h._physics_process(STEP)
 	check(h.charge.is_empty() and h.cast.pw == 2.0 and not h.guide.visible, "timeout releases at full power")
 	check_cover(false)
+	# With the foe out of sight the aim would rightly turn to the practice post down in the town.
+	for post in get_tree().get_nodes_in_group("dummies"):
+		post.free()
 	Kit.solid(w, ORIGIN + Vector3(0, 1.5, -2), Vector3(8, 3, 0.3))
 	await get_tree().physics_frame
 	await get_tree().physics_frame
