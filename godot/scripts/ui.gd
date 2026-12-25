@@ -1341,7 +1341,10 @@ class Glyph extends Control:
 func tile(glyph: String, col: Color, title: String, sub: String, on: bool, cb: Callable, prog := -1.0, badge := "", dim := false) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_ALL
-	b.custom_minimum_size = Vector2(150, 168)
+	var art := tab == "s"
+	b.custom_minimum_size = Vector2(0, 198) if art else Vector2(150, 168)
+	if art:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb := box_style(Color(0.12, 0.07, 0.06, 0.78), Color(0.9, 0.7, 0.35, 0.22), 1, 8, 10)
 	var so := box_style(Color(0.3, 0.12, 0.06, 0.92), GOLD, 3, 8, 10)
 	b.add_theme_stylebox_override("normal", so if on else sb)
@@ -1358,11 +1361,16 @@ func tile(glyph: String, col: Color, title: String, sub: String, on: bool, cb: C
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
 	v.add_child(Glyph.new(glyph, col, 70.0, dim))
-	# English names are longer than two or three characters: smaller, and cut with an ellipsis.
-	var t := label(title, 15 if Lang.en else 21, Color(0.62, 0.58, 0.52) if dim else TEXT)
+	var english_size := 19 if art else 15
+	var t := label(title, english_size if Lang.en else 21, Color(0.62, 0.58, 0.52) if dim else TEXT)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.clip_text = true
 	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if art:
+		t.custom_minimum_size.y = 56
+		t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		t.max_lines_visible = 2
 	v.add_child(t)
 	var u := label(sub, 17, Color(0.55, 0.52, 0.47) if dim else DIM)
 	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1393,6 +1401,26 @@ func _flow(parent: Control = null) -> HFlowContainer:
 	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	(parent if parent else menu_body).add_child(h)
 	return h
+
+## Each Arts section follows the width left over after the detail pane and
+## scrollbar. Keep all four slots in one row or in balanced pairs.
+class ArtGrid extends GridContainer:
+	func _ready() -> void:
+		get_parent().resized.connect(_fit_cards)
+		_fit_cards()
+
+	func _fit_cards() -> void:
+		if not is_inside_tree():
+			return
+		var width := (get_parent() as Control).size.x
+		columns = 4 if width >= 750.0 else (2 if width >= 370.0 else 1)
+
+func _art_grid() -> ArtGrid:
+	var grid := ArtGrid.new()
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	menu_body.add_child(grid)
+	return grid
 
 ## A small labelled number, e.g. 攻击 24.
 func chip(name: String, value: String, col := GOLD) -> PanelContainer:
@@ -1726,7 +1754,7 @@ func _render_menu() -> void:
 			if sel_art == "":
 				sel_art = str(st["sk"][0]) if st["sk"].size() else cw
 			_head("招式栏（%d/4）" % st["sk"].size())
-			var bar_f := _flow()
+			var bar_f := _art_grid()
 			var keys := _slot_keys()
 			for i in 4:
 				if i < st["sk"].size():
@@ -1739,11 +1767,11 @@ func _render_menu() -> void:
 			var off: Array = st["known"].filter(func(k): return not (k in st["sk"]))
 			if off.size():
 				_head("未装上的武学")
-				var off_f := _flow()
+				var off_f := _art_grid()
 				for k in off:
 					off_f.add_child(_art_tile(str(k)))
 			_head("兵器与身法")
-			var w_f := _flow()
+			var w_f := _art_grid()
 			w_f.add_child(_art_tile(cw, "在用"))
 			for k in Game.weapon_classes:
 				if k != cw and st["sl"].has(k):
@@ -1754,7 +1782,7 @@ func _render_menu() -> void:
 			# What is still out there to learn: lit seals are learned, grey ones are not.
 			var got := Game.JH_BOOK.filter(func(k): return Game.has(k)).size()
 			_head("江湖秘籍（%d/%d）" % [got, Game.JH_BOOK.size()])
-			var jh_f := _flow()
+			var jh_f := _art_grid()
 			for k in Game.JH_BOOK:
 				jh_f.add_child(_lore_tile(str(k)))
 			for sec in Game.sects["arts"]:
@@ -1762,7 +1790,7 @@ func _render_menu() -> void:
 				if not Game.has(arts[0]):
 					continue
 				_head("门派 · %s" % sec)
-				var s_f := _flow()
+				var s_f := _art_grid()
 				for k in arts:
 					s_f.add_child(_lore_tile(str(k)))
 			menu_body.add_child(button("收起说明" if show_help else "？ 武学怎样精进", func():
