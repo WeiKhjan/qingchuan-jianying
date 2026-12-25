@@ -478,7 +478,7 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 					cc = boots.darkened(0.6)
 				elif p.y > 0.295 or (p.y > 0.126 and p.y < 0.148):
 					cc = trim.darkened(0.48)
-				o_ = 0.013
+				o_ = 0.002 if o.get("player", false) and p.y < 0.11 else 0.013
 			4:
 				cc = hair
 				o_ = 0.009 if p.y < 1.8 else 0.014
@@ -504,6 +504,8 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 
 	if skirt:
 		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, o.get("apron", Color(0, 0, 0, 0)), base["back"]), "RobeHem")
+	if o.get("player", false):
+		_add_skinned(skel, body, _tailoring(skel, body.skin, base.back, o, boots, trim), "Tailoring")
 	var style := _hairstyle(o)
 	if style != "":
 		wear_hair(skel, style, hair)
@@ -522,6 +524,86 @@ static func _add_skinned(skel: Skeleton3D, body: MeshInstance3D, mesh: Mesh, nm:
 	mi.skin = body.skin
 	mi.skeleton = mi.get_path_to(skel)
 	mi.transform = body.transform
+
+## Each section runs from the lower edge around the fold to the facing.
+## The boot and collar profiles share a material and a single indexed surface.
+static func _tailoring(skel: Skeleton3D, skin: Skin, back: Array, o: Dictionary, leather: Color, trim: Color) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var edge := trim.darkened(0.37)
+	var sole := leather.darkened(0.55)
+	var wrap := leather.lightened(0.105)
+	# Height, half width, back and front extents along Z, dye.
+	var boot := [
+		[-0.012,0.064,-0.138,0.138,sole], [-0.006,0.068,-0.145,0.145,sole],
+		[0.006,0.068,-0.145,0.145,sole], [0.008,0.068,-0.145,0.145,edge],
+		[0.013,0.067,-0.144,0.144,edge], [0.015,0.066,-0.143,0.143,leather],
+		[0.041,0.064,-0.141,0.136,leather], [0.055,0.062,-0.139,0.116,leather],
+		[0.067,0.060,-0.137,0.065,wrap], [0.095,0.056,-0.134,-0.008,leather],
+		[0.113,0.055,-0.135,-0.016,wrap], [0.119,0.054,-0.136,-0.017,leather],
+		[0.124,0.056,-0.138,-0.015,edge], [0.136,0.055,-0.137,-0.018,edge],
+		[0.14,0.052,-0.135,-0.022,leather], [0.157,0.041,-0.121,-0.041,wrap]]
+	var first := 0
+	for side in [-1, 1]:
+		var suffix := "_l" if side > 0 else "_r"
+		var bones := PackedInt32Array([_bind_index(skin, skel, "foot"+suffix),
+			_bind_index(skin, skel, "ball"+suffix), _bind_index(skin, skel, "calf"+suffix), 0])
+		first = _stitch(st, boot, side, bones, back, first)
+	if o.get("traveler", false):
+		var facing: Color = o.robe.darkened(0.52)
+		var collar := [
+			[1.434,0.142,-0.155,0.105,facing], [1.455,0.155,-0.157,0.115,edge],
+			[1.462,0.149,-0.153,0.111,edge], [1.465,0.147,-0.151,0.109,facing],
+			[1.512,0.111,-0.135,0.077,facing], [1.55,0.089,-0.115,0.054,facing],
+			[1.554,0.088,-0.114,0.053,trim], [1.562,0.081,-0.107,0.048,trim],
+			[1.557,0.066,-0.095,0.038,trim], [1.534,0.048,-0.076,0.012,facing],
+			[1.496,0.032,-0.057,-0.004,facing]]
+		_stitch(st, collar, 0, PackedInt32Array([_bind_index(skin, skel, "spine_03"),
+			_bind_index(skin, skel, "neck_01"), 0, 0]), back, first)
+	st.generate_normals()
+	st.set_material(_cloth_mat())
+	return st.commit()
+
+static func _stitch(st: SurfaceTool, profile: Array, side: int, bones: PackedInt32Array, back: Array, first: int) -> int:
+	var n := 24 if Q.is_mobile else 36
+	for r in profile.size():
+		var row: Array = profile[r]
+		for j in n:
+			var a := TAU * j / n
+			var x := sin(a)
+			var z := cos(a)
+			var y: float = row[0]
+			var weights: PackedFloat32Array
+			if side == 0:
+				# Dip at the overlap of the lapels. Let the upper rim turn with the neck.
+				y += 0.021 * smoothstep(-0.26,0.72,-z) - pow(maxf(0.0,z), 5.0) * 0.046
+				var neck := smoothstep(1.466,1.568,y) * 0.82
+				weights = PackedFloat32Array([1.0-neck, neck, 0, 0])
+				x *= row[1]
+				z = lerpf(row[2],row[3],0.5+0.5*z)
+				z += 0.029 * smoothstep(0.04,0.15,-z) * (1.0 - smoothstep(1.465,1.53,y))
+			else:
+				# Round the toe box, then flex its tip independently of the heel.
+				z = lerpf(row[2],row[3],0.5+0.5*signf(z)*pow(absf(z),0.62))
+				x = side * (0.117 + 0.017*smoothstep(-0.07,0.10,z)) + (row[1] + 0.007*smoothstep(0.0,0.085,z))*signf(x)*pow(absf(x),0.68)
+				y += smoothstep(0.078,0.15,z) * 0.013
+				var toe := smoothstep(0.018,0.103,z)
+				var calf := smoothstep(0.066,0.144,y)
+				weights = PackedFloat32Array([1.0-toe-calf, toe, calf, 0])
+			st.set_color(row[4])
+			st.set_bones(bones)
+			st.set_weights(weights)
+			st.set_uv(Vector2(float(j)/n,y))
+			st.add_vertex(_blend(back,bones,weights,0,3,Vector3(x,y,z)))
+			var i := first + r*n + j
+			var k := first + r*n + (j+1)%n
+			if r > 0:
+				for index in [i-n,k,k-n,i-n,i,k]:
+					st.add_index(index)
+			elif side != 0 and j > 0 and j < n-1:
+				for index in [first,i,k]:
+					st.add_index(index)
+	return first + n*profile.size()
 
 ## The long hem of the robe below the sash, split at the front, weighted to the
 ## pelvis at the top and to each thigh lower down so it swings with the legs.

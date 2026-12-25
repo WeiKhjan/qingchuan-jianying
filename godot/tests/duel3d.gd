@@ -35,6 +35,23 @@ func check_combat_icons() -> void:
 			var ink := sheet.get_region(tile).get_used_rect()
 			check(ink.has_area() and Rect2i(Vector2i.ZERO, tile.size).grow(-1).encloses(ink), "Visible icon with a clear border for " + id)
 
+func check_tailoring(sk: Skeleton3D) -> void:
+	var clothes: MeshInstance3D = sk.get_node("Tailoring")
+	var arrays := clothes.mesh.surface_get_arrays(0)
+	var used := {}
+	var normalized := true
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var total := 0.0
+		for j in 4:
+			var w: float = arrays[Mesh.ARRAY_WEIGHTS][i*4+j]
+			if w > 0.0:
+				used[WuxiaBody._bind_name(clothes.skin, sk, arrays[Mesh.ARRAY_BONES][i*4+j])] = true
+			total += w
+		normalized = normalized and absf(total-1.0) < 0.001
+	check(normalized, "Every collar and boot vertex follows the skeleton")
+	for bone in ["foot_l", "foot_r", "ball_l", "ball_r", "calf_l", "calf_r", "spine_03", "neck_01"]:
+		check(used.has(bone), "Tailoring follows " + bone)
+
 func _ready() -> void:
 	check_combat_icons()
 	seed(12345)
@@ -46,6 +63,7 @@ func _ready() -> void:
 	var rig = main.rig
 	await frames(8)
 	# Movement drives only the local hem, never the shared cloth on other actors.
+	check_tailoring(h.skel)
 	var skirt: MeshInstance3D = h.skel.get_node("RobeHem")
 	var shared := skirt.mesh.surface_get_material(0)
 	check(h._hem != null and h._hem != shared and skirt.get_active_material(0) == h._hem, "Local hem material")

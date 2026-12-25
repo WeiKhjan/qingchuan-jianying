@@ -22,6 +22,7 @@ static func outfit(look: Dictionary) -> Dictionary:
 		"pants": _c(look.get("pants"), robe.darkened(0.55)),
 		"inner": trim.lightened(0.2),
 		"skirt": not bare,
+		"player": look.get("player", false),
 		"traveler": look.get("traveler", false),
 		"plates": look.get("plates", false),
 		"sleeve": 0.0 if bare else 0.05,
@@ -62,7 +63,7 @@ static func hero_female() -> bool:
 
 ## The hero's look from what is worn.
 static func hero_look() -> Dictionary:
-	var L := {"traveler": true, "robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e, "build": 0.28}
+	var L := {"player": true, "traveler": true, "robe": 0x3d6fa8, "trim": 0xeadcbc, "wep": "sword", "hair": 0x15110e, "build": 0.28}
 	var sect: Dictionary = SECT_LOOK.get(str(Game.state.get("origin", "")), {})
 	if not sect.is_empty():
 		L.erase("traveler")

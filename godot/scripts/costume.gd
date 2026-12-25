@@ -24,7 +24,7 @@ static func dress(sk: Skeleton3D, o: Dictionary) -> void:
 	var traveler: bool = o.get("traveler", false)
 	if traveler:
 		_traveler(sk, o)
-	if o.has("band") or o.has("long") or o.has("pin") or (o.has("beard") and not o.get("plates", false)):
+	if traveler or o.has("band") or o.has("long") or o.has("pin") or (o.has("beard") and not o.get("plates", false)):
 		_hair(sk, o)
 	if o.has("scarf"):
 		var wrap := Kit.Batch.new()
@@ -47,18 +47,16 @@ static func _traveler(sk: Skeleton3D, o: Dictionary) -> void:
 	var part := _fit(sk, "pelvis", belt, "JadeBelt")
 	_tail(part, Vector3(-0.033, 1.01, -0.18), 0.48, 0.069, o.robe.darkened(0.53), -1.0)
 	_tail(part, Vector3(0.032, 1.01, -0.18), 0.37, 0.056, o.trim.darkened(0.12), 1.0)
-	var mantle := Kit.Batch.new()
-	mantle.xf = Transform3D(Basis.from_scale(Vector3(1, 1, 0.85)),Vector3(0,1.5,-0.02))
-	# High folded collar with separate piping and an inner facing.
-	mantle.lathe("indigo", Vector3.ZERO, [Vector2(0.171,-0.053),Vector2(0.135,-0.008),
-		Vector2(0.099,0.043),Vector2(0.1,0.061),Vector2(0.078,0.061)], 28)
-	mantle.lathe("bronze", Vector3.ZERO, [Vector2(0.172,-0.053), Vector2(0.166,-0.044)], 28)
-	mantle.lathe("cloth", Vector3.ZERO, [Vector2(0.102,0.055),Vector2(0.095,0.068),
-		Vector2(0.066,0.067),Vector2(0.071,0.049)], 28)
-	_fit(sk, "spine_03", mantle, "TravelCollar")
 
 static func _hair(sk: Skeleton3D, o: Dictionary) -> void:
 	var b := Kit.Batch.new()
+	if o.get("traveler", false):
+		# Taper the hair into short swept locks in front of the ears.
+		for side in [-1, 1]:
+			for i in 6:
+				var root := Vector3(side*(0.055 + i*0.004), 1.759, 0.035 - i*0.007)
+				var tip := Vector3(side*(0.076 + i*0.0009), 1.687 + 0.007*absf(i-3) + 0.004*sin(5*i), 0.024 - i*0.004)
+				b.rod("dark", root, tip, 0.013, 0.0005, 9)
 	if o.has("band"):
 		b.xf = Transform3D(Basis.from_scale(Vector3(1,1,1.09)), Vector3(0,1.735,-0.018))
 		b.lathe("cloth", Vector3.ZERO, [Vector2(0.092,-0.022),Vector2(0.094,-0.016),
@@ -85,7 +83,7 @@ static func _hair(sk: Skeleton3D, o: Dictionary) -> void:
 	for i in part.mesh.get_surface_count():
 		var mat := part.mesh.surface_get_material(i)
 		if mat == Kit.mat("dark") or mat == Kit.mat("cloth"):
-			var color: Color = o.get("hair", Color("251b18")) if o.has("long") else Game.col(int(o.get("beard", 0x201916)))
+			var color: Color = o.get("hair", Color("251b18")) if o.has("long") or o.get("traveler", false) else Game.col(int(o.get("beard", 0x201916)))
 			if mat == Kit.mat("cloth"):
 				color = Game.col(int(o.band))
 			var dyed: StandardMaterial3D = mat.duplicate()
