@@ -160,5 +160,6 @@ func _ready() -> void:
 	var pv_k: float = W.travel_k()
 	Coop.pvp = false
 	ok(is_equal_approx(pv_k, 1.0), "and never in 门派争锋")
+	await Sfx.finish_review()
 	print("DONE fails=%d" % fails)
 	get_tree().quit(1 if fails else 0)
