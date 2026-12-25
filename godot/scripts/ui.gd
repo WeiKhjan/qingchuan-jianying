@@ -417,7 +417,6 @@ func layout() -> void:
 	tip_l.position = Vector2((vp.x - tip_l.size.x) * 0.5, s.y + vp.y * (0.14 if touch.visible else 0.72))
 	help_l.size = Vector2(vp.x, 0)
 	help_l.position = Vector2(0, vp.y - s.w - 30)
-	help_l.visible = not touch.visible and vp.x > 1200
 	_help_text()
 	touch.safe = s
 	touch.queue_redraw()
@@ -442,7 +441,8 @@ func cutin(title: String, sub: String, col: Color, sec: float) -> void:
 	cut = {"t": 0.0, "d": sec, "title": title, "sub": sub, "col": col}
 
 func toast(t: String) -> void:
-	if toast_t > 0.6 and toast_l.text != t:
+	# Rewards granted between two lines of dialogue should still be readable.
+	if dlg.visible or (toast_t > 0.6 and toast_l.text != t):
 		_toasts.append(t)
 		return
 	toast_l.text = t
@@ -703,7 +703,7 @@ func _process(dt: float) -> void:
 	banner_sub.modulate.a = ba
 	toast_t -= dt
 	toast_l.modulate.a = clampf(toast_t / 0.4, 0.0, 1.0)
-	if toast_t <= 0.0 and _toasts.size():
+	if not dlg.visible and toast_t <= 0.0 and _toasts.size():
 		toast(_toasts.pop_front())
 	flash = maxf(0.0, flash - dt * 3.0)
 	cold_a = maxf(0.0, cold_a - dt * 1.6)
@@ -734,14 +734,18 @@ func _process(dt: float) -> void:
 		_heart_2 = 0.0
 	var W: World = main.world
 	var hud_on := not (title_ov.visible or end_ov.visible or menu.visible or map_ov.visible)
-	banner_l.visible = hud_on
-	banner_sub.visible = hud_on
+	# Active notices keep ageing while the conversation owns the screen.
+	# Leaving compact combat mode must never move them over the speaker.
+	var exploring := hud_on and not blocking()
+	help_l.visible = exploring and not touch.visible and get_viewport().get_visible_rect().size.x > 1200
+	banner_l.visible = exploring
+	banner_sub.visible = exploring
 	stats.visible = hud_on
 	# An ambush can start before the player locks on. Keep the notification
 	# at the edge even during free combat, without hiding exploration goals.
 	var fighting := W != null and (not W.fight.is_empty() or W.focused() != null) and not blocking()
 	var compact := fighting or (W != null and W.near > 0 and hud_on and not blocking())
-	toast_l.visible = hud_on and not compact
+	toast_l.visible = hud_on and not dlg.visible and not compact
 	combat_notice.visible = compact and toast_t > 0.0
 	combat_notice.modulate.a = toast_l.modulate.a
 	goal_l.visible = not fighting and not dlg.visible and not dead_ov.visible and goal_l.text != "" and not Coop.on

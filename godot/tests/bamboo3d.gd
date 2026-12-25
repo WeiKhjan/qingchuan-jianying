@@ -72,6 +72,10 @@ func _ready() -> void:
 	main.rig.global_position = h.global_position + Vector3.UP * 1.45
 	await frames(5)
 	check(main.ui.dlg.visible and not main.ui.combat_notice.visible, "Rearmed camp after retry")
+	main.ui.toast("Reward during conversation")
+	await frames(2)
+	check(not main.ui.toast_l.visible and not main.ui.help_l.visible and not main.ui.banner_l.visible, "Clear conversation view")
+	check(main.ui._toasts.has("Reward during conversation"), "Keep rewards queued until dialogue ends")
 	main.ui._dlg_choose(main.ui.dlg_node["o"][0])
 	await frames(4)
 	var boss: Enemy = w.fight["boss"]
