@@ -239,34 +239,78 @@ var _number_window := 0.0
 var _number_lane := 0
 
 func damage_origin() -> Vector3:
-	# Separate closely spaced hits horizontally, always above the health bar.
-	var y := bar_bg.position.y if bar_bg else (0.9 if scorp else 2.05 * sc)
-	var right := Vector3.RIGHT
+	var origin := bar_bg.global_position if bar_bg else global_position + Vector3.UP * (0.9 if scorp else 2.05 * sc)
 	var cam := get_viewport().get_camera_3d()
-	if cam:
-		right = cam.global_basis.x
 	var lane := _number_lane if _number_window > 0.0 else 0
 	_number_lane = (lane + 1) % 3
 	_number_window = 0.35
 	var shift: float = [0.0, -0.75, 0.75][lane]
-	return global_position + Vector3.UP * (y + 0.42) + right * shift
+	var right := cam.global_basis.x if cam else Vector3.RIGHT
+	var at := origin + Vector3.UP * 0.42 + right * shift
+	if not cam or cam.is_position_behind(at):
+		return at
+	var vp := get_viewport().get_visible_rect().size
+	var point := cam.unproject_position(at)
+	var depth := (cam.global_position - at).dot(cam.global_basis.z)
+	point.x = clampf(point.x, vp.x * 0.08, vp.x * 0.92)
+	point.y = maxf(point.y, vp.y * 0.085)
+	return cam.project_position(point, depth)
+
+var _head_rig: Skeleton3D
+var _head_bone := -1
 
 func _fit_bar() -> void:
 	var cam := get_viewport().get_camera_3d()
-	if not cam:
+	if not cam or cam.is_position_behind(global_position):
 		return
-	# Cap a close enemy's bar at roughly one sixth of the viewport height.
-	var depth := (cam.global_position - bar_bg.global_position).dot(cam.global_basis.z)
-	var px := clampf(0.34 * depth * tan(deg_to_rad(cam.fov * 0.5)) / BAR_W, BAR_PX * 0.38, BAR_PX)
-	if absf(bar_bg.pixel_size - px) < 0.006 * BAR_PX and (not bar_sg or is_equal_approx(bar_sg.pixel_size, bar_bg.pixel_size)):
+	var crown := global_position + Vector3.UP * (0.9 if scorp else 1.88 * sc)
+	if _head_bone >= 0:
+		crown = _head_rig.global_transform * _head_rig.get_bone_global_pose(_head_bone).origin + Vector3.UP * (0.21 * sc)
+	var vp := get_viewport().get_visible_rect().size
+	var depth := (cam.global_position - crown).dot(cam.global_basis.z)
+	if depth <= cam.near or minf(vp.x, vp.y) < 1.0:
 		return
-	bar_bg.pixel_size = px
-	bar_fg.pixel_size = px
-	bar_lag.pixel_size = px
+	var pos := cam.unproject_position(crown)
+	var crown_y := pos.y
+	# Fit the entire group in the safe region when a visible enemy fills
+	# the view. Leave offscreen enemies offscreen.
+	var chest := cam.unproject_position(global_position.lerp(crown, 0.60))
+	if Rect2(Vector2.ZERO, vp).has_point(chest) or Rect2(Vector2.ZERO, vp).has_point(pos):
+		pos.x = clampf(pos.x, vp.y * 0.11, vp.x - vp.y * 0.11)
+		var edge := absf(pos.x / vp.x - 0.5)
+		var margin := 0.15 + 0.11 * smoothstep(0.19, 0.28, edge)
+		if exe_lbl and exe_lbl.visible:
+			margin += 0.05
+		pos.y = clampf(pos.y - vp.y * 0.038, vp.y * margin, vp.y * 0.84)
+		# When pinned below the crown, draw beside the face.
+		var overlap := pos.y - crown_y
+		var side := 1.0 if pos.x < 0.35 * vp.x else -1.0
+		pos.x += side * minf(vp.y, vp.x) * 0.19 * smoothstep(-0.025, 0.025, overlap / vp.y)
+	else:
+		pos.y -= vp.y * 0.038
+	var anchor := cam.project_position(pos, depth)
+	var unit := cam.project_position(pos - Vector2.DOWN, depth) - anchor
+	if unit.is_zero_approx():
+		return
+	var px := minf(BAR_PX, unit.length() * vp.y * 0.17 / BAR_W)
+	for bar in [bar_bg, bar_fg, bar_lag, bar_sg]:
+		if bar:
+			bar.global_position = anchor
+			bar.pixel_size = px
 	if bar_sg:
-		bar_sg.pixel_size = px
+		bar_sg.global_position -= unit.normalized() * (BAR_H + 3) * px
+	var rise := vp.y * 0.03
+	for label in _fx_labels + [mark_lbl, exe_lbl]:
+		if label and label.visible:
+			var height := vp.y * (0.037 if label == exe_lbl else 0.023)
+			label.pixel_size = minf(0.005, unit.length() * height / label.font_size)
+			label.global_position = anchor + unit * rise
+			rise += height * 1.2
 
 func _bar() -> void:
+	if life:
+		_head_rig = life.get_parent()
+		_head_bone = _head_rig.find_bone("Head")
 	var y := (0.9 if scorp else 2.05 * sc) + 0.25
 	bar_bg = _bar_sprite(bar_tex("bed_e", Color(1.0, 0.8, 0.4)) if elite else bar_tex("bed", Color(0.62, 0.52, 0.4)), y, 0)
 	bar_bg.offset = Vector2(-(BAR_W + 6) * 0.5, -(BAR_H + 6) * 0.5)
@@ -315,6 +359,8 @@ func floors() -> bool:
 	return not scorp and not d.has("armor") and not d.has("boss") and not d.has("float") and anim != null
 
 func _process(_dt: float) -> void:
+	if bar_bg and bar_bg.visible and not dead:
+		_fit_bar()
 	# While the world holds its breath on a hit, the struck body shudders in place.
 	var W = Game.world
 	if W == null or body == null or d.has("float") or scorp or W.film != null:
@@ -918,7 +964,6 @@ func _physics_process(dt: float) -> void:
 			Fx.dust(W, global_position, 4, Color("b39d77"), 0.85)
 		born -= dt
 	if bar_fg and bar_fg.visible:
-		_fit_bar()
 		var hf := clampf(float(hp) / max_hp, 0.0, 1.0)
 		_lag = hf if _lag < hf else maxf(hf, _lag - real_dt * 0.45)
 		bar_fg.region_rect = Rect2(0, 0, BAR_W * hf, BAR_H)

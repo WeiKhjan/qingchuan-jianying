@@ -209,9 +209,19 @@ static func number(parent: Node, at: Vector3, text: String, col := Color(1, 0.95
 	l.global_position = at
 	if scatter:
 		l.global_position += Vector3(randf_range(-0.25, 0.25), 0, randf_range(-0.1, 0.1))
+	var rise := 0.9
+	var cam := l.get_viewport().get_camera_3d()
+	if not scatter and cam and not cam.is_position_behind(at):
+		# Leave room for the whole number when a close target fills the frame.
+		var vp := l.get_viewport().get_visible_rect().size
+		var pt := cam.unproject_position(at)
+		var depth := (cam.global_position - at).dot(cam.global_basis.z)
+		var unit := at.distance_to(cam.project_position(pt - Vector2.DOWN, depth))
+		l.pixel_size = minf(l.pixel_size, unit * vp.y * 0.052 / size)
+		rise = clampf((pt.y - vp.y * 0.05) * unit, 0.0, rise)
 	var tw := l.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(l, "global_position:y", at.y + 0.9, 0.8).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "global_position:y", at.y + rise, 0.8).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_property(l, "modulate:a", 0.0, 0.8).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(l.queue_free)
 

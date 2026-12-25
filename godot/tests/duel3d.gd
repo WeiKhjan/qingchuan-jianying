@@ -110,6 +110,21 @@ func _ready() -> void:
 	check(front.bar_bg.pixel_size < front.BAR_PX and is_equal_approx(front.bar_fg.pixel_size, front.bar_lag.pixel_size), "Close bar shrinks as a unit")
 	front.global_position = old_pos
 	front._fit_bar()
+	# At minimum zoom the old fixed anchor could sit above the viewport.
+	var lens: Camera3D = rig.cam
+	var saved_lens := lens.global_transform
+	var center := side.global_position + Vector3.UP * side.sc
+	lens.look_at_from_position(center + Vector3.BACK * 2.5, center)
+	side._fit_bar()
+	var view := get_viewport().get_visible_rect().size
+	var bar := lens.unproject_position(side.bar_bg.global_position)
+	check(bar.y >= view.y * 0.1 and bar.y < view.y * 0.6, "Close enemy health stays on screen")
+	check(side.bar_fg.global_position.is_equal_approx(side.bar_bg.global_position) and
+		side.bar_lag.global_position.is_equal_approx(side.bar_bg.global_position), "Health layers share the projected anchor")
+	var damage := lens.unproject_position(side.damage_origin())
+	check(damage.y > 0.0 and damage.y < bar.y, "Close damage stays above health and on screen")
+	lens.global_transform = saved_lens
+	side._fit_bar()
 	w.toggle_focus()
 	await frames(2)
 	check(w.focused() == front, "Prefer a centered enemy over the nearer rival and post")
