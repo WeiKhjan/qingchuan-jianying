@@ -1119,10 +1119,21 @@ func _townsfolk() -> void:
 	]
 	for f in folk:
 		add_npc({"id": f[0], "n": f[1], "pos": f[2], "face": f[3], "clip": f[4], "outfit": f[5]})
+	# People with errands of their own. Each stop: [place, seconds there, what they do, facing].
+	var east_west := [[Vector3(-8.6, 0, -5.7), 6.0, "Idle", PI], [Vector3(9.4, 0, -5.5), 7.0, "Idle_Talking", PI]]
+	var north_south := [[Vector3(-0.9, 0, 16.4), 5.0, "Idle", 0.0], [Vector3(-0.7, 0, 8.0), 0.0, "Idle", 0.0],
+		[Vector3(-0.5, 0, -4.6), 6.0, "Idle_FoldArms", PI], [Vector3(-0.7, 0, 8.0), 0.0, "Idle", 0.0]]
+	strollers = [
+		Stroller.create("shopper", Looks.outfit({"female": true, "robe": 0x5a7a8a, "trim": 0xe8e0d0, "sash": 0x3a4a5a, "hair": 0x1a1412}), east_west, 0.97, 0.95),
+		Stroller.create("porter", {"robe": Color(0.5, 0.42, 0.3), "trim": Color(0.28, 0.22, 0.16), "pants": Color(0.24, 0.22, 0.2), "skirt": false, "sleeve": 0.01}, north_south, 1.03, 1.1),
+	]
+	for s in strollers:
+		add_child(s)
 
 # ---------------------------------------------------------------- props
 # Keep collision and the buildings themselves independent of quality.
 # A low entry pays for neither the fine tile meshes nor the extra plants.
+var strollers: Array[Stroller] = []
 var _roof_jobs := {}
 var _roof_nodes: Array[MeshInstance3D] = []
 var _green_slots: Array[Dictionary] = []

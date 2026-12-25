@@ -42,6 +42,55 @@ func _ready() -> void:
 	Game.hailed.connect(func(t, sub): hails.append([t, sub]))
 	for p in get_tree().get_nodes_in_group("dummies"): p.free()
 
+	# ---- people in town with errands of their own
+	var walkers: Array = m.area.strollers
+	ok(walkers.size() == 2, "two people walk about the town")
+	var space: PhysicsDirectSpaceState3D = W.get_world_3d().direct_space_state
+	var probe := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.34
+	probe.shape = ball
+	probe.collision_mask = Game.L_WORLD
+	var bumps := 0
+	var crowding := 0
+	for w in walkers:
+		for i in w.stops.size():
+			var a: Vector3 = w.stops[i][0]
+			var b: Vector3 = w.stops[(i + 1) % w.stops.size()][0]
+			for k in int(a.distance_to(b) / 0.25) + 1:
+				var pt: Vector3 = a.move_toward(b, k * 0.25)
+				probe.transform = Transform3D(Basis(), pt + Vector3(0, 0.9, 0))
+				if not space.intersect_shape(probe, 1).is_empty():
+					bumps += 1
+				for n in m.area.npcs:
+					if Vector2(n.position.x - pt.x, n.position.z - pt.z).length() < 1.0:
+						crowding += 1
+	ok(bumps == 0 and crowding == 0, "their ways cross no wall, stall or neighbour (%d, %d)" % [bumps, crowding])
+	var por: Stroller = walkers[1]
+	hero.global_position = Vector3(-14.0, hero.global_position.y, 12.0)
+	por.at = 2; por.rest = 0.0
+	por.position = Vector3(-0.7, 0, 6.0); por.rotation.y = PI
+	await wait(0.3)
+	var p0: Vector3 = por.position
+	await wait(1.0)
+	var went: float = p0.distance_to(por.position)
+	var due: float = Stroller.PACE * por.size * por.rate
+	ok(por._clip == "Walk" and absf(went - due) < 0.12 * due and por.position.z < p0.z, "the porter walks north at the pace of his stride (%.2f of %.2f m)" % [went, due])
+	hero.global_position = por.position + Vector3(0, hero.global_position.y, -1.1)
+	await wait(0.2)
+	p0 = por.position
+	await wait(0.6)
+	ok(por._clip == "Idle" and p0.distance_to(por.position) < 0.02, "and waits when the hero stands in the way")
+	hero.global_position = Vector3(-14.0, hero.global_position.y, 12.0)
+	await wait(0.6)
+	ok(por._clip == "Walk" and p0.distance_to(por.position) > 0.2, "then goes on")
+	por.position = por.stops[2][0] + Vector3(0, 0, 0.2)
+	await wait(1.2)
+	ok(por.rest > 0.0 and por._clip == "Idle_FoldArms" and absf(angle_difference(por.rotation.y, PI)) < 0.2, "at the stalls he stops and looks them over")
+	por.rest = 0.01
+	await wait(0.5)
+	ok(por.at == 3 and por._clip == "Walk", "and turns back for the gate")
+
 	# ---- at ease when there is nobody to guard against
 	hero.global_position = Vector3(-3.0, hero.global_position.y, -2.0)
 	hero._press_atk()
