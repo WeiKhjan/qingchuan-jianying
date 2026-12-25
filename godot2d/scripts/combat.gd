@@ -4706,6 +4706,10 @@ func _eng_close() -> void:
 	if grade == 2:
 		if not practice:
 			Saga.count("jia")
+			# A fight won cleanly teaches something: a page of a manual, there on the ground.
+			var px: float = P.x + sin(P.face) * 1.6
+			var pz: float = P.z + cos(P.face) * 1.6
+			later(0.6, func(): give_page(px, pz))
 		sfx("coin")
 	if G.U:
 		G.U.grade_note(grade_line(grade, float(g.hurt) <= 0.0, int(g.combo), bonus), grade)

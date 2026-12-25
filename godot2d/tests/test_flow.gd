@@ -166,6 +166,13 @@ func _fell2() -> void:
 	foes = []
 	until = M.now + 1.6
 
+## Everything learned so far, as one number that only grows.
+func _learned() -> int:
+	var n := int(G.S.silver)
+	for k in G.S.sl:
+		n += int(G.S.sl[k].lv) * 100000 + int(G.S.sl[k].xp)
+	return n
+
 func _grades() -> void:
 	# 甲: untouched, a long combo
 	q.append(func(): _fight(3, 16, 0.0); wait = 3)
@@ -176,7 +183,11 @@ func _grades() -> void:
 		ok(int(mark.eng.get("kills", 0)) == 3 and int(mark.eng.get("silver", -1)) == int(mark.got) and int(mark.got) >= 3, "the fight counted three kills and their silver (%d 两)" % int(mark.got))
 		ok(M.eng == null and G.U.grade_txt.begins_with("战评 甲 · 无伤 · ") and G.U.grade_txt.ends_with("赏银 +%d" % bonus) and G.U.grade_n == 2, "it ends 甲: " + G.U.grade_txt)
 		ok(int(G.S.silver) == int(mark.silver) + int(mark.got) + bonus, "and pays 30%% of the silver that fell, six at least (+%d)" % bonus)
-		ok(int(Saga.st("jia")) == int(mark.jia) + 1, "甲 is counted in the record"))
+		ok(int(Saga.st("jia")) == int(mark.jia) + 1, "甲 is counted in the record")
+		mark.learn = _learned()
+		wait = 50)
+	q.append(func():
+		ok(_learned() > int(mark.learn), "and it leaves a page of a manual behind"))
 	# 乙: 30% lost, a combo of eight
 	q.append(func(): _fight(3, 8, 0.3); wait = 3)
 	q.append(_fell)

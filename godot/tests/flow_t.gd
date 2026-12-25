@@ -82,6 +82,12 @@ func _ready() -> void:
 	ok(W.combo == 0 and W.hurt_src.distance_to(hero.global_position + hero.fwd() * 2.0) < 0.1, "a blow taken breaks it, and the game knows where it came from")
 
 	# ---- 战评: a clean fight with a long combo is 甲 and pays
+	var learned := func() -> int:
+		var n := 0
+		for k in st["sl"]:
+			n += int(st["sl"][k]["lv"]) * 100000 + int(st["sl"][k]["xp"])
+		return n
+	var learn0: int = learned.call()
 	await clear()
 	hero.invulnerable = 0.0
 	var three: Array = [foe(3.0, 400), foe(3.5, 400), foe(4.0, 400)]
@@ -98,8 +104,10 @@ func _ready() -> void:
 	await wait(2.6)       # the last one of a long combo falls in slow motion
 	var line: String = said.filter(func(t): return t.begins_with("战评"))[0] if said.any(func(t): return t.begins_with("战评")) else ""
 	var pay := int(st["silver"]) - s0 - dropped
-	ok(line.begins_with("战评 甲 · 无伤 · ") and line.ends_with("赏银 +%d" % pay) and pay == maxi(6, int(round(dropped * 0.3))), "and it is called: %s" % line)
+	ok(line.begins_with("战评 甲 · 无伤 · ") and line.ends_with("赏银 +%d · 悟得残页" % pay) and pay == maxi(6, int(round(dropped * 0.3))), "and it is called: %s" % line)
 	ok(Game.stat_get("jia") == 1 and W.eng.is_empty(), "a 甲 is kept in the record")
+	await wait(0.8)
+	ok(learned.call() > learn0, "and it leaves a page of a manual behind")
 
 	# ---- hurt badly with a short combo: 丙, and no silver
 	await clear()

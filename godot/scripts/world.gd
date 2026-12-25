@@ -586,6 +586,10 @@ func _eng_close() -> void:
 	if grade == 2:
 		if not practice:
 			Game.stat("jia")
+			# A fight won cleanly teaches something: a page of a manual, there on the ground.
+			var at: Vector3 = hero.global_position + hero.fwd() * 1.6
+			delay(0.6, func(): give_page(at))
+			parts.append(Lang.t("悟得残页"))
 		Sfx.play("coin")
 	var line := " · ".join(parts)
 	if _pending.is_empty():
