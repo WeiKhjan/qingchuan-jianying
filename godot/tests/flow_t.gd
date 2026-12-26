@@ -61,8 +61,8 @@ func _ready() -> void:
 		steps.append([W.momentum_tier(), snappedf(W.momentum_mul(), 0.01)])
 	ok(steps == [[0, 1.0], [0, 1.0], [1, 1.1], [1, 1.1], [2, 1.2], [2, 1.2], [3, 1.3], [3, 1.3]], "6, 12 and 20 in a row are worth 10, 20 and 30%% %s" % str(steps))
 	var e := foe(3.0)
-	var plain := blows(e, 150, 100.0, 0)
-	var high := blows(e, 150, 100.0, 30)
+	var plain := blows(e, 150, 100.0, 0, {"crit": true})      # all crits, so luck does not blur the comparison
+	var high := blows(e, 150, 100.0, 30, {"crit": true})
 	ok(float(high) / plain > 1.22 and float(high) / plain < 1.38, "at full 气势 a blow takes about 30%% more (%d against %d)" % [high, plain])
 	var x0 := blows(e, 5, 100.0, 0, {"exact": true})
 	var x1 := blows(e, 5, 100.0, 30, {"exact": true})
@@ -168,6 +168,27 @@ func _ready() -> void:
 	var pv_k: float = W.travel_k()
 	Coop.pvp = false
 	ok(is_equal_approx(pv_k, 1.0), "and never in 门派争锋")
+
+	# ---- 奥义: the move is named, and the view stays where the player set it
+	await clear()
+	await wait(1.0)
+	foe(3.0)
+	var rig = m.rig
+	var d0: float = rig.cam.global_position.distance_to(hero.global_position)
+	var near_d := INF
+	var min_fov := INF
+	var cuts := 0
+	Brawl._start_ao(hero, "yunxia", "华山", 0.5)
+	ok(str(m.ui.cut.get("title", "")).begins_with("奥义·") and not m.ui.cut["bars"], "an 奥义 is named, with no bars")
+	for i in 90:
+		await get_tree().process_frame
+		cuts += 0 if rig.cine.is_empty() else 1
+		near_d = minf(near_d, rig.cam.global_position.distance_to(hero.global_position))
+		min_fov = minf(min_fov, rig.cam.fov)
+	ok(cuts == 0 and near_d > d0 - 0.5 and min_fov > 57.0, "and the camera does not close in (%.1f m, then %.1f at the least; %.0f degrees)" % [d0, near_d, min_fov])
+	W.cine(hero.global_position, 0.4, "处决")
+	ok(not rig.cine.is_empty() and m.ui.cut["bars"], "a 处决 still has its close-up")
+	await wait(1.0)
 	await Sfx.finish_review()
 	print("DONE fails=%d" % fails)
 	get_tree().quit(1 if fails else 0)

@@ -440,8 +440,9 @@ func banner(t: String, sub: String) -> void:
 	banner_t = 3.6
 
 ## Bars slide on and the move is named, while the camera is close (see CamRig.cut).
-func cutin(title: String, sub: String, col: Color, sec: float) -> void:
-	cut = {"t": 0.0, "d": sec, "title": title, "sub": sub, "col": col}
+## Without `bars` the move is only named.
+func cutin(title: String, sub: String, col: Color, sec: float, bars := true) -> void:
+	cut = {"t": 0.0, "d": sec, "title": title, "sub": sub, "col": col, "bars": bars}
 
 func toast(t: String) -> void:
 	# Rewards granted between two lines of dialogue should still be readable.
@@ -848,7 +849,7 @@ class Overlay extends Control:
 		if cam:
 			var c := size * 0.5
 			var focus := W.focused()
-			if focus and ui.cut.is_empty() and not cam.is_position_behind(focus._mid()):
+			if focus and not ui.cut.get("bars", false) and not cam.is_position_behind(focus._mid()):
 				var point := cam.unproject_position(focus._mid())
 				# Four open jade brackets leave the weapon and health bars visible.
 				for i in 4:
@@ -1064,9 +1065,10 @@ class Overlay extends Control:
 		var t: float = c["t"]
 		var d: float = c["d"]
 		var k := clampf(t / 0.12, 0.0, 1.0) * clampf((d + 0.25 - t) / 0.25, 0.0, 1.0)
-		var bh := size.y * 0.1 * k
-		draw_rect(Rect2(0, 0, size.x, bh), Color(0, 0, 0, 0.92))
-		draw_rect(Rect2(0, size.y - bh, size.x, bh), Color(0, 0, 0, 0.92))
+		if c["bars"]:
+			var bh := size.y * 0.1 * k
+			draw_rect(Rect2(0, 0, size.x, bh), Color(0, 0, 0, 0.92))
+			draw_rect(Rect2(0, size.y - bh, size.x, bh), Color(0, 0, 0, 0.92))
 		var title := Lang.t(str(c["title"]))
 		if title == "":
 			return

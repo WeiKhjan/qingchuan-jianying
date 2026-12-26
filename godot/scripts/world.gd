@@ -10,7 +10,7 @@ signal hero_died
 signal hero_hurt
 signal dodged
 signal entrance(boss: Enemy)     # a boss comes on
-signal cinematic(mid: Vector3, sec: float, title: String, sub: String, col: Color)
+signal cinematic(mid: Vector3, sec: float, title: String, sub: String, col: Color, close: bool)
 
 var hero: Actor
 var area: GameArea
@@ -672,9 +672,10 @@ func hurt_hero(dmg: float, src: Vector3) -> void:
 		return                  # a friend's blow
 	hero.hurt(dmg, src)
 
-## a short cinematic moment: the camera cuts in low and close, bars slide on, the move is named
-func cine(mid: Vector3, sec: float, title: String, sub := "", col := Color(1.0, 0.92, 0.7)) -> void:
-	cinematic.emit(mid, sec, title, sub, col)
+## a short cinematic moment: the camera cuts in low and close, bars slide on, the move is named.
+## Without `close` the move is only named: no cut and no bars.
+func cine(mid: Vector3, sec: float, title: String, sub := "", col := Color(1.0, 0.92, 0.7), close := true) -> void:
+	cinematic.emit(mid, sec, title, sub, col, close)
 
 ## a pool an elite leaves behind: standing in it wears the hero down
 func add_hazard(at: Vector3, r: float, sec: float, k: String) -> void:

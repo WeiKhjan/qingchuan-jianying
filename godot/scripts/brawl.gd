@@ -451,7 +451,7 @@ static func _start_ao(h, k: String, sect: String, dur: float) -> void:
 	W.slowmo(0.5, 0.3)
 	W.shake(0.4)
 	Sfx.play("boom")
-	W.cine(h.global_position.lerp(target, 0.5), 0.55, "奥义·" + str(A[0]), sect, col)
+	W.cine(h.global_position, 0.55, "奥义·" + str(A[0]), sect, col, false)      # named, but the view stays where the player set it
 	var face: float = h.facing
 	W.delay(0.2, func(): _spirit(h, k, sect, target, face))
 
