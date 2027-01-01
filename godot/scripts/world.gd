@@ -332,8 +332,8 @@ func targets() -> Array:
 	for e in enemies:
 		if is_instance_valid(e) and not e.dead:
 			out.append(e)
-	for n in get_tree().get_nodes_in_group("dummies"):
-		out.append(n)
+	if out.is_empty():                    # the practice post is a mark only when no foe is about
+		out.append_array(get_tree().get_nodes_in_group("dummies"))
 	return out
 
 func foes() -> Array[Enemy]:

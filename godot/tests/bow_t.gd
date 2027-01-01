@@ -7,6 +7,26 @@ var m; var W; var hero; var st
 var home: Vector3
 var face0 := 0.0
 const HP := 99999
+var wrist_depth := INF
+var nock_gap := 0.0
+var drawn_frames := 0
+
+## Read the final pose while the modifier is applied. The shoulder line turns
+## with the archer, so check both the shooting direction and the chest plane.
+func sample_draw(sk: Skeleton3D, bow: MeshInstance3D) -> void:
+	var left := sk.get_bone_global_pose(sk.find_bone("upperarm_l")).origin
+	var right := sk.get_bone_global_pose(sk.find_bone("upperarm_r")).origin
+	var hand := sk.get_bone_global_pose(sk.find_bone("hand_r"))
+	var wrist := hand.origin - left.lerp(right, 0.5)
+	var front := (left - right).cross(Vector3.UP).normalized()
+	wrist_depth = minf(wrist_depth, minf(wrist.z, wrist.dot(front)))
+	var arrow := bow.get_node("Arrow") as MeshInstance3D
+	if arrow.visible:
+		var grip := sk.get_bone_global_pose(sk.find_bone("hand_l")) * bow.transform
+		var palm := hand * Looks.WeaponPose.PALM_R
+		nock_gap = maxf(nock_gap, palm.distance_to(grip * arrow.position))
+		drawn_frames += 1
+
 func ok(c: bool, s: String) -> void:
 	print(("PASS " if c else "FAIL ") + s)
 	if not c: fails += 1
@@ -129,6 +149,8 @@ func _ready() -> void:
 	var sk: Skeleton3D = hero.skel
 	var bowm := sk.get_node_or_null("WepL/Weapon") as MeshInstance3D
 	ok(bowm != null and bowm.get_child_count() == 3 and sk.get_node_or_null("WepR") == null and hero._bowp != null, "the bow is in the left hand, strung, with nothing in the right")
+	var sample := sample_draw.bind(sk, bowm)
+	hero._bowp.modification_processed.connect(sample)
 
 	st["lv"] = 10; st["bhp"] = 3000; Game.recalc(); Game.heal_full()
 	st["mqi"] = 999; st["qi"] = 999
@@ -186,34 +208,6 @@ func _ready() -> void:
 		await wait(0.016)
 	ok(lost(walker) > 0, "an arrow leans after a foe who walks across (%d)" % lost(walker))
 
-	# ---- 门派争锋: a tower's own walls do not keep blows off it
-	var pv: Pvp = Coop.I.pv
-	pv.main = m
-	var was := Coop.pvp
-	var deeds := [["bow", "", 11.0], ["sword", "", 2.6], ["bow", "lianzhu", 8.0], ["bow", "chuanyun", 8.0], ["bow", "jianyu", 8.0],
-		["sword", "arc", 3.0], ["sword", "palm", 3.0], ["sword", "fly", 6.0]]
-	for dd in deeds:
-		await clear()
-		Coop.pvp = true
-		Game.equip("w17" if dd[0] == "bow" else "w0")
-		var at: Vector3 = hero.global_position + hero.fwd() * float(dd[2])
-		pv._struct("pvtower", 1 - pv.team, "o", at.x, at.z, 1200)
-		var tw: Enemy = pv.structs[str(1 - pv.team) + "o"]
-		await wait(0.2)
-		ok(W._clear_sight(tw), "a tower does not hide itself")
-		if dd[1] == "":
-			hero._press_atk()
-		else:
-			if not Game.has(dd[1]): st["known"].append(dd[1])
-			st["sk"] = [dd[1]]
-			hero._use_skill(0, 1.0)
-		await wait(1.9)
-		ok(tw.hp < 1200, "%s %s wounds it from %.1f paces (%d)" % [dd[0], dd[1], dd[2], tw.hp])
-		pv.structs.clear()
-		tw.queue_free()
-	Coop.pvp = was
-	Game.equip("w17")
-
 	# ---- four shots: the first three stop at the first foe, the fourth runs through the line
 	await clear()
 	var near := foe(6.0)
@@ -267,7 +261,15 @@ func _ready() -> void:
 	await clear()
 	out = foe(18.0)
 	await wait(0.1)
-	hero._use_skill(1, 2.0)
+	Input.action_press("skill_2")
+	hero._use_skill(1)
+	await wait(Arts.CHARGE_T + 0.1)
+	var arrow := bowm.get_node("Arrow") as MeshInstance3D
+	var drawn := arrow.position
+	ok(arrow.visible and hero._bowp.hold == 1.0, "holding 穿云箭 reaches full draw")
+	Input.action_release("skill_2")
+	await wait(0.08)
+	ok(hero.charge.is_empty() and arrow.visible and arrow.position.is_equal_approx(drawn), "the hand holds the drawn string until release")
 	await wait(0.8)
 	ok(lost(out) > A * 2.0, "a full draw does (%d)" % lost(out))
 	ok(is_equal_approx(Arts.arrow_reach(1.0), 14.0) and is_equal_approx(Arts.arrow_reach(2.0), 22.0), "14 metres to 22")
@@ -284,6 +286,57 @@ func _ready() -> void:
 	ok(first > 0 and lost(far) > first * 2.5, "箭雨 keeps falling (%d, then %d)" % [first, lost(far)])
 	ok(far.fx.has("chill") and not far.fx.has("freeze"), "and slows without freezing")
 	ok(lost(out) == 0, "only inside the circle")
+	hero._bowp.modification_processed.disconnect(sample)
+
+	# The sect preview and AI have their own animation selectors. Throwing
+	# overhand turns the shoulders away from the arrow at full draw.
+	var bot: Enemy = W.spawn_enemy("bandit", home + hero.fwd() * 5.0, {"look": SectStage.look_of(sec)})
+	bot.set_physics_process(false)
+	bot.a = {"ty": "hit"}
+	ok(bot._attack_clip() == "Bow_Draw" and bot._attack_clip() == "Bow_Draw", "an archer draws again on consecutive shots")
+	bot.a.ty = "blast"
+	ok(bot._attack_clip() == "Bow_Draw" and SectStage.CLIPS.bow == ["Bow_Draw"], "archer blasts and the sect preview use the planted draw")
+	var rig := bot.body.find_child("Skeleton3D", true, false) as Skeleton3D
+	var pose := rig.get_node("WeaponPose") as SkeletonModifier3D
+	var bot_sample := sample_draw.bind(rig, rig.get_node("WepL/Weapon"))
+	pose.modification_processed.connect(bot_sample)
+	var before := drawn_frames
+	var arena := Pvp.new()
+	arena._swing_fx(bot, far)
+	arena.free()
+	await wait(0.5)
+	pose.modification_processed.disconnect(bot_sample)
+	ok(bot.cur_anim == "Bow_Draw" and drawn_frames > before, "a match archer draws the string")
+	ok(wrist_depth > 0.05 and wrist_depth < INF, "string wrist stays in front through shots and recovery (min %.3f m)" % wrist_depth)
+	ok(drawn_frames > 0 and nock_gap < 0.02, "hand follows the nock (%d frames, max gap %.3f m)" % [drawn_frames, nock_gap])
+
+	# ---- 门派争锋: a tower's own walls do not keep blows off it
+	var pv: Pvp = Coop.I.pv
+	pv.main = m
+	var was := Coop.pvp
+	var deeds := [["bow", "", 11.0], ["sword", "", 2.6], ["bow", "lianzhu", 8.0], ["bow", "chuanyun", 8.0], ["bow", "jianyu", 8.0],
+		["sword", "arc", 3.0], ["sword", "palm", 3.0], ["sword", "fly", 6.0]]
+	for dd in deeds:
+		await clear()
+		Coop.pvp = true
+		Game.equip("w17" if dd[0] == "bow" else "w0")
+		var at: Vector3 = hero.global_position + hero.fwd() * float(dd[2])
+		pv._struct("pvtower", 1 - pv.team, "o", at.x, at.z, 1200)
+		var tw: Enemy = pv.structs[str(1 - pv.team) + "o"]
+		await wait(0.2)
+		ok(W._clear_sight(tw), "a tower does not hide itself")
+		if dd[1] == "":
+			hero._press_atk()
+		else:
+			if not Game.has(dd[1]): st["known"].append(dd[1])
+			st["sk"] = [dd[1]]
+			hero._use_skill(0, 1.0)
+		await wait(1.9)
+		ok(tw.hp < 1200, "%s %s wounds it from %.1f paces (%d)" % [dd[0], dd[1], dd[2], tw.hp])
+		pv.structs.clear()
+		tw.queue_free()
+	Coop.pvp = was
+	Game.equip("w17")
 
 	# ---- a run has a little weight; attacks do not wait
 	await clear()

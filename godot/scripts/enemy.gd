@@ -1321,7 +1321,7 @@ func _attack_clip() -> String:
 		"slam": return "Sword_GroundPound"
 		"wave": return "Sword_Heavy_C" if weapon in ["glaive", "big"] else "Sword_GroundPound"
 		"nova": return "Sword_Regular_C"
-		"blast": return "OverhandThrow"
+		"blast": return "Bow_Draw" if weapon == "bow" else "OverhandThrow"
 		"spirit", "summon": return "Spell_Simple_Shoot"
 	if a.has("ch"):
 		var seq := ["Sword_Regular_A", "Sword_Regular_B", "Sword_Heavy_C"]
@@ -1337,7 +1337,8 @@ func _attack_clip() -> String:
 		opts = ["Spear_Thrust_A", "Spear_Thrust_B"]
 	if weapon == "claw":
 		opts = ["Melee_Hook", "Melee_Uppercut"]
-	var available := opts.filter(func(c): return c != _last_cut and anim.has_animation(c))
+	# A bow repeats its one draw. Excluding it would alternate arrows with sword cuts.
+	var available := opts.filter(func(c): return (opts.size() == 1 or c != _last_cut) and anim.has_animation(c))
 	_last_cut = available.pick_random() if not available.is_empty() else "Sword_Regular_A"
 	return _last_cut
 
