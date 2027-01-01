@@ -26,6 +26,7 @@ const BOSSES := [["zhao", "yang", "ge", "liu"], ["huo", "gu", "tangqi", "nie"], 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const U := 16.0
 const Chara := preload("res://scripts/chara.gd")
+const Arts := preload("res://scripts/arts.gd")
 
 static var on := false          # a co-op fight is being played
 static var host := false        # this game runs the enemies
@@ -563,6 +564,7 @@ func _clear_foes() -> void:
 		return
 	rx = true
 	fall = true
+	W.coming.clear()
 	for e in W.EN.duplicate():
 		if not e.dead:
 			W.kill_enemy(e, true)
@@ -639,7 +641,7 @@ func _host_tick(dt: float) -> void:
 	if _tg_t <= 0.0:
 		_tg_t = 0.4
 		_retarget()
-	if live and _alive() == 0:
+	if live and _alive() == 0 and W.coming.is_empty():
 		live = false
 		if wave >= WAVES:
 			_finish(true)
@@ -758,7 +760,10 @@ func _next_wave() -> void:
 		var an := away + (float(i) / ks.size() - 0.5) * 2.2
 		var dist := 10.0 if isb else randf_range(8.0, 12.0)
 		var at := _foe_spot(centre, an, dist)
-		W.spawn_enemy(k, at.x, at.z, o)
+		if i == 0:
+			W.spawn_enemy(k, at.x, at.z, o)
+		else:
+			W.come(k, at.x, at.z, o)
 	send({"t": "wave", "n": wave})
 	_announce_wave()
 
@@ -880,6 +885,9 @@ static func options(w: int, rng: RandomNumberGenerator = null) -> Array:
 	if not own.is_empty() and rng.randf() < 0.5:
 		out.append({"kind": "art", "id": own[0]})
 	elif not new_arts.is_empty():
+		var at_hand: Array = new_arts.filter(func(k): return Arts.fits(k))      # of use with the weapon in hand
+		if not at_hand.is_empty():
+			new_arts = at_hand
 		out.append({"kind": "art", "id": new_arts[rng.randi() % new_arts.size()]})
 	var ups: Array = (G.S.known as Array).filter(func(k): return D.SK.has(k) and G.slv(k) < 10)
 	if G.slv(G.wc_cur()) < 10:
@@ -896,12 +904,14 @@ static func gear_tier(it: Dictionary) -> int:
 	return clampi(ceili(p / 6.0), 1, 4)
 
 static func _gear_pick(slots: Array, tier: int, rng: RandomNumberGenerator) -> String:
-	var starter: Array = G.fresh().inv + ["w17"]     # the hunter's bow is a starter too
+	var starter: Array = G.fresh().inv
 	var best := []
 	var near := []
 	for id in D.EQ:
 		var it: Dictionary = D.EQ[id]
-		if not (str(it.s) in slots) or id in starter or id in G.S.inv:
+		if not (str(it.s) in slots) or id in starter or it.has("start") or id in G.S.inv:
+			continue
+		if it.s == "wep" and I and I.sect != "" and not _for_sect(id):
 			continue
 		var r := gear_tier(it)
 		if r == tier:
@@ -913,9 +923,15 @@ static func _gear_pick(slots: Array, tier: int, rng: RandomNumberGenerator) -> S
 		# the 2D game has fewer pieces: take the closest one still to find, a little above
 		for id in D.EQ:
 			var it: Dictionary = D.EQ[id]
-			if str(it.s) in slots and not (id in starter) and not (id in G.S.inv) and gear_tier(it) <= tier + 1:
+			if str(it.s) in slots and not (id in starter) and not it.has("start") and (it.s != "wep" or not I or I.sect == "" or _for_sect(id)) and not (id in G.S.inv) and gear_tier(it) <= tier + 1:
 				pool.append(id)
 	return str(pool[rng.randi() % pool.size()]) if not pool.is_empty() else ""
+
+## Is this weapon one that the sect's own arts can be used with?
+static func _for_sect(id: String) -> bool:
+	var wc := G.wc_of(id)
+	var arts: Array = (D.SECT_ART[I.sect] as Array).filter(func(k): return not Arts.wield(k).is_empty())
+	return wc == Arts.SECT_WC.get(I.sect, "sword") if arts.is_empty() else arts.any(func(k): return wc in Arts.wield(k))
 
 ## The player chose reward i.
 func pick(i: int) -> void:

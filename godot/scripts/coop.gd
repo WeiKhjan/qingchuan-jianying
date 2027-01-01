@@ -485,6 +485,7 @@ func _clear_foes() -> void:
 	if W == null:
 		return
 	rx = true
+	W.coming.clear()
 	for e in W.enemies.duplicate():
 		if is_instance_valid(e) and not e.dead:
 			W.kill_enemy(e, true)
@@ -560,7 +561,7 @@ func _host_tick(dt: float) -> void:
 	if _tg_t <= 0.0:
 		_tg_t = 0.4
 		_retarget()
-	if live and W.alive() == 0:
+	if live and W.alive() == 0 and W.coming.is_empty():
 		live = false
 		if wave >= WAVES:
 			_finish(true)
@@ -678,7 +679,10 @@ func _next_wave() -> void:
 		o["elite"] = not boss and i == 0 and not row.has("scorp") and (wave >= 8 or (wave >= 4 and randf() < 0.5) or (n >= 3 and wave >= 2))
 		var an := away + (float(i) / ks.size() - 0.5) * 2.2
 		var dist := 10.0 if row.has("boss") else randf_range(8.0, 12.0)
-		W.spawn_enemy(k, _foe_spot(centre, an, dist), o)
+		if i == 0:
+			W.spawn_enemy(k, _foe_spot(centre, an, dist), o)
+		else:
+			W.come(k, _foe_spot(centre, an, dist), o)
 	send({"t": "wave", "n": wave})
 	_announce_wave()
 
@@ -771,8 +775,7 @@ func pick_sect(sec: String) -> void:
 		Game.learn(str(Game.sects["arts"][sec][0]))
 	# The fight's hero wears that sect's body and clothes (this state is never saved).
 	Game.state["origin"] = sec
-	if Pvp.BOT_WEP.get(sec) == "bow":
-		Game.give_item("w17", true)        # an archer comes with a bow, not the sword
+	Game.sect_arm(sec)                 # with the weapon its arts are made for
 	Game.look_changed.emit()
 	_send_me(-1)
 	offered.emit()
@@ -815,6 +818,9 @@ static func options(w: int, rng: RandomNumberGenerator = null) -> Array:
 	if not own.is_empty() and rng.randf() < 0.5:
 		out.append({"kind": "art", "id": own[0]})
 	elif not new_arts.is_empty():
+		var at_hand: Array = new_arts.filter(func(k): return Arts.fits(k))      # of use with the weapon in hand
+		if not at_hand.is_empty():
+			new_arts = at_hand
 		out.append({"kind": "art", "id": new_arts[rng.randi() % new_arts.size()]})
 	var ups: Array = (Game.state["known"] as Array).filter(func(k): return Game.skills.has(k) and Game.slv(k) < 10)
 	if Game.slv(Game.wc_cur()) < 10:
@@ -836,7 +842,9 @@ static func _gear_pick(slots: Array, tier: int, rng: RandomNumberGenerator) -> S
 	var near := []
 	for id in Game.gear:
 		var it: Dictionary = Game.gear[id]
-		if not (str(it["s"]) in slots) or id in starter or id in Game.state["inv"]:
+		if not (str(it["s"]) in slots) or id in starter or it.has("start") or id in Game.state["inv"]:
+			continue
+		if it["s"] == "wep" and I and I.sect != "" and not _for_sect(id):
 			continue
 		var r := gear_tier(it)
 		if r == tier:
@@ -845,6 +853,12 @@ static func _gear_pick(slots: Array, tier: int, rng: RandomNumberGenerator) -> S
 			near.append(id)
 	var pool := best if not best.is_empty() else near
 	return str(pool[rng.randi() % pool.size()]) if not pool.is_empty() else ""
+
+## Is this weapon one that the sect's own arts can be used with?
+static func _for_sect(id: String) -> bool:
+	var wc := Game.wc_of(id)
+	var arts: Array = (Game.sects["arts"][I.sect] as Array).filter(func(k): return not Arts.wield(k).is_empty())
+	return wc == Arts.SECT_WC.get(I.sect, "sword") if arts.is_empty() else arts.any(func(k): return wc in Arts.wield(k))
 
 ## The player chose reward i.
 func pick(i: int) -> void:

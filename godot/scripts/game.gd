@@ -120,6 +120,8 @@ func load_game() -> bool:
 		state["sl"][k]["xp"] = int(state["sl"][k]["xp"])
 	if state.has("iron"):
 		state["iron"] = int(state["iron"])
+	for k in state["known"]:
+		arm_for(k, true)            # a journey begun before arts asked for their weapon
 	recalc()
 	has_save = true
 	return true
@@ -369,7 +371,8 @@ func sk_name(k: String) -> String:
 	return str(weapon_classes[k]["art"]) if weapon_classes.has(k) else str(skills[k]["n"])
 
 func sk_cat(k: String) -> String:
-	return "门派·" + str(sect_of[k]) if sect_of.has(k) else "江湖"
+	var need := Arts.wield_txt(k)
+	return ("门派·" + str(sect_of[k]) if sect_of.has(k) else "江湖") + (" · " + need if need != "" else "")
 
 ## Optional practice for each weapon. These flags round-trip through old saves.
 const DRILLS := ["post", "clash", "roll"]
@@ -457,11 +460,29 @@ func learn(k: String) -> void:
 		state["sk"].append(k)
 	else:
 		later(1.8, func(): say("招式栏已满，可在「志 → 武学」中替换"))
+	arm_for(k)
 	say("习得武学「%s」" % skills[k]["n"])
 	learned.emit(k)
 	leveled.emit("习得 " + str(skills[k]["n"]))
 	skills_changed.emit()
 	state_changed.emit()
+
+## An art that needs a weapon of a kind the hero has none of comes with a plain one.
+func arm_for(k: String, quiet := false) -> void:
+	var need := Arts.wield(k)
+	if need.is_empty() or owned_weapons().any(func(id): return wc_of(id) in need):
+		return
+	var id: String = Arts.STARTER[need[0]]
+	state["inv"].append(id)
+	if not quiet:
+		later(3.2, func(): say("得到一件「%s」，可用来施展「%s」" % [gear[id]["n"], sk_name(k)]))
+
+## The weapon a sect's disciple sets out with, put in the hero's hand.
+func sect_arm(sec: String) -> void:
+	var id := Arts.sect_weapon(sec)
+	if not (id in state["inv"]):
+		state["inv"].append(id)
+	equip(id)
 
 func sect_lvs(sec: String) -> Array:
 	return SECT_LV.get(sec, SECT_LV0)

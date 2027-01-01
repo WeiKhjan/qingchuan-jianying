@@ -27,6 +27,7 @@ func lost(i: int) -> float:
 	return float(hp0[i]) - float(foes[i].hp)
 
 func _ready() -> void:
+	preload("res://scripts/arts.gd").any_weapon = true      # the arts themselves are on trial here
 	M = load("res://main.tscn").instantiate()
 	add_child(M)
 	q.append(func(): G.U._start(false); wait = 60)
@@ -37,6 +38,7 @@ func _ready() -> void:
 	q.append(func(): G.U.close_dlg(); M.load_area("bamboo"); wait = 30)
 	q.append(_bare)
 	_shots()
+	_towers()
 	_arts()
 	q.append(_finish)
 
@@ -204,15 +206,25 @@ func _shots() -> void:
 		ok(lost(0) > 0.0 and lost(1) > 0.0, "the fourth arrow pierces both (%d, %d)" % [int(lost(0)), int(lost(1))])
 		ok(hits[0] == 1 and hits[1] == 1, "each of them once")
 		ok(float(foes[1].z) > -1.9, "and throws them back (%.1f)" % float(foes[1].z)))
-	# aim: a foe 20 degrees off the facing is found, one 60 degrees off is not
+	# aim: the foe nearest to where he looks comes first, but with only one about he turns to it
 	q.append(func(): _stage([[sin(0.35) * 9.0, cos(0.35) * 9.0], [sin(-1.05) * 6.0, cos(-1.05) * 6.0]]); wait = 4)
 	q.append(func(): _mark(); M.start_atk(0); until = M.now + 0.8)
 	q.append(func():
-		ok(lost(0) > 0.0, "the shot turns to a foe inside thirty degrees")
+		ok(lost(0) > 0.0, "the shot turns to the foe he looks at")
 		ok(lost(1) == 0.0 and absf(M.P.face - 0.35) < 0.08, "and leaves alone the nearer one well off to the side (facing %.2f)" % M.P.face))
 	q.append(func(): _stage([[sin(-1.05) * 6.0, cos(-1.05) * 6.0]]); wait = 4)
 	q.append(func(): _mark(); M.start_atk(0); until = M.now + 0.8)
-	q.append(func(): ok(lost(0) == 0.0 and absf(M.P.face) < 0.01, "with no foe ahead it flies straight"))
+	q.append(func(): ok(lost(0) > 0.0 and absf(M.P.face + 1.05) < 0.1, "a lone foe off to the side is turned to (facing %.2f)" % M.P.face))
+	q.append(func(): _stage([[0, -7]]); wait = 4)
+	q.append(func(): _mark(); M.start_atk(0); until = M.now + 0.8)
+	q.append(func(): ok(lost(0) > 0.0, "and so is one behind him"))
+	q.append(func(): _stage([]); wait = 4)
+	q.append(func(): _mark(); M.start_atk(0); until = M.now + 0.4)
+	q.append(func(): ok(absf(M.P.face) < 0.01, "with nobody about it flies straight"))
+	# a foe who walks across the line of fire
+	q.append(func(): _stage([[-2.0, 11]]); wait = 4)
+	q.append(func(): _mark(); M.start_atk(0); walk = 5.0; until = M.now + 1.0)
+	q.append(func(): walk = 0.0; ok(lost(0) > 0.0, "an arrow leans after a foe who walks across"))
 	q.append(func(): _stage([[sin(-1.05) * 6.0, cos(-1.05) * 6.0]]); wait = 4)
 	q.append(func(): _mark(); M.locked = foes[0]; M.start_atk(0); until = M.now + 0.8)
 	q.append(func(): ok(lost(0) > 0.0, "a locked foe is shot at wherever it stands"); M.locked = null)
@@ -369,7 +381,46 @@ func _clear() -> void:
 		G.U.hide_ov()
 	M.P.dead = false
 
+var walk := 0.0                # how fast the first foe walks across
+var tower = null
+
+## A 箭楼 of the other side, walls and all, as 门派争锋 puts it up.
+func _tower(z: float) -> void:
+	_stage([])
+	M.COL = M.COL.filter(func(c): return not c.get("st", false))      # the last one's walls
+	M.col_c(0.0, -12.0 + z, 1.2)
+	Coop.I.pv.W = M
+	Coop.I.pv._struct("pvtower", 1 - Coop.I.pv.team, "o", 0.0, -12.0 + z, 1200)
+	tower = Coop.I.pv.structs[str(1 - Coop.I.pv.team) + "o"]
+
+func _towers() -> void:
+	q.append(func(): _tower(11.0); ok(tower != null and not M.EN.is_empty() and M.in_view(tower), "a tower does not hide itself"); M.start_atk(0); until = M.now + 0.9)
+	q.append(func(): ok(float(tower.hp) < 1200.0, "an arrow from eleven paces wounds it (%d)" % int(tower.hp)))
+	for wep in ["w0", "b0"]:
+		q.append(func(): _tower(2.9); G.equip(wep); M.start_atk(0); until = M.now + 0.8)
+		q.append(func(): ok(float(tower.hp) < 1200.0, "a %s in hand wounds it (%d)" % [G.wc_cur(), int(tower.hp)]))
+	for k in ["lianzhu", "chuanyun", "jianyu", "arc", "palm", "fly", "tide"]:
+		q.append(func():
+			_tower(6.0 if k in ["lianzhu", "chuanyun", "jianyu", "fly"] else 3.0)
+			G.S.sk = [k]
+			if not G.S.known.has(k): G.S.known.append(k)
+			G.S.sl[k] = {"lv": 3, "xp": 0}
+			G.U.build_skills()
+			M.use_skill(0, 1.0)
+			until = M.now + 2.2)
+		q.append(func(): ok(float(tower.hp) < 1200.0, "%s wounds it (%d)" % [k, int(tower.hp)]))
+	q.append(func():
+		_tower(8.0)
+		var e: Dictionary = M.spawn_enemy("bandit", 0.0, 0.0)
+		e.stun = 9.0
+		ok(not M.in_view(e), "but one who stands behind it is covered")
+		tower.iv = 1.0
+		ok(M.hit_e(tower, 50, 0, 0, 1, false, {}) == 0 and float(tower.get("told", 0.0)) > 0.0, "one still guarded says so"); wait = 2)
+	q.append(func(): M.COL = M.COL.filter(func(c): return not c.get("st", false)); Coop.I.pv.structs.clear())
+
 func _process(_d: float) -> void:
+	if walk != 0.0 and not foes.is_empty():
+		foes[0].x += walk * _d
 	M.P.combo = 0                # no 气势: the numbers here are compared with each other
 	for i in foes.size():
 		var e: Dictionary = foes[i]

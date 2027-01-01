@@ -4,7 +4,7 @@ class_name Wilds
 ## for a few maps' walk, and comes back as strong as the hero has grown.
 
 const AWAY := 5              # maps entered before a beaten 头目 is back
-const CHIEF_HP := 500.0      # what it takes to bring one down at the first level
+const CHIEF_HP := 700.0      # what it takes to bring one down at the first level
 ## "chief": x, z, kind, name, elite trait, colour of the robe; "packs": x, z, who.
 ## "like": those ("packs" or "all") are there only while the map's own foes of that kind are.
 const MAPS := {
@@ -92,4 +92,4 @@ static func chief_opts(a: String) -> Dictionary:
 	look["robe"] = c[5]
 	return {"elite": true, "trait": c[4], "name": c[3], "look": look, "chief": a,
 		"hp_mul": CHIEF_HP / (float(row["hp"]) * 3.0 * Brawl.HP_MOB) * (1.0 + lv * 0.08),
-		"dmg_mul": 1.0 + lv * 0.03, "xp_mul": 15.0 / float(row["xp"]) * (1.0 + lv * 0.1)}
+		"dmg_mul": 1.15 + lv * 0.03, "xp_mul": 15.0 / float(row["xp"]) * (1.0 + lv * 0.1)}

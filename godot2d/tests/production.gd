@@ -36,6 +36,7 @@ func check_combat_icons() -> void:
 			check(ink.has_area() and Rect2i(Vector2i.ZERO, tile.size).grow(-1).encloses(ink), "Visible icon with a clear border for " + id)
 
 func _ready() -> void:
+	preload("res://scripts/arts.gd").any_weapon = true      # the arts themselves are on trial here
 	if OS.get_environment("QC2D_DISPOSABLE") != "1" or FileAccess.file_exists(G.SAVE_PATH) or FileAccess.file_exists(Store.BACKUP):
 		push_error("Run tools/check_2d.sh with an isolated user directory")
 		get_tree().quit(1)
@@ -80,6 +81,7 @@ func _ready() -> void:
 	m.P.x = 0.0
 	m.P.z = 0.0
 	m.P.face = 0.0
+	m.EN.erase(m.post)
 	m.post = null
 	var wall := {"b": true, "x": 0.0, "z": 1.25, "hw": 1.8, "hd": 0.12}
 	var foe: Dictionary = m.spawn_enemy("bandit", 0.0, 2.4)
@@ -148,12 +150,13 @@ func _ready() -> void:
 	m.COL.clear()
 	var pot := int(G.S.pot)
 	m.P.face = 0.0
-	m.post = {"x":0.0, "z":1.6}
+	m.put_post(0.0, 1.6)
 	m.P.atk = m.cur_combo().size() - 1
 	foe.z = 6.0
 	m.do_melee(m.cur_combo()[-1])
 	check(G.practiced("post"), "Finishing hit on practice post")
 	m.P.atk = -1
+	m.EN.erase(m.post)
 	m.post = null
 	foe.z = 1.9
 	m.P.swT = m.now

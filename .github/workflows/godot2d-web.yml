@@ -64,6 +64,8 @@ jobs:
           mkdir -p $D
           unzip -q -j t.tpz "templates/version.txt" "templates/web_nothreads_release.zip" "templates/web_nothreads_debug.zip" -d $D
           rm t.tpz
+      - name: Stamp the version
+        run: godot2d/tools/stamp_version.sh
       - name: Import
         run: timeout 900 godot --headless --path godot2d --import
       - name: Build the site
@@ -158,6 +160,8 @@ jobs:
             'export/android/debug_keystore_user = "androiddebugkey"' \
             'export/android/debug_keystore_pass = "android"' > ~/.config/godot/editor_settings-$V.tres
           cat ~/.config/godot/editor_settings-$V.tres
+      - name: Stamp the version
+        run: godot2d/tools/stamp_version.sh
       - name: Import
         run: timeout 900 godot --headless --path godot2d --import
       - name: Export
@@ -212,6 +216,7 @@ jobs:
           (cd linux && chmod +x QingchuanJianying2D.x86_64 && zip -q -r ../QingchuanJianying2D-Linux.zip .)
           cp macos/QingchuanJianying2D.zip QingchuanJianying2D-Mac.zip
           cp android/QingchuanJianying2D.apk QingchuanJianying2D-Android.apk
+          sed -n 's/^build="\(.*\)"/\1/p' ../godot2d/project.godot > version.txt && cat version.txt
           ls -la
       - uses: actions/upload-artifact@v4
         with:
@@ -238,6 +243,8 @@ jobs:
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/godot2d-preview" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             gh release edit godot2d-preview --notes "$NOTES"
             gh release upload godot2d-preview $FILES --clobber
+            # Last: 检查更新 in the game reads it, and must not find it before the files are there.
+            gh release upload godot2d-preview version.txt --clobber
           else
-            gh release create godot2d-preview $FILES --prerelease --title "青川剑影 2D 版" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create godot2d-preview $FILES version.txt --prerelease --title "青川剑影 2D 版" --notes "$NOTES" --target "$GITHUB_SHA"
           fi

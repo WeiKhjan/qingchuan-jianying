@@ -9,7 +9,12 @@ class_name Brawl
 ## The state lives on each Enemy and on the Hero; this file holds the rules.
 
 const HP_MOB := 2.5
-const HP_BOSS := 1.6
+const HP_BOSS := 1.6            # a friendly bout with a master
+## A boss met in earnest: [health, damage, wind-up, pace, rest], by difficulty. The warnings stay
+## readable; what goes is the time to stand about between them.
+const MVP := [[2.4, 1.15, 1.0, 1.05, 0.9], [3.2, 1.35, 0.95, 1.1, 0.75], [3.6, 1.45, 0.92, 1.15, 0.65]]
+const FLURRY := [1, 2, 3]        # how many blows a boss may string on to one, by stage
+const LEAP_AFTER := 2.0          # seconds a boss lets itself be kept at a distance
 ## how much harder some weapons and arts wind a foe
 const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6, "bell": 1.4, "fanyin": 1.4, "xuan": 1.4, "zhi": 1.3}
 ## a 处决 is a string of blows: four quick ones, then the finisher
@@ -72,9 +77,19 @@ static func flag(k: String) -> bool:
 # ---------------------------------------------------------------- foes: toughness, 气绝
 static func setup(e: Enemy, opts: Dictionary) -> void:
 	var boss: bool = e.d.has("boss")
-	e.max_hp = int(round(e.max_hp * (HP_BOSS if boss else HP_MOB)))
+	var m: Array = MVP[Game.diff()]
+	e.mvp = boss and not e.spar
+	e.max_hp = int(round(e.max_hp * (float(m[0]) if e.mvp else HP_BOSS if boss else HP_MOB)))
+	if e.mvp:
+		for at in e.d["atks"]:
+			if at.has("d"):
+				at["d"] = int(round(float(at["d"]) * float(m[1])))
+			if at.has("w"):
+				at["w"] = float(at["w"]) * float(m[2])
+		e.spk = m[3]
+		e.cdk = m[4]
 	e.hp = e.max_hp
-	e.sgm = e.max_hp * (0.22 if boss else (0.45 if e.elite else 0.6))
+	e.sgm = e.max_hp * (0.18 if e.mvp else 0.22 if boss else (0.45 if e.elite else 0.6))
 	if e.elite:
 		var ks := TRAIT.keys()
 		var want := str(opts.get("trait", ""))
@@ -602,6 +617,9 @@ static func boss_stage(e: Enemy) -> void:
 	e._play("Sword_Idle", 0.1)
 	e.spk = 1.1 if n == 2 else 1.22
 	e.cdk = 0.85 if n == 2 else 0.7
+	if e.mvp:
+		e.spk *= float(MVP[Game.diff()][3])
+		e.cdk *= float(MVP[Game.diff()][4])
 	var top := 10
 	var arc := {}
 	for at in e.d["atks"]:
@@ -623,7 +641,12 @@ static func boss_stage(e: Enemy) -> void:
 			fl["ch"] = 2
 			e.d["atks"].append(fl)
 			tip = Lang.t("%s使出连斩：一连三刀，黄圈可以一刀一刀拼回去。") % nm
+		if e.mvp:
+			# 剑雨: the ground itself is no longer safe to stand on
+			e.d["atks"].push_front({"ty": "blast", "r": 2.1, "w": 1.05, "rec": 0.7, "n": 5, "d": int(round(top * 0.9)), "col": col.to_rgba32() >> 8})
 	else:
+		if e.mvp and not e.d["atks"].any(func(x): return x["ty"] == "summon"):
+			e.d["atks"].append({"ty": "summon", "k": "scorpion" if e.kind == "shen" else "bandit", "w": 0.7, "rec": 0.8})
 		for at in e.d["atks"]:
 			if at.has("d"):
 				at["d"] = int(round(float(at["d"]) * 1.15))

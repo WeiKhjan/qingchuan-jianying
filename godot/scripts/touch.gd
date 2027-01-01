@@ -216,6 +216,10 @@ func _draw() -> void:
 				dim = false
 				a = 0.92
 				c_in = c_in.lightened(0.35)
+			if not Arts.fits(str(st["sk"][int(nm.substr(5))])):
+				dim = true
+				a = 0.4
+				c_in = Color(0.2, 0.2, 0.22)
 		HudBar.orb(self, c, r, rim, c_in, c_out, on, a)
 		if icon == "swap":
 			Icons.paint_swap(self, Game.wc_cur(), c, r * 1.7, a, on)
@@ -247,6 +251,9 @@ func _draw() -> void:
 				var pulse := 0.6 + 0.4 * sin(now * 12.0)
 				draw_circle(c, r * 1.22, Color(1.0, 0.86, 0.4, 0.12 + 0.1 * pulse))
 				draw_arc(c, r * (1.08 + 0.3 * left / Brawl.AO_GAP), 0, TAU, 48, Color(1.0, 0.86, 0.4, pulse), 4.0, true)
+		if nm.begins_with("skill") and not Arts.fits(str(st["sk"][int(nm.substr(5))])):
+			draw_circle(c, r * 0.9, Color(0, 0, 0, 0.5))
+			Icons.paint_need(self, Arts.wield(str(st["sk"][int(nm.substr(5))]))[0], c, r * 1.15)
 		if cd > 0.0:
 			# the face stays dark and uncovers clockwise as the art comes back
 			var pts := PackedVector2Array([c])

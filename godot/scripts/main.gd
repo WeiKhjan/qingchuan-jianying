@@ -32,6 +32,7 @@ var ui: CanvasLayer
 var shots_dir := ""
 var lessons_off := false
 var moving := false
+var warming := false       # 准备中 is up (warmup.gd)
 var guide := Guide.new(self)      # 自动寻路: it outlives the maps it walks through
 var had_save := false      # was there a saved game when the app started?
 var ink: MeshInstance3D    # the ink-wash outline pass (PC)
@@ -69,6 +70,17 @@ func _ready() -> void:
 			skip_title = true
 			lessons_off = true
 			add_child.call_deferred(load(a.substr(6)).new())
+	var scene := get_tree().current_scene
+	var testing: bool = scene != null and (str(scene.scene_file_path).begins_with("res://tests/") or str(scene.scene_file_path).begins_with("res://tools/"))
+	var warm: Warmup = null
+	if DisplayServer.get_name() != "headless" and not testing and shots_dir == "" and (not skip_title or "--warm" in OS.get_cmdline_user_args()):
+		# 准备中 is on the screen before the long work of building the first place begins
+		warming = true
+		get_tree().root.set_disable_input(true)     # a key or a tap now would start the game under the screen
+		warm = Warmup.new()
+		add_child(warm)
+		for i in 3:
+			await get_tree().process_frame
 	had_save = Game.has_save
 	Game.at_title = not skip_title and shots_dir.is_empty()
 	_environment()
@@ -97,9 +109,7 @@ func _ready() -> void:
 	ui.touch.attack.connect(_attack_or_talk)
 	ui.touch.dodge.connect(func(): hero.press_dodge())
 	ui.touch.skill.connect(func(i): hero.press_skill(i))
-	var cs := get_tree().current_scene
-	var in_test: bool = cs != null and (str(cs.scene_file_path).begins_with("res://tests/") or str(cs.scene_file_path).begins_with("res://tools/"))
-	ui.lessons_on = not lessons_off and shots_dir == "" and not in_test
+	ui.lessons_on = not lessons_off and shots_dir == "" and not testing
 	hero.held_fn = func(i): return ui.touch.visible and ui.touch.pressed_btn.values().has("skill%d" % i)
 	ui.touch.salve.connect(func(): hero.use_salve())
 	ui.touch.focus_foe.connect(func(): world.toggle_focus())
@@ -113,6 +123,11 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_screen)
 	_fit_screen()
 	_enter(start if start != "" else str(Game.state.get("area", "town")), str(Game.state.get("from", "")) if start == "" else "", false)
+	if warm:
+		await warm.run(self)
+		warm.queue_free()
+		warming = false
+		get_tree().root.set_disable_input(false)
 	if shots_dir != "":
 		_take_shots()
 	elif skip_title:
@@ -161,9 +176,23 @@ func go(id: String, from: String) -> void:
 		world.transit = true
 	await ui.fade(1.0, 0.35)
 	_enter(id, from, true)
-	await get_tree().process_frame
+	await _settle()
 	await ui.fade(0.0, 0.45)
 	moving = false
+
+## Stays dark until the new place has been drawn once to every side, so that the stutter of
+## seeing it for the first time falls behind the curtain and not on the first steps.
+func _settle() -> void:
+	await get_tree().process_frame
+	if DisplayServer.get_name() == "headless" or Coop.on:
+		return
+	var until := Time.get_ticks_msec() + 2500
+	await Warmup.look_round(rig, func(): await get_tree().process_frame)
+	var calm := 0
+	while calm < 2 and Time.get_ticks_msec() < until:
+		var t := Time.get_ticks_msec()
+		await get_tree().process_frame
+		calm = calm + 1 if Time.get_ticks_msec() - t < 50 else 0
 
 func _enter(id: String, from: String, announce: bool) -> void:
 	hero.reset_art_windows()
@@ -238,6 +267,7 @@ func _enter(id: String, from: String, announce: bool) -> void:
 	_apply_mood()
 	_apply_quality(Q.level)
 	Game.save_game()
+	Stock.near(id, [] if Coop.on else area.exits.map(func(e): return str(e["to"])))
 	if announce:
 		ui.banner(area.display_name, area.subtitle)
 
@@ -640,6 +670,8 @@ func _notification(what: int) -> void:
 	# Android back button: close what is open, or open the menu.
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		Sfx.quit_game()
+	elif warming:
+		pass
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and ui:
 		ui.back()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and Q.is_mobile and ui and not ui.blocking():
@@ -673,6 +705,7 @@ func _physics_process(dt: float) -> void:
 func _process(_dt: float) -> void:
 	if hero == null or rig == null or ui == null or world == null:
 		return
+	Stock.tick(moving or warming or not world.enemies.is_empty() and world.alive() > 0)
 	if not moving and _mood_key() != _mood_k:
 		_apply_mood()
 	var block: bool = ui.blocking()

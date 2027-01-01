@@ -134,7 +134,14 @@ func _bow_sect() -> void:
 	WC.bow = {"n": "弓", "art": "惊弦弓术", "col": 0xd6ea70, "trail": 0xeef6b0,
 		"tx": "四箭连发，远处取敌。第四箭蓄满弓力，贯穿一线。"}
 	SKM.bow = "第五重：第四箭命中时炸开，波及身旁敌人　第十重：会心率 +10%"
-	EQ.w17 = {"s": "wep", "n": "桑木弓", "r": 1, "tx": "猎户常用的桑木弓，弦软易开。",
+	# the plain weapon of each kind (Arts.STARTER)
+	EQ.w28 = {"s": "wep", "n": "粗铁刀", "r": 1, "start": 1, "tx": "乡下铁匠打的单刀，口子钝些，够用。", "look": {"wep": "blade", "blade": 11120822, "guard": 4864554}}
+	EQ.w29 = {"s": "wep", "n": "旧大刀", "r": 1, "start": 1, "tx": "刀杆磨得发亮的旧大刀，不知换过几任主人。", "look": {"wep": "glaive", "blade": 10791600, "pole": 5914664}}
+	EQ.w30 = {"s": "wep", "n": "木杆枪", "r": 1, "start": 1, "tx": "练武场上人手一杆的长枪，枪头是熟铁的。", "look": {"wep": "spear", "blade": 11186872, "pole": 9071168, "tassel": 10107434}}
+	EQ.w31 = {"s": "wep", "n": "哨棒", "r": 1, "start": 1, "tx": "赶夜路的人手里常有的一根哨棒。", "look": {"wep": "staff", "pole": 8018486}}
+	EQ.w32 = {"s": "wep", "n": "双短剑", "r": 1, "start": 1, "tx": "一对练手的短剑，轻巧不费力。", "look": {"wep": "twin", "blade": 11844802, "guard": 5916208}}
+	EQ.w33 = {"s": "wep", "n": "皮套铁爪", "r": 1, "start": 1, "tx": "皮护手上钉了三根铁刺，简陋，却够狠。", "look": {"wep": "talon", "blade": 10134184, "guard": 4862498}}
+	EQ.w17 = {"s": "wep", "n": "桑木弓", "r": 1, "start": 1, "tx": "猎户常用的桑木弓，弦软易开。",
 		"look": {"wep": "bow", "blade": 0x8a5a2a, "guard": 0xd8c890}}
 	EQ.w18 = {"s": "wep", "n": "铁胎弓", "atk": 9, "price": 150, "r": 2, "tx": "铁胎裹筋，弓力沉雄，箭去如电。",
 		"look": {"wep": "bow", "blade": 0x4a5a6a, "guard": 0x2a2a30}}

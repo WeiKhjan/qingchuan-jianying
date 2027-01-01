@@ -386,7 +386,7 @@ func _process(dt: float) -> void:
 		_pvp_tick(dt)
 		return
 	if _head_l:
-		var left: int = W.alive() if W else 0
+		var left: int = W.alive() + W.coming.size() if W else 0
 		var h := Lang.t("第 %d / %d 波") % [co.wave, Coop.WAVES]
 		if co.live:
 			h += Lang.t(" · 余敌 %d") % left

@@ -16,7 +16,7 @@
 				for (;;) {
 					if (!reader) {
 						if (i >= entry.n) { ctrl.close(); return; }
-						var r = await realFetch(prefix + String(i).padStart(2, '0'));
+						var r = await realFetch(prefix + String(i).padStart(2, '0') + '?v=' + entry.v);
 						if (!r.ok) { throw new Error('Could not load ' + prefix + i); }
 						reader = r.body.getReader(); i++;
 					}

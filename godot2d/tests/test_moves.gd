@@ -60,6 +60,7 @@ func use(i: int) -> void:
 	M.use_skill(i)
 
 func _ready() -> void:
+	preload("res://scripts/arts.gd").any_weapon = true      # the arts themselves are on trial here
 	if FileAccess.file_exists(G.SAVE_PATH) or FileAccess.file_exists(G.Store.BACKUP):
 		push_error("Use an empty user data directory for the arts tour")
 		get_tree().quit(1)

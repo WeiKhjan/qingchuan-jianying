@@ -53,7 +53,7 @@ func fight(o: Dictionary) -> void:
 
 func kill_all(kind: String, except := "") -> void:
 	for e in G.W.EN:
-		if not e.dead and ((kind != "" and e.k == kind) or (kind == "" and e.k != except)):
+		if not e.dead and not G.W.is_post(e) and ((kind != "" and e.k == kind) or (kind == "" and e.k != except)):
 			e.hp = 0
 			G.W.kill_enemy(e, true)
 

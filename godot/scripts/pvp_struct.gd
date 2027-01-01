@@ -104,7 +104,13 @@ func _physics_process(dt: float) -> void:
 	if Coop.host and not pvp.over:
 		pvp.tower(self, dt)
 
+var _told := 0.0
+
 func hit(dmg: float, _kb: float, _dir: Vector3, _heavy: bool, _pb := 1.0, o := {}) -> int:
+	if not dead and not ally and Coop.pvp and not o.get("net", false) and Coop.I.pv.guarded(self) and Game.world.now > _told:
+		_told = Game.world.now + 1.2           # say why nothing happens
+		Fx.number(Game.world, global_position + Vector3(0, 3.4, 0), Lang.t("受护"), Color(0.85, 0.9, 1.0), 72)
+		Game.say("先攻破外面的箭楼")
 	if dead or not Coop.pvp or Coop.I.pv.guarded(self) or (ally and not o.get("net", false)):
 		return 0
 	if not o.get("net", false):

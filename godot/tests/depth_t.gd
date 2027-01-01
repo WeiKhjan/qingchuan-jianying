@@ -196,7 +196,7 @@ func _ready() -> void:
 	var s: Dictionary = W._spawns[0]
 	W._spawns = [s]                 # the cave holds only so many at once: this group alone
 	hero.global_position = Vector3(s["pos"].x, hero.global_position.y, s["pos"].z + 5.0)
-	await wait(0.3)
+	await wait(0.6)
 	ok(s["done"] and s["mobs"].size() >= 2, "the first group comes out")
 	var hp1: int = s["mobs"][1].max_hp
 	var kind1: String = s["mobs"][1].kind
@@ -207,13 +207,13 @@ func _ready() -> void:
 	for i in 3:
 		for k in 300:
 			await get_tree().physics_frame
-			if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead: break
+			if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead and int(s.get("due", 0)) == 0: break
 		await beat(s)
 	ok(W.trial_n == 4 and hails.is_empty() and not st["trial"].has("paid"), "four in a row are not yet hailed")
 	said.clear()
 	for k in 300:
 		await get_tree().physics_frame
-		if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead: break
+		if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead and int(s.get("due", 0)) == 0: break
 	var keeper: Enemy = s["mobs"][0]
 	ok(keeper.depth == 5 and keeper.d.has("boss") and W.depth_boss == keeper and keeper.d["n"] == "第 5 层洞主 剑影·赵铁背", "the fifth is held by a master's shade: %s" % keeper.d["n"])
 	ok(keeper.body.find_children("*", "MeshInstance3D", true, false)[0].material_override is StandardMaterial3D, "one can see through him")
@@ -240,7 +240,7 @@ func _ready() -> void:
 	ok(W.depth_boss == null and W.depth_i() == 1 and "第 6 层 · 寒窟" in W.cave_line(), "the cave has changed below: %s" % W.cave_line())
 	for k in 300:
 		await get_tree().physics_frame
-		if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead: break
+		if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead and int(s.get("due", 0)) == 0: break
 	ok(s["mobs"].all(func(e): return e.kind in W.DEPTH_FOES[1]), "and so have its foes: %s" % str(s["mobs"].map(func(e): return e.kind)))
 	await m.go("bamboo", "cave")
 	await m.go("cave", "bamboo")

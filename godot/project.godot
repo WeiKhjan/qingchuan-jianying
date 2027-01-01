@@ -34,6 +34,10 @@ rendering_device/fallback_to_opengl3=true
 
 app_id=0
 
+[release]
+
+build="dev"
+
 [autoload]
 Lang="*res://scripts/lang.gd"
 Controls="*res://scripts/controls.gd"

@@ -36,6 +36,7 @@ func ready_up() -> void:
 	M.P.x = 0.0; M.P.z = 0.0; M.P.face = PI * 0.5
 
 func _ready() -> void:
+	preload("res://scripts/arts.gd").any_weapon = true      # the arts themselves are on trial here
 	var a := OS.get_cmdline_user_args()
 	if a.size():
 		out = a[0]

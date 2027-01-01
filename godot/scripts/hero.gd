@@ -494,7 +494,40 @@ func _cam_face() -> float:
 	var f := Vector3(0, 0, -1).rotated(Vector3.UP, cam_yaw)
 	return atan2(f.x, f.z)
 
-func _auto_face() -> void:
+var mark: Node3D               # who the archer's next arrow is meant for (main_hud draws a ring under them)
+var _mark_t := 0.0
+
+## The bearing a shot is aimed by, and how far to either side of it a mark may stand. With
+## the mouse that is where the camera looks; else where the stick points, and with the stick
+## at rest anyone about will do.
+func _aim_line() -> Array:
+	if Controls.mouse_mode() and controls_on:
+		return [_cam_face(), 0.6]
+	var w := _wish()
+	return [atan2(w.x, w.z), PI] if w.length() > 0.2 else [facing, PI]
+
+func _mark_for(reach := 15.0) -> Node3D:
+	var foe: Enemy = Game.world.focused()
+	if foe and Game.world._clear_sight(foe):
+		mark = foe
+	else:
+		var a := _aim_line()
+		mark = bow_mark(a[0], a[1], reach)
+	return mark
+
+## The mark is found before he shoots, so the player can see who it will be.
+func _mark_tick(dt: float) -> void:
+	_mark_t -= dt
+	if not is_instance_valid(mark) or mark.is_queued_for_deletion() or (mark is Enemy and mark.dead):
+		mark = null
+	if _mark_t <= 0.0:
+		_mark_t = 0.12
+		if Game.wc_cur() == "bow" and not dead:
+			_mark_for()
+		else:
+			mark = null
+
+func _auto_face(art := false) -> void:
 	var foe: Enemy = Game.world.focused()
 	if foe and Game.world._clear_sight(foe):
 		var to := foe.global_position - global_position
@@ -502,18 +535,24 @@ func _auto_face() -> void:
 		return
 	var mouse := Controls.mouse_mode() and controls_on
 	if Game.wc_cur() == "bow":
-		# An archer picks a mark far off: the one most nearly ahead (or where the stick points).
-		var w0 := _wish()
-		var mark := bow_mark(_cam_face() if mouse else atan2(w0.x, w0.z) if w0.length() > 0.2 else facing, 0.35 if mouse else 0.6)
-		if mark:
+		if _mark_for():
 			var bearing := mark.global_position - global_position
 			facing = atan2(bearing.x, bearing.z)
 			return
+	# An art reaches further than a blade: it turns to whoever stands that way.
+	var far: Node3D = null
+	if art:
+		var line := _aim_line()
+		far = bow_mark(line[0], 0.3 if mouse else (0.8 if _wish().length() > 0.2 else PI), 12.0)
 	if mouse:
 		# Keyboard-and-mouse play: blows go where the camera looks.
 		facing = _cam_face()
+		if far:
+			facing = atan2(far.global_position.x - global_position.x, far.global_position.z - global_position.z)
 		return
 	var e: Node3D = Game.world.nearest(5.5)
+	if e == null:
+		e = far
 	if e:
 		var d := e.global_position - global_position
 		facing = atan2(d.x, d.z)
@@ -523,12 +562,15 @@ func _auto_face() -> void:
 		facing = atan2(w.x, w.z)
 
 ## The foe an arrow should go to: within bowshot and within `half` radians of `base`,
-## weighing how far off the line it stands against how far away it is.
+## weighing how far off the line it stands against how far away it is. In a match a hero
+## comes before a 弟子, and a tower last; one that cannot be hurt yet does not count.
 func bow_mark(base: float, half: float, reach := 15.0) -> Node3D:
 	var W = Game.world
 	var best: Node3D = null
 	var score := INF
 	for e in W.targets():
+		if e is PvpStruct and e.iv > 0.0:
+			continue
 		var to: Vector3 = e.global_position - global_position
 		to.y = 0.0
 		var dist: float = to.length() - e.hit_radius
@@ -537,7 +579,13 @@ func bow_mark(base: float, half: float, reach := 15.0) -> Node3D:
 		var off := absf(angle_difference(base, atan2(to.x, to.z)))
 		if off > half and dist > 2.5:
 			continue
-		var sc := dist + off * 9.0
+		var sc := dist + off * (9.0 if half < 1.0 else 6.0)
+		if e is Enemy and e.uk in ["hero", "bot"]:
+			sc -= 3.0
+		elif e is PvpStruct:
+			sc += 3.0
+		if e == mark:
+			sc -= 1.5             # he does not change his mind for a step
 		if sc < score:
 			score = sc
 			best = e
@@ -710,6 +758,10 @@ func _arrow_hit(e: Node3D, dealt: int, c: Dictionary, es: String, one: Dictionar
 func _arrow(face: float, reach: float, dm: float, extra := {}) -> void:
 	var q := {"w": 0.3, "len": 1.5, "arrow": true, "once": true, "kb": 3.0}
 	q.merge(extra, true)
+	if mark is Enemy and is_instance_valid(mark):
+		var to := mark.global_position - global_position
+		if absf(angle_difference(face, atan2(to.x, to.z))) < 0.12:
+			q["mk"] = mark
 	_proj(face, ARROW_SPEED, maxf(0.05, (reach - 1.0) / ARROW_SPEED), 0.55, dm, q.get("col", _wcol()), str(q.get("sk", "bow")), q)
 
 func _strike_fx(c: Dictionary) -> void:
@@ -1102,12 +1154,20 @@ func cycle_weapon() -> void:
 	Game.say("换上「%s」· %s" % [Gear.title(n), Game.weapon_classes[Game.wc_of(n)]["art"]])
 
 # ---------------------------------------------------------------- martial arts
+var _unfit_t := 0.0
+
 func _use_skill(i: int, pw := -1.0) -> void:
 	var st := Game.state
 	var W = Game.world
 	if i < 0 or i >= st["sk"].size():
 		return
 	var k: String = st["sk"][i]
+	if not Arts.fits(k):
+		if W.now > _unfit_t:
+			_unfit_t = W.now + 1.0
+			Sfx.play("ui")
+			Game.say("「%s」需手持%s才能施展" % [Game.sk_name(k), Arts.wield_txt(k)])
+		return
 	# a second press of an art that is waiting for one
 	if not st2.is_empty() and st2["k"] == k and W.now < float(st2["until"]) and not dead and exe.is_empty():
 		if _stage2(k):
@@ -1131,7 +1191,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 		# gather strength for as long as the button stays down
 		charge = {"k": k, "i": i, "t": 0.0, "steered": false}
 		atk = -1
-		_auto_face()
+		_auto_face(true)
 		return
 	var L := Game.slv(k)
 	st["qi"] = float(st["qi"]) - cost
@@ -1147,7 +1207,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 	atk = -1
 	# Release along the bearing the player just saw.
 	if pw < 0.0:
-		_auto_face()
+		_auto_face(k != "dash")
 	Sfx.play("skill")
 	if k == "dash":
 		var w := _wish()
@@ -1538,7 +1598,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					var a := facing + (float(i) / (nn - 1) - 0.5) * 1.5
 					_proj(a, 17.0, 1.1, 0.5, 0.85 * m, Color(0.6, 1.0, 0.82), k, {"home": true, "once": true, "w": 0.25, "len": 0.9, "pos": p + Vector3(sin(a) * 0.6, 1.2, cos(a) * 0.6), "boom": L >= 10})
 		"claw":
-			if t < 0.16:
+			if t < 0.16 and W.nearest(0.7) == null:      # up to the foe, not past it
 				mv = f * 26.0
 			var times := [0.18, 0.29, 0.4, 0.5]
 			var nh := 4 if L >= 5 else 3
@@ -1848,13 +1908,12 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 		# ---- 神箭山庄
 		"lianzhu":
 			var nn: int = C["nn"]
-			if w.length() > 0.3:
+			var mk := _mark_for()
+			if mk:
+				var to_mk := mk.global_position - p
+				facing = lerp_angle(facing, atan2(to_mk.x, to_mk.z), 1.0 - exp(-dt * 18.0))
+			elif w.length() > 0.3:
 				facing = lerp_angle(facing, atan2(w.x, w.z), 1.0 - exp(-dt * 6.0))
-			else:
-				var mk := bow_mark(facing, 0.5)
-				if mk:
-					var to_mk := mk.global_position - p
-					facing = lerp_angle(facing, atan2(to_mk.x, to_mk.z), 1.0 - exp(-dt * 12.0))
 			if C["n"] < nn and t >= 0.1 + C["n"] * 0.12:
 				C["n"] += 1
 				var last: bool = C["n"] == nn and L >= 10
@@ -1871,7 +1930,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 				C["f"] = true
 				var cy := Color(0.91, 0.94, 0.63)
 				var c0 := p + f * minf(8.0, W.clear_distance(p, f, 8.0))
-				var mk2: Enemy = W.focused()
+				var mk2 := _mark_for(12.0)
 				if mk2 and World._d2(mk2.global_position, p) < 12.0 and W._clear_sight(mk2):
 					c0 = mk2.global_position
 				c0.y = p.y
@@ -2427,6 +2486,7 @@ func _physics_process(rdt: float) -> void:
 		return
 	_trail.follow(false)
 	var dt: float = rdt * W.time_scale()
+	_mark_tick(rdt)
 	var guarding := false
 	var locomotion := false
 	if dead or down > 0.0 or stagger > 0.0 or not exe.is_empty():

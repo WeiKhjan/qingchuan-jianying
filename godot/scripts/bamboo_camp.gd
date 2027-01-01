@@ -31,8 +31,8 @@ static func floor_material(roads: Array) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/bamboo_ground.gdshader")
 	m.set_shader_parameter("trails", ImageTexture.create_from_image(mask))
-	m.set_shader_parameter("soil", load(SOIL + "diff.jpg"))
-	m.set_shader_parameter("relief", load(SOIL + "nor.jpg"))
+	m.set_shader_parameter("soil", Stock.take(SOIL + "diff.jpg"))
+	m.set_shader_parameter("relief", Stock.take(SOIL + "nor.jpg"))
 	return m
 
 static func _standard(area, frame: Transform3D, x: float, z: float, top: float) -> void:

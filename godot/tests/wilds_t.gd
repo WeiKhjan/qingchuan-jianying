@@ -45,14 +45,14 @@ func _ready() -> void:
 			if o != s[0]: o["done"] = true
 		for e in W.enemies.duplicate():
 			if is_instance_valid(e): e.queue_free()
-		W.enemies.clear()
+		W.enemies.clear(); W.coming.clear()
 		hero.global_position = s[0]["pos"] + Vector3(0, 0.1, 0) - (s[0]["pos"] as Vector3).normalized() * 7.0
-		await wait(0.4)
+		await wait(0.6)
 		var e: Enemy = W.chief
 		if e == null:
 			ok(false, a + ": he never came")
 			continue
-		ok(e.elite and e.chief == a and Wilds.chief_name(a) in str(e.d["n"]) and W.alive() == 3 and m.ui.boss_box.visible, "%s, %d 气血, with two men and his name on the screen" % [e.d["n"], e.max_hp])
+		ok(e.elite and e.chief == a and Wilds.chief_name(a) in str(e.d["n"]) and W.alive() == 3 and m.ui.boss_box.visible, "%s, %d 气血, with two men and his name on the screen (%d out, %s)" % [e.d["n"], e.max_hp, W.alive(), str(m.ui.boss_box.visible)])
 		Lang.set_lang("en")
 		ok(Lang._cjk.search(Lang.t(str(e.d["n"]))) == null, "in English: " + Lang.t(str(e.d["n"])))
 		Lang.set_lang("zh")
@@ -82,7 +82,7 @@ func _ready() -> void:
 	var s: Dictionary = W._spawns.filter(func(o): return o["ks"] == ["bandit", "bandit", "bandit"])[0]
 	W._spawns = [s]
 	hero.global_position = s["pos"] + Vector3(6, 0.1, 0)
-	await wait(0.2)
+	await wait(0.6)
 	var mobs: Array = s["mobs"]
 	ok(mobs.size() == 4 and mobs[3].max_hp < mobs[1].max_hp * 0.6 and mobs[3].sc < mobs[1].sc, "three were two: now they are two and two lesser men (%s)" % str(mobs.map(func(e): return e.max_hp)))
 	# ---- never too many at once

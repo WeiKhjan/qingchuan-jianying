@@ -53,6 +53,7 @@ func check_tailoring(sk: Skeleton3D) -> void:
 		check(used.has(bone), "Tailoring follows " + bone)
 
 func _ready() -> void:
+	Arts.any_weapon = true      # the arts themselves are on trial here
 	check_combat_icons()
 	seed(12345)
 	var main = load("res://scenes/main.tscn").instantiate()
@@ -206,7 +207,7 @@ func _ready() -> void:
 	check(w.focused() == front, "Momentary cover retains target")
 	await frames(25)
 	check(w.focused() == null, "Drop lock behind a wall")
-	side.global_position = start + Vector3.RIGHT * 20.0
+	side.global_position = start + Vector3.RIGHT * 30.0
 	w.toggle_focus()
 	await frames(2)
 	check(w.focused() == null, "No lock through wall or beyond range")

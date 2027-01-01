@@ -65,6 +65,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Software graphics card and a virtual screen (for preparing shaders)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan1 xvfb libgl1 > /dev/null
+          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> $GITHUB_ENV
       - name: Get Godot
         run: |
           curl -sSL -o g.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
@@ -87,7 +92,7 @@ jobs:
           ls -la $D
           rm t.tpz
       # Android only installs an update over an older copy when both are signed with the same key.
-      # With the ANDROID_KEYSTORE_BASE64 secret set, builds are release builds signed with that key.
+      # With the ANDROID_KEYSTORE_BASE64 secret set, the APK is signed with that key.
       # Without it, one debug key is generated once and kept in the Actions cache so previews keep
       # the same signature from build to build (a cache unused for 7 days is dropped by GitHub).
       - name: Restore the preview signing key
@@ -110,7 +115,7 @@ jobs:
             echo "ANDROID_MODE=release" >> $GITHUB_ENV
           else
             echo "ANDROID_MODE=debug" >> $GITHUB_ENV
-            echo "::notice::No ANDROID_KEYSTORE_BASE64 secret: building a debug APK signed with the cached preview key."
+            echo "::notice::No ANDROID_KEYSTORE_BASE64 secret: signing the APK with the cached preview key."
           fi
           V=$(echo $GODOT_VERSION | cut -d. -f1,2)
           cat > ~/.config/godot/editor_settings-$V.tres <<EOS
@@ -124,6 +129,8 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOS
           sed -i 's/^          //' ~/.config/godot/editor_settings-$V.tres
+      - name: Stamp the version
+        run: godot/tools/stamp_version.sh
       - name: Import
         run: timeout 1200 godot --headless --path godot --import
       - name: Check controls, animation timing, combat and area saves
@@ -135,31 +142,55 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/keys/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
-          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /home/runner/keys/release.keystore
-          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          # The APK is always built with the optimized release engine: the debug engine is slower and
+          # heavier on memory. Without a release key secret it is signed with the cached preview key,
+          # the one earlier preview builds used, so it installs over them.
+          if [ "$ANDROID_MODE" = "release" ]; then
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/home/runner/keys/release.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$KS_USER"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KS_PASS"
+          else
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/home/runner/keys/debug.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+          fi
           mkdir -p build/windows build/macos build/linux build/android
           fail=0
           # Godot can print an error and still exit 0, so each build must also leave a real file behind.
-          one() { # name, output file, godot arguments...
-            local name="$1" out="$2"; shift 2
-            if godot --headless --path godot "$@" && [ -s "$out" ] && [ "$(stat -c %s "$out")" -gt 1000000 ]; then
+          # Shaders are prepared while building (shader_baker in export_presets.cfg), so that a new
+          # player's machine need not do it during the first fights. That takes a graphics card, so the
+          # export runs on the software one, on a virtual screen; "method" is the renderer to prepare for.
+          one() { # name, output file, method, godot arguments...
+            local name="$1" out="$2" method="$3"; shift 3
+            local run=(godot --headless --path godot)
+            if [ "$method" != plain ]; then
+              run=(timeout 900 xvfb-run -a -s "-screen 0 640x480x24" godot --audio-driver Dummy --editor --rendering-method "$method" --path godot)
+            fi
+            if "${run[@]}" "$@" && [ -s "$out" ] && [ "$(stat -c %s "$out")" -gt 1000000 ]; then
               echo "$name: ok ($(du -h "$out" | cut -f1))"
+              if [ "$method" != plain ] && [ "$name" != Android ]; then
+                echo "$name: $(grep -ac 'shader_cache/' "$out") prepared shader entries"
+                grep -aq 'shader_cache/' "$out" || { echo "::error::$name has no prepared shaders"; fail=1; }
+              fi
             else
               echo "::error::$name export failed"; fail=1
             fi
           }
-          one Windows build/windows/QingchuanJianying.exe --export-release "Windows" ../build/windows/QingchuanJianying.exe
-          one Linux build/linux/QingchuanJianying.x86_64 --export-release "Linux" ../build/linux/QingchuanJianying.x86_64
-          one macOS build/macos/QingchuanJianying-mac.zip --export-release "macOS" ../build/macos/QingchuanJianying-mac.zip
-          one Android build/android/QingchuanJianying.apk --export-$ANDROID_MODE "Android" ../build/android/QingchuanJianying.apk
+          one Windows build/windows/QingchuanJianying.exe forward_plus --export-release "Windows" ../build/windows/QingchuanJianying.exe
+          one Linux build/linux/QingchuanJianying.x86_64 forward_plus --export-release "Linux" ../build/linux/QingchuanJianying.x86_64
+          one macOS build/macos/QingchuanJianying-mac.zip plain --export-release "macOS" ../build/macos/QingchuanJianying-mac.zip
+          one Android build/android/QingchuanJianying.apk mobile --export-release "Android" ../build/android/QingchuanJianying.apk
           ls -laR build
           exit $fail
       - name: Verify the exported game data
         run: |
           set -euo pipefail
           unzip -tq build/android/QingchuanJianying.apk
+          n=$(unzip -l build/android/QingchuanJianying.apk | grep -c 'shader_cache/' || true)
+          echo "Android: $n prepared shader files"; [ "$n" -gt 0 ]
           unzip -q build/macos/QingchuanJianying-mac.zip -d "$RUNNER_TEMP/mac"
           mac_pack=$(find "$RUNNER_TEMP/mac" -name '*.pck' -print -quit)
           for pack in "$PWD"/build/linux/*.x86_64 "$PWD"/build/windows/*.exe "$mac_pack"; do
@@ -178,6 +209,7 @@ jobs:
           (cd linux && zip -q -r ../QingchuanJianying-Linux.zip .)
           cp macos/QingchuanJianying-mac.zip QingchuanJianying-Mac.zip
           cp android/QingchuanJianying.apk QingchuanJianying-Android.apk
+          sed -n 's/^build="\(.*\)"/\1/p' ../godot/project.godot > version.txt && cat version.txt
           ls -la
       - uses: actions/upload-artifact@v4
         with:
@@ -188,6 +220,7 @@ jobs:
             build/QingchuanJianying-Mac.zip
             build/QingchuanJianying-Android.apk
             build/QingchuanJianying-Linux.zip
+            build/version.txt
   publish:
     needs: [export, screenshots]
     runs-on: ubuntu-latest
@@ -214,8 +247,10 @@ jobs:
             gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/godot-preview" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             gh release edit godot-preview --notes "$NOTES"
             gh release upload godot-preview $FILES --clobber
+            # Last: 检查更新 in the game reads it, and must not find it before the files are there.
+            gh release upload godot-preview version.txt --clobber
           else
-            gh release create godot-preview $FILES --prerelease --title "青川剑影 Godot 试玩版" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create godot-preview $FILES version.txt --prerelease --title "青川剑影 Godot 试玩版" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
 
   # The browser version. It goes to its own Cloudflare Pages project and to the main site (the classic browser game moved to a preview address, see deploy-pages.yml).
@@ -242,6 +277,8 @@ jobs:
           mkdir -p $D
           unzip -q -j t.tpz "templates/version.txt" "templates/web_nothreads_release.zip" "templates/web_nothreads_debug.zip" -d $D
           rm t.tpz
+      - name: Stamp the version
+        run: godot/tools/stamp_version.sh
       - name: Import
         run: timeout 1200 godot --headless --path godot --import
       - name: Leave unused assets out

@@ -28,6 +28,7 @@ func idle() -> void:
 		n += 1
 		await get_tree().physics_frame
 func _ready() -> void:
+	Arts.any_weapon = true      # the arts themselves are on trial here
 	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or get_parent().had_save:
 		push_error("Run in a fresh profile with check_3d.sh")
 		get_tree().quit(1)

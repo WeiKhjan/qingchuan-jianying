@@ -271,6 +271,8 @@ func blocked(x: float, z: float, tx: float, tz: float) -> bool:
 	for c in COL:
 		if c.get("actor", false):
 			continue
+		if c.get("st", false) and b.distance_squared_to(Vector2(c.x, c.z)) < 0.04:
+			continue              # a tower does not stand in the way of a blow at itself
 		var dx: float = c.x - mid.x
 		var dz: float = c.z - mid.y
 		if c.get("b", false):
@@ -292,7 +294,7 @@ func toggle_lock() -> void:
 	if locked != null:
 		locked = null
 	else:
-		locked = nearest_enemy(12.0)
+		locked = nearest_enemy(16.0 if G.wc_cur() == "bow" else 12.0)
 		if locked == null:
 			toast("附近没有可锁定的敌人", 1.2)
 
@@ -300,7 +302,7 @@ func nearest_enemy(r: float):
 	var b = null
 	var bd := r
 	for e in EN:
-		if e.dead:
+		if e.dead or (e.get("uk", "") == "struct" and e.get("iv", 0.0) > 0.0):
 			continue
 		var d: float = hyp(e.x - P.x, e.z - P.z) - e.rad
 		if d < bd and in_view(e):
@@ -308,13 +310,14 @@ func nearest_enemy(r: float):
 			b = e
 	return b
 
-func auto_face() -> void:
+func auto_face(art := false) -> void:
 	var e = locked if locked != null and not locked.dead and in_view(locked) else nearest_enemy(5.5)
+	if e == null and art:
+		# an art reaches further than a blade: to whoever stands that way, or anywhere near if he stands still
+		var w := move_vec()
+		e = pick_mark(atan2(w[0], w[1]) if w[2] > 0.2 else P.face, 12.0, w[2] > 0.2, 0.8 if w[2] > 0.2 else PI)
 	if e:
 		P.face = atan2(e.x - P.x, e.z - P.z)
-		return
-	if post and hyp(P.x - post.x, P.z - post.z) < 3.7 and in_view(post):
-		P.face = atan2(post.x - P.x, post.z - P.z)
 		return
 	var m := move_vec()
 	if m[2] > 0.2:
@@ -391,16 +394,6 @@ func do_melee(C: Dictionary) -> int:
 	var heavy = true if em[2] else C.get("hv", 0)
 	var tot := 0
 	var got := []
-	if post and in_view(post):
-		var to_post := Vector2(post.x - P.x, post.z - P.z)
-		if to_post.length() <= C.r + 0.53 and to_post.normalized().dot(Vector2(fx, fz)) >= cos(half):
-			sparks(post.x, 1.3, post.z, 9, 0xffe5a3, 7, -fx, -fz)
-			sfx("thud")
-			if post.get("node"):
-				post.node.struck(fx, C.get("fin", 0) == 1)
-			num(post.x, 1.9, post.z, int(G.ATK() * C.dm * wm * dmul), "c")
-			if P.atk == cur_combo().size() - 1:
-				G.practice("post")
 	for e in EN.duplicate():
 		if e.dead:
 			continue
@@ -418,6 +411,8 @@ func do_melee(C: Dictionary) -> int:
 			o.crit = true
 		var di := hit_e(e, G.ATK() * C.dm * wm * dmul, C.kb * G.KBM() * kmul, dx / d if d > 0.01 else fx, dz / d if d > 0.01 else fz, heavy, o)
 		hit += 1
+		if di > 0 and is_post(e) and P.atk == cur_combo().size() - 1:
+			G.practice("post")
 		if di > 0:
 			tot += di
 			got.append([e, di])
@@ -496,30 +491,62 @@ func _emp_after(es: String, got: Array, tot: int, dm2: float, wc: String, fx: fl
 
 # ---- the bow: every plain attack is an arrow ---------------------------------------------------
 const ARROW_SP := 34.0          # how fast an arrow flies
+const ARROW_TURN := 2.0         # how far it may lean after its mark, radians a second
 const ARROW_R := 0.55           # and how near it must pass to strike
 
-## Where a shot goes: at the locked foe; else at the nearest foe within 30 degrees of the
-## facing and in reach; else (with no foe about) at the practice post; else straight ahead.
-func bow_aim(reach: float) -> float:
-	if locked != null and not locked.dead and in_view(locked):
-		return atan2(locked.x - P.x, locked.z - P.z)
+var mark = null                 # who the arrows are meant for
+var _mark_t := 0.0
+
+## Who a shot from here is meant for: near counts, and so does standing where the hero looks
+## (more so where the stick points). In a match a hero comes before a 弟子, and a tower last.
+func pick_mark(base: float, reach: float, steer := false, half := PI):
 	var b = null
-	var bd := reach
+	var best := INF
 	for e in EN:
-		if e.dead or e.get("ally", false):
+		if e.dead or e.get("ally", false) or (e.get("uk", "") == "struct" and e.get("iv", 0.0) > 0.0):
 			continue
-		var dx: float = e.x - P.x
-		var dz: float = e.z - P.z
-		var d: float = hyp(dx, dz) - e.rad
-		if d < bd and absf(ang_d(P.face, atan2(dx, dz))) <= PI / 6.0 and in_view(e):
-			bd = d
+		var d: float = hyp(e.x - P.x, e.z - P.z) - e.rad
+		if d >= reach:
+			continue
+		var off := absf(ang_d(base, atan2(e.x - P.x, e.z - P.z)))
+		if off > half:
+			continue
+		var s := d + off * (6.0 if steer else 5.0)
+		match e.get("uk", ""):
+			"hero", "bot": s -= 3.0
+			"struct": s += 3.0
+		if mark != null and is_same(e, mark):
+			s -= 1.5                # he does not change his mind for a step
+		if s < best and in_view(e):
+			best = s
 			b = e
-	if b != null:
-		return atan2(b.x - P.x, b.z - P.z)
-	if post and in_view(post):
-		var pa := atan2(post.x - P.x, post.z - P.z)
-		if hyp(post.x - P.x, post.z - P.z) < reach and absf(ang_d(P.face, pa)) <= PI / 6.0:
-			return pa
+	return b
+
+func _mark_for(reach: float) -> void:
+	if locked != null and not locked.dead and in_view(locked):
+		mark = locked
+		return
+	var m := move_vec()
+	mark = pick_mark(atan2(m[0], m[1]) if m[2] > 0.2 else P.face, reach, m[2] > 0.2)
+
+## The archer's mark is shown before he shoots.
+func _mark_tick(dt: float) -> void:
+	_mark_t -= dt
+	if mark != null and mark.dead:
+		mark = null
+	if _mark_t > 0.0:
+		return
+	_mark_t = 0.12
+	if G.wc_cur() == "bow" and not P.dead:
+		_mark_for(14.0)
+	else:
+		mark = null
+
+## Where a shot goes: at the locked foe; else at the mark; else straight ahead.
+func bow_aim(reach: float) -> float:
+	_mark_for(reach)
+	if mark != null:
+		return atan2(mark.x - P.x, mark.z - P.z)
 	return P.face
 
 ## One arrow off the hero's string, mul times the hero's attack.
@@ -535,7 +562,9 @@ func arrow(face: float, mul: float, o := {}) -> void:
 		"hv": o.get("hv", pierce), "arrow": true, "vis": {"t": "shaft", "big": o.get("big", pierce)}}
 	if not pierce:
 		q.once = true
-	for k in ["crit", "es", "estok", "aoe", "dm2"]:
+	if mark != null and not mark.dead and absf(ang_d(face, atan2(mark.x - P.x, mark.z - P.z))) < 0.12:
+		q.mk = mark
+	for k in ["crit", "es", "estok", "aoe", "dm2", "fin"]:
 		if o.has(k):
 			q[k] = o[k]
 	proj(q)
@@ -556,7 +585,7 @@ func bow_shot(C: Dictionary) -> void:
 	if es == "神箭山庄":
 		faces = [P.face - 0.17, P.face, P.face + 0.17]       # 回马箭: three in a fan
 	var col: int = D.WC.bow.col
-	var o := {"reach": reach, "kb": float(C.kb) * G.KBM() * float(em[1]), "pierce": pierce, "hv": pierce or em[2], "big": pierce}
+	var o := {"reach": reach, "kb": float(C.kb) * G.KBM() * float(em[1]), "pierce": pierce, "hv": pierce or em[2], "big": pierce, "fin": P.atk == cur_combo().size() - 1}
 	if es != "":
 		col = int(AO[es][2]) if AO.has(es) else 0xffd27a
 		o.merge({"es": es, "estok": {"n": 0}, "col": col, "dm2": G.ATK() * float(C.dm) * wm * 0.7})
@@ -569,24 +598,6 @@ func bow_shot(C: Dictionary) -> void:
 	if pierce:
 		shake(0.28); punch(0.35); buzz(14)
 		slash(P.x, P.z, P.face, 0.5, 1.7, 1.5, 0xffffff, 1.2, 0.12, 0)
-	if post and in_view(post):
-		# the practice post takes arrows too
-		var px: float = post.x - P.x
-		var pz: float = post.z - P.z
-		var along := px * fx + pz * fz
-		if along > 0.0 and along < reach and absf(px * fz - pz * fx) < ARROW_R + 0.53:
-			var last: bool = P.atk == cur_combo().size() - 1
-			var dmg := int(G.ATK() * float(C.dm) * wm * float(em[0]))
-			later(along / ARROW_SP, func():
-				if post == null:
-					return
-				sparks(post.x, 1.3, post.z, 9, 0xffe5a3, 7, -fx, -fz)
-				sfx("thud")
-				if post.get("node"):
-					post.node.struck(fx, last)
-				num(post.x, 1.9, post.z, dmg, "c")
-				if last:
-					G.practice("post"))
 	if Coop.on:
 		Coop.I.shot(faces, reach, pierce)
 
@@ -747,6 +758,10 @@ func strike_fx(C: Dictionary, Mv: Dictionary, hi: int) -> void:
 				sword_wave()
 
 func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o := {}) -> int:
+	if e.get("uk", "") == "struct" and not e.dead and not e.get("ally", false) and e.get("iv", 0.0) > 0.0 and not o.get("net", false) and now > float(e.get("told", 0.0)):
+		e.told = now + 1.2          # say why nothing happens
+		num(e.x, 4.2, e.z, "受护", "t")
+		toast("先攻破外面的箭楼", 1.6)
 	if e.dead or e.get("iv", 0.0) > 0 or (e.get("ally", false) and not o.get("net", false)):
 		return 0
 	heavy = G.truthy(heavy)
@@ -825,6 +840,12 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	e.kx += nx * kb
 	e.kz += nz * kb
 	e.flz = -1 if randf() < 0.5 else 1
+	if is_post(e):
+		e.mend = 0.0
+		e.kx = 0.0
+		e.kz = 0.0
+		e.node.struck(nx, heavy)
+		sfx("thud")
 	if not o.get("exe"):
 		_stagger(e, di, str(o.get("sk", "")) if o.get("sk") != null else "", heavy)
 	var oc = o.get("col")
@@ -854,7 +875,7 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	var mom1 := momentum_tier()
 	if mom1 > mom0:
 		_momentum_up(mom1)
-	if not e.spar:
+	if not e.spar and not is_post(e):
 		_eng_open()
 		if eng != null:
 			eng.combo = maxi(int(eng.combo), int(P.combo))
@@ -872,6 +893,10 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 
 func kill_enemy(e: Dictionary, quiet := false) -> void:
 	if e.dead:
+		return
+	if is_post(e):
+		_post_fresh(e)           # a practice post never stays down
+		num(e.x, 2.6, e.z, "破", "t")
 		return
 	if Coop.on:
 		if e.get("remote", false) and not Coop.fall:
@@ -991,7 +1016,12 @@ func upd_poison(dt: float) -> void:
 
 # ---- 拳拳到肉: weight, 气绝 and 处决, 拼招 ------------------------------------------------------
 const HP_MOB := 2.5
-const HP_BOSS := 1.6
+const HP_BOSS := 1.6            # a friendly bout with a master
+## A boss met in earnest: [health, damage, wind-up, pace, rest], by difficulty. The warnings stay
+## readable; what goes is the time to stand about between them.
+const MVP := [[2.4, 1.15, 1.0, 1.05, 0.9], [3.2, 1.35, 0.95, 1.1, 0.75], [3.6, 1.45, 0.92, 1.15, 0.65]]
+const FLURRY := [1, 2, 3]        # how many blows a boss may string on to one, by stage
+const LEAP_AFTER := 2.0          # seconds a boss lets itself be kept at a distance
 ## blunt weapons and fist arts wind a foe faster
 const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6, "bell": 1.4, "fanyin": 1.4, "xuan": 1.4, "zhi": 1.3}
 const EXE_T := 0.86          # how long a 处决 lasts (game time)
@@ -1258,6 +1288,9 @@ func _boss_stage(e: Dictionary) -> void:
 	clear_tele(e)
 	e.spk = 1.1 if n == 2 else 1.22
 	e.cdk = 0.85 if n == 2 else 0.7
+	if e.mvp:
+		e.spk *= float(MVP[G.diff()][3])
+		e.cdk *= float(MVP[G.diff()][4])
 	var top := 10
 	var arc = null
 	for a in e.d.atks:
@@ -1279,7 +1312,12 @@ func _boss_stage(e: Dictionary) -> void:
 			fl.ch = 2
 			e.d.atks.append(fl)
 			tip = nm + "使出连斩：一连三刀，黄圈可以一刀一刀拼回去。"
+		if e.mvp:
+			# 剑雨: the ground itself is no longer safe to stand on
+			e.d.atks.push_front({"ty": "blast", "r": 2.1, "w": 1.05, "rec": 0.7, "n": 5, "d": int(round(top * 0.9)), "col": col})
 	else:
+		if e.mvp and not e.d.atks.any(func(x): return x.ty == "summon"):
+			e.d.atks.append({"ty": "summon", "k": "scorpion" if e.k == "shen" else "bandit", "w": 0.7, "rec": 0.8})
 		for a in e.d.atks:
 			if a.has("d"):
 				a.d = int(round(a.d * 1.15))
@@ -1304,6 +1342,24 @@ func _boss_stage(e: Dictionary) -> void:
 		toast(tip, 4.5)
 	if Coop.on:
 		Coop.I.staged(e)
+
+## A boss will not be worn down from afar: it crosses the ground in one bound, lands a step
+## short of the hero, and only then winds up, so the blow can still be read.
+func _boss_leap(e: Dictionary, x: float, z: float) -> void:
+	e.farT = 0.0
+	var back := Vector2(e.x - x, e.z - z).normalized()
+	var to: Vector2 = ways.open_spot(x + back.x * 2.6 * sc_of(e), z + back.y * 2.6 * sc_of(e))
+	shock(e.x, e.z, 2.0, 0xff9a5a, 0.4)
+	burst(e.x, 1.0, e.z, 14, 0xffb070, 5, {"life": 0.4, "gr": 0})
+	e.x = to.x
+	e.z = to.y
+	e.face = atan2(-back.x, -back.y)
+	shock(e.x, e.z, 3.0, 0xff9a5a, 0.45)
+	burst(e.x, 1.0, e.z, 18, 0xffb070, 6, {"life": 0.4, "gr": 0})
+	sfx("dash")
+	e.cd = 0.25
+	e.way = null
+	e.wayT = 0.0
 
 ## elite -> [mark, colour, what to expect]
 const TRAIT := {
@@ -1656,7 +1712,7 @@ func fx_from_hit(e: Dictionary, sk: String, heavy: bool) -> void:
 	afflict(e, a[0], a[1], G.ATK() * a[2] * G.sk_mul(sk))
 
 func bleeds(e: Dictionary) -> bool:
-	return not e.spar and not e.d.get("scorp") and not e.d.get("armor", 0) and not D.LOOK.get(e.k, {}).get("ghost", false)
+	return not is_post(e) and not e.spar and not e.d.get("scorp") and not e.d.get("armor", 0) and not D.LOOK.get(e.k, {}).get("ghost", false)
 
 func _fx_pop(e: Dictionary, k: String) -> void:
 	var t: String = FXK_[k][0]
@@ -2268,11 +2324,19 @@ func use_salve() -> void:
 	G.save_soon()
 
 # ---- the 25 arts -------------------------------------------------------------------
+var _unfit_t := 0.0
+
 func use_skill(i: int, pw := -1.0) -> void:
 	var S: Dictionary = G.S
 	if i < 0 or i >= S.sk.size():
 		return
 	var k: String = S.sk[i]
+	if not Arts.fits(k):
+		if now > _unfit_t:
+			_unfit_t = now + 1.0
+			sfx("ui")
+			toast("「%s」需手持%s才能施展" % [G.sk_name(k), Arts.wield_txt(k)], 2.0)
+		return
 	# a second press of an art that is waiting for one
 	if P.st2 != null and P.st2.k == k and now < P.st2.until and not P.dead and P.exe == null:
 		if stage2(k):
@@ -2296,7 +2360,7 @@ func use_skill(i: int, pw := -1.0) -> void:
 		# gather strength for as long as the button stays down
 		P.charge = {"k": k, "i": i, "t": 0.0, "tk": 0.0}
 		P.atk = -1
-		auto_face()
+		auto_face(true)
 		return
 	var L := G.slv(k)
 	S.qi -= cost
@@ -2310,7 +2374,7 @@ func use_skill(i: int, pw := -1.0) -> void:
 		else:
 			P.multi = null
 	P.atk = -1
-	auto_face()
+	auto_face(k != "dash")
 	if k == "lianzhu" or k == "chuanyun":
 		P.face = bow_aim(22.0 if k == "chuanyun" else 14.0)     # an archer's art looks down its own line
 	var m := move_vec()
@@ -2411,9 +2475,10 @@ func use_skill(i: int, pw := -1.0) -> void:
 			c.d = 0.7
 			c.cx = P.x + sin(P.face) * 8.0
 			c.cz = P.z + cos(P.face) * 8.0
-			if locked != null and not locked.dead and hyp(locked.x - P.x, locked.z - P.z) < 12.0:
-				c.cx = locked.x
-				c.cz = locked.z
+			var on = locked if locked != null else pick_mark(P.face, 12.0, false, 0.5)
+			if on != null and not on.dead and hyp(on.x - P.x, on.z - P.z) < 12.0:
+				c.cx = on.x
+				c.cz = on.z
 			fx_lo.add({"k": "haz", "x": c.cx, "z": c.cz, "r": 3.4, "col": D.col(0xe8f0a0), "l": 0.7 * 0.4 + 0.3 + 6 * 0.25})
 			shock_base(c.cx, c.cz, 3.4, 0xe8f0a0, 0.5)
 		# ---- 门派争锋 third arts
@@ -3653,8 +3718,8 @@ func upd_cast(dt: float, m: Array) -> void:
 			# the arrows can be walked across the field while they go
 			if locked != null and not locked.dead and in_view(locked):
 				P.face = atan2(locked.x - P.x, locked.z - P.z)
-			elif m[2] > 0.2:
-				P.face += ang_d(P.face, atan2(m[0], m[1])) * (1.0 - exp(-dt * 7.0))
+			else:
+				P.face = bow_aim(14.0)
 			var nn4: int = C.nn
 			while int(C.n) < nn4 and C.t >= 0.18 + int(C.n) * 0.12:
 				C.n = int(C.n) + 1
@@ -3807,8 +3872,9 @@ func combo_pose(C: Dictionary, i: int) -> Dictionary:
 	return {"ty": ty, "dir": dir, "left": D.MOVES.get(mv, {}).get("left", false)}
 
 func upd_player(dt: float) -> void:
+	_mark_tick(dt)
 	if locked != null:
-		if locked.dead or P.dead or hyp(locked.x - P.x, locked.z - P.z) > 15.0 or not in_view(locked):
+		if locked.dead or P.dead or hyp(locked.x - P.x, locked.z - P.z) > (19.0 if G.wc_cur() == "bow" else 15.0) or not in_view(locked):
 			locked = null
 		elif P.atk < 0 and not busy():
 			P.face = atan2(locked.x - P.x, locked.z - P.z)
@@ -4151,12 +4217,22 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		"elite": o.get("elite", false), "pages": float(o.get("pages", -1.0)), "fx": {}, "immune": 0.0, "hk": null, "sumCd": 0.0, "tx": 0.0, "tz": 0.0, "extra": null, "flz": 1, "hpshow": false}
 	# Foes take a real fight to bring down; the 气绝 bar is what opens them to a finisher.
 	var isb: bool = G.truthy(d.get("boss", 0))
-	e.hp = int(round(d.hp * (HP_BOSS if isb else HP_MOB)))
+	var mv: Array = MVP[G.diff()]
+	e.mvp = isb and not e.spar
+	e.strung = 0                    # blows strung on to the last one
+	e.farT = 0.0                    # how long it has been kept at a distance
+	e.hp = int(round(d.hp * (float(mv[0]) if e.mvp else HP_BOSS if isb else HP_MOB)))
+	if e.mvp:
+		for a in d.atks:
+			if a.has("d"):
+				a.d = int(round(a.d * float(mv[1])))
+			if a.has("w"):
+				a.w = float(a.w) * float(mv[2])
 	if o.has("mhp"):
 		e.hp = int(o.mhp)
 	e.mhp = e.hp
 	e.sg = 0.0
-	e.sgm = e.mhp * (0.22 if isb else (0.45 if e.elite else 0.6))
+	e.sgm = e.mhp * (0.18 if e.mvp else 0.22 if isb else (0.45 if e.elite else 0.6))
 	e.sgT = 0.0
 	e.daze = 0.0
 	e.wallcd = 0.0
@@ -4165,8 +4241,8 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	e.retreated = false
 	e.retreat = 0.0
 	e.stage = 1          # bosses: 1, then 2 at 60% health and 3 at 30%
-	e.spk = 1.0          # speed and attack-pace factors (stages, traits)
-	e.cdk = 1.0
+	e.spk = float(mv[3]) if e.mvp else 1.0          # speed and attack-pace factors (stages, traits)
+	e.cdk = float(mv[4]) if e.mvp else 1.0
 	e.iv = 0.0
 	e.spCd = 0.0
 	e.trait = ""
@@ -4303,12 +4379,64 @@ func pick_atk(e: Dictionary, d: float):
 		return null
 	return as_[ri(0, as_.size() - 1)]
 
+# ---- the practice post ----------------------------------------------------------------
+## 青川镇's practice post is one of EN, so every blow and art finds it as it finds a foe; but
+## it stands still, strikes nobody, mends when left alone, and nothing that asks whether
+## foes are about counts it.
+static func is_post(e: Dictionary) -> bool:
+	return e.get("uk", "") == "post"
+
+func put_post(x: float, z: float) -> void:
+	post = spawn_enemy("bandit", x, z, {"uk": "post", "quiet": true})
+	post.k = "post"
+	post.d = {"n": "木桩", "hp": 400, "xp": 0, "atks": []}
+	post.rad = 0.53
+	post.born = 0.0
+	post.face = 0.0
+	post.node = call("prop", "dummy", x, z, {"training": true})
+	post.home = Vector2(x, z)
+	post.ch.queue_free()
+	post.ch = Node2D.new()
+	post.ch.set_script(preload("res://scripts/post_body.gd"))
+	post.ch.wood = post.node
+	post.ch.hpc = Color(0.95, 0.75, 0.3)
+	post.ch.z_index = 1
+	ents.add_child(post.ch)
+	_post_fresh(post)
+	_sync_e(post)
+
+func _post_fresh(e: Dictionary) -> void:
+	e.mhp = maxi(400, int(G.ATK() * 25))
+	e.hp = e.mhp
+	e.sgm = 1e12
+	e.mend = 0.0
+	e.hpshow = false
+
+func _post_tick(e: Dictionary, dt: float) -> void:
+	e.x = e.home.x                # an art may pull or throw a foe, but not this
+	e.z = e.home.y
+	e.kx = 0.0
+	e.kz = 0.0
+	e.stun = 0.0
+	e.sg = 0.0
+	e.daze = 0.0
+	e.hk = null
+	e.flash -= dt
+	if e.hpshow:
+		e.mend += dt
+		if e.mend > 4.0:
+			_post_fresh(e)
+	_sync_e(e)
+
 ## returns true when a dead enemy has finished falling and can be removed
 func upd_enemy(e: Dictionary, dt: float) -> bool:
 	if not is_instance_valid(e.ch):
 		return true                 # another player's hero whose figure left with them
 	var ch: Node2D = e.ch
 	var sc := sc_of(e)
+	if is_post(e):
+		_post_tick(e, dt)
+		return false
 	if e.has("uk") and Coop.pvp:
 		var pr: int = Coop.I.pv.pre(e, dt)
 		if pr >= 0:
@@ -4434,6 +4562,12 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.retreated = true
 				e.retreat = 0.38
 				e.cd = maxf(e.cd, 0.65)
+			if e.mvp:
+				e.farT = e.farT + dt if d > 6.0 else maxf(0.0, e.farT - dt * 2.0)
+				if e.farT > LEAP_AFTER * (1.0 if e.stage < 3 else 0.6) and e.cd < 0.5:
+					_boss_leap(e, F.x, F.z)
+					_sync_e(e)
+					return false
 			var a = pick_atk(e, d) if e.cd <= 0 else null
 			if a and a.ty != "summon":
 				var wait_turn := not in_view(e) or (not boss and _attackers(e) >= (1 if fight else 2))
@@ -4501,6 +4635,15 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.st = "chase"
 				e.cd = (rand(0.3, 0.9) if boss else rand(0.7, 1.6)) * e.cdk * float(e.get("dfk", 1.0))
 				e.a = null
+				if e.mvp or e.chief != "":
+					# a string of blows, then a real opening
+					var most: int = FLURRY[e.stage - 1]
+					if e.strung < most and randf() < 0.6:
+						e.strung += 1
+						e.cd = 0.08
+					elif e.strung > 0:
+						e.strung = 0
+						e.cd = maxf(e.cd, 0.95)
 	if remote and e.st != "chase" and e.get("nx") != null:
 		var k := minf(1.0, dt * 1.5)     # drift back towards the host's copy
 		e.x += (e.nx - e.x) * k
@@ -4661,11 +4804,26 @@ func upd_proj(dt: float) -> void:
 				continue
 			q.dx = (P.x - q.x) / hd
 			q.dz = (P.z - q.z) / hd
+		if q.has("mk") and not q.mk.dead and not q.hit.has(q.mk.id):
+			# an arrow leans after the one it was meant for, a little: he has to dodge, not just walk
+			var off := ang_d(atan2(q.dx, q.dz), atan2(q.mk.x - q.x, q.mk.z - q.z))
+			if absf(off) < 1.0:
+				var a2 := atan2(q.dx, q.dz) + clampf(off, -ARROW_TURN * dt, ARROW_TURN * dt)
+				q.dx = sin(a2)
+				q.dz = cos(a2)
 		var nx: float = q.x + q.dx * q.sp * dt
 		var nz: float = q.z + q.dz * q.sp * dt
 		if blocked(q.x, q.z, nx, nz):
-			PROJ.remove_at(i)
-			continue
+			var wall = _tower_struck(q, nx, nz) if q.own == "p" else null
+			if wall == null:
+				PROJ.remove_at(i)
+				continue
+			# the wall is a tower's: the shot lands on it, and goes no further
+			var back: float = (wall.rad + q.r * 0.5) / maxf(0.01, hyp(q.x - wall.x, q.z - wall.z))
+			nx = lerpf(wall.x, q.x, minf(1.0, back))
+			nz = lerpf(wall.z, q.z, minf(1.0, back))
+			q.l = 0.0
+			q.ret = false
 		q.x = nx
 		q.z = nz
 		if q.own == "p":
@@ -4678,6 +4836,8 @@ func upd_proj(dt: float) -> void:
 					if q.get("crit", false):
 						qo.crit = true
 					var qd := hit_e(e, q.dmg, q.get("kb", 3 if q.get("once") else 9), q.dx, q.dz, q.get("hv", false), qo)
+					if qd > 0 and q.get("fin", false) and is_post(e):
+						G.practice("post")
 					if q.get("emp") == "唐门" and not e.dead:
 						poison_e(e, G.ATK() * 0.4, 4)
 					if q.has("es") and qd > 0:
@@ -4717,8 +4877,17 @@ func upd_proj(dt: float) -> void:
 			else:
 				PROJ.remove_at(i)
 
+## The tower or hall of the other side that a shot runs into on its way to (nx, nz), or null.
+func _tower_struck(q: Dictionary, nx: float, nz: float):
+	for e in EN:
+		if e.get("uk", "") == "struct" and not e.dead and not q.hit.has(e.id):
+			var near := Geometry2D.get_closest_point_to_segment(Vector2(e.x, e.z), Vector2(q.x, q.z), Vector2(nx, nz))
+			if near.distance_to(Vector2(e.x, e.z)) <= e.rad + 0.05:
+				return e
+	return null
+
 func separate() -> void:
-	var L: Array = ALL.filter(func(e): return not e.dead and not e.d.has("struct") and e.get("uk", "") != "hero")
+	var L: Array = ALL.filter(func(e): return not e.dead and not is_post(e) and not e.d.has("struct") and e.get("uk", "") != "hero")
 	for i in L.size():
 		var a: Dictionary = L[i]
 		for j in range(i + 1, L.size()):

@@ -102,7 +102,7 @@ func _spawn_depth_boss(s: Dictionary) -> Dictionary:
 	look.ghost = true
 	look.robe = 0x2a3a5a
 	look.trim = 0x6ad0ff
-	var e: Dictionary = spawn_enemy(k, s.x, s.z, {"look": look, "hp_mul": 0.6 * (1.0 + lv * 0.08) * (1.0 + 0.04 * trial_n),
+	var e: Dictionary = spawn_enemy(k, s.x, s.z, {"look": look, "hp_mul": 0.45 * (1.0 + lv * 0.08) * (1.0 + 0.04 * trial_n),
 		"dmg_mul": 0.8 * (1.0 + lv * 0.05) * (1.0 + 0.02 * trial_n), "xp_mul": 0.6 * (1.0 + lv * 0.1)})
 	e.d.n = "第 %d 层洞主 剑影·%s" % [trial_n + 1, str(e.d.n).split(" ")[-1]]
 	e.depth = trial_n + 1
@@ -257,9 +257,25 @@ const MODUL := {"town": Color(1.03, 1.0, 0.95), "bamboo": Color(0.97, 1.02, 0.95
 	"cave": Color(0.56, 0.6, 0.8), "cliff": Color(0.84, 0.66, 0.7),
 	"huashan": Color(0.98, 1.0, 1.04), "beggar": Color(1.04, 0.99, 0.9), "tang": Color(0.72, 0.68, 0.88), "kunlun": Color(0.97, 1.0, 1.06)}
 
+const Prepare := preload("res://scripts/prepare.gd")
+var preparing := false      # 准备中 is up (prepare.gd)
+
 func _ready() -> void:
 	G.W = self
 	get_tree().set_auto_accept_quit(false)
+	var scene := get_tree().current_scene
+	var testing: bool = scene != null and str(scene.scene_file_path).begins_with("res://tests/")
+	var prep: CanvasLayer = null
+	if DisplayServer.get_name() != "headless" and (not testing or "--prepare" in OS.get_cmdline_user_args()):
+		# on the screen before the long work of building the first place begins
+		preparing = true
+		get_tree().root.set_disable_input(true)     # a key or a tap now would start the game under the screen
+		set_process(false)
+		prep = Prepare.new()
+		add_child(prep)
+		vp_q = clampf(float(Prepare.read("sharp", 1.0)), 0.55, 1.0)
+		for i in 2:
+			await get_tree().process_frame
 	reset_player()
 	box = SubViewportContainer.new()
 	box.stretch = false   # sized by _fit_vp, so the world is drawn at the screen's real resolution
@@ -337,6 +353,14 @@ func _ready() -> void:
 	ui.layout()
 	load_area("town", null, true)
 	ui.show_title()
+	if prep:
+		set_process(true)
+		await prep.run(self)
+		prep.queue_free()
+		preparing = false
+		get_tree().root.set_disable_input(false)
+		_ft = 1.0 / 60.0
+		_ft_t = 0.0
 
 ## The interface is laid out at 960x540 and scaled to the window. The world
 ## would be blurry scaled up that way, so its viewport takes the window's real
@@ -397,13 +421,14 @@ func _ink_frame() -> void:
 func _adapt(delta: float) -> void:
 	# Step the world resolution down when the device can't keep up, never back up: going back and
 	# forth rebuilds the big render target over and over, which phones handle badly.
-	if delta <= 0 or delta > 0.25:
+	if delta <= 0 or delta > 0.25 or preparing:
 		return   # a hitch (loading, a hidden tab) says nothing about steady speed
 	_ft += (delta - _ft) * 0.05
 	if _ft > 1.0 / 42.0 and vp_q > 0.55:
 		_ft_t += delta
 		if _ft_t > 2.0:
 			vp_q = maxf(0.55, vp_q - 0.15)
+			Prepare.write("sharp", vp_q)        # the next start begins where this one settled
 			_ft_t = -3.0   # give the new size time to settle before judging again
 			_fit_vp()
 	else:
@@ -628,8 +653,7 @@ func build_town(r: Callable) -> void:
 	prop("well", 2.5, -2.5)
 	col_c(2.5, -2.5, 1.3)
 	house(-10, -9.5, 9, 6, 0xf1e6cf, 0x3c4b5c, 1, "茶馆"); house(11, -8.5, 7, 5, 0xd9cbb0, 0x5a3a2a, 1, "铁铺")
-	post = {"x": 4.5, "z": 10.0}      # open ground in the south: nobody to talk to within reach of it
-	post.node = prop("dummy", post.x, post.z, {"training": true})
+	put_post(4.5, 10.0)      # open ground in the south: nobody to talk to within reach of it
 	COL.append({"x": post.x, "z": post.z, "r": 0.53, "actor": true})
 	LABELS.append({"x": post.x, "z": post.z, "y": 2.9, "t": "试招", "c": Color("#ffde8a"), "cal": true, "small": true})
 	prop("forge", 15, -5)
@@ -1108,7 +1132,7 @@ func unload() -> void:
 		c.queue_free()
 	P.orb = null
 	ways.forget()
-	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; ALL = EN; PROJ = []; TELE = []; ORBS = []; LOOT = []; FIRES = []
+	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; ALL = EN; coming = []; PROJ = []; TELE = []; ORBS = []; LOOT = []; FIRES = []
 	CHEST = null; depth_boss = null; chief = null
 	LIGHTS = []; LABELS = []; SHAPES = []; TALL = []; TUFTS = []; DELAY = []
 	AV = {"c": [], "seg": []}
@@ -1127,6 +1151,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 		guide.stop()                # not by road: a new start, or back from a fall
 	flush_loot()
 	locked = null
+	mark = null
 	post = null
 	var co := Coop.on          # 同道共战: the place is only a battlefield
 	if co:
@@ -1331,10 +1356,33 @@ func try_talk() -> void:
 func npc_marked(n: Dictionary) -> bool:
 	return n.get("mark_on", false) or (D.has_cond(AREA_ID + ".npc." + n.id + ".mark") and D.cond(AREA_ID + ".npc." + n.id + ".mark"))
 
+## Foes of one group do not all step out in the same frame: a whole group at once shows as
+## a hitch. `group` is its spawn point, or {}.
+const COME := 0.07
+var coming: Array = []
+var _come_t := 0.0
+
+func come(k: String, x: float, z: float, o: Dictionary, group := {}) -> void:
+	coming.append([k, x, z, o, group])
+	if not group.is_empty():
+		group.due = int(group.get("due", 0)) + 1
+
+func _come_tick(dt: float) -> void:
+	_come_t -= dt
+	if coming.is_empty() or _come_t > 0.0:
+		return
+	_come_t = COME
+	var c: Array = coming.pop_front()
+	var e: Dictionary = spawn_enemy(c[0], c[1], c[2], c[3])
+	if not c[4].is_empty():
+		c[4].due -= 1
+		c[4].mobs.append(e)
+
 func upd_world(dt: float) -> void:
+	_come_tick(dt)
 	near = 0
 	for e in EN:
-		if not e.dead and hyp(e.x - P.x, e.z - P.z) < 15:
+		if not e.dead and not is_post(e) and hyp(e.x - P.x, e.z - P.z) < 15:
 			near += 1
 	for s in SPAWNS:
 		if s.done and s.has("again"):
@@ -1343,7 +1391,7 @@ func upd_world(dt: float) -> void:
 			for e in s.get("mobs", []):
 				if not e.dead:
 					left += 1
-			if left == 0:
+			if left == 0 and int(s.get("due", 0)) == 0:
 				if not s.has("wait") and s.has("mul"):
 					_trial_clear(s.x, s.z, s.get("held", false))
 				s.wait = float(s.get("wait", s.again)) - dt
@@ -1353,8 +1401,8 @@ func upd_world(dt: float) -> void:
 		if s.done or (s.ck != "" and not D.cond(s.ck)):
 			continue
 		if hyp(s.x - P.x, s.z - P.z) < 14:
-			var out := EN.reduce(func(n, e): return n if e.dead else n + 1, 0) as int
-			if out > 0 and out + s.ks.size() + 1 > Wilds.crowd():
+			var out := EN.reduce(func(n, e): return n if e.dead or is_post(e) else n + 1, 0) as int
+			if out > 0 and out + coming.size() + s.ks.size() + 1 > Wilds.crowd():
 				continue             # enough are out already: they come when there is room
 			s.done = true
 			var eli := randf() < float(s.get("elite", G.elite_rate()))
@@ -1390,13 +1438,16 @@ func upd_world(dt: float) -> void:
 				o.elite = eli and i == 0 and not D.ED[k].get("boss") and not D.ED[k].get("scorp")
 				if i == 0 and s.has("chief"):
 					o = Wilds.chief_opts(s.chief)
-				s.mobs.append(spawn_enemy(k, s.x + cos(a) * 2.5, s.z + sin(a) * 2.5, o))
+				if i == 0:
+					s.mobs.append(spawn_enemy(k, s.x + cos(a) * 2.5, s.z + sin(a) * 2.5, o))
+				else:
+					come(k, s.x + cos(a) * 2.5, s.z + sin(a) * 2.5, o, s)
 				if i == 0 and s.has("chief"):
 					chief = s.mobs[-1]
 					sfx("warn")
 			for i in less.size():
 				var a := float(ks.size() + i) / (ks.size() + less.size()) * TAU
-				s.mobs.append(spawn_enemy(less[i], s.x + cos(a) * 3.0, s.z + sin(a) * 3.0, Wilds.minor(opts)))
+				come(less[i], s.x + cos(a) * 3.0, s.z + sin(a) * 3.0, Wilds.minor(opts), s)
 			shake(0.15)
 	_chief_bar()
 	for t in TRIG:
@@ -1465,6 +1516,10 @@ func go_area(to: String) -> void:
 		var from: String = G.S.area
 		G.S.from = from
 		load_area(to, from)
+		if DisplayServer.get_name() != "headless":
+			# the new place is drawn once or twice in the dark, so its first slow frames are not seen
+			for i in 3:
+				await get_tree().process_frame
 		if G.U:
 			G.U.fade(0.0)
 		transit = false)

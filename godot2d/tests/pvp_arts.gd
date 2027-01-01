@@ -23,6 +23,7 @@ func ok(c: bool, s: String) -> void:
 		fails += 1
 
 func _ready() -> void:
+	preload("res://scripts/arts.gd").any_weapon = true      # the arts themselves are on trial here
 	M = load("res://main.tscn").instantiate()
 	add_child(M)
 	q.append(func(): G.U._start(false); wait = 60)

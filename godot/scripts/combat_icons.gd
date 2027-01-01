@@ -37,6 +37,14 @@ static func paint(canvas: CanvasItem, id: String, center: Vector2, width: float,
 static func weapon(cls: String) -> String:
 	return "w_" + cls if CELLS.has("w_" + cls) else ""
 
+## An art that cannot be used with what is in hand: the weapon it asks
+## for, in a red ring.
+static func paint_need(canvas: CanvasItem, cls: String, center: Vector2, width: float) -> void:
+	canvas.draw_arc(center, width * 0.56, 0, TAU, 40, Color(0.95, 0.42, 0.32, 0.9), maxf(2.0, width * 0.05), true)
+	var w := weapon(cls)
+	if w != "":
+		paint(canvas, w, center, width, 0.95)
+
 ## The weapon-swap button: the weapon in hand, with small swap arrows in a corner.
 static func paint_swap(canvas: CanvasItem, cls: String, center: Vector2, width: float, alpha := 1.0, pressed := false) -> void:
 	var w := weapon(cls)

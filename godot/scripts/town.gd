@@ -1184,7 +1184,7 @@ func _prop(parent: Node3D, id: String, pos: Vector3, rot: float, scale: float) -
 	var path := PROPS + id + "/" + id + "_1k.gltf"
 	if not ResourceLoader.exists(path):
 		return null
-	var n: Node3D = load(path).instantiate()
+	var n: Node3D = Stock.take(path).instantiate()
 	n.position = pos
 	n.rotation.y = rot
 	n.scale = Vector3.ONE * scale

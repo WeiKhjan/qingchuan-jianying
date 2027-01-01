@@ -49,6 +49,9 @@ var _delays: Array = []
 var _orbs: Array = []
 var loot := Loot.new(self)        # silver, iron and gear on their way from the fallen to the hero
 var _spawns: Array = []
+var coming: Array = []           # foes on their way in, one at a time: a whole group at once shows as a hitch
+const COME := 0.07
+var _come_t := 0.0
 var _trigs: Array = []
 const EXIT_RADIUS := 2.3
 var _gates: Array = []
@@ -144,7 +147,7 @@ func _spawn_depth_boss(at: Vector3) -> Enemy:
 	var lv := float(Game.state["lv"]) - 1.0
 	var look: Dictionary = Game.enemy_looks.get(k, {}).duplicate()
 	look.merge({"ghost": true, "robe": 0x2a3a5a, "trim": 0x6ad0ff}, true)
-	var e := spawn_enemy(k, at, {"look": look, "hp_mul": 0.6 * (1.0 + lv * 0.08) * (1.0 + 0.04 * trial_n),
+	var e := spawn_enemy(k, at, {"look": look, "hp_mul": 0.45 * (1.0 + lv * 0.08) * (1.0 + 0.04 * trial_n),
 		"dmg_mul": 0.8 * (1.0 + lv * 0.05) * (1.0 + 0.02 * trial_n), "xp_mul": 0.6 * (1.0 + lv * 0.1)})
 	var who := "剑影·" + str(e.d["n"]).split(" ")[-1]
 	e.d["n"] = "第 %d 层洞主 %s" % [trial_n + 1, who]
@@ -338,6 +341,9 @@ func foes() -> Array[Enemy]:
 	for e in enemies:
 		if is_instance_valid(e) and not e.dead and not (e.spar and fight.is_empty()):
 			out.append(e)
+	if out.is_empty():
+		for n in get_tree().get_nodes_in_group("dummies"):
+			out.append(n)                 # the practice post takes arts as a foe does, when no foe is about
 	return out
 
 func nearest(reach: float, from := Vector3.INF) -> Node3D:
@@ -345,6 +351,8 @@ func nearest(reach: float, from := Vector3.INF) -> Node3D:
 	var best: Node3D = null
 	var bd := reach
 	for e in targets():
+		if e is PvpStruct and e.iv > 0.0:
+			continue              # nothing can be done to it yet
 		var d: float = Vector2(e.global_position.x - p.x, e.global_position.z - p.z).length() - e.hit_radius
 		if d < bd and _clear_sight(e):
 			bd = d
@@ -372,7 +380,10 @@ func focused() -> Enemy:
 ## The same solid cover blocks lock-on, auto aim, melee and executions.
 func _clear_sight(e: Node3D) -> bool:
 	var center: Vector3 = e._mid() if e is Enemy else e.global_position + Vector3.UP
-	return not _blocked(hero.global_position + Vector3.UP * 1.3, center)
+	return not _blocked(hero.global_position + Vector3.UP * 1.3, center, e)
+
+func lock_range() -> float:
+	return LOCK_RANGE + 4.0 if Game.wc_cur() == "bow" else LOCK_RANGE      # an archer sees his mark further off
 
 func _pick_focus(cam: Camera3D) -> Enemy:
 	if cam == null:
@@ -382,10 +393,10 @@ func _pick_focus(cam: Camera3D) -> Enemy:
 	var center := get_viewport().get_visible_rect().size * 0.5
 	for e in foes():
 		var dist := _d2(hero.global_position, e.global_position)
-		if dist > LOCK_RANGE or not cam.is_position_in_frustum(e._mid()):
+		if dist > lock_range() or not cam.is_position_in_frustum(e._mid()):
 			continue
 		var offset := (cam.unproject_position(e._mid()) - center) / center
-		var score := offset.length() + 0.35 * dist / LOCK_RANGE
+		var score := offset.length() + 0.35 * dist / lock_range() + (3.0 if e is TrainingDummy else 0.0)
 		if score < best_score and _clear_sight(e):
 			best = e
 			best_score = score
@@ -405,7 +416,7 @@ func _focus_tick(dt: float) -> void:
 	if _focus:
 		# Allow a brief obstruction when orbiting a pillar.
 		_blocked_for = 0.0 if _clear_sight(_focus) else _blocked_for + dt
-		if _blocked_for >= 0.35 or _d2(hero.global_position, _focus.global_position) > RELEASE_RANGE:
+		if _blocked_for >= 0.35 or _d2(hero.global_position, _focus.global_position) > lock_range() + RELEASE_RANGE - LOCK_RANGE:
 			_focus = null
 
 func keep_inside(a: Node3D) -> void:
@@ -441,6 +452,24 @@ func spawn_enemy(k: String, at: Vector3, opts := {}) -> Enemy:
 	if Coop.on:
 		Coop.I.spawned(e)
 	return e
+
+## Foes of one group do not all step out in the same frame. `group` is its spawn point, or {}.
+func come(k: String, at: Vector3, opts: Dictionary, group := {}) -> void:
+	coming.append([k, at, opts, group])
+	if not group.is_empty():
+		group["due"] = int(group.get("due", 0)) + 1
+
+func _come_tick(dt: float) -> void:
+	_come_t -= dt
+	if coming.is_empty() or _come_t > 0.0:
+		return
+	_come_t = COME
+	var c: Array = coming.pop_front()
+	var e := spawn_enemy(c[0], c[1], c[2])
+	var g: Dictionary = c[3]
+	if not g.is_empty():
+		g["due"] -= 1
+		g["mobs"].append(e)
 
 func start_fight(o: Dictionary) -> void:
 	for id in o.get("hide", []):
@@ -490,12 +519,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	if not is_instance_valid(e):
 		return 0
 	if not (e is Enemy):
-		var dealt0: int = (e as Actor).take_hit(int(round(dmg * randf_range(0.9, 1.1))), hero)
-		if dealt0 > 0:
-			Fx.impact(self, e.global_position + Vector3(0, 1.2, 0) - dir * 0.3, dir, o.get("col", Color(1.0, 0.94, 0.78)), heavy)
-			_combo_up()
-			Sfx.play("hit")
-		return dealt0
+		return 0
 	var en: Enemy = e
 	if en.dead:
 		return 0
@@ -548,7 +572,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 		Sfx.play("thump")
 	hitstop(float(o.get("hs", 0.1 if heavy else 0.06)) * 1.3)
 	shake(0.42 if heavy else 0.2)
-	if not en.spar:
+	if not en.spar and not en is TrainingDummy:
 		_eng_open()
 	_combo_up()
 	var st := Game.state
@@ -564,6 +588,9 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 		if en.remote:
 			en.hp = 1               # the host's game says when it falls
 			return dealt
+		if en is TrainingDummy:
+			en.die()
+			return dealt
 		if art and hero:
 			hero.refund(sk)
 		kill_enemy(en)
@@ -571,6 +598,9 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 
 func kill_enemy(e: Enemy, quiet := false) -> void:
 	if e.dead:
+		return
+	if e is TrainingDummy:
+		e.die()
 		return
 	if e.remote and not Coop.rx:
 		e.hp = maxi(1, e.hp)        # a copy falls only when the host's game says so
@@ -858,12 +888,16 @@ func ice_path(origin: Vector3, direction: Vector3, level: int, power: float) -> 
 		end -= Arts.ICE_STEP
 	return Vector2(n, minf(free, end + radius) if n else 0.0)
 
-func _blocked(start: Vector3, end: Vector3) -> bool:
+## Is there a wall between? A tower's own walls do not count for a blow meant for the tower (`to`).
+func _blocked(start: Vector3, end: Vector3, to: Node3D = null) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(start, end, Game.L_WORLD)
+	if to is PvpStruct and is_instance_valid(to._solid):
+		ray.exclude = [to._solid.get_rid()]
 	ray.hit_from_inside = true
 	return not get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
 const PROJECTILE_MARGIN := 0.4
+const ARROW_TURN := 2.0         # how far an arrow may lean after its mark, radians a second
 
 func add_proj(q: Dictionary) -> void:
 	if Pvp.cur != null:
@@ -991,6 +1025,7 @@ func _physics_process(dt: float) -> void:
 	loot.tick(dt)
 	if in_cave():
 		_cave_tick(dt)
+	_come_tick(dt)
 	if hero.dead:
 		return
 	# Spawn points wake when the hero comes close.
@@ -998,7 +1033,7 @@ func _physics_process(dt: float) -> void:
 		if s["done"] and s.has("again"):
 			# Training grounds: once the group is beaten, a new one comes after a short rest.
 			var left: Array = s.get("mobs", []).filter(func(m): return is_instance_valid(m) and not m.dead)
-			if left.is_empty():
+			if left.is_empty() and int(s.get("due", 0)) == 0:
 				if not s.has("wait") and s.has("mul"):
 					_trial_clear(s["pos"], s.get("held", false))
 				s["wait"] = float(s.get("wait", s["again"])) - dt
@@ -1009,7 +1044,7 @@ func _physics_process(dt: float) -> void:
 			continue
 		var sp: Vector3 = s["pos"]
 		if _d2(sp, hp) < 14.0:
-			if alive() > 0 and alive() + (s["ks"] as Array).size() + 1 > Wilds.crowd():
+			if alive() > 0 and alive() + coming.size() + (s["ks"] as Array).size() + 1 > Wilds.crowd():
 				continue             # enough are out already: they come when there is room
 			s["done"] = true
 			var eli := randf() < float(s.get("elite", Game.elite_rate()))
@@ -1044,13 +1079,17 @@ func _physics_process(dt: float) -> void:
 				o["elite"] = eli and i == 0 and not row.has("boss") and not row.has("scorp")
 				if i == 0 and s.has("chief"):
 					o = Wilds.chief_opts(s["chief"])
-				s["mobs"].append(spawn_enemy(ks[i], sp + Vector3(cos(an) * 2.5, 0, sin(an) * 2.5), o))
+				var at := sp + Vector3(cos(an) * 2.5, 0, sin(an) * 2.5)
+				if i == 0:
+					s["mobs"].append(spawn_enemy(ks[i], at, o))
+				else:
+					come(ks[i], at, o, s)
 				if i == 0 and s.has("chief"):
 					chief = s["mobs"][-1]
 					Sfx.play("warn")
 			for i in less.size():
 				var an := float(ks.size() + i) / (ks.size() + less.size()) * TAU
-				s["mobs"].append(spawn_enemy(less[i], sp + Vector3(cos(an) * 3.0, 0, sin(an) * 3.0), Wilds.minor(opts)))
+				come(less[i], sp + Vector3(cos(an) * 3.0, 0, sin(an) * 3.0), Wilds.minor(opts), s)
 			shake(0.15)
 	# Story triggers.
 	for t in _trigs:
@@ -1144,6 +1183,12 @@ func _projs_tick(dt: float) -> void:
 				want.y = 0.0
 				dir = dir.lerp(want.normalized(), minf(1.0, 9.0 * dt)).normalized()
 			q["sp"] = minf(30.0, float(q["sp"]) + 30.0 * dt)
+		var mk = q.get("mk")
+		if mk != null and is_instance_valid(mk) and not mk.dead and not mk in q["hit"]:
+			# an arrow leans after the one it was meant for, a little: he has to dodge, not just walk
+			var off := angle_difference(atan2(dir.x, dir.z), atan2(mk.global_position.x - pos.x, mk.global_position.z - pos.z))
+			if absf(off) < 1.0:
+				dir = dir.rotated(Vector3.UP, clampf(off, -ARROW_TURN * dt, ARROW_TURN * dt))
 		var next := pos + dir * float(q["sp"]) * dt
 		if _blocked(pos, next):
 			Fx.bolt_end(self, pos, q.get("col", Color.WHITE))
@@ -1160,7 +1205,7 @@ func _projs_tick(dt: float) -> void:
 			for e in targets():
 				if e in q["hit"]:
 					continue
-				if _d2(e.global_position, pos) < float(q["r"]) + e.hit_radius and not _blocked(pos, e.global_position + Vector3.UP):
+				if _d2(e.global_position, pos) < float(q["r"]) + e.hit_radius and not _blocked(pos, e.global_position + Vector3.UP, e):
 					q["hit"].append(e)
 					var dealt := hit(e, float(q["dmg"]), float(q.get("kb", 3.0 if q.get("once", false) else 9.0)), dir, q.get("hv", false), {"col": q.get("col", Color.WHITE), "hs": 0.02, "sk": q.get("sk", ""), "emp": q.get("emp", "")})
 					if q.has("on_hit"):

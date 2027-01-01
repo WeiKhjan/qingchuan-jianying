@@ -4,6 +4,7 @@ extends Node
 var held := -1
 
 func _ready() -> void:
+	Arts.any_weapon = true      # the arts themselves are on trial here
 	var out := OS.get_environment("QC_GUIDE_SHOTS")
 	if out.is_empty() or get_parent().had_save:
 		get_tree().quit(1)

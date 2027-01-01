@@ -95,6 +95,7 @@ var dlg_text: Label
 var dlg_opts: VBoxContainer
 var OV := {}             # id -> {root, box}
 var menu_tab := "q"
+var update := Update.new()
 var reset_arm := false
 var menu_body: VBoxContainer
 var menu_tabs := {}
@@ -134,6 +135,10 @@ func _ik(k: String) -> String:
 
 func _ready() -> void:
 	W = G.W
+	add_child(update)
+	update.changed.connect(func():
+		if state == "menu" and menu_tab == "o":
+			render_menu())
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Mouse-to-touch emulation also reports a touchscreen on desktop.
 	coarse = OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
@@ -1259,6 +1264,22 @@ func render_menu() -> void:
 				layout()
 				render_menu()))
 			add.call(keys)
+			add.call(_eqh("版本"))
+			add.call(_rt(hint("当前版本：" + Update.here())))
+			var ru := HFlowContainer.new()
+			var ub := _btn(update.button_text(), func():
+				A.sfx("ui")
+				if update.state == Update.NEWER:
+					G.save()
+					update.go()
+				else:
+					update.ask(), "gold" if update.state == Update.NEWER else "")
+			ub.name = "UpdateButton"
+			ub.disabled = update.state == Update.ASKING
+			ru.add_child(ub)
+			add.call(ru)
+			if update.line() != "":
+				add.call(_rt(hint(update.line())))
 			add.call(_eqh("存档"))
 			add.call(_rt(hint("进度会在换地图、打完一场架、升级和对话结束后自动保存。")))
 			var r2 := HFlowContainer.new()
@@ -2441,7 +2462,7 @@ func _draw_mini(a: float) -> void:
 		var p := C + Vector2(n.x, n.z) * k
 		draw_circle(p, 3.6 if q else 2.4, Color(Color("#ffd23a") if q else Color("#bfe8ff"), a), true, -1, true)
 	for e in W.EN:
-		if e.dead:
+		if e.dead or W.is_post(e):
 			continue
 		var big: bool = e.d.get("boss", false)
 		var el: bool = e.get("elite", false)
@@ -2823,7 +2844,7 @@ func _draw_arrows() -> void:
 	var hh := size.y / 2 - mg
 	var n := 0
 	for e in W.EN:
-		if e.dead or n >= 8:
+		if e.dead or W.is_post(e) or n >= 8:
 			continue
 		var p: Vector2 = W.to_screen(e.x, 1.2 * float(e.d.get("scale", 1.0)), e.z)
 		var d := p - ctr
@@ -2869,6 +2890,18 @@ func _draw_world_text() -> void:
 				var points := PackedVector2Array([edge + ray, edge + axis * 6.0, edge - ray])
 				draw_polyline(points, Color("#102729"), 5, true)
 				draw_polyline(points, Color("#8bffdf"), 2, true)
+		elif W.mark != null and not W.mark.dead:
+			# the archer's mark: a light ring on the ground, before he shoots
+			var at: Vector2 = W.to_screen(W.mark.x, 0.05, W.mark.z)
+			var wide: float = 24.0 * clampf(W.mark.rad / 0.55, 1.0, 2.6)
+			for i in 3:
+				var a0 := t_now * 1.6 + i * TAU / 3.0
+				var ring := PackedVector2Array()
+				for j in 9:
+					var a := a0 + j * 0.17
+					ring.append(at + Vector2(cos(a) * wide, sin(a) * wide * 0.6))
+				draw_polyline(ring, Color(0.1, 0.12, 0.04, 0.8), 5, true)
+				draw_polyline(ring, Color("#e8f27a"), 2, true)
 		for e in W.EN:
 			if e.dead or e.daze <= 0 or not W.can_exe(e) or not W.in_view(e):
 				continue
@@ -3013,6 +3046,9 @@ func _draw_controls(a: float) -> void:
 		if bs.g != "":
 			cd = 0.0
 			low = false
+		var unfit: bool = not W.Arts.fits(k)        # it asks for another weapon
+		if unfit:
+			low = true
 		# each art wears its own colour
 		var kc: Color = D.col(D.SKCOL[k]) if D.SKCOL.has(k) else Color("#c9a35a")
 		_cb(sb.c, sb.r, kc.lerp(Color("#c9a35a"), 0.25), kc.darkened(0.6), Color("#07060a"), on, a)
@@ -3037,6 +3073,9 @@ func _draw_controls(a: float) -> void:
 			draw_arc(sb.c, sb.r + 7, -PI * 0.5, -PI * 0.5 + TAU * fr, 48, Color(Color("#fff2a0") if fr >= 1.0 else Color("#ffbf4d"), a), 5, true)
 		if bs.tag != "":
 			_badge(sb.c + Vector2(-sb.r * 0.78, sb.r * 0.78), str(bs.tag), a)
+		if unfit:
+			draw_circle(sb.c, sb.r - 1, Color(0, 0, 0, 0.55 * a))
+			Icons.paint_need(self, W.Arts.wield(k)[0], sb.c, sb.r * 1.15, a)
 		if cd > 0:
 			_fan(sb.c, sb.r - 1, cd / G.sk_cd(k), Color(0, 0, 0, 0.8 * a))
 			_tm(FB, sb.cd, sb.c, 20, Color(1, 1, 1, a), 4)

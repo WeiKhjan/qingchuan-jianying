@@ -53,7 +53,7 @@ func _ready() -> void:
 		ok(b.stage == 1, bk + ": starts in the first stage")
 		M.hit_e(b, b.mhp * 0.45, 0, 1, 0, false, {"exact": true})
 		await frames(25)
-		ok(b.stage == 2 and b.d.atks.size() == n0 + 1, bk + ": second stage at 60% with a new move (" + str(b.d.atks[-1].ty) + ")")
+		ok(b.stage == 2 and b.d.atks.size() == n0 + 2, bk + ": second stage at 60% with a new move (" + str(b.d.atks[-1].ty) + ")")
 		var hp: int = b.hp
 		M.hit_e(b, 50, 0, 1, 0, false, {"exact": true})
 		ok(b.hp == hp, bk + ": cannot be hurt while it gathers itself")
@@ -82,7 +82,7 @@ func _ready() -> void:
 		b.iv = 0.0
 		M.hit_e(b, b.hp - b.mhp * 0.25, 0, 1, 0, false, {"exact": true})
 		await frames(25)
-		ok(b.stage == 3 and b.d.atks[-1].ty == "nova", bk + ": third stage at 30% adds the burst")
+		ok(b.stage == 3 and b.d.atks[-1].ty == "nova" and b.d.atks.any(func(x): return x.ty == "summon"), bk + ": third stage at 30% adds the burst")
 		await frames(10)
 		if bk == "he":
 			await shot("b_he_3")
@@ -125,4 +125,5 @@ func _ready() -> void:
 	ok(G.S.hp < 1000, "standing in one burns")
 	await shot("e_fire")
 	print("DONE fails=" + str(fails))
+	await A.drain()
 	get_tree().quit()

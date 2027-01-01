@@ -27,7 +27,7 @@ func _beat() -> void:
 
 ## Waits until the group at the spawn stands again.
 func _again() -> void:
-	if not (s.done and s.has("mobs") and s.mobs.size() and not s.mobs[0].dead):
+	if not (s.done and s.has("mobs") and s.mobs.size() and not s.mobs[0].dead and int(s.get("due", 0)) == 0):
 		q.push_front(_again)
 		wait = 5
 
@@ -88,7 +88,7 @@ func _ready() -> void:
 		ok(M.trial_n == 0 and M.trial_best() == 0 and M.trial_sub().contains("一层比一层凶"), "the cave starts a count at nought")
 		s = M.SPAWNS[0]
 		M.P.x = s.x; M.P.z = s.z + 5.0
-		wait = 20)
+		wait = 45)
 	q.append(func():
 		ok(s.done and s.mobs.size() >= 2, "the first group comes out")
 		hp1 = int(s.mobs[1].mhp); kind1 = str(s.mobs[1].k)

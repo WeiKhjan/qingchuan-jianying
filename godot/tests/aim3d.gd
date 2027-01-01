@@ -94,6 +94,7 @@ func check_inputs(ui) -> void:
 	check(Controls.skill_keys()[0] == "U", "default keyboard slot keys")
 
 func _ready() -> void:
+	Arts.any_weapon = true      # the arts themselves are on trial here
 	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or FileAccess.file_exists(Game.SAVE):
 		push_error("Run with check_3d.sh in a fresh profile")
 		get_tree().quit(1)

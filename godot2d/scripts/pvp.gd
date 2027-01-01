@@ -25,10 +25,10 @@ const X_HOME := 30.5
 const TOWER_Z := -3.4           # towers stand beside the lane, not in it
 const TOWER_R := 7.5
 const HERO_MUL := 0.8           # a hero's blow on a hero
-const SIEGE := 0.45             # a hero's blow on a tower or hall
+const SIEGE := 0.55             # a hero's blow on a tower or hall
 const SIEGE_UNIT := 0.35        # a 弟子's or a game-played hero's
-const SIEGE_ALONE := 0.4        # and that again with none of the hero's 弟子 beside it
-const SIEGE_FAR := 0.4          # arrows loosed from beyond a tower's reach do this much of their damage to it
+const SIEGE_ALONE := 0.6        # and that again with none of the hero's 弟子 beside it
+const SIEGE_FAR := 0.7          # arrows loosed from beyond a tower's reach do this much of their damage to it
 const FINAL_T := 900.0          # 决战: from here on the match is driven to its end
 const END_T := 1500.0           # 鸣金: a match still undecided is judged as it stands
 const MAX_LV := 10
@@ -482,6 +482,10 @@ func _struct(k: String, tm: int, sid: String, x: float, z: float, hp: int) -> vo
 	e.ch.hpc = D.col(TCOL[tm])
 	co.ents[e.nid] = e
 	structs[str(tm) + sid] = e
+	for c in W.COL:
+		if c.has("r") and _hyp(c.x - x, c.z - z) < 0.1:
+			c.st = true             # its own walls: a blow meant for it is not stopped by them
+			e.wall = c
 
 ## A player of the other side, as something this hero can strike.
 func _puppet(id: int) -> void:
@@ -1089,6 +1093,8 @@ func on_die(e: Dictionary, by: int) -> void:
 			near = true
 			if by == co.my_id:
 				stat.tw += 1
+			W.COL.erase(e.get("wall"))      # rubble can be walked over and shot across
+			W.ways.forget()
 			if sid2 == "b":
 				if co.host:
 					_finish(1 - int(e.tm))

@@ -28,7 +28,7 @@ const ORIGIN := {
 	"恒山": ["恒山俗家弟子", "chun", 8, 0, 0, "你自幼在恒山白云庵长大。师太们教你念经，也教你一手回春手。下山那天，师太只嘱咐一句：出手之前，先想着救人。"],
 	"星宿": ["星宿派逃徒", "dupalm", -8, 0, 0, "你在西域星宿海边长大，个子小，心眼多。那里只教你一件事：寒星毒掌，要先打最强的那个。"],
 	"血蝎教": ["血蝎教弃徒", "claw", -12, 0, 0, "你是在黑水泽的毒雾里长大的。逃出血蝎教那年，你只带走了一门噬血爪——和一身洗不掉的名声。"],
-	"神箭山庄": ["神箭山庄猎户", "lianzhu", 4, 0, 0, "你是神箭山庄脚下的猎户之子，七岁开弓，十岁能射落飞雁。庄主看过你一箭，只说了一句：这孩子的眼睛，比手还稳。", "w17"],
+	"神箭山庄": ["神箭山庄猎户", "lianzhu", 4, 0, 0, "你是神箭山庄脚下的猎户之子，七岁开弓，十岁能射落飞雁。庄主看过你一箭，只说了一句：这孩子的眼睛，比手还稳。"],
 	"无门无派": ["江湖散人", "", 0, 60, 1, "你没进过任何山门。跟着师父走南闯北，学得杂，也攒下了些盘缠和一瓶上好的金创药。"],
 }
 const ENDS := {
@@ -149,8 +149,7 @@ static func run(acts: Array) -> void:
 					Game.align(int(og[2]))
 				st["silver"] = int(st["silver"]) + int(og[3])
 				st["pot"] = mini(5, int(st["pot"]) + int(og[4]))
-				if og.size() > 6:
-					Game.give_item(str(og[6]), true)     # some come down the mountain with their own weapon
+				Game.sect_arm(str(st.get("origin", "")))     # each comes down the mountain with the weapon of that sect
 	Game.state_changed.emit()
 
 static func _shop(key: String) -> Dictionary:

@@ -167,3 +167,38 @@ static func lesson(k: String) -> Array:
 	if names.size():
 		out.append([0xffd27a, "◆ 奥义：与%s四秒内先后使出，后一招化为奥义。" % "、".join(names)])
 	return out
+
+# ---------------------------------------------------------------- 兵器: what an art is used with
+## An art of a sect is made for that sect's weapon and cannot be used with another in hand.
+## What is not listed here (steps, fists, healing and guarding) needs none.
+const WIELD := {
+	"arc": ["sword"], "palm": ["sword"], "liuyun": ["sword"], "chunyang": ["sword"],
+	"guajian": ["sword"], "luoyan": ["sword"], "chuanlin": ["sword"], "yunxia": ["sword"],
+	"fly": ["twin"], "qingying": ["twin"], "hanyue": ["twin"],
+	"xingyu": ["twin"], "jili": ["twin"], "huixuan": ["twin"],
+	"hanfeng": ["blade", "sword"], "binghe": ["blade", "sword"], "binglao": ["blade", "sword"],
+	"tide": ["glaive", "blade"], "juanchao": ["glaive", "blade"], "duanlang": ["glaive", "blade"],
+	"star": ["spear"], "qianxing": ["spear"], "hengsao": ["spear"],
+	"fuhu": ["staff"], "fanyin": ["staff"], "lianhua": ["staff"], "pofeng": ["staff"], "zuibu": ["staff"],
+	"claw": ["talon"], "xiegou": ["talon"], "xiewei": ["talon"], "dupalm": ["talon"], "duwu": ["talon"], "dubao": ["talon"],
+	"lianzhu": ["bow"], "chuanyun": ["bow"], "jianyu": ["bow"],
+}
+## The plain weapon of each kind: what a disciple sets out with, and what a master hands
+## over with the first art that needs one.
+const STARTER := {"sword": "w0", "blade": "w28", "glaive": "w29", "spear": "w30", "staff": "w31", "twin": "w32", "talon": "w33", "bow": "w17"}
+const SECT_WC := {"武当": "sword", "少林": "staff", "峨眉": "twin", "血蝎教": "talon", "怒涛刀堂": "glaive", "杨家枪": "spear",
+	"恒山": "sword", "星宿": "talon", "华山": "sword", "丐帮": "staff", "唐门": "twin", "昆仑": "blade", "神箭山庄": "bow"}
+static var any_weapon := false         # the tests of the arts themselves set this
+
+static func wield(k: String) -> Array:
+	return WIELD.get(k, [])
+
+static func fits(k: String, wc := "") -> bool:
+	return any_weapon or not WIELD.has(k) or (wc if wc != "" else G.wc_cur()) in WIELD[k]
+
+## "剑", "大刀或刀"; "" when any will do
+static func wield_txt(k: String) -> String:
+	return "或".join(wield(k).map(func(w): return str(D.WC[w]["n"])))
+
+static func sect_weapon(sec: String) -> String:
+	return str(STARTER[SECT_WC.get(sec, "sword")])

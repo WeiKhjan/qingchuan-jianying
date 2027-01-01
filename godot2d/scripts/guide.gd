@@ -171,7 +171,7 @@ func _aim() -> bool:
 
 func _hot() -> bool:
 	for e in W.EN:
-		if not e.dead and Vector2(e.x - W.P.x, e.z - W.P.z).length() - float(e.rad) < HOT:
+		if not e.dead and not W.is_post(e) and Vector2(e.x - W.P.x, e.z - W.P.z).length() - float(e.rad) < HOT:
 			return true
 	return false
 

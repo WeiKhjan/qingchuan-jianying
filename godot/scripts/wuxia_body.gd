@@ -419,7 +419,47 @@ static func _garment_base(body: MeshInstance3D, skel: Skeleton3D) -> Dictionary:
 	_base[key] = {"P": gP, "R": gR, "N": gN, "UV": gUV, "cls": gCls, "B": gB, "W": gW, "I": gI, "per": per, "back": maps[1]}
 	return _base[key]
 
+## Finished clothes, by what they look like: the tenth bandit wears what was cut for the first.
+## The hero's own are cut to measure each time he changes.
+static var _wardrobe := {}
+
+static func _worn(o: Dictionary) -> int:
+	return hash([o.get("robe"), o.get("trim"), o.get("pants"), o.get("boots"), o.get("hair"), o.get("sash"), o.get("sleeve"),
+		o.get("skirt"), o.get("apron"), o.get("traveler", false), o.get("female", false), o.get("build", 0.34), o.get("kid", false)])
+
+static func _hang_up(key: int, pieces: Array) -> void:
+	_wardrobe[key] = pieces
+	while _wardrobe.size() > (12 if OS.has_feature("web") else 32):
+		_wardrobe.erase(_wardrobe.keys()[0])       # what has gone longest unworn
+
 static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> void:
+	var tailor: bool = o.get("player", false)
+	var key := _worn(o)
+	var set_: Array = [] if tailor else _wardrobe.get(key, [])
+	if set_.is_empty():
+		set_ = _cut(skel, body, o)
+	if not tailor:
+		_wardrobe.erase(key)
+		_hang_up(key, set_)
+	_add_skinned(skel, body, set_[0], "Clothes")
+	if set_[1]:
+		_add_skinned(skel, body, set_[1], "RobeHem")
+	var hair: Color = o.get("hair", Color(0.035, 0.03, 0.028))
+	var trim: Color = o.get("trim", Color(0.55, 0.42, 0.22))
+	if tailor:
+		_add_skinned(skel, body, _tailoring(skel, body.skin, _garment_base(body, skel).back, o, o.get("boots", Color(0.07, 0.06, 0.05)), trim), "Tailoring")
+	var style := _hairstyle(o)
+	if style != "":
+		wear_hair(skel, style, hair)
+	elif o.get("bun", true) and not o.get("hat", false):
+		_bun(skel, hair, trim)
+	if o.get("plates", false):
+		preload("res://scripts/wolf_armor.gd").dress(skel)
+	if o.get("hat", false):
+		_hat(skel)
+
+## The robe (or shirt and trousers) and its skirt, which may be none.
+static func _cut(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> Array:
 	var robe: Color = o.get("robe", Color(0.16, 0.22, 0.3))
 	var trim: Color = o.get("trim", Color(0.55, 0.42, 0.22))
 	var pants: Color = o.get("pants", robe.darkened(0.35))
@@ -503,21 +543,7 @@ static func _dress(skel: Skeleton3D, body: MeshInstance3D, o: Dictionary) -> voi
 	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if int(base["per"]) == 8 else 0
 	st.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ga, [], {}, flags)
 	st.surface_set_material(0, _mantle_mat() if traveler else _tunic_mat())
-	_add_skinned(skel, body, st, "Clothes")
-
-	if skirt:
-		_add_skinned(skel, body, _skirt(skel, body.skin, robe, trim, sash, o.get("apron", Color(0, 0, 0, 0)), base), "RobeHem")
-	if o.get("player", false):
-		_add_skinned(skel, body, _tailoring(skel, body.skin, base.back, o, boots, trim), "Tailoring")
-	var style := _hairstyle(o)
-	if style != "":
-		wear_hair(skel, style, hair)
-	elif o.get("bun", true) and not o.get("hat", false):
-		_bun(skel, hair, trim)
-	if o.get("plates", false):
-		preload("res://scripts/wolf_armor.gd").dress(skel)
-	if o.get("hat", false):
-		_hat(skel)
+	return [st, _skirt(skel, body.skin, robe, trim, sash, o.get("apron", Color(0, 0, 0, 0)), base) if skirt else null]
 
 static func _add_skinned(skel: Skeleton3D, body: MeshInstance3D, mesh: Mesh, nm: String) -> void:
 	var mi := MeshInstance3D.new()

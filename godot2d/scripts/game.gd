@@ -6,6 +6,7 @@ extends Node
 
 const Store := preload("res://scripts/save_file.gd")
 const Gear := preload("res://scripts/gear.gd")
+const Arts := preload("res://scripts/arts.gd")
 const SAVE_PATH := Store.PATH
 var save_issue := Store.FileState.MISSING
 var save_failed := false
@@ -192,6 +193,8 @@ func load_save() -> void:
 	S = fresh()
 	S.merge(parsed, true)
 	migrate(parsed)
+	for k in S.known:
+		arm_for(k, true)            # a journey begun before arts asked for their weapon
 	has_save = true
 
 func save() -> bool:
@@ -273,7 +276,8 @@ func sect_lesson(sec: String, dk: String):
 	return {"n": D.SECT_WHO[sec], "t": D.LESSON[n.k], "o": [{"t": "拜谢师父", "f": func(): learn(n.k); align(-3 if sec == "血蝎教" else 2), "go": dk}]}
 
 func sk_cat(k: String) -> String:
-	return ("门派·" + D.SECT[k]) if D.SECT.has(k) else "江湖"
+	var need := Arts.wield_txt(k)
+	return (("门派·" + D.SECT[k]) if D.SECT.has(k) else "江湖") + (" · " + need if need != "" else "")
 
 # ---- arts grow with pages: 10 levels (重) ---------------------------------
 func sk_name(k: String) -> String:
@@ -451,18 +455,26 @@ const SECT_LOOK := {
 	"无门无派": {},
 }
 
-## The weapon a sect's disciple sets out with, where it is not the sword ("" otherwise).
+## The weapon a sect's disciple sets out with.
 func sect_wep(sec: String) -> String:
-	return "w17" if str(SECT_LOOK.get(sec, {}).get("wep", "")) == "bow" else ""
+	return Arts.sect_weapon(sec)
 
 ## Puts that weapon in the hero's hand (the story's 出身, a co-op or 门派争锋 sect).
 func sect_arm(sec: String) -> void:
 	var id := sect_wep(sec)
-	if id == "":
-		return
 	if not S.inv.has(id):
 		S.inv.append(id)
 	equip(id)
+
+## An art that needs a weapon of a kind the hero has none of comes with a plain one.
+func arm_for(k: String, quiet := false) -> void:
+	var need: Array = Arts.wield(k)
+	if need.is_empty() or owned_weps().any(func(id): return wc_of(id) in need):
+		return
+	var id: String = Arts.STARTER[need[0]]
+	S.inv.append(id)
+	if not quiet:
+		later(3.2, func(): toast("得到一件「%s」，可用来施展「%s」" % [D.EQ[id].n, sk_name(k)], 3.2))
 
 func player_female() -> bool:
 	return bool(SECT_LOOK.get(str(S.get("origin", "")), {}).get("female", false))
@@ -476,9 +488,9 @@ func player_look() -> Dictionary:
 		# a sect disciple shows the sect robe and hair, not the starter gown and straw hat
 		if not sect.is_empty() and id in ["b0", "h0"]:
 			continue
-		# trying a bow sect on, before its bow is in the bag: the sect's weapon, not the sword
-		if id == "w0" and sect.has("wep") and not S.inv.has(sect_wep(str(S.get("origin", "")))):
-			continue
+		# trying a sect on, before its weapon is in the bag: the sect's weapon, not the sword
+		if id == "w0" and not sect.is_empty() and not S.inv.has(sect_wep(str(S.get("origin", "")))):
+			id = sect_wep(str(S.origin))
 		var it = D.EQ.get(id) if id != null else null
 		if it and it.has("look"):
 			for k in it.look:
@@ -533,6 +545,7 @@ func learn(k: String) -> void:
 		S.sk.append(k)
 	else:
 		later(1.8, func(): toast("招式栏已满，可在「志 → 武学」中替换", 3.2))
+	arm_for(k)
 	if U:
 		U.build_skills()
 		U.flash(0.5)

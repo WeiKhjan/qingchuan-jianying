@@ -137,11 +137,11 @@ static func mat(key: String) -> Material:
 	var id: String = d[0]
 	if id != "" and has_tex(id):
 		var o := ORMMaterial3D.new()
-		o.albedo_texture = load(PH + "textures/" + id + "/diff.jpg")
+		o.albedo_texture = Stock.take(PH + "textures/" + id + "/diff.jpg")
 		o.normal_enabled = true
-		o.normal_texture = load(PH + "textures/" + id + "/nor.jpg")
+		o.normal_texture = Stock.take(PH + "textures/" + id + "/nor.jpg")
 		o.normal_scale = 0.55 if key == "floor" else 0.82 if key in ["ground","dirt","g_bamboo"] else 1.0
-		o.orm_texture = load(PH + "textures/" + id + "/arm.jpg")
+		o.orm_texture = Stock.take(PH + "textures/" + id + "/arm.jpg")
 		o.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		m = o
 	else:

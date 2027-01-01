@@ -22,14 +22,17 @@ for FMT in s3tc etc2; do
 	gzip -6 -c $TMP/$FMT/index.pck | split -b 20M -d -a 2 - $OUT/d/pck-$FMT.
 	N=$(ls $OUT/d/pck-$FMT.* | wc -l)
 	GZ=$(cat $OUT/d/pck-$FMT.* | wc -c)
-	MAN="$MAN\"$FMT\":{\"n\":$N,\"size\":$SIZE,\"gz\":$GZ},"
+	V=$(cat $OUT/d/pck-$FMT.* | md5sum | cut -c1-10)   # so that a browser never joins old parts with new ones
+	MAN="$MAN\"$FMT\":{\"v\":\"$V\",\"n\":$N,\"size\":$SIZE,\"gz\":$GZ},"
 done
 SIZE=$(stat -c %s $TMP/s3tc/index.wasm)
 gzip -6 -c $TMP/s3tc/index.wasm | split -b 20M -d -a 2 - $OUT/d/wasm.
 N=$(ls $OUT/d/wasm.* | wc -l)
 GZ=$(cat $OUT/d/wasm.* | wc -c)
-MAN="{$MAN\"wasm\":{\"n\":$N,\"size\":$SIZE,\"gz\":$GZ}}"
+V=$(cat $OUT/d/wasm.* | md5sum | cut -c1-10)
+MAN="{$MAN\"wasm\":{\"v\":\"$V\",\"n\":$N,\"size\":$SIZE,\"gz\":$GZ}}"
 cp $TMP/s3tc/index.js $TMP/s3tc/*.worklet.js $TMP/s3tc/*.png $OUT/
+sed -n 's/^build="\(.*\)"/\1/p' project.godot > $OUT/version.txt   # read by 检查更新 on the settings page
 cp tools/web/og.jpg $OUT/   # the picture shown when the link is shared
 python3 - "$TMP/s3tc/index.html" "$OUT/index.html" "$MAN" <<'PY'
 import re, sys

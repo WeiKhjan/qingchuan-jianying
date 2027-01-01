@@ -50,6 +50,7 @@ func shoot(n: int) -> void:
 	await wait(0.6)
 
 func _ready() -> void:
+	Arts.any_weapon = true      # the arts themselves are on trial here
 	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or get_parent().had_save:
 		push_error("Run in a fresh profile")
 		get_tree().quit(1)
@@ -167,6 +168,51 @@ func _ready() -> void:
 	await wait(1.0)
 	ok(lost(off) > 0, "a foe a little off the line is still the mark")
 	ok(lost(out) == 0, "one beyond bowshot is not")
+
+	# ---- with the stick at rest anyone about will do, behind him too; a walker is led
+	await clear()
+	var aft := foe(-7.0, 2.0)
+	await wait(0.2)
+	ok(hero.mark == aft, "a lone foe behind him is his mark before he shoots")
+	hero._press_atk()
+	await wait(0.9)
+	ok(lost(aft) > 0, "and he turns round to shoot it (%d)" % lost(aft))
+	await clear()
+	var walker := foe(11.0, -2.0)
+	await wait(0.2)
+	hero._press_atk()
+	for i in 50:
+		walker.global_position += hero.global_basis.x * 5.0 / 60.0
+		await wait(0.016)
+	ok(lost(walker) > 0, "an arrow leans after a foe who walks across (%d)" % lost(walker))
+
+	# ---- 门派争锋: a tower's own walls do not keep blows off it
+	var pv: Pvp = Coop.I.pv
+	pv.main = m
+	var was := Coop.pvp
+	var deeds := [["bow", "", 11.0], ["sword", "", 2.6], ["bow", "lianzhu", 8.0], ["bow", "chuanyun", 8.0], ["bow", "jianyu", 8.0],
+		["sword", "arc", 3.0], ["sword", "palm", 3.0], ["sword", "fly", 6.0]]
+	for dd in deeds:
+		await clear()
+		Coop.pvp = true
+		Game.equip("w17" if dd[0] == "bow" else "w0")
+		var at: Vector3 = hero.global_position + hero.fwd() * float(dd[2])
+		pv._struct("pvtower", 1 - pv.team, "o", at.x, at.z, 1200)
+		var tw: Enemy = pv.structs[str(1 - pv.team) + "o"]
+		await wait(0.2)
+		ok(W._clear_sight(tw), "a tower does not hide itself")
+		if dd[1] == "":
+			hero._press_atk()
+		else:
+			if not Game.has(dd[1]): st["known"].append(dd[1])
+			st["sk"] = [dd[1]]
+			hero._use_skill(0, 1.0)
+		await wait(1.9)
+		ok(tw.hp < 1200, "%s %s wounds it from %.1f paces (%d)" % [dd[0], dd[1], dd[2], tw.hp])
+		pv.structs.clear()
+		tw.queue_free()
+	Coop.pvp = was
+	Game.equip("w17")
 
 	# ---- four shots: the first three stop at the first foe, the fourth runs through the line
 	await clear()

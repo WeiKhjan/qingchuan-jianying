@@ -24,6 +24,7 @@ var coop_ui: Control        # 同道共战: the room, the party's health, the re
 var notes := {}                 # art -> what its 5th and 10th levels add
 var show_fps := false
 var tab := "q"
+var update := Update.new()
 var reset_arm := false
 var _binding := ""
 var _show_keys := false
@@ -139,6 +140,10 @@ const TIPS := {
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(update)
+	update.changed.connect(func():
+		if menu.visible and tab == "o":
+			_render_menu())
 	var f := FileAccess.open("res://data/skill_notes.json", FileAccess.READ)
 	if f:
 		var d = JSON.parse_string(f.get_as_text())
@@ -912,6 +917,18 @@ class Overlay extends Control:
 					var corner := PackedVector2Array([point + d * 13.0 - side, point + d * 21.0, point + d * 13.0 + side])
 					draw_polyline(corner, Color(0.02, 0.09, 0.1, 0.9), 7.0, true)
 					draw_polyline(corner, Color("abffe6"), 3.0, true)
+			var mk = W.hero.mark             # may have been freed since he looked
+			if focus == null and is_instance_valid(mk) and not ui.cut.get("bars", false) and not cam.is_position_behind(mk.global_position):
+				# the archer's mark, before he shoots: three arcs on the ground under it
+				var rad: float = maxf(0.7, mk.hit_radius + 0.25)
+				var turn := Time.get_ticks_msec() * 0.0016
+				for i in 3:
+					var ring := PackedVector2Array()
+					for j in 9:
+						var a := turn + i * TAU / 3.0 + j * 0.17
+						ring.append(cam.unproject_position(mk.global_position + Vector3(cos(a) * rad, 0.08, sin(a) * rad)))
+					draw_polyline(ring, Color(0.1, 0.12, 0.04, 0.8), 6.0, true)
+					draw_polyline(ring, Color("e8f27a"), 3.0, true)
 			for e in W.enemies:
 				if not is_instance_valid(e) or e.dead or (Coop.pvp and e.uk != "hero" and e.uk != "bot"):
 					continue
@@ -1020,6 +1037,8 @@ class Overlay extends Control:
 				if bs.g != "":
 					dim = false
 					cd = 0.0
+				if not Arts.fits(k):
+					dim = true
 				col = Game.col(int(Game.SKCOL.get(k, 0xffe0a0)))
 			elif i == n:
 				icon = "salve"
@@ -1069,6 +1088,9 @@ class Overlay extends Control:
 					draw_rect(r.grow(3.0), Color("b5fff1") if bs.ring < 1.0 else Color("ffe09b"), false, 3.0)
 				if bs.g != "":
 					Icons.followup(self, font, r.get_center(), slot * 0.5, Lang.t(bs.g))
+			if i < n and not Arts.fits(str(st["sk"][i])):
+				draw_rect(r.grow(-3), Color(0.0, 0.0, 0.0, 0.55))
+				Icons.paint_need(self, Arts.wield(str(st["sk"][i]))[0], r.get_center(), slot * 0.62)
 			if cd > 0.0:
 				draw_rect(Rect2(r.position, Vector2(slot, slot * clampf(cd / cdm, 0.0, 1.0))), Color(0, 0, 0, 0.62))
 				var ct := "%.1f" % cd
@@ -2123,6 +2145,23 @@ func _render_menu() -> void:
 				_render_menu(), 26, Vector2(190, 64)))
 			if not Q.is_mobile:
 				h2.add_child(button("全屏 / 窗口", main.toggle_full, 26, Vector2(190, 64)))
+			if not SteamBridge.on:        # Steam brings its own updates
+				_head("版本")
+				var hu := _flow()
+				var vl := label("当前版本：%s" % Update.here(), 24)
+				vl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				hu.add_child(vl)
+				var ub := button(update.button_text(), func():
+					if update.state == Update.NEWER:
+						Game.save_game()
+						update.go()
+					else:
+						update.ask(), 26, Vector2(190, 64))
+				ub.name = "UpdateButton"
+				ub.disabled = update.state == Update.ASKING
+				hu.add_child(ub)
+				if update.line() != "":
+					_hint(update.line())
 			_head("存档")
 			_hint("进度会在换地图、打完一场架、升级和对话结束后自动保存。")
 			var h3 := HFlowContainer.new()

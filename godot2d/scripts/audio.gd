@@ -229,7 +229,7 @@ func update(dt: float, area, _busy := false, _boss := false) -> void:
 		var P: Dictionary = G.W.P
 		if not P.get("dead", false):
 			for e in G.W.EN:
-				if not e.dead and Vector2(e.x - P.x, e.z - P.z).length() < 18.0:
+				if not e.dead and not G.W.is_post(e) and Vector2(e.x - P.x, e.z - P.z).length() < 18.0:
 					lvl = maxi(lvl, 2 if e.d.get("boss") and not e.get("spar") else 1)
 		if lvl > 0:
 			_combat = lvl

@@ -39,6 +39,9 @@
 | `scripts/quality.gd` | 自动加载 `Q`：画质三档，手机和电脑各一套，帧率低时自动降档 |
 | `scripts/controls.gd` | 自动加载 `Controls`：键盘、鼠标、手柄的按键 |
 | `scripts/dummy.gd` | 武馆木桩，可以练招 |
+| `scripts/warmup.gd` | 「准备中」：启动时把招式、敌人、特效各画一遍，并选画质 |
+| `scripts/stock.gd` | `Stock`：在后台先读好相邻地图要用的模型和贴图（清单在 `data/map_stock.json`） |
+| `scripts/update.gd` | `Update`：设置页的「检查更新」 |
 | `data/*.json` | 从网页版导出的武学、兵器、装备、敌人数据 |
 
 ## 操作
@@ -54,6 +57,12 @@
 - 敌人倒下会掉银子、精铁和带成色的装备，自己飞到手里。同一件只留更好的，差的熔成精铁。找铁匠阿虎淬炼，兵器可到 +10，从不失败，回炉退还全部精铁。
 - 镇外每张地图都有几队四处走动的敌人，还有一名精英头目。小地图上的红菱是头目的营地，不在大路边上。打倒必掉装备和精铁，再走过五张地图才会回来，并随主角的等级变强。
 - 试剑洞每清一批敌人算一层，每五层有洞主把守，血条下记着用时和最快纪录，洞色和敌人也随之改变。每打倒 25 个敌人出一只宝箱。
+- 武学认兵器：剑招要持剑，刀招要持刀，弓、枪、大刀、棍、双剑、双爪同理。兵器不对时按钮变灰，红圈里画着要换的兵器。身法、疗伤、护体和拳脚招式（如裂石拳、旋风腿、穿云指）不限兵器。学会一招而手上没有合用的兵器时，会得到一件粗制的。
+- 首领比从前难得多：血更厚，下手更重，一套连打之后才露出真正的空当。拉开距离太久会跃到身边，血少时会添新招、唤来帮手。难度可在「志 → 设置」里改。
+- 门派争锋里，主角的普攻和招式都能打箭楼，单人去打效果较低，带着小兵打更快；远处放箭比贴身打慢。写着「受护」的箭楼要先攻破外面那座。瞄着谁，谁脚下就有一个圈。
+- 青川镇的木桩吃所有招式，也会冒伤害数字和受击效果。
+- 第一次启动会出现「准备中」，先把招式和敌人画一遍，并测一测机器跑得多快，选好画质记下来。以后启动很快。
+- 「志 → 设置 → 版本」写着当前版本，点「检查更新」会去看有没有新版。网页版重新载入即可；手机和电脑会打开新版的下载，装在旧版上面，存档会保留。
 - 身边没有敌人时赶路快三成。视野外的敌人起手时，屏幕边缘的箭头会变亮变大；挨打时，红弧指着来招的方向。
 - 在「志 → 江湖事」里查看当前兵器的试招进度。在木桩上打出连招收尾、迎击拼招、完成一次完美闪避，每类兵器首次完成后获得一份金创药和八点兵器心得。
 - 在「志 → 设置」里调整键盘主键、触屏布局和对话提示字号。两个主键冲突时会互换。按键单独保存在 `user://keys.cfg`。
@@ -61,7 +70,7 @@
 
 ## 3D development checks
 
-Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The weapon scene checks the hand attachments, the direction of all seven families at contact, both claw sets, two-handed spear grips and every armed enemy. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The crowd scene stresses combat. A separate walkthrough casts all 33 arts and checks the lesson flow. Six more runs, side by side, cover loot, gear grades and tempering (`loot_t.gd`), the floors, keepers and chest of the trial cave (`depth_t.gd`), and the auto-walk (`guide_t.gd`), which walks to every person, trigger, camp and exit of each map. `wilds_t.gd` meets every patrol rule and the named elite of each map. Set `QC_GUIDE_PART=town` to walk a map from all its roads.
+Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The weapon scene checks the hand attachments, the direction of all seven families at contact, both claw sets, two-handed spear grips and every armed enemy. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The crowd scene stresses combat. A separate walkthrough casts all 33 arts and checks the lesson flow. Six more runs, side by side, cover loot, gear grades and tempering (`loot_t.gd`), the floors, keepers and chest of the trial cave (`depth_t.gd`), and the auto-walk (`guide_t.gd`), which walks to every person, trigger, camp and exit of each map. `wilds_t.gd` meets every patrol rule and the named elite of each map. `wield_t.gd` tries every art with every weapon and checks the harder bosses, `dummy_t.gd` casts the arts at the practice post, `stock_t.gd` compares map building with and without the files read ahead (run it with `QC_WRITE=1` after changing what a map uses, to write `data/map_stock.json` again), and `update_t.gd` presses the update button against a stand-in server. Set `QC_GUIDE_PART=town` to walk a map from all its roads.
 
 All 14 areas share their landmark with the illustrated edition. Open the map to see the local name. A jade diamond on the minimap marks the landmark, including when the structure is outside the camera view. The area test checks each landmark and its map label. To capture each arrival and a closer look at each landmark in a fresh Linux profile, run
 
@@ -136,7 +145,11 @@ To review materials with the same cameras, use `--area=town --views=plaza,hero,g
 
 推送相关改动到 `godot` 或 `main` 分支后，`.github/workflows/godot-build.yml` 先运行 3D 测试，再导出 Windows、Mac、Linux、安卓。发布前还会检查三个桌面版的数据包、安卓压缩包和 19 张必需的截图。网页版部署前会验证分块压缩后的数据。
 
-安卓签名：在仓库 Settings > Secrets 里加上以下三项后，会打出正式签名的 release 包；不加则打 debug 包，签名密钥保存在 Actions 缓存里。
+Windows、Linux 和安卓的着色器在打包时就编译好（`export_presets.cfg` 里的 `shader_baker`），所以这几个导出要在虚拟屏幕和软件显卡上进行，加 `--headless` 会悄悄跳过这一步。macOS 和网页版不支持，靠「准备中」来补。
+
+`tools/stamp_version.sh` 把提交时间写进 `project.godot` 当版本号，发布时另放一份 `version.txt`，「检查更新」读的就是它。
+
+安卓签名：在仓库 Settings > Secrets 里加上以下三项后，APK 用正式签名；不加则用保存在 Actions 缓存里的固定签名。两种情况用的都是优化过的 release 引擎。
 
 - `ANDROID_KEYSTORE_BASE64`：密钥库文件的 base64
 - `ANDROID_KEYSTORE_USER`：别名

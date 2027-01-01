@@ -100,7 +100,7 @@ func _process(_d: float) -> void:
 			M.SPAWNS = [grp]
 			M.P.x = grp.x + 6.0
 			M.P.z = grp.z
-			wait = 5
+			wait = 40
 			ph = 6
 		6:
 			var mobs: Array = grp.mobs

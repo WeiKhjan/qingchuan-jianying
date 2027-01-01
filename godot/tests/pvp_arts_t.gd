@@ -24,6 +24,7 @@ func clear() -> void:
 	await wait(0.4)
 
 func _ready() -> void:
+	Arts.any_weapon = true      # the arts themselves are on trial here
 	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or get_parent().had_save:
 		push_error("Run in a fresh profile")
 		get_tree().quit(1)

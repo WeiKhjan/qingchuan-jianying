@@ -79,7 +79,7 @@ run_part() {
     QC_DISPOSABLE_TEST=1 QC_GUIDE_PART="$part" XDG_DATA_HOME="$run_dir/$name" "${GODOT:-godot}" --headless --fixed-fps 60 \
         --quit-after 90000 --path . -- --quality=0 --run="res://tests/$script.gd" > "$run_dir/$name.log" 2>&1
 }
-parts=(loot depth wilds guide_play guide_stories guide_maps)
+parts=(loot depth wilds guide_play guide_stories guide_maps dummy wield stock update)
 pids=()
 run_part loot loot_t & pids+=($!)
 run_part depth depth_t & pids+=($!)
@@ -87,10 +87,16 @@ run_part wilds wilds_t & pids+=($!)
 run_part guide_play guide_t play & pids+=($!)
 run_part guide_stories guide_t stories & pids+=($!)
 run_part guide_maps guide_t maps & pids+=($!)
+run_part dummy dummy_t & pids+=($!)
 for pid in "${pids[@]}"; do wait "$pid" || true; done        # the logs are what is judged
+pids=()
+run_part wield wield_t & pids+=($!)
+run_part stock stock_t & pids+=($!)
+run_part update update_t & pids+=($!)
+for pid in "${pids[@]}"; do wait "$pid" || true; done
 for name in "${parts[@]}"; do
     cat "$run_dir/$name.log"
-    if grep -Eq 'ERROR:|ObjectDB instances leaked|^FAIL ' "$run_dir/$name.log" || ! grep -qx 'DONE fails=0' "$run_dir/$name.log"; then
+    if grep -Eq 'ERROR:|ObjectDB instances leaked|^FAIL ' "$run_dir/$name.log" || ! grep -Eqx '([A-Z]+ )?DONE fails=0' "$run_dir/$name.log"; then
         echo "Failed $name. Check $run_dir/$name.log" >&2
         exit 1
     fi

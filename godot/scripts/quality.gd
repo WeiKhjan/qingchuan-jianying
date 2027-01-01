@@ -26,6 +26,9 @@ func measure_frames(active: bool) -> void:
 	_last_us = 0
 	p95_ms = 0.0
 
+var hold := false        # behind the 准备中 screen: its slow frames say nothing of the game
+var tried := ""          # the build and device the quality was last tried on (warmup.gd)
+
 var _acc := 0.0
 var _frames := 0
 var _slow := 0
@@ -44,6 +47,7 @@ func _ready() -> void:
 		level = clampi(int(cfg.get_value("gfx", "level", level)), 0, 2)
 		auto_adjust = bool(cfg.get_value("gfx", "auto", true))
 		ink = bool(cfg.get_value("gfx", "ink", true))
+		tried = str(cfg.get_value("gfx", "tried", ""))
 	if is_mobile:
 		Engine.max_fps = 60
 
@@ -65,9 +69,27 @@ func _save() -> void:
 	cfg.set_value("gfx", "level", level)
 	cfg.set_value("gfx", "auto", auto_adjust)
 	cfg.set_value("gfx", "ink", ink)
+	cfg.set_value("gfx", "tried", tried)
 	cfg.save(SAVE)
 
+func store() -> void:
+	_save()
+
+## A frame took this long with a small fight on: too long, and the level drops by one.
+## True if it did, and is worth another look.
+func judge(ms: float) -> bool:
+	if not auto_adjust or level == 0 or ms < 27.0:
+		return false
+	set_level(level - 1, false)
+	return level > 0
+
 func _process(dt: float) -> void:
+	if hold:
+		_acc = 0.0
+		_frames = 0
+		_slow = 0
+		_grace = 6.0
+		return
 	if _profiling:
 		# Wall time includes shader stalls even when the simulation clamps dt.
 		var now := Time.get_ticks_usec()

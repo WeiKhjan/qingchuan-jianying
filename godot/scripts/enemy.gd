@@ -79,6 +79,9 @@ var wall_cd := 0.0
 var last_pattern := ""
 var opened_stage := 0
 var stage := 1              # bosses: 1, then 2 at 60% health and 3 at 30%
+var mvp := false            # a boss met in earnest (Brawl.MVP)
+var strung := 0             # blows strung on to the last one
+var far_t := 0.0            # how long it has been kept at a distance
 var spk := 1.0              # speed and attack-pace factors (stages, traits)
 var cdk := 1.0
 var iv := 0.0               # cannot be hurt (a boss changing stage)
@@ -889,6 +892,25 @@ func _pick(dist: float) -> Dictionary:
 			return choices.pick_random()
 	return ok.pick_random() if ok.size() else {}
 
+## A boss will not be worn down from afar: it crosses the ground in one bound, lands a step
+## short of the hero, and only then winds up, so the blow can still be read.
+func _leap(hero: Node3D) -> void:
+	far_t = 0.0
+	var W = Game.world
+	var back := global_position - hero.global_position
+	back.y = 0.0
+	var to: Vector3 = W.ways.open_spot(hero.global_position + back.normalized() * 2.6 * sc)
+	Fx.ring(W, global_position, 2.0, strike_col(), 0.4)
+	Fx.burst(W, global_position + Vector3.UP, 14, strike_col(), 5.0, 0.4)
+	global_position = Vector3(to.x, 0.05, to.z)
+	rotation.y = atan2(-back.x, -back.z)
+	Fx.ring(W, global_position, 3.0, strike_col(), 0.45)
+	Fx.burst(W, global_position + Vector3.UP, 18, strike_col(), 6.0, 0.4)
+	Sfx.play("dodge")
+	cd = 0.25
+	way = Vector3.INF
+	way_t = 0.0
+
 func _pattern(attack: Dictionary) -> String:
 	return "chain" if attack.has("ch") else str(attack["ty"])
 
@@ -1117,6 +1139,11 @@ func _physics_process(dt: float) -> void:
 			cd = maxf(cd, 0.68)
 		circle_time = maxf(0.0, circle_time - dt)
 		retreat_time = maxf(0.0, retreat_time - dt)
+		if mvp:
+			far_t = far_t + dt if dist > 6.0 else maxf(0.0, far_t - dt * 2.0)
+			if far_t > Brawl.LEAP_AFTER * (1.0 if stage < 3 else 0.6) and cd < 0.5:
+				_leap(hero)
+				return
 		var at := _pick(dist) if cd <= 0.0 else {}
 		if not at.is_empty() and at.ty != "summon":
 			var behind_cover: bool = W._blocked(_mid(), hero.global_position + Vector3.UP * 1.3)
@@ -1180,6 +1207,15 @@ func _physics_process(dt: float) -> void:
 		if t <= 0.0:
 			st = "chase"
 			cd = (randf_range(0.3, 0.9) if d.has("boss") else randf_range(0.7, 1.6)) * cdk
+			if mvp or chief != "":
+				# a string of blows, then a real opening
+				var most: int = Brawl.FLURRY[stage - 1]
+				if strung < most and randf() < 0.6:
+					strung += 1
+					cd = 0.08
+				elif strung > 0:
+					strung = 0
+					cd = maxf(cd, 0.95)
 			a = {}
 			cur_anim = ""
 	if _fx_tick(real_dt):
