@@ -10,14 +10,14 @@ const KEYS := {
 	"focus_foe": [KEY_R], "sprint": [KEY_SHIFT], "attack": [KEY_J], "dodge": [KEY_SPACE, KEY_K],
 	"interact": [KEY_E], "pause": [KEY_ESCAPE],
 	"skill_1": [KEY_U, KEY_1], "skill_2": [KEY_I, KEY_2], "skill_3": [KEY_O, KEY_3], "skill_4": [KEY_L, KEY_4],
-	"salve": [KEY_H, KEY_F], "swap_weapon": [KEY_Q], "map": [KEY_M],
+	"salve": [KEY_H, KEY_F], "swap_weapon": [KEY_Q], "map": [KEY_M], "guide": [KEY_G],
 	"quality": [KEY_F2], "fullscreen": [KEY_F11], "show_fps": [KEY_F3],
 }
 const PADS := {
 	"focus_foe": JOY_BUTTON_RIGHT_STICK, "attack": JOY_BUTTON_X, "dodge": JOY_BUTTON_B, "sprint": JOY_BUTTON_LEFT_SHOULDER,
 	"interact": JOY_BUTTON_A, "pause": JOY_BUTTON_START,
 	"skill_1": JOY_BUTTON_Y, "skill_2": JOY_BUTTON_RIGHT_SHOULDER, "skill_3": JOY_BUTTON_DPAD_UP, "skill_4": JOY_BUTTON_DPAD_RIGHT,
-	"salve": JOY_BUTTON_DPAD_DOWN, "swap_weapon": JOY_BUTTON_DPAD_LEFT, "map": JOY_BUTTON_BACK,
+	"salve": JOY_BUTTON_DPAD_DOWN, "swap_weapon": JOY_BUTTON_DPAD_LEFT, "map": JOY_BUTTON_BACK, "guide": JOY_BUTTON_LEFT_STICK,
 }
 
 ## What each gamepad button is called in the on-screen hints (Xbox names, which the
@@ -87,7 +87,7 @@ const FILE := "user://keys.cfg"
 const EDITABLE := {
 	"move_fwd":"向前", "move_back":"向后", "move_left":"向左", "move_right":"向右",
 	"attack":"出招", "dodge":"翻滚", "interact":"交谈", "focus_foe":"锁定",
-	"swap_weapon":"换兵器", "sprint":"疾跑", "salve":"金创药", "map":"地图",
+	"swap_weapon":"换兵器", "sprint":"疾跑", "salve":"金创药", "map":"地图", "guide":"寻路",
 	"skill_1":"武学 1", "skill_2":"武学 2", "skill_3":"武学 3", "skill_4":"武学 4"
 }
 var keys := {}

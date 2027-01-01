@@ -956,8 +956,7 @@ func _rx_hit(e: Enemy, from: int, o: Dictionary) -> void:
 	rx = false
 	if n <= 0:
 		return
-	var top := e.global_position + Vector3(0, 1.9 * e.sc if not e.scorp else 1.0, 0)
-	Fx.number(W, top, str(n), Color(0.75, 0.92, 1.0) if not crit else Color(1.0, 0.82, 0.4), 80 if crit else 56)
+	e.show_number(str(n), "c" if crit else "", Color.WHITE if crit else Color(0.75, 0.92, 1.0), 0.8)
 	var mid := e.global_position + Vector3(0, 1.15 * e.sc if not e.scorp else 0.4, 0) - dir * e.hit_radius * 0.6
 	Fx.impact(W, mid, dir, Color(0.85, 0.92, 1.0), heavy or crit)
 	if e.bleeds() and Brawl.blood_on() and heavy:

@@ -99,6 +99,10 @@ var flash := 0.0
 var hurt_a := 0.0               # the arc that shows where a blow came from, fading
 var _toasts: Array[String] = []
 var goal_l: Label               # the thing to do next, always in view
+var goal_b: Button              # 寻路: walk there; 停下 while the hero is on his way
+var goal_row: HBoxContainer
+var cave_l: Label               # 试剑洞: the floor, and how near the chest is
+var boss_clock: Label           # 试剑洞: how long the fight with a master's shade has lasted
 var tip_l: Label                # one-time advice for new players
 var _goal := {}                 # the quest being followed: {"t", "d", "to"}
 var _goal_t := 0.0
@@ -116,9 +120,9 @@ const TIPS := {
 	"move": ["%s 移动，按住 %s 疾跑。头顶有「！」的人有话要说，走近按 %s 交谈。",
 		"%s 移动，鼠标转动视角，按住 %s 疾跑。头顶有「！」的人有话要说，走近按 %s 交谈。",
 		"左下摇杆移动，拖动画面转动视角，双指捏合拉远镜头。走近头顶有「！」的人，点对话气泡交谈。"],
-	"guide": ["左上角写着眼下要办的事，金色标记指着去路。按 %s 看地图，Esc 翻开江湖志。",
-		"左上角写着眼下要办的事，金色标记指着去路。按 %s 看地图，Esc 翻开江湖志。",
-		"左上角写着眼下要办的事，金色标记指着去路。右上角可看地图和江湖志。"],
+	"guide": ["左上角写着眼下要办的事，按 %s 自动走过去，再按停下。按 %s 看地图，Esc 翻开江湖志。",
+		"左上角写着眼下要办的事，按 %s 自动走过去，再按停下。按 %s 看地图，Esc 翻开江湖志。",
+		"左上角写着眼下要办的事，点「寻路」就会自动走过去，再点停下。右上角可看地图和江湖志。"],
 	"fight": ["按 %s 锁定或解除。连按 %s 出招，金色双线可迎击，红色斜纹按%s闪避。",
 		"按 %s 锁定或解除。连点左键出招，金色双线可迎击，红色斜纹按%s闪避。",
 		"点准星锁定敌人。金色双线可点刀刃迎击，红色斜纹点奔跑小人躲开。"],
@@ -304,7 +308,25 @@ func _build_hud() -> void:
 	goal_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	goal_l.add_theme_constant_override("outline_size", 8)
 	goal_l.add_theme_color_override("font_outline_color", Color(0.04, 0.03, 0.02, 0.8))
-	stats.add_child(goal_l)
+	cave_l = goal_l.duplicate()
+	cave_l.visible = false
+	stats.add_child(cave_l)
+	goal_row = HBoxContainer.new()
+	goal_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_row.add_theme_constant_override("separation", 8)
+	stats.add_child(goal_row)
+	goal_b = button("寻路", guide_tap, 20, Vector2(72, 44))
+	goal_b.focus_mode = Control.FOCUS_NONE          # the space bar belongs to the dodge
+	goal_b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	for st0 in ["normal", "hover", "pressed"]:
+		var sb: StyleBoxFlat = goal_b.get_theme_stylebox(st0).duplicate()
+		sb.content_margin_left = 8
+		sb.content_margin_right = 8
+		goal_b.add_theme_stylebox_override(st0, sb)
+	goal_row.add_child(goal_b)
+	goal_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	goal_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	goal_row.add_child(goal_l)
 	top_bar = HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	top_bar.alignment = BoxContainer.ALIGNMENT_END
@@ -331,6 +353,11 @@ func _build_hud() -> void:
 	boss_bar = HudBar.new()
 	boss_bar.boss = true
 	boss_box.add_child(boss_bar)
+	boss_clock = label("", 20, Color("fbe7c0"))
+	boss_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	boss_clock.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	boss_clock.visible = false
+	boss_box.add_child(boss_clock)
 	boss_cue = label("", 24)
 	boss_cue.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_cue.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -403,7 +430,8 @@ func layout() -> void:
 	stats.size = Vector2(clampf(vp.x * 0.3, 240, 380 if touch.visible else 430), 0)
 	# On a PC the quest line is read from further away: a size up.
 	var gfs := 20 if touch.visible else 24
-	goal_l.add_theme_font_size_override("font_size", roundi(gfs * (1.2 if Game.state.get("large_text", false) else 1.0)))
+	for gl in [goal_l, cave_l]:
+		gl.add_theme_font_size_override("font_size", roundi(gfs * (1.2 if Game.state.get("large_text", false) else 1.0)))
 	top_bar.reset_size()
 	top_bar.position = Vector2(vp.x - s.z - 14 - top_bar.size.x, s.y + 12)
 	boss_box.size = Vector2(minf(560, vp.x * 0.5), 0)
@@ -468,18 +496,18 @@ func _help_text() -> void:
 			help_l.text = "WASD 移动 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · B 回城 · N 商铺 · T 战绩 · V 视角"
 		return
 	if Controls.pad:
-		help_l.text = "左摇杆 移动 · 右摇杆 视角 · R3 锁定 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 换兵器 · A 交谈 · LB 疾跑 · View 地图 · Menu 志"
+		help_l.text = "左摇杆 移动 · 右摇杆 视角 · R3 锁定 · X 出招 · B 翻滚 · Y RB 十字键上右 武学 · 十字键下 金创药 · 十字键左 换兵器 · A 交谈 · LB 疾跑 · L3 寻路 · View 地图 · Menu 志"
 		return
 	if Controls.EDITABLE.keys().any(func(a): return Controls.keys[a] != Controls.KEYS[a][0]):
 		var parts := PackedStringArray()
-		for action in ["attack","dodge","interact","focus_foe","swap_weapon","sprint","salve","map"]:
+		for action in ["attack","dodge","interact","focus_foe","swap_weapon","sprint","salve","guide","map"]:
 			parts.append(Controls.key_name(action) + " " + Lang.t(Controls.EDITABLE[action]))
 		help_l.text = "   ·   ".join(parts)
 		return
 	if Controls.mouse_mode():
-		help_l.text = "WASD 移动 · 鼠标 视角 · R 锁定 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
+		help_l.text = "WASD 移动 · 鼠标 视角 · R 锁定 · 左键 出招 · 右键 武学 · 滚轮 选武学 · 空格 翻滚 · F 金创药 · Q 换兵器 · E 交谈 · G 寻路 · M 地图 · Esc 志"
 	else:
-		help_l.text = "WASD 移动 · 方向键 视角 · R 锁定 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · M 地图 · Esc 志"
+		help_l.text = "WASD 移动 · 方向键 视角 · R 锁定 · J 出招 · 空格 翻滚 · U I O L 武学 · H 金创药 · Q 换兵器 · E 交谈 · G 寻路 · M 地图 · Esc 志"
 
 func _tip_text(key: String) -> String:
 	var v: Array = TIPS[key]
@@ -496,7 +524,7 @@ func _tip_text(key: String) -> String:
 			var separator := " / " if keys.any(func(k): return k.length() > 1) else ""
 			var move := Lang.t("左摇杆") if Controls.pad else separator.join(keys)
 			return text % [move, Controls.prompt("sprint"), Controls.prompt("interact")]
-		"guide": return text % Controls.prompt("map")
+		"guide": return text % [Controls.prompt("guide"), Controls.prompt("map")]
 		"fight":
 			var args := [Controls.prompt("focus_foe"), Controls.prompt("dodge")]
 			if not mouse or Controls.pad:
@@ -535,12 +563,16 @@ func _goal_tick(dt: float) -> void:
 		if tip_t <= 0.0:
 			_tip_gap = 5.0
 	tip_l.modulate.a = 0.0 if blocking() else clampf(minf(tip_t / 0.5, (8.0 - tip_t) / 0.4), 0.0, 1.0)
+	cave_l.text = Lang.t(main.world.cave_line()) if main.world and main.world.in_cave() else ""
+	goal_b.text = "停下" if main.guide.on else "寻路"
+	if main.guide.on and _goal_t < 0.3:
+		_goal_t = 0.0            # the line says at once why he has stopped
 	goal_l.modulate = Color(1, 1, 1).lerp(Color(1.6, 1.5, 1.0), 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)) if _goal_new > 0.0 else Color(1, 1, 1)
 	_goal_t -= dt
 	if _goal_t > 0.0:
 		return
 	_goal_t = 0.5
-	for l in [goal_l, tip_l, toast_l, combat_notice]:
+	for l in [goal_l, cave_l, tip_l, toast_l, combat_notice]:
 		l.autowrap_mode = wrap_mode()
 	var st := Game.state
 	var open: Array = Story.quests().filter(func(q): return not q["d"])
@@ -568,7 +600,11 @@ func _goal_tick(dt: float) -> void:
 				break
 		st["track"] = _digits.sub(str(cur["t"]), "#", true)
 	_goal = cur
-	goal_l.text = "" if cur.is_empty() else ("◆ " + Lang.t(str(cur["t"])))
+	goal_b.visible = main.guide.on or (not cur.is_empty() and str(cur["to"]) != "")
+	if main.guide.on:
+		goal_l.text = Lang.t(main.guide.line())
+	else:
+		goal_l.text = "" if cur.is_empty() else (("" if goal_b.visible else "◆ ") + Lang.t(str(cur["t"])))
 	# Advice, one piece at a time, when it first matters.
 	if blocking() or main.world == null or main.hero == null or not Game.flag("intro"):
 		return
@@ -600,6 +636,11 @@ func _goal_tick(dt: float) -> void:
 		tip("guide")
 	elif not near and Game.owned_weapons().size() >= 2 and not _tipped("weapon"):
 		tip("weapon")
+
+## 自动寻路: set out for the quest on the line, or stop.
+func guide_tap() -> void:
+	main.guide.toggle(str(_goal.get("k", "")))
+	_goal_t = 0.0
 
 func track(q: Dictionary) -> void:
 	Game.state["track"] = _digits.sub(str(q["t"]), "#", true)
@@ -640,6 +681,8 @@ func waypoint() -> Dictionary:
 	if _goal.is_empty() or main == null or main.world == null or main.area == null or not main.world.fight.is_empty():
 		return {}
 	var to := str(_goal.get("to", ""))
+	if to.begins_with("?"):
+		to = str(main.guide.goal(_goal)[0])
 	if to == "":
 		return {}
 	var area: GameArea = main.area
@@ -690,6 +733,8 @@ func _process(dt: float) -> void:
 	vit.lv = int(st["lv"])
 	help_l.modulate.a = clampf((HELP_SECS - float(Game.stat_get("t"))) / 20.0, 0.0, 1.0)
 	vit.line = Lang.t("银 %d　药 %d") % [int(st["silver"]), int(st["pot"])]
+	if Gear.iron() > 0 and not Coop.on:
+		vit.line += Lang.t("　铁 %d") % Gear.iron()
 	if show_fps:
 		fps_label.text = "%d FPS  ·  P95 %.1f ms" % [roundi(Q.fps), Q.p95_ms]
 	var ct := Game.stat_get("t")
@@ -756,7 +801,8 @@ func _process(dt: float) -> void:
 	toast_l.visible = hud_on and not dlg.visible and not compact
 	combat_notice.visible = compact and toast_t > 0.0
 	combat_notice.modulate.a = toast_l.modulate.a
-	goal_l.visible = not fighting and not dlg.visible and not dead_ov.visible and goal_l.text != "" and not Coop.on
+	goal_row.visible = not fighting and not dlg.visible and not dead_ov.visible and goal_l.text != "" and not Coop.on
+	cave_l.visible = W != null and W.fight.is_empty() and not dlg.visible and not dead_ov.visible and cave_l.text != ""
 	_goal_tick(dt)
 	top_bar.visible = hud_on and not dlg.visible and not dead_ov.visible
 	overlay.visible = hud_on and not blocking()
@@ -764,6 +810,8 @@ func _process(dt: float) -> void:
 	touch.active = not blocking()
 	if W:
 		var boss = W.fight.get("boss")
+		if boss == null and W.depth_boss != null:
+			boss = W.depth_boss          # a master's shade in the cave belongs to no story fight
 		# Co-op waves are not story fights: their boss is found among the shared foes.
 		if boss == null and Coop.on and Coop.I:
 			for e in Coop.I.ents.values():
@@ -788,6 +836,10 @@ func _process(dt: float) -> void:
 			boss_bar.dazed = boss.dazed > 0.0
 			boss_bar.mhp = boss.max_hp
 			boss_bar.hp = boss.hp
+			boss_clock.visible = boss.depth > 0
+			if boss.depth > 0:
+				boss_clock.text = Lang.t("用时 %s" % World.clock_txt(boss.clock)) + (" · " + Lang.t("最快 %s" % World.clock_txt(boss.best)) if boss.best > 0.0 else "")
+				boss_clock.modulate = Color("ffb0a0") if boss.best > 0.0 and boss.clock > boss.best else Color.WHITE
 			var cue: String = boss.boss_cue()
 			boss_cue.visible = not cue.is_empty() and not blocking() and cut.is_empty()
 			if boss_cue.visible:
@@ -1197,6 +1249,8 @@ func open_dialogue(key: String) -> void:
 	if n.is_empty():
 		close_dialogue()
 		return
+	if key != "boon":
+		main.guide.stop()
 	dlg_node = n
 	dlg_name.text = str(n["n"])
 	dlg_text.autowrap_mode = wrap_mode()
@@ -1325,7 +1379,7 @@ func _head(t: String) -> void:
 	var l := label(t, 28, GOLD)
 	menu_body.add_child(l)
 
-func _row(t: String, btn: Button = null, fs := 22) -> void:
+func _row(t: String, btn: Button = null, fs := 22, btn2: Button = null) -> void:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", box_style(Color(0.1, 0.06, 0.05, 0.6), Color(0.9, 0.7, 0.35, 0.25), 1, 10, 6))
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1336,6 +1390,9 @@ func _row(t: String, btn: Button = null, fs := 22) -> void:
 	if btn:
 		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(btn)
+	if btn2:
+		btn2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(btn2)
 	menu_body.add_child(p)
 
 func _hint(t: String) -> void:
@@ -1684,7 +1741,7 @@ func _item_glyph(it: Dictionary) -> String:
 func _item_detail() -> void:
 	var st := Game.state
 	var sb := menu_side_body
-	var it: Dictionary = Game.gear.get(sel_item, {})
+	var it: Dictionary = Gear.item(sel_item) if Game.gear.has(sel_item) else {}
 	if it.is_empty():
 		sb.add_child(rich("[color=#b8ad98]这一格是空的。\n从左边的行囊里挑一件换上。[/color]", 22))
 		return
@@ -1699,8 +1756,14 @@ func _item_detail() -> void:
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tv.alignment = BoxContainer.ALIGNMENT_CENTER
 	top.add_child(tv)
-	tv.add_child(label(str(it["n"]), 30, Game.RARC[r]))
-	tv.add_child(label(Game.RAR[r], 20, Game.RARC[r]))
+	tv.add_child(label(Gear.title(sel_item), 30, Game.RARC[r]))
+	var kind := HBoxContainer.new()
+	kind.add_theme_constant_override("separation", 14)
+	kind.add_child(label(Game.RAR[r], 20, Game.RARC[r]))
+	var gr := Gear.grade(sel_item)
+	if gr > 0:
+		kind.add_child(label("◆" + Lang.t(Gear.GRADE[gr]), 20, Game.col(Gear.COL[gr])))
+	tv.add_child(kind)
 	var ch := _flow(sb)
 	for p in [["atk", "攻击"], ["def", "防御"], ["hp", "气血"], ["qi", "内力"], ["crit", "会心"]]:
 		if not it.has(p[0]):
@@ -1758,7 +1821,11 @@ func _render_menu() -> void:
 				_row("[color=#ffe6b8]◆[/color] %s" % Lang.t(str(q["t"])), button("● 追踪中" if on_q else "○ 追踪", func():
 					track(qq)
 					_goal_tick(0.0)
-					_render_menu(), 20, Vector2(120, 44)))
+					_render_menu(), 20, Vector2(112, 44)), 22, null if str(q["to"]) == "" else button("前往", func():
+						track(qq)
+						close_menu()
+						main.guide.stop()
+						main.guide.start(str(qq["k"])), 20, Vector2(76, 44)))
 			var family := Game.wc_cur()
 			_head("%s   %d / 3" % [Lang.t("兵器试招") + " · " + Lang.t(Game.sk_name(family)), Game.drill_count(family)])
 			var goals := ["在镇中空地的木桩上打出最后一击", "迎击一次金色招式", "完成一次完美闪避"]
@@ -1847,9 +1914,9 @@ func _render_menu() -> void:
 			for sl in Game.SLOTS:
 				var slot: String = sl[0]
 				var cur = st["eq"].get(slot)
-				var it0: Dictionary = Game.gear.get(str(cur), {}) if cur != null else {}
+				var it0: Dictionary = Gear.item(str(cur)) if cur != null and Game.gear.has(str(cur)) else {}
 				worn.add_child(tile(_item_glyph(it0) if not it0.is_empty() else str(SLOT_GLYPH[slot]), Game.RARC[int(it0.get("r", 1))] if not it0.is_empty() else Color(0.6, 0.55, 0.5),
-					str(it0.get("n", "未佩戴")), str(sl[1]), sel_slot == slot, func():
+					Gear.title(str(cur)) if not it0.is_empty() else "未佩戴", str(sl[1]) + _grade_txt(cur), sel_slot == slot, func():
 						sel_slot = slot
 						sel_item = str(cur) if cur != null else ""
 						_render_menu(), -1.0, "", it0.is_empty()))
@@ -1867,12 +1934,15 @@ func _render_menu() -> void:
 			var bag_f := _flow()
 			for id in bag:
 				var iid: String = id
-				var it: Dictionary = Game.gear[iid]
+				var it: Dictionary = Gear.item(iid)
 				var r := int(it.get("r", 1))
-				bag_f.add_child(tile(_item_glyph(it), Game.RARC[r], str(it["n"]), Game.stat_txt(it), sel_item == iid, func():
+				bag_f.add_child(tile(_item_glyph(it), Game.RARC[r], Gear.title(iid), Game.stat_txt(it), sel_item == iid, func():
 					sel_item = iid
 					_render_menu(), -1.0, "已装备" if iid == cur_s else _better(iid, cur_s)))
 			_hint("铁铺的阿虎和布庄的阿秀有装备出售，江湖中的强敌也会留下好东西。")
+			_hint("拾来的装备带着自己的成色（精工、妙品、神品），同一件只留更好的，差的熔成精铁。攒下精铁，去找阿虎淬炼兵器。")
+			if Gear.iron() > 0:
+				_hint("精铁 %d" % Gear.iron())
 			_item_detail()
 		"c":
 			var hh := HBoxContainer.new()
@@ -2077,11 +2147,16 @@ func _lore_tile(k: String) -> Button:
 		_render_menu(), -1.0, "", true)
 
 ## "更好" when a bag item beats what is worn overall, else "".
+## " · 妙品" after a piece that has a grade
+func _grade_txt(id) -> String:
+	var g := Gear.grade(id)
+	return " · " + Gear.GRADE[g] if g > 0 else ""
+
 func _better(id: String, cur) -> String:
 	if cur == null:
 		return "更好"
-	var a: Dictionary = Game.gear[id]
-	var b: Dictionary = Game.gear.get(str(cur), {})
+	var a: Dictionary = Gear.item(id)
+	var b: Dictionary = Gear.item(str(cur)) if Game.gear.has(str(cur)) else {}
 	var sc := 0.0
 	for p in [["atk", 1.0], ["def", 1.0], ["hp", 0.12], ["qi", 0.1], ["crit", 60.0]]:
 		sc += (float(a.get(p[0], 0)) - float(b.get(p[0], 0))) * float(p[1])
@@ -2096,8 +2171,8 @@ func _tag(t: String) -> Button:
 func _cmp(id: String, cur) -> String:
 	if cur == null or id == cur:
 		return ""
-	var a: Dictionary = Game.gear[id]
-	var b: Dictionary = Game.gear.get(str(cur), {})
+	var a: Dictionary = Gear.item(id)
+	var b: Dictionary = Gear.item(str(cur)) if Game.gear.has(str(cur)) else {}
 	var out := ""
 	for p in [["atk", "攻"], ["def", "防"], ["hp", "血"], ["qi", "内"], ["crit", "暴"]]:
 		var d := float(a.get(p[0], 0)) - float(b.get(p[0], 0))
@@ -2404,7 +2479,7 @@ func _record(into: Control) -> void:
 		h.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		into.add_child(h)
 	if int(m.get("cave", 0)) > 0:
-		into.add_child(label(Lang.t("试剑洞最深连破 %d 阵") % int(m["cave"]), 18, DIM))
+		into.add_child(label(Lang.t("试剑洞最深破到第 %d 层") % int(m["cave"]), 18, DIM))
 	if int(m.get("ng", 0)) > 0:
 		into.add_child(label(Lang.t("再入江湖 %d 次") % int(m["ng"]), 18, DIM))
 	if int(m["runs"]) > 0:
@@ -2418,7 +2493,8 @@ func fade(to: float, sec: float) -> void:
 # ---------------------------------------------------------------- keys
 func _text_scale() -> void:
 	var large: bool = Game.state.get("large_text",false)
-	goal_l.add_theme_font_size_override("font_size", roundi((20 if touch.visible else 24) * (1.2 if large else 1.0)))
+	for gl in [goal_l, cave_l]:
+		gl.add_theme_font_size_override("font_size", roundi((20 if touch.visible else 24) * (1.2 if large else 1.0)))
 	for l in [tip_l, toast_l, combat_notice, boss_cue, prompt_l]:
 		if not l.has_meta("regular"):
 			l.set_meta("regular",l.get_theme_font_size("font_size"))

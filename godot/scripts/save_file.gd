@@ -52,6 +52,8 @@ static func inspect(path: String, data: Dictionary) -> FileState:
 			return FileState.DAMAGED
 		if entry.lv < 1 or entry.lv > 10:
 			return FileState.DAMAGED
+	if not d.get("trial", {}) is Dictionary or not d.get("trial", {}).get("t", {}) is Dictionary or not Gear.sound(d):
+		return FileState.DAMAGED
 	data.merge(d, true)
 	return FileState.OK
 

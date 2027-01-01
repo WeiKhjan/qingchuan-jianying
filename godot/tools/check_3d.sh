@@ -72,6 +72,29 @@ if grep -Eq 'ERROR:|ObjectDB instances leaked|^FAIL ' "$run_dir/flow.log" || ! g
     exit 1
 fi
 
+# Loot and 淬炼, the floors of 试剑洞 and 自动寻路. They do not depend on each other: side by side.
+run_part() {
+    local name=$1 script=$2 part=${3:-}
+    mkdir "$run_dir/$name"
+    QC_DISPOSABLE_TEST=1 QC_GUIDE_PART="$part" XDG_DATA_HOME="$run_dir/$name" "${GODOT:-godot}" --headless --fixed-fps 60 \
+        --quit-after 90000 --path . -- --quality=0 --run="res://tests/$script.gd" > "$run_dir/$name.log" 2>&1
+}
+parts=(loot depth guide_play guide_stories guide_maps)
+pids=()
+run_part loot loot_t & pids+=($!)
+run_part depth depth_t & pids+=($!)
+run_part guide_play guide_t play & pids+=($!)
+run_part guide_stories guide_t stories & pids+=($!)
+run_part guide_maps guide_t maps & pids+=($!)
+for pid in "${pids[@]}"; do wait "$pid" || true; done        # the logs are what is judged
+for name in "${parts[@]}"; do
+    cat "$run_dir/$name.log"
+    if grep -Eq 'ERROR:|ObjectDB instances leaked|^FAIL ' "$run_dir/$name.log" || ! grep -qx 'DONE fails=0' "$run_dir/$name.log"; then
+        echo "Failed $name. Check $run_dir/$name.log" >&2
+        exit 1
+    fi
+done
+
 mkdir "$run_dir/clearance"
 QC_DISPOSABLE_TEST=1 XDG_DATA_HOME="$run_dir/clearance" "${GODOT:-godot}" --headless --fixed-fps 60 \
     --quit-after 4500 --path . -- --quality=2 --run=res://tests/clearance_t.gd 2>&1 | tee "$run_dir/clearance.log"

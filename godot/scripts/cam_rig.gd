@@ -30,6 +30,7 @@ const TOP_MIN := 10.5     # how near and how far the high view can be set
 const TOP_MAX := 20.5
 var top_d := 14.5
 const LEAD := 2.0         # the high view rests this far towards the other side
+var hands := 0.0          # seconds the player's own turn of the view is left alone (main.gd, 自动寻路)
 var watch: Node3D         # 门派争锋: what the view rests on in place of the hero (an ally while down, the fallen hall)
 
 func _ready() -> void:
@@ -133,6 +134,7 @@ func swap_view() -> void:
 func look(delta: Vector2) -> void:
 	if high() or (Game.world and Game.world.focused()):
 		return
+	hands = 2.5
 	delta *= Game.sens()
 	if Game.state.get("invy", false):
 		delta.y = -delta.y
@@ -224,6 +226,7 @@ func _process(dt: float) -> void:
 			tp += Vector3(cos(yaw), 0, -sin(yaw)) * _combat_offset()
 			tp.y += clampf((foe.sc - 1.0) * 0.51,0.0,0.56)
 		global_position = global_position.lerp(tp, 1.0 - exp(-10.0 * dt))
+	hands = maxf(0.0, hands - dt)
 	rotation = Vector3(pitch, yaw, 0)
 	trauma = maxf(0.0, trauma - dt * 2.2)
 	var k := trauma * trauma * 0.22

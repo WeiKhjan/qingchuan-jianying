@@ -655,7 +655,7 @@ func _build_bamboo() -> void:
 func _build_cave() -> void:
 	display_name = "试剑洞"
 	var best := int(Game.state.get("trial", {}).get("best", 0))
-	subtitle = "连破五阵有赏 · 你最深连破 %d 阵" % best if best > 0 else "连破五阵有赏 · 一阵比一阵凶"
+	subtitle = "每五层有洞主把守 · 你最深破到第 %d 层" % best if best > 0 else "每五层有洞主把守 · 一层比一层凶"
 	radius = 31.0
 	spawn = Vector3(0, 0.1, 24)
 	spawn_yaw = PI

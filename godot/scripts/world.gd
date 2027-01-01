@@ -9,6 +9,7 @@ signal shook(amount: float)
 signal hero_died
 signal hero_hurt
 signal dodged
+signal deeper                    # 试剑洞 has changed its depth: the air takes another colour
 signal entrance(boss: Enemy)     # a boss comes on
 signal cinematic(mid: Vector3, sec: float, title: String, sub: String, col: Color, close: bool)
 
@@ -46,6 +47,7 @@ var _clouds: Array = []
 var _hazards: Array = []            # pools elites leave behind
 var _delays: Array = []
 var _orbs: Array = []
+var loot := Loot.new(self)        # silver, iron and gear on their way from the fallen to the hero
 var _spawns: Array = []
 var _trigs: Array = []
 const EXIT_RADIUS := 2.3
@@ -60,10 +62,18 @@ var _dead_t := 0.0
 var _book_pending := {}
 var _save_t := 0.0
 
-## 试剑: the groups beaten one after another on this visit to the cave. Each is a little
-## harder than the last, every fifth is kept by a champion, and every fifth pays.
+## 试剑: the cave goes down a floor for every group beaten on this visit, each a little harder than
+## the last. Every fifth floor is held by the shade of a master, who has to fall before the way
+## opens, and every five floors the cave changes its colour and its foes.
 const TRIAL_STEP := 5
+const CHEST_KILLS := 25
+const DEPTHS := ["影窟", "寒窟", "赤窟", "幽窟"]
+const DEPTH_TINT := [Color(1, 1, 1), Color(0.7, 1.05, 1.35), Color(1.75, 0.78, 0.55), Color(1.3, 0.72, 1.4)]
+const DEPTH_FOES := [[], ["hsdis", "kldi", "disciple", "kldi"], ["tangdi", "puppet", "saber", "tangdi"], ["assassin", "monk", "bronze", "escort"]]
+const DEPTH_BOSS := ["zhao", "yang", "gu", "tangqi", "he", "liu", "huo", "ge", "nie", "liaochen"]
 var trial_n := 0
+var depth_boss: Enemy             # the master's shade now standing in the cave
+var chest: Chest
 
 func trial_best() -> int:
 	return int(Game.state.get("trial", {}).get("best", 0))
@@ -72,7 +82,29 @@ func trial_best() -> int:
 func trial_mul() -> Vector3:
 	return Vector3(1.0 + 0.07 * trial_n, 1.0 + 0.03 * trial_n, 1.0 + 0.05 * trial_n)
 
-func _trial_clear(at: Vector3) -> void:
+func in_cave() -> bool:
+	return area != null and area.area_id == "cave" and not Coop.on
+
+func depth_i() -> int:
+	@warning_ignore("integer_division")
+	return (trial_n / TRIAL_STEP) % DEPTHS.size()
+
+## what the line under the hero's bars says in the cave
+func cave_line() -> String:
+	var s := "试剑洞 第 %d 层 · %s" % [trial_n + 1, DEPTHS[depth_i()]]
+	if chest and chest.opened < 0.0:
+		return s + " · 宝箱现身"
+	return s + " · 宝箱 %d/%d" % [mini(int(Game.state.get("trial", {}).get("ck", 0)), CHEST_KILLS), CHEST_KILLS]
+
+static func clock_txt(t: float) -> String:
+	@warning_ignore("integer_division")
+	return "%d:%02d" % [int(t) / 60, int(t) % 60]
+
+func _trial_clear(at: Vector3, held := false) -> void:
+	if held:
+		depth_boss = null
+	elif trial_n % TRIAL_STEP == TRIAL_STEP - 1:
+		return                  # only the shade's own fall opens the way past a fifth floor
 	trial_n += 1
 	var st := Game.state
 	var rec: Dictionary = st.get("trial", {})
@@ -84,7 +116,7 @@ func _trial_clear(at: Vector3) -> void:
 		m["cave"] = trial_n
 		Saga.save_meta()
 	if trial_n % TRIAL_STEP != 0:
-		Game.say(("试剑 · 连破 %d 阵　新的最深" if deepest else "试剑 · 连破 %d 阵") % trial_n)
+		Game.say(("试剑 · 第 %d 层已破　新的最深" if deepest else "试剑 · 第 %d 层已破") % trial_n)
 		return
 	@warning_ignore("integer_division")
 	var tier := trial_n / TRIAL_STEP
@@ -99,13 +131,102 @@ func _trial_clear(at: Vector3) -> void:
 		sub = "初次至此 · 赏银 %d 两 · 残页 %d 张" % [40 * tier, pages]
 		if tier % 2 == 1:
 			delay(0.5 + pages * 0.35, func(): give_book(at))
-	Game.hailed.emit("连破 %d 阵" % trial_n, sub)
+	Game.hailed.emit("第 %d 层已破" % trial_n, sub + " · 往下是" + DEPTHS[depth_i()])
+	deeper.emit()
 	Sfx.play("lvl")
 	Game.save_game()
+
+## The shade of a master, one for every fifth floor in turn.
+func _spawn_depth_boss(at: Vector3) -> Enemy:
+	@warning_ignore("integer_division")
+	var k: String = DEPTH_BOSS[(trial_n / TRIAL_STEP) % DEPTH_BOSS.size()]
+	var lv := float(Game.state["lv"]) - 1.0
+	var look: Dictionary = Game.enemy_looks.get(k, {}).duplicate()
+	look.merge({"ghost": true, "robe": 0x2a3a5a, "trim": 0x6ad0ff}, true)
+	var e := spawn_enemy(k, at, {"look": look, "hp_mul": 0.6 * (1.0 + lv * 0.08) * (1.0 + 0.04 * trial_n),
+		"dmg_mul": 0.8 * (1.0 + lv * 0.05) * (1.0 + 0.02 * trial_n), "xp_mul": 0.6 * (1.0 + lv * 0.1)})
+	var who := "剑影·" + str(e.d["n"]).split(" ")[-1]
+	e.d["n"] = "第 %d 层洞主 %s" % [trial_n + 1, who]
+	e.depth = trial_n + 1
+	e.best = float(Game.state.get("trial", {}).get("t", {}).get(k, 0.0))
+	e.cd = maxf(e.cd, 1.8)
+	depth_boss = e
+	Game.hailed.emit("第 %d 层洞主" % e.depth, who)          # named on a banner: the view stays with the hero
+	Fx.ring(self, e.global_position, 4.5, Color(0.42, 0.82, 1.0), 0.6)
+	Sfx.play("warn")
+	shake(0.3)
+	return e
+
+func _cave_kill(e: Enemy, at: Vector3) -> void:
+	if not in_cave():
+		return
+	var rec: Dictionary = Game.state.get("trial", {})
+	Game.state["trial"] = rec
+	if e.depth > 0:
+		var nm: String = str(e.d["n"]).split(" ")[-1]
+		if e.best <= 0.0 or e.clock < e.best:
+			if not rec.has("t"):
+				rec["t"] = {}
+			rec["t"][e.kind] = snappedf(e.clock, 0.1)
+			Game.say("%s　用时 %s　%s" % [nm, clock_txt(e.clock), "新纪录！原先 " + clock_txt(e.best) if e.best > 0.0 else "头一回的纪录"])
+		else:
+			Game.say("%s　用时 %s　最快 %s" % [nm, clock_txt(e.clock), clock_txt(e.best)])
+	if chest == null:
+		rec["ck"] = int(rec.get("ck", 0)) + 1
+		if int(rec["ck"]) >= CHEST_KILLS:
+			_put_chest(at)
+
+func _put_chest(at: Vector3) -> void:
+	var p := Vector3(at.x, 0, at.z)
+	# never on the hero's toes: it is a thing to walk up to
+	if _d2(p, hero.global_position) < 2.6:
+		p = hero.global_position + hero.fwd() * 2.9
+	p.y = 0.0
+	p = p.limit_length(26.0)
+	p = ways.open_spot(p, 0.9)
+	chest = Chest.new()
+	add_child(chest)
+	chest.global_position = Vector3(p.x, 0.02, p.z)
+	var to := hero.global_position - p
+	chest.rotation.y = atan2(to.x, to.z)
+	Fx.burst(self, p + Vector3(0, 0.6, 0), 30, Color(1.0, 0.82, 0.38), 5.0, 0.8)
+	Fx.ring(self, p, 3.0, Color(1.0, 0.82, 0.38), 0.5)
+	Sfx.play("lvl")
+	Game.say("洞里现出一只宝箱，走近打开")
+
+func _open_chest() -> void:
+	var at := chest.global_position
+	chest.open()
+	Game.state["trial"]["ck"] = 0
+	var s := 20 + 2 * mini(trial_n, 30)
+	Game.state["silver"] = int(Game.state["silver"]) + s
+	Fx.number(self, at + Vector3(0, 1.9, 0), "+%d两" % s, Color(1.0, 0.82, 0.25), 72)
+	loot.coins(at, 8)
+	loot.iron(at, randi_range(5, 7))
+	loot.gear(at, "elite")
+	delay(0.4, func(): give_page(at))
+	Fx.burst(self, at + Vector3(0, 0.8, 0), 40, Color(1.0, 0.82, 0.38), 7.0, 0.8)
+	Fx.ring(self, at, 3.5, Color(1.0, 0.88, 0.54), 0.5)
+	shake(0.25)
+	Sfx.play("lvl")
+	Game.state_changed.emit()
+	_save_t = 1.0
+
+func _cave_tick(dt: float) -> void:
+	if depth_boss and is_instance_valid(depth_boss) and not depth_boss.dead and (depth_boss.clock > 0.0 or depth_boss.hp < depth_boss.max_hp):
+		depth_boss.clock += dt
+	if chest == null:
+		return
+	if chest.opened < 0.0 and not hero.dead and _d2(chest.global_position, hero.global_position) < 1.7:
+		_open_chest()
+	if chest.tick(dt):
+		chest.queue_free()
+		chest = null
 
 func setup(a: GameArea, h: Actor) -> void:
 	area = a
 	hero = h
+	add_child(loot)
 	(func(): ElemFx.warm(self, hero.global_position)).call_deferred()
 	if Coop.on:
 		return              # 同道共战: the host's game brings the waves; no story, no exits
@@ -399,8 +520,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 		return 0
 	if Coop.on:
 		Coop.I.struck(en, dealt, kb, dir, heavy, float(o.get("pb", 1.0)), sk, crit, o.get("exe", false))
-	var top := en.damage_origin()
-	Fx.number(self, top, str(dealt), Color(1.0, 0.82, 0.4) if crit else Color(1, 0.96, 0.85), 96 if crit else 68, false)
+	en.show_number(str(dealt), "c" if crit else ("hv" if heavy else ""))
 	var mid := en.global_position + Vector3(0, 1.15 * en.sc if not en.scorp else 0.4, 0) - dir * en.hit_radius * 0.6
 	Fx.impact(self, mid, dir, Color(1.0, 0.85, 0.5) if crit else col, heavy or crit)
 	if en.bleeds() and Brawl.blood_on():
@@ -455,7 +575,7 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 			st["kc"] = {}
 		st["kc"][e.kind] = int(st["kc"].get(e.kind, 0)) + 1
 		Game.stat("kills")
-		if boss:
+		if boss and e.depth == 0:
 			Saga.boss_down(e.kind)
 		var sz := Saga.boon_n("shizhan")
 		if sz > 0 and hero and not hero.dead:
@@ -472,12 +592,9 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 				eng["boss"] = true
 		if not boss and randf() < 0.24:
 			_spawn_orb(at)
-		if Game.drops.has(e.kind) and randf() < 0.25:
-			var pool: Array = Game.drops[e.kind].filter(func(id): return not (id in st["inv"]))
-			if pool.size():
-				Game.give_item(pool.pick_random())
-				Fx.number(self, at + Vector3(0, 2.6, 0), "掉落装备", Color(1, 0.9, 0.5))
+		loot.from(e, at)
 		_loot_books(e, at)
+		_cave_kill(e, at)
 	hitstop(0.2 if boss else 0.1)
 	shake(0.9 if boss else 0.45)
 	Sfx.play("kill")
@@ -603,7 +720,7 @@ func _loot_books(e: Enemy, at: Vector3) -> void:
 	var n := 3 if boss else 2 if e.elite else (1 if randf() < (e.page_rate if e.page_rate >= 0.0 else Game.PAGE_RATE) else 0)
 	for i in n:
 		delay(0.25 + i * 0.35, func(): give_page(at))
-	var br := Game.BOOK_BOSS if boss else Game.BOOK_ELITE if e.elite else 0.0
+	var br := Game.BOOK_ELITE if e.elite or e.depth > 0 else Game.BOOK_BOSS if boss else 0.0      # a shade in the cave is no master
 	if br > 0.0 and randf() < br:
 		delay(0.5 + n * 0.35, func(): give_book(at))
 
@@ -853,6 +970,9 @@ func _physics_process(dt: float) -> void:
 	_clouds_tick(dt)
 	_hazards_tick(dt)
 	_separate()
+	loot.tick(dt)
+	if in_cave():
+		_cave_tick(dt)
 	if hero.dead:
 		return
 	# Spawn points wake when the hero comes close.
@@ -862,7 +982,7 @@ func _physics_process(dt: float) -> void:
 			var left: Array = s.get("mobs", []).filter(func(m): return is_instance_valid(m) and not m.dead)
 			if left.is_empty():
 				if not s.has("wait") and s.has("mul"):
-					_trial_clear(s["pos"])
+					_trial_clear(s["pos"], s.get("held", false))
 				s["wait"] = float(s.get("wait", s["again"])) - dt
 				if float(s["wait"]) <= 0.0:
 					s["done"] = false
@@ -873,12 +993,15 @@ func _physics_process(dt: float) -> void:
 		if _d2(sp, hp) < 14.0:
 			s["done"] = true
 			var eli := randf() < float(s.get("elite", Game.elite_rate()))
-			var keeper: bool = s.has("mul") and trial_n % TRIAL_STEP == TRIAL_STEP - 1
+			var keeper: bool = s.has("mul") and trial_n % TRIAL_STEP == TRIAL_STEP - 1 and depth_boss == null
+			s["held"] = keeper
 			if s.has("mul"):
-				eli = keeper or randf() < float(s.get("elite", Game.elite_rate())) + 0.03 * trial_n
-				if keeper:
-					Game.say("第 %d 阵 · 守关者" % (trial_n + 1))
+				eli = not keeper and randf() < float(s.get("elite", Game.elite_rate())) + 0.03 * trial_n
 			var ks: Array = (s["ks"] as Array).duplicate()
+			if in_cave() and depth_i() > 0:
+				var first := randi()
+				for i in ks.size():
+					ks[i] = DEPTH_FOES[depth_i()][(first + i) % 4]
 			if ks.size() >= 3:
 				ks.remove_at(1)      # foes are far tougher now, so packs run one smaller
 			var opts := {}
@@ -889,6 +1012,9 @@ func _physics_process(dt: float) -> void:
 				var deep := trial_mul()
 				opts = {"hp_mul": mul * (1.0 + lv * 0.12) * deep.x, "dmg_mul": (0.85 + mul * 0.15) * (1.0 + lv * 0.06) * deep.y, "xp_mul": mul * (1.0 + lv * 0.1) * deep.z, "pages": float(s.get("pages", Game.PAGE_RATE))}
 			s["mobs"] = []
+			if keeper:
+				s["mobs"].append(_spawn_depth_boss(sp))
+				ks = ks.slice(0, 1)
 			for i in ks.size():
 				var an := float(i) / ks.size() * TAU
 				var row: Dictionary = Game.enemies[ks[i]]

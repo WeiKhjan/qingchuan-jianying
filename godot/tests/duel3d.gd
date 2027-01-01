@@ -134,10 +134,11 @@ func _ready() -> void:
 	for e in [front, side]:
 		e.set_physics_process(false)
 	var first := front.damage_origin()
-	var second := front.damage_origin()
-	var third := front.damage_origin()
 	check(first.y > front.bar_bg.global_position.y + 0.35, "Damage clears the bar")
-	check(first.distance_to(second) > 0.5 and second.distance_to(third) > 1.0, "Repeated hits occupy distinct lanes")
+	for i in 3: front.show_number("100", "")
+	for n in front._nums: n._process(0.25)
+	var heights: Array = front._nums.map(func(n): return n.global_position.y)
+	check(heights.size() == 3 and heights[0] > heights[1] + 0.2 and heights[1] > heights[2] + 0.2, "Repeated hits climb one above another %s" % str(heights))
 	var old_pos := front.global_position
 	front.global_position = rig.cam.global_position - rig.cam.global_basis.z * 2.0 - Vector3.UP * front.bar_bg.position.y
 	front._fit_bar()

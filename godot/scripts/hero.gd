@@ -217,6 +217,7 @@ func rebuild() -> void:
 	_trail = WeaponTrail.new()
 	_trail.configure(skel, Game.wc_cur(), _wcol())
 	add_child(_trail)
+	_temper_glow()
 	_meshes.clear()
 	stagger = 0.0
 	down = 0.0
@@ -226,6 +227,20 @@ func rebuild() -> void:
 	_play("Sword_Idle", 0.0)
 	# Gear can be changed while paused. Apply the pose before the next draw.
 	anim.advance(0.0)
+
+## 淬炼 shows in the steel: a light of its own at +4, another colour at +7 and at +10.
+func _temper_glow() -> void:
+	var m := Gear.marks(Gear.temper(Game.state["eq"].get("wep")))
+	if m == 0:
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/temper.gdshader")
+	mat.set_shader_parameter("tint", Game.col(Gear.TEMPER_COL[m - 1]))
+	mat.set_shader_parameter("power", 0.4 + 0.2 * m)
+	for socket in ["WepR/Weapon", "WepL/Weapon"]:
+		var w := skel.get_node_or_null(socket) as MeshInstance3D
+		if w:
+			w.material_overlay = mat
 
 func _play(a: String, blend := 0.15, speed := 1.0) -> void:
 	if a == cur_anim or not anim.has_animation(a):
@@ -437,7 +452,12 @@ func _combo() -> Array:
 	return COMBOS.get(Game.wc_cur(), COMBOS["sword"])
 
 func _wcol() -> Color:
+	var m := Gear.marks(Gear.temper(Game.state["eq"].get("wep")))
+	if m > 0:
+		return Game.col(Gear.TEMPER_COL[m - 1])
 	return Game.col(int(Game.weapon_classes[Game.wc_cur()].get("col", 0xfff2d0)))
+
+var led := Vector3.ZERO           # 自动寻路: the way the hero is being walked (guide.gd)
 
 func _input_vec() -> Vector2:
 	if not controls_on:
@@ -449,6 +469,8 @@ func _input_vec() -> Vector2:
 
 func _wish() -> Vector3:
 	var iv := _input_vec()
+	if led != Vector3.ZERO and controls_on and iv.length() < 0.05:
+		return led
 	# The lock camera is offset to one side. Advance directly toward the
 	# foe and strafe perpendicular to them, independent of that framing.
 	var foe: Enemy = Game.world.focused()
@@ -1077,7 +1099,7 @@ func cycle_weapon() -> void:
 	var n: String = L[(L.find(Game.state["eq"]["wep"]) + 1) % L.size()]
 	Game.equip(n)
 	Sfx.play("ui")
-	Game.say("换上「%s」· %s" % [Game.gear[n]["n"], Game.weapon_classes[Game.wc_of(n)]["art"]])
+	Game.say("换上「%s」· %s" % [Gear.title(n), Game.weapon_classes[Game.wc_of(n)]["art"]])
 
 # ---------------------------------------------------------------- martial arts
 func _use_skill(i: int, pw := -1.0) -> void:
@@ -2652,13 +2674,14 @@ func _physics_process(rdt: float) -> void:
 		guide.track(W, global_position, facing, charge.k, Game.slv(charge.k), charge.t)
 	elif w.length() > 0.05:
 		var focus: Enemy = W.focused()
-		var aim := _cam_face() if Controls.mouse_mode() else atan2(w.x, w.z)
+		var auto := led != Vector3.ZERO and w == led
+		var aim := _cam_face() if Controls.mouse_mode() and not auto else atan2(w.x, w.z)
 		if focus:
 			var bearing := focus.global_position - global_position
 			guarding = true
 			aim = atan2(bearing.x, bearing.z) if bearing.length_squared() > 0.16 else facing
 		facing = lerp_angle(facing, aim, 1.0 - exp(-dt * 18.0))
-		var sprint := Input.is_action_pressed("sprint") or touch_move.length() > 0.05
+		var sprint := auto or Input.is_action_pressed("sprint") or touch_move.length() > 0.05
 		var sp: float = w.length() * (SPEED if sprint else JOG_SPEED) * (0.5 if slow_t > 0.0 else 1.0) * (Coop.I.pv.speed_k() if Coop.pvp else 1.0) * Game.world.travel_k()
 		# Weight in the legs: a run builds and dies over a tenth of a second
 		# instead of switching on. Blows, dodges and arts stay instant.

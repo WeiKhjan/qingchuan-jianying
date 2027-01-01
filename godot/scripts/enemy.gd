@@ -128,7 +128,8 @@ static func make(k: String, opts := {}) -> Enemy:
 	var e := Enemy.new()
 	e.kind = k
 	e.d = Game.enemies[k].duplicate(true)
-	var look: Dictionary = Game.enemy_looks.get(k, {})
+	var look: Dictionary = opts.get("look", Game.enemy_looks.get(k, {}))
+	e.look = look
 	e.sc = float(look.get("scale", e.d.get("scale", 1.0)))
 	if opts.get("elite", false):
 		e.elite = true
@@ -180,8 +181,8 @@ func _ready() -> void:
 	if scorp:
 		body = Looks.scorpion(1.0)
 	else:
-		weapon = str(Game.enemy_looks.get(kind, {}).get("wep", ""))
-		body = Looks.body(Game.enemy_looks.get(kind, {}))
+		weapon = str(look.get("wep", ""))
+		body = Looks.body(look)
 		anim = body.find_child("AnimationPlayer", true, false)
 		react = body.find_child("HitReact", true, false)
 		life = body.find_child("BodyLife", true, false)
@@ -237,18 +238,27 @@ static func bar_tex(key: String, col: Color) -> ImageTexture:
 	_bar_tex[key] = tex
 	return tex
 
-var _number_window := 0.0
-var _number_lane := 0
+## 试剑洞: the floor a master's shade holds (0 for everyone else), how long this fight has lasted,
+## and the hero's best against this one.
+var depth := 0
+var clock := 0.0
+var best := 0.0
+var look := {}                   # what it wears, when that is not what its kind wears
+var _nums: Array = []            # the numbers now over this foe
+
+## What a blow took. The numbers before it make way upwards.
+func show_number(text: String, style: String, tint := Color.WHITE, scale_k := 1.0) -> void:
+	_nums = _nums.filter(func(n): return is_instance_valid(n) and not n.is_queued_for_deletion() and n.t < 0.75)
+	var l := HitNumber.make(get_parent(), damage_origin(), text, style, tint, scale_k)
+	for n in _nums:
+		if (n as HitNumber).push < 2.4:
+			n.lift((l.height() + n.height()) * 0.5 * HitNumber.LIFT * 1.1)
+	_nums.append(l)
 
 func damage_origin() -> Vector3:
 	var origin := bar_bg.global_position if bar_bg else global_position + Vector3.UP * (0.9 if scorp else 2.05 * sc)
 	var cam := get_viewport().get_camera_3d()
-	var lane := _number_lane if _number_window > 0.0 else 0
-	_number_lane = (lane + 1) % 3
-	_number_window = 0.35
-	var shift: float = [0.0, -0.75, 0.75][lane]
-	var right := cam.global_basis.x if cam else Vector3.RIGHT
-	var at := origin + Vector3.UP * 0.42 + right * shift
+	var at := origin + Vector3.UP * 0.42
 	if not cam or cam.is_position_behind(at):
 		return at
 	var vp := get_viewport().get_visible_rect().size
@@ -948,7 +958,6 @@ func _physics_process(dt: float) -> void:
 	if dt <= 0.0:
 		return
 	var real_dt := dt
-	_number_window = maxf(_number_window - dt, 0.0)
 	var cold := 1.0 - 0.2 * int(fx.get("chill", {}).get("n", 0))   # 寒霜 slows wind-ups, rests and steps
 	dt *= cold
 	if _flash_t > 0.0:

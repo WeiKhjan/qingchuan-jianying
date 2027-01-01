@@ -39,7 +39,7 @@ func _ready() -> void:
 	m.ui.lessons_on = false
 	Lang.set_lang("zh")
 	Game.toast.connect(func(t): said.append(t))
-	Game.hailed.connect(func(t, sub): hails.append([t, sub]))
+	Game.hailed.connect(func(t, sub): if not "洞主" in t: hails.append([t, sub]))
 	for p in get_tree().get_nodes_in_group("dummies"): p.free()
 
 	# ---- people in town with errands of their own
@@ -192,7 +192,7 @@ func _ready() -> void:
 	# ---- 试剑: the cave counts the groups beaten in a row
 	await m.go("cave", "")
 	W = m.world; hero = m.hero
-	ok(W.trial_n == 0 and W.trial_best() == 0 and m.area.subtitle.contains("一阵比一阵凶"), "the cave starts a count at nought")
+	ok(W.trial_n == 0 and W.trial_best() == 0 and m.area.subtitle.contains("一层比一层凶"), "the cave starts a count at nought")
 	var s: Dictionary = W._spawns[0]
 	hero.global_position = Vector3(s["pos"].x, hero.global_position.y, s["pos"].z + 5.0)
 	await wait(0.3)
@@ -202,7 +202,7 @@ func _ready() -> void:
 	var silver0 := int(st["silver"])
 	said.clear()
 	await beat(s)
-	ok(W.trial_n == 1 and said.has("试剑 · 连破 1 阵　新的最深"), "one beaten, and said so: %s" % str(said))
+	ok(W.trial_n == 1 and said.has("试剑 · 第 1 层已破　新的最深"), "one beaten, and said so: %s" % str(said))
 	for i in 3:
 		for k in 300:
 			await get_tree().physics_frame
@@ -214,20 +214,39 @@ func _ready() -> void:
 		await get_tree().physics_frame
 		if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead: break
 	var keeper: Enemy = s["mobs"][0]
-	ok(keeper.elite and said.has("第 5 阵 · 守关者"), "the fifth is kept by a champion")
-	var same: Array = s["mobs"].filter(func(e): return e.kind == kind1 and not e.elite)
-	ok(not same.is_empty() and same[0].max_hp > hp1 * 1.2, "and its men are tougher than the first (%d > %d)" % [same[0].max_hp if not same.is_empty() else 0, hp1])
+	ok(keeper.depth == 5 and keeper.d.has("boss") and W.depth_boss == keeper and keeper.d["n"] == "第 5 层洞主 剑影·赵铁背", "the fifth is held by a master's shade: %s" % keeper.d["n"])
+	ok(keeper.body.find_children("*", "MeshInstance3D", true, false)[0].material_override is StandardMaterial3D, "one can see through him")
+	ok(s["mobs"].size() == 2 and not s["mobs"][1].elite, "with one guard")
+	var plain: Enemy = W.spawn_enemy(kind1, s["pos"], {"hp_mul": W.trial_mul().x})
+	ok(plain.max_hp > hp1 * 1.2, "foes here are tougher than the first (%d > %d)" % [plain.max_hp, hp1])
+	plain.queue_free()
+	W._trial_clear(s["pos"])
+	ok(W.trial_n == 4, "no other group opens the way past a held floor")
+	await wait(0.5)
+	ok(m.ui.boss_box.visible and keeper.clock == 0.0, "his name is on the screen, and the clock waits for the first blow")
+	W.hit(keeper, 5.0, 0.0, Vector3.FORWARD, false, {})
+	await wait(1.0)
+	ok(keeper.clock > 0.5 and m.ui.boss_clock.visible and "用时 0:0" in m.ui.boss_clock.text, "then it runs: %s" % m.ui.boss_clock.text)
 	silver0 = int(st["silver"])
+	var insight := int(st.get("boon_due", 0))
+	said.clear()
 	await beat(s)
 	await wait(0.2)
-	ok(W.trial_n == 5 and hails.size() == 1 and hails[0][0] == "连破 5 阵" and str(hails[0][1]).contains("赏银 40 两"), "five in a row is hailed: %s" % str(hails))
+	ok(W.trial_n == 5 and hails.size() == 1 and hails[0][0] == "第 5 层已破" and str(hails[0][1]).contains("赏银 40 两"), "five in a row is hailed: %s" % str(hails))
 	ok(int(st["silver"]) >= silver0 + 40 and int(st["trial"]["best"]) == 5 and int(st["trial"]["paid"]) == 1 and int(Saga.rec().get("cave", 0)) == 5, "paid once, and written in the record")
+	ok(float(st["trial"]["t"]["zhao"]) > 0.5 and said.any(func(t): return "头一回的纪录" in t), "his time is kept: %s" % str(said))
+	ok(int(st.get("boon_due", 0)) == insight, "a shade is no master: there is no insight to be had from him")
+	ok(W.depth_boss == null and W.depth_i() == 1 and "第 6 层 · 寒窟" in W.cave_line(), "the cave has changed below: %s" % W.cave_line())
+	for k in 300:
+		await get_tree().physics_frame
+		if s["done"] and not s["mobs"].is_empty() and is_instance_valid(s["mobs"][0]) and not s["mobs"][0].dead: break
+	ok(s["mobs"].all(func(e): return e.kind in W.DEPTH_FOES[1]), "and so have its foes: %s" % str(s["mobs"].map(func(e): return e.kind)))
 	await m.go("bamboo", "cave")
 	await m.go("cave", "bamboo")
 	W = m.world; hero = m.hero
 	ok(W.trial_n == 0 and W.trial_best() == 5 and m.area.subtitle.contains("5"), "coming back starts again, and the cave remembers: %s" % m.area.subtitle)
 	Lang.set_lang("en")
-	ok(Lang.t("试剑 · 连破 %d 阵" % 7) == "Trial · 7 bouts in a row" and Lang.t(m.area.subtitle).contains("record is 5"), "and it reads in English")
+	ok(Lang.t("试剑 · 第 %d 层已破" % 7) == "Trial · Floor 7 cleared" and Lang.t(m.area.subtitle).contains("record is floor 5") and Lang._cjk.search(Lang.t("第 5 层洞主 剑影·赵铁背")) == null and Lang._cjk.search(Lang.t("剑影·赵铁背　用时 0:42　头一回的纪录")) == null and Lang._cjk.search(Lang.t("剑影·赵铁背　用时 0:42　新纪录！原先 1:03")) == null and Lang._cjk.search(Lang.t(str(hails[0][1]))) == null, "and it reads in English")
 	Lang.set_lang("zh")
 	# ---- 再入江湖: the road again, with what was learned on the last
 	st = Game.state
@@ -244,7 +263,7 @@ func _ready() -> void:
 	ok(Game.new_game_plus(), "after an ending the journey can begin again")
 	st = Game.state
 	ok(Game.ng() == 1 and int(st["lv"]) == 9 and int(st["silver"]) == 777 and st["known"] == arts and st["inv"] == bag and st["eq"]["wep"] == "w1", "level, silver, arts and gear come along")
-	ok(st["f"].is_empty() and str(st["ended"]) == "" and not st.has("kc") and st["area"] == "town" and st["trial"] == {"best": 5}, "the story starts clean, and the cave's prizes can be won again")
+	ok(st["f"].is_empty() and str(st["ended"]) == "" and not st.has("kc") and st["area"] == "town" and int(st["trial"]["best"]) == 5 and st["trial"].has("t") and not st["trial"].has("paid"), "the story starts clean, and the cave's prizes can be won again")
 	ok(int(Saga.rec().get("ng", 0)) == 1 and is_equal_approx(Game.elite_rate(), rate_a * 2.0), "it is written in the record, and elites lead twice as often")
 	var again: Enemy = W.spawn_enemy("bandit", hero.global_position + Vector3(6.0, 0, 0))
 	ok(absf(again.max_hp - hp_a * 1.8) <= 2.0 and absf(int(again.d["atks"][0]["d"]) - harm_a * 1.4) <= 1.0 and absf(int(again.d["xp"]) - xp_a * 1.5) <= 1.0, "every foe is tougher, hits harder and teaches more (%d -> %d, %d -> %d, %d -> %d)" % [hp_a, again.max_hp, harm_a, int(again.d["atks"][0]["d"]), xp_a, int(again.d["xp"])])

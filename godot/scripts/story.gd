@@ -311,11 +311,14 @@ static func node(k: String) -> Dictionary:
 		"hu":
 			var sw := int(st["sw"])
 			var shop := _o("看看兵器铠甲", "shopHu")
+			var fire := _o("淬炼手上的兵器（精铁 %d）" % Gear.iron(), "temper")
 			if int(f.get("ore", 0)) == 1:
-				return _n("铁匠阿虎", "这、这是寒潭玄铁！我打了半辈子铁，头一回见到真东西。少侠信得过我，我把它融进你的兵刃里——分文不取！", [_o("有劳阿虎", "", [["flag", "ore", 2], ["atk", 8], ["toast", "寒潭玄铁入刃：攻击 +8"]]), shop, _o("下次再说")])
+				return _n("铁匠阿虎", "这、这是寒潭玄铁！我打了半辈子铁，头一回见到真东西。少侠信得过我，我把它融进你的兵刃里——分文不取！", [_o("有劳阿虎", "", [["flag", "ore", 2], ["atk", 8], ["toast", "寒潭玄铁入刃：攻击 +8"]]), fire, shop, _o("下次再说")])
 			if sw >= 3:
-				return _n("铁匠阿虎", "这把剑我已经磨到头了，再磨就要断了。要不看看我新打的家伙？", [shop, _o("告辞")])
-			return _n("铁匠阿虎", "叮叮当当——要打磨兵器？你这把剑还能再锋利些。", [_o("打磨长剑（%d两，攻击+4）" % [30, 70, 120][sw], "hu2"), shop, _o("下次再说")])
+				return _n("铁匠阿虎", "这把剑我已经磨到头了，再磨就要断了。要不看看我新打的家伙？", [fire, shop, _o("告辞")])
+			return _n("铁匠阿虎", "叮叮当当——要打磨兵器？你这把剑还能再锋利些。", [_o("打磨长剑（%d两，攻击+4）" % [30, 70, 120][sw], "hu2"), fire, shop, _o("下次再说")])
+		"temper":
+			return _forge()
 		"hu2":
 			var c: int = [30, 70, 120][mini(2, int(st["sw"]))]
 			if silver < c or int(st["sw"]) >= 3:
@@ -843,93 +846,175 @@ static func epilogue() -> String:
 	return "\n\n" + "\n".join(L) if L.size() else ""
 
 ## The quest log: [{"t": text, "d": done}].
+## An entry is {t: what the journal says, d: done, to, k, at}. One still to do has k, its name, and
+## to and at, where it leads (guide.gd): an area and someone's id there, "@" + a trigger's key, or
+## null; or to is "?" + a kind of foe, wherever those are to be met.
 static func quests() -> Array:
 	var f := F()
 	var q := []
-	var add := func(t: String, d := false, to := ""): q.append({"t": t, "d": d, "to": to})
+	var add := func(t: String, d := false, to := "", k := "", at = null): q.append({"t": t, "d": d, "to": to, "k": k, "at": at})
 	if f.get("bandit"):
 		add.call("你入伙了赵铁背的山寨" if f.get("bandit") == "joined" else "竹海山贼之事已了", true)
 	elif f.get("q_bandit"):
-		add.call("前往东边竹海，摆平山贼头目赵铁背", false, "bamboo")
+		add.call("前往东边竹海，摆平山贼头目赵铁背", false, "bamboo", "bandit", "@zhao")
 	if f.get("bandit") == "fought" and not f.get("reward"):
-		add.call("回青川镇找雷捕头领赏", false, "town")
+		add.call("回青川镇找雷捕头领赏", false, "town", "reward", "lei")
 	if Game.has("arc"):
 		add.call("竹翁传你月弧剑", true)
 	elif f.get("wine"):
-		add.call("把竹叶青送给竹海的竹翁", false, "bamboo")
+		add.call("把竹叶青送给竹海的竹翁", false, "bamboo", "wine", "zhu")
 	elif f.get("q_wine"):
-		add.call("去茶馆买一坛竹叶青给竹翁", false, "town")
+		add.call("去茶馆买一坛竹叶青给竹翁", false, "town", "wine", "qian")
 	if f.get("elder") == "enemy":
 		add.call("你击败了鹤松真人，夺得真武令", true)
 	elif Game.has("palm"):
 		add.call("通过武当派试炼，习得太极拳", true)
 	elif f.get("spar") == 1:
-		add.call("通过武当派三名弟子的试炼", false, "mountain")
+		add.call("通过武当派三名弟子的试炼", false, "mountain", "wudang", "he")
 	else:
-		add.call("北边武当山的武当派，似乎知道断碑谷的事", false, "mountain")
+		add.call("北边武当山的武当派，似乎知道断碑谷的事", false, "mountain", "wudang", "he")
 	if f.get("cult"):
 		add.call("你加入了血蝎教" if f.get("cult") == "joined" else "你击退了柳青萝", true)
 	else:
-		add.call("西边黑水泽有血蝎教出没", false, "marsh")
+		add.call("西边黑水泽有血蝎教出没", false, "marsh", "cult", "liu")
 	if f.get("dock") == "q" and not f.get("reed"):
-		add.call("去临江渡东边的芦苇荡，找到劫镖的鬼面人" if f.get("yu") else "问问临江渡码头上的老鱼，劫镖那晚看见了什么", false, "dock")
+		add.call("去临江渡东边的芦苇荡，找到劫镖的鬼面人" if f.get("yu") else "问问临江渡码头上的老鱼，劫镖那晚看见了什么", false, "dock", "reed", "@reeds" if f.get("yu") else "yu")
 	elif f.get("reed"):
 		add.call("临江渡劫镖案水落石出", true)
 	elif f.get("dock"):
 		add.call("你帮长缨镖局赶走了刀堂" if f.get("dock") == "yang" else "你帮刀堂砸了长缨镖局", true)
 	elif f.get("v_dock"):
-		add.call("临江渡的镖局与刀堂势同水火，去看看怎么回事", false, "dock")
+		add.call("临江渡的镖局与刀堂势同水火，去看看怎么回事", false, "dock", "dock", "yang")
 	if f.get("temple") == "done":
 		add.call("破少林铜人阵，习得金钟罩", true)
 	elif f.get("temple") == "enemy":
 		add.call("你打伤了少林方丈了尘", true)
 	elif f.get("temple") == "trial":
-		add.call("闯过少林寺铜人阵，拿到师父的信", false, "temple")
+		add.call("闯过少林寺铜人阵，拿到师父的信", false, "temple", "temple", "liao")
 	elif f.get("v_temple"):
-		add.call("少林方丈了尘似乎认得你的玉佩", false, "temple")
+		add.call("少林方丈了尘似乎认得你的玉佩", false, "temple", "temple", "liao")
 	if f.get("grove"):
-		add.call("救出小蝶，苏晚萤传你梅花飞针" if f.get("suZ") else "回峨眉派告诉苏晚萤，小蝶已经得救", f.get("suZ") != null, "firefly")
+		add.call("救出小蝶，苏晚萤传你梅花飞针" if f.get("suZ") else "回峨眉派告诉苏晚萤，小蝶已经得救", f.get("suZ") != null, "firefly", "grove", "su")
 	elif f.get("face") == "joined":
 		add.call("你在峨眉后山投靠了无面堂", true)
 	elif f.get("q_grove"):
-		add.call("去峨眉后山东边的石阵，救出小蝶", false, "firefly")
+		add.call("去峨眉后山东边的石阵，救出小蝶", false, "firefly", "grove", "@grove")
 	if f.get("shen"):
 		add.call({"spared": "你饶了大师兄沈断云", "killed": "你亲手了结了沈断云", "ally": "你与沈断云结盟"}[f.get("shen")], true)
 	elif Game.ev_n() >= 2:
-		add.call("证据都指向一个人……回青川镇", false, "town")
+		add.call("证据都指向一个人……回青川镇", false, "town", "shen", "@shen")
 	elif Game.ev_n() > 0 or f.get("stele"):
-		add.call("追查无面堂：临江渡、少林寺、峨眉后山（证据 %d/3，集齐两样即可）" % Game.ev_n())
+		add.call("追查无面堂：临江渡、少林寺、峨眉后山（证据 %d/3，集齐两样即可）" % Game.ev_n(), false, _trace_to()[0], "trace", _trace_to()[1])
 	if f.get("hall") == "done":
 		add.call("直捣鬼哭崖，无面堂主阎无相伏诛", true)
 	elif f.get("zuoshi"):
-		add.call("登上鬼哭崖顶的石殿，找阎无相了结师仇", false, "cliff")
+		add.call("登上鬼哭崖顶的石殿，找阎无相了结师仇", false, "cliff", "hall", "@wuxiang")
 	elif f.get("shen"):
-		add.call("穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵", false, "cliff")
+		add.call("穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵", false, "cliff", "hall", "@zuoshi")
 	if f.get("vboss"):
 		add.call("断碑谷之事已有了结局", true)
 	elif f.get("dusk"):
-		add.call("日已西沉：断碑谷的封印松动了，随时可以进谷了结断霜", false, "valley")
+		add.call("日已西沉：断碑谷的封印松动了，随时可以进谷了结断霜", false, "valley", "valley", "@jian")
 	elif f.get("hall") == "done":
-		add.call("双玉已合璧：回南边断碑谷，了结断霜", false, "valley")
+		add.call("双玉已合璧：回南边断碑谷，了结断霜", false, "valley", "valley", "@jian")
 	elif f.get("stele"):
-		add.call("碑心需双玉合璧——找出另外半块玉佩的下落")
+		var jade: Array = ["cliff", "@wuxiang" if f.get("zuoshi") else "@zuoshi"] if f.get("shen") else (["town", "@shen"] if Game.ev_n() >= 2 else _trace_to())
+		add.call("碑心需双玉合璧——找出另外半块玉佩的下落", false, jade[0], "jade", jade[1])
 	elif Game.clue_n() >= 2:
-		add.call("线索已够：前往南边断碑谷", false, "valley")
+		add.call("线索已够：前往南边断碑谷", false, "valley", "valley", "@jian")
 	else:
-		add.call("集齐线索，进入南边断碑谷（%d/3，至少需要2）" % Game.clue_n())
-	for sq in [["hua", "guajian", "华山", "huashan", "少林寺东边的华山论剑台，顾长风在等接得住剑阵的人"], ["gb", "lianhua", "丐帮", "beggar", "临江渡南边的破庙里，丐帮帮主葛三碗有事相求"],
-			["tm", "xingyu", "唐门", "tang", "峨眉后山北边的唐家堡，唐门卖暗器，也设机关阵"], ["kl", "hanfeng", "昆仑", "kunlun", "武当山西边的昆仑雪岭，聂寒川只问功夫"]]:
+		add.call("集齐线索，进入南边断碑谷（%d/3，至少需要2）" % Game.clue_n(), false, _clue_to()[0], "clues", _clue_to()[1])
+	for sq in [["hua", "guajian", "华山", "huashan", "少林寺东边的华山论剑台，顾长风在等接得住剑阵的人", "gu"], ["gb", "lianhua", "丐帮", "beggar", "临江渡南边的破庙里，丐帮帮主葛三碗有事相求", "ge"],
+			["tm", "xingyu", "唐门", "tang", "峨眉后山北边的唐家堡，唐门卖暗器，也设机关阵", "tangqi"], ["kl", "hanfeng", "昆仑", "kunlun", "武当山西边的昆仑雪岭，聂寒川只问功夫", "nie"]]:
 		if f.get(sq[0]) == 9:
 			add.call("你与%s结下了死仇" % sq[2], true)
 		elif Game.has(sq[1]):
 			add.call("你学得了%s的武学" % sq[2], true)
 		elif f.get("v_" + sq[3]):
-			add.call(sq[4], false, sq[3])
+			add.call(sq[4], false, sq[3], sq[0], sq[5])
 	if f.get("bty_on"):
 		var b: Array = bounty(int(f.get("bty_i", 0)))
-		add.call("悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [Game.enemies[b[0]]["n"], mini(int(b[1]), _kills(b[0]) - int(f.get("bty_base", 0))), int(b[1])])
+		var got := _kills(b[0]) - int(f.get("bty_base", 0))
+		add.call("悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [Game.enemies[b[0]]["n"], mini(int(b[1]), got), int(b[1])], false, "town" if got >= int(b[1]) else "?" + str(b[0]), "bty", "lei" if got >= int(b[1]) else null)
 	if int(f.get("ore", 0)) == 1:
-		add.call("把寒潭玄铁带给青川镇的铁匠阿虎", false, "town")
+		add.call("把寒潭玄铁带给青川镇的铁匠阿虎", false, "town", "ore", "hu")
 	if not f.get("q_bandit") and not f.get("bandit"):
-		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息", "d": false, "to": "town"})
+		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息", "d": false, "to": "town", "k": "talk", "at": "lei"})
 	return q
+
+## the nearest trace of 无面堂 still to be found
+static func _trace_to() -> Array:
+	var f := F()
+	var ev: Array = S()["ev"]
+	if not ("mask" in ev):
+		if f.get("yu") and not f.get("reed"):
+			return ["dock", "@reeds"]
+		if str(f.get("dock", "")) == "q":
+			return ["dock", "yu"]
+		if not f.get("dock"):
+			return ["dock", "yang"]
+	if not ("letter" in ev) and str(f.get("temple", "")) != "enemy":
+		return ["temple", "liao"]
+	if not ("brand" in ev) and str(f.get("face", "")) != "joined":
+		return ["firefly", "@grove" if f.get("q_grove") else "su"]
+	return ["dock", null]
+
+## who still holds a clue to 断碑谷
+static func _clue_to() -> Array:
+	if not ("map" in S()["clues"]) and not F().get("bandit"):
+		return ["bamboo", "@zhao"]
+	if not ("token" in S()["clues"]) and str(F().get("elder", "")) != "enemy":
+		return ["mountain", "he"]
+	return ["marsh", "liu"]
+
+# ---- 淬炼 -----------------------------------------------------------------------------
+## Step by step, for 精铁 and silver. It never fails, and 回炉 gives every bit of iron back.
+static func _forge() -> Dictionary:
+	var id := str(S()["eq"]["wep"])
+	var lv := Gear.temper(id)
+	var nm := Gear.title(id)
+	var o := []
+	var s := ""
+	if lv >= Gear.TEMPER_MAX:
+		s = "「%s」火候到顶了。我这炉子，再烧不出更好的了。" % nm
+	else:
+		var c := Gear.cost(lv + 1)
+		s = ("把「%s」递过来。火候这东西，急不得，可也错不了。" if lv == 0 else "「%s」又亮了几分。还要接着淬么？") % nm
+		if Gear.can_temper(id):
+			var more := "，会心+2%" if lv + 1 in Gear.TEMPER_MARKS else ""
+			o.append(_o("淬到 +%d（精铁 %d，%d 两）攻击+1%s" % [lv + 1, c[0], c[1], more], "temper", [["call", _temper.bind(id)]]))
+		else:
+			s = "「%s」要再淬一火，得精铁 %d、银 %d 两，眼下还差些。江湖上的强敌，还有试剑洞里的宝箱，都有精铁。" % [nm, c[0], c[1]]
+	if lv > 0:
+		o.append(_o("回炉重来（拿回精铁 %d）" % Gear.spent(lv), "temper", [["call", _untemper.bind(id)]]))
+	o.append(_o("告辞"))
+	return _n("铁匠阿虎", s + "\n（精铁 %d，银 %d 两）" % [Gear.iron(), int(S()["silver"])], o)
+
+static func _temper(id: String) -> void:
+	if not Gear.do_temper(id):
+		return
+	var lv := Gear.temper(id)
+	Game.recalc()
+	Game.look_changed.emit()
+	Sfx.play("clang")
+	var W = Game.world
+	if W and W.hero:
+		var at: Vector3 = W.hero.global_position
+		var c := Game.col(Gear.TEMPER_COL[maxi(0, Gear.marks(lv) - 1)])
+		Fx.burst(W, at + Vector3(0, 1.1, 0), 26, Color(1.0, 0.63, 0.25), 7.0, 0.6)
+		if lv in Gear.TEMPER_MARKS:
+			Fx.ring(W, at, 3.2, c, 0.5)
+			Sfx.play("lvl")
+	if lv in Gear.TEMPER_MARKS:
+		Game.say("「%s」刃上泛起新的光：攻击 +1，会心 +2%%" % Gear.title(id))
+	else:
+		Game.say("「%s」淬成：攻击 +1" % Gear.title(id))
+	Game.save_game()
+
+static func _untemper(id: String) -> void:
+	var n := Gear.undo(id)
+	Game.recalc()
+	Game.look_changed.emit()
+	Sfx.play("clang")
+	Game.say("「%s」回了炉，取回精铁 %d" % [str(Game.gear[id]["n"]), n])
+	Game.save_game()

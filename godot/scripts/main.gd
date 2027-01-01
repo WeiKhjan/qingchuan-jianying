@@ -32,6 +32,7 @@ var ui: CanvasLayer
 var shots_dir := ""
 var lessons_off := false
 var moving := false
+var guide := Guide.new(self)      # 自动寻路: it outlives the maps it walks through
 var had_save := false      # was there a saved game when the app started?
 var ink: MeshInstance3D    # the ink-wash outline pass (PC)
 var grade_lut: ImageTexture3D
@@ -166,9 +167,12 @@ func go(id: String, from: String) -> void:
 
 func _enter(id: String, from: String, announce: bool) -> void:
 	hero.reset_art_windows()
+	if from == "":
+		guide.stop()                # not by road: a new start, the map, or back from a fall
 	if not AREAS.has(id):
 		id = "town"
 	if world:
+		world.loot.flush()
 		world.queue_free()
 		world = null
 	if area:
@@ -212,6 +216,7 @@ func _enter(id: String, from: String, announce: bool) -> void:
 			rig.cut(mid, sec)
 		ui.cutin(title, sub, col, sec, close))
 	world.entrance.connect(boss_entrance)
+	world.deeper.connect(_apply_mood)
 	world.hero_hurt.connect(ui.hurt_flash)
 	world.dodged.connect(func():
 		ui.dodge_flash()
@@ -308,6 +313,9 @@ func to_title() -> void:
 		coop.leave()
 	elif coop:
 		coop.close()
+	guide.stop()
+	if world:
+		world.loot.flush()
 	Game.save_game()
 	had_save = Game.has_save
 	if ui.dlg.visible:
@@ -335,6 +343,9 @@ func _apply_mood() -> void:
 	m.merge(area.mood, true)
 	Air.mood(area.area_id, m)
 	Saga.tint(m)
+	var deep: Color = World.DEPTH_TINT[world.depth_i()] if world.in_cave() else Color.WHITE
+	for k in ["top", "horizon", "sun", "fill", "fog"]:
+		m[k] = (m[k] as Color) * deep
 	_mood_k = _mood_key()
 	var dark: bool = m["dark"]
 	_daylight = not dark and not m["night"]
@@ -380,6 +391,10 @@ func _apply_mood() -> void:
 		if not lamp.has_meta("full_energy"):
 			lamp.set_meta("full_energy", lamp.light_energy)
 		lamp.light_energy = float(lamp.get_meta("full_energy")) * lamp_power
+		if world.in_cave():
+			if not lamp.has_meta("full_colour"):
+				lamp.set_meta("full_colour", lamp.light_color)
+			lamp.light_color = (lamp.get_meta("full_colour") as Color) * deep
 	var ink_far: Color = (m["top"] as Color).lerp(Color("163734"), 0.42).darkened(0.45 if m["night"] else 0.0)
 	Air.tell(m, sun, ink_far)
 	if area.mist:
@@ -614,6 +629,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		Q.cycle()
 	elif e.is_action_pressed("fullscreen"):
 		toggle_full()
+	elif e.is_action_pressed("guide") and not ui.blocking() and not moving:
+		ui.guide_tap()
 	elif e.is_action_pressed("focus_foe") and not ui.blocking() and not moving:
 		world.toggle_focus()
 	elif e.is_action_pressed("interact"):
@@ -638,6 +655,20 @@ func _show_rise() -> void:
 	_rose = 0
 	LevelFx.play(hero, lv)
 	world.shake(0.3)
+
+## 自动寻路, settled before the hero takes his step
+func _physics_process(dt: float) -> void:
+	if hero == null or world == null:
+		return
+	if moving:
+		hero.led = Vector3.ZERO
+		return
+	if guide.on and not world.frozen() and hero.controls_on and not get_tree().paused:
+		guide.tick(dt)
+	hero.led = guide.dir if guide.on else Vector3.ZERO
+	if hero.led != Vector3.ZERO and rig.hands <= 0.0 and not rig.high():
+		# the view comes round behind him, unless the player has just turned it
+		rig.yaw = lerp_angle(rig.yaw, atan2(-hero.led.x, -hero.led.z), 1.0 - exp(-1.8 * dt))
 
 func _process(_dt: float) -> void:
 	if hero == null or rig == null or ui == null or world == null:

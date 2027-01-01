@@ -18,6 +18,10 @@
 | `scripts/story.gd` | `Story`：全部对话、商店、任务志、结局 |
 | `scripts/world.gd` | `World`：一个地区里正在进行的战斗（敌人、刷怪点、剧情触发、出口、掉落） |
 | `scripts/hero.gd` | 主角移动、兵器连招、翻滚与武学 |
+| `scripts/gear.gd`, `loot.gd` | `Gear`：装备的成色（精工、妙品、神品）、精铁和淬炼；`Loot`：落在地上、飞向主角的银子、精铁和装备 |
+| `scripts/chest.gd` | 试剑洞的宝箱（楼层、洞主和计时在 `world.gd`） |
+| `scripts/guide.gd` | `Guide`：自动寻路。每条任务通向哪里写在 `Story.quests()` 的 `to` 和 `at` |
+| `scripts/hit_number.gd` | `HitNumber`：伤害数字，重击金色，会心盖在一笔朱砂上，新的把旧的往上顶 |
 | `scripts/enemy.gd` | `Enemy`：敌人的行动、出招预警、精英、首领 |
 | `scripts/area.gd` | `GameArea`：地区的基类（出口、人物、刷怪点、触发点、天色） |
 | `scripts/town.gd` | 青川镇 |
@@ -38,13 +42,16 @@
 
 ## 操作
 
-- 电脑：WASD 移动，Shift 疾跑，J 或鼠标左键出招，空格翻滚，U I O L 四个招式，H 金创药，Q 换兵器，E 交谈，M 地图，Esc 打开「志」。
+- 电脑：WASD 移动，Shift 疾跑，J 或鼠标左键出招，空格翻滚，U I O L 四个招式，H 金创药，Q 换兵器，E 交谈，G 寻路，M 地图，Esc 打开「志」。
 - 手机上用左下摇杆移动，推到底疾跑，右下点「攻」「闪」和招式按钮，拖动屏幕转视角。
 - 按 R、按下手柄右摇杆或点「锁定」瞄准视野内的敌人，再按解除。手柄按住 LB 疾跑。锁定后可以面朝敌人侧移或后退。
 - 出青川镇南门后往东进竹海。沿路找到悬挂狼旗的山寨，赵铁背的血条下方会提示招式和应对方式。
 - 金色双线表示可迎击拼招，红色斜纹表示要闪避。在「志 → 设置」中可分别关闭战斗闪光、镜头震动和特写镜头。
 
 - 连击有「气势」：六连、十二连、二十连，出手各重一成，挨打即散。一场打完会有一句「战评」（甲、乙、丙），少受伤、连击长则评得高，甲和乙另有赏银。
+- 自动寻路：点任务旁的「寻路」、按 G 或按下手柄左摇杆，主角会自己走到任务要去的地方，跨地区也行。附近有敌人就停下，打完接着走；推摇杆或再点一次就停。「志 → 江湖事」里每条任务旁都有「前往」。
+- 敌人倒下会掉银子、精铁和带成色的装备，自己飞到手里。同一件只留更好的，差的熔成精铁。找铁匠阿虎淬炼，兵器可到 +10，从不失败，回炉退还全部精铁。
+- 试剑洞每清一批敌人算一层，每五层有洞主把守，血条下记着用时和最快纪录，洞色和敌人也随之改变。每打倒 25 个敌人出一只宝箱。
 - 身边没有敌人时赶路快三成。视野外的敌人起手时，屏幕边缘的箭头会变亮变大；挨打时，红弧指着来招的方向。
 - 在「志 → 江湖事」里查看当前兵器的试招进度。在木桩上打出连招收尾、迎击拼招、完成一次完美闪避，每类兵器首次完成后获得一份金创药和八点兵器心得。
 - 在「志 → 设置」里调整键盘主键、触屏布局和对话提示字号。两个主键冲突时会互换。按键单独保存在 `user://keys.cfg`。
@@ -52,7 +59,7 @@
 
 ## 3D development checks
 
-Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The weapon scene checks the hand attachments, the direction of all seven families at contact, both claw sets, two-handed spear grips and every armed enemy. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The crowd scene stresses combat. A separate walkthrough casts all 33 arts and checks the lesson flow.
+Use Godot 4.6.3 from the repository root on Linux. The test runner puts each scene's saves and logs in its own temporary directory. It checks movement, lock-on, combo timing, arts, comfort options and area entries. The weapon scene checks the hand attachments, the direction of all seven families at contact, both claw sets, two-handed spear grips and every armed enemy. The Bamboo Sea scene checks the camp entrance, Zhao’s attacks, retry and the rewards saved after joining, sparing or killing him. The crowd scene stresses combat. A separate walkthrough casts all 33 arts and checks the lesson flow. Five more runs, side by side, cover loot, gear grades and tempering (`loot_t.gd`), the floors, keepers and chest of the trial cave (`depth_t.gd`), and the auto-walk (`guide_t.gd`), which walks to every person, trigger, camp and exit of each map. Set `QC_GUIDE_PART=town` to walk a map from all its roads.
 
 All 14 areas share their landmark with the illustrated edition. Open the map to see the local name. A jade diamond on the minimap marks the landmark, including when the structure is outside the camera view. The area test checks each landmark and its map label. To capture each arrival and a closer look at each landmark in a fresh Linux profile, run
 

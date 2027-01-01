@@ -118,6 +118,8 @@ func load_game() -> bool:
 	for k in state["sl"]:
 		state["sl"][k]["lv"] = int(state["sl"][k]["lv"])
 		state["sl"][k]["xp"] = int(state["sl"][k]["xp"])
+	if state.has("iron"):
+		state["iron"] = int(state["iron"])
 	recalc()
 	has_save = true
 	return true
@@ -172,7 +174,7 @@ func new_game() -> bool:
 
 ## 再入江湖: after an ending the journey can begin again with everything the hero has learned
 ## and carries. Nobody remembers them, and every foe is stronger each time round.
-const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "known", "sl", "inv", "eq", "boons", "tips"]
+const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "known", "sl", "inv", "eq", "boons", "tips", "gr", "rf", "iron"]
 const NG_MAX := 5
 
 func ng() -> int:
@@ -198,6 +200,8 @@ func new_game_plus() -> bool:
 	state["ng"] = int(previous.get("ng", 0)) + 1
 	if previous.has("trial"):
 		state["trial"] = {"best": int(previous["trial"].get("best", 0))}     # the cave's prizes can be won again
+		if previous["trial"].has("t"):
+			state["trial"]["t"] = previous["trial"]["t"]
 	recalc()
 	state["hp"] = state["mhp"]
 	state["qi"] = state["mqi"]
@@ -297,7 +301,7 @@ func eq_sum(k: String) -> float:
 	for slot in state["eq"]:
 		var id = state["eq"][slot]
 		if id != null and gear.has(str(id)):
-			s += float(gear[str(id)].get(k, 0))
+			s += float(gear[str(id)].get(k, 0)) + Gear.extra(id, k)
 	return s
 
 func wc_of(id) -> String:

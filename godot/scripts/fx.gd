@@ -206,7 +206,7 @@ static func number(parent: Node, at: Vector3, text: String, col := Color(1, 0.95
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	l.modulate = col
-	l.outline_size = 14
+	l.outline_size = 20
 	l.outline_modulate = Color(0, 0, 0, 0.85)
 	parent.add_child(l)
 	l.global_position = at
