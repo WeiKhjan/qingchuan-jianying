@@ -6,6 +6,7 @@ extends Node
 
 const Chara := preload("res://scripts/chara.gd")
 const Arts := preload("res://scripts/arts.gd")
+const Gear := preload("res://scripts/gear.gd")
 const AR := 34.0
 const U := 16.0
 
@@ -16,6 +17,7 @@ var hurt_src = null         # the enemy whose blow is landing on the hero now
 var PROJ: Array = []
 var TELE: Array = []
 var ORBS: Array = []
+var LOOT: Array = []     # what the fallen leave: it springs out, lies a moment, then comes to the hero
 var CLOUDS: Array = []
 var HAZ: Array = []      # pools elites leave behind: {x, z, r, t, k, tk}
 var DELAY: Array = []
@@ -888,7 +890,7 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 		var kc: Dictionary = G.S.get("kc", {})
 		kc[e.k] = int(kc.get(e.k, 0)) + 1
 		G.S["kc"] = kc
-		if boss:
+		if boss and not e.has("depth"):
 			Saga.boss_down(e.k)
 		var lust := Saga.boon_n("shizhan")
 		if lust > 0 and not P.dead:
@@ -904,15 +906,14 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 			eng.big = eng.big or boss or G.truthy(e.get("elite", false))
 		num(e.x, 1.4, e.z, "+" + str(s) + "两", "g")
 		burst(e.x, 1, e.z, 6, 0xffd040, 5, {"life": 0.6, "gr": -12, "up": 4})
+		drop_coins(e.x, e.z, 7 if boss else ri(1, 3))
+		drop_for(e)
 	if not boss and not e.spar and not co and randf() < 0.24:
 		spawn_orb(e.x, e.z)
-	if D.DROPS.has(e.k) and not e.spar and not co and randf() < 0.25:
-		var pool: Array = D.DROPS[e.k].filter(func(id): return not G.S.inv.has(id))
-		if pool.size():
-			G.give_item(pool[ri(0, pool.size() - 1)])
-			num(e.x, 2.6, e.z, "掉落装备", "t")
 	if not e.spar and not co:
 		loot_books(e)
+	if not co and not e.spar:
+		cave_kill(e)
 	hitstop(0.2 if boss else 0.1)
 	shake(0.9 if boss else 0.45)
 	sfx("kill")
@@ -1942,7 +1943,7 @@ func loot_books(e: Dictionary) -> void:
 	var z: float = e.z
 	for i in n:
 		later(0.25 + i * 0.35, func(): give_page(x, z))
-	var br: float = D.BOOK_BOSS if boss else (D.BOOK_ELITE if el else 0.0)
+	var br: float = D.BOOK_ELITE if (el or e.has("depth")) else (D.BOOK_BOSS if boss else 0.0)      # a shade in the cave is no master
 	if br > 0 and randf() < br:
 		later(0.5 + n * 0.35, func(): give_book(x, z))
 
@@ -1997,6 +1998,121 @@ func give_book(x: float, z: float) -> void:
 		G.save()
 		if G.U and G.U.state == "menu":
 			G.U.render_menu())
+
+# ---- what the fallen leave on the ground ---------------------------------------------
+## Silver and iron are counted the moment they fall (so nothing is lost by walking off); only
+## the sight of them travels. A piece of gear is the hero's when it arrives.
+func _toss(x: float, z: float, o: Dictionary) -> void:
+	var a := randf() * TAU
+	var v := rand(1.6, 4.2)
+	o.merge({"x": x, "z": z, "y": 0.6, "vx": cos(a) * v, "vz": sin(a) * v, "vy": rand(5.0, 7.5), "t": 0.0, "hold": rand(0.55, 0.85), "sp": 0.0})
+	LOOT.append(o)
+	if LOOT.size() > 60:
+		_got(LOOT.pop_front())
+
+func drop_coins(x: float, z: float, n: int) -> void:
+	for i in n:
+		_toss(x, z, {"k": "coin"})
+
+func drop_iron(x: float, z: float, n: int) -> void:
+	if n <= 0:
+		return
+	Gear.add_iron(n)
+	var seen := mini(n, 5)
+	for i in seen:
+		_toss(x, z, {"k": "iron", "n": n if i == 0 else 0})
+
+## kind: "mob", "elite" or "boss" (how fine it is likely to be)
+func drop_gear(x: float, z: float, kind: String, own := []) -> void:
+	var id := Gear.pick(own)
+	var g := Gear.roll_grade(kind)
+	_toss(x, z, {"k": "gear", "id": id, "g": g, "r": Gear.roll(str(D.EQ[id].s), g, int(G.S.lv)), "S": G.S, "hold": 1.0})
+
+func drop_for(e: Dictionary) -> void:
+	var boss: bool = G.truthy(e.d.get("boss", 0))
+	var el: bool = G.truthy(e.get("elite", false))
+	drop_iron(e.x, e.z, ri(5, 7) if boss else (ri(2, 3) if el else (1 if randf() < 0.35 else 0)))
+	var own: Array = D.DROPS.get(e.k, [])
+	if boss or randf() < (0.5 if el else (0.16 if own.size() else 0.08)):
+		drop_gear(e.x, e.z, "boss" if boss else ("elite" if el else "mob"), own)
+
+func upd_loot(dt: float) -> void:
+	for i in range(LOOT.size() - 1, -1, -1):
+		var o: Dictionary = LOOT[i]
+		o.t += dt
+		if o.t < o.hold or P.dead:
+			o.vy -= 22.0 * dt
+			o.y += o.vy * dt
+			if o.y < 0.12:
+				o.y = 0.12
+				o.vy = -o.vy * 0.4 if o.vy < -2.0 else 0.0
+				o.vx *= 0.45; o.vz *= 0.45
+			o.x += o.vx * dt
+			o.z += o.vz * dt
+			continue
+		# then home, faster and faster, however far the hero has gone
+		var dx: float = P.x - o.x
+		var dz: float = P.z - o.z
+		var d := maxf(hyp(dx, dz), 0.001)
+		o.sp = minf(o.sp + 60.0 * dt, 45.0)
+		o.y = lerpf(o.y, 0.9, minf(1.0, dt * 8.0))
+		if d <= 0.6 + o.sp * dt:
+			LOOT.remove_at(i)
+			_got(o)
+		else:
+			o.x += dx / d * o.sp * dt
+			o.z += dz / d * o.sp * dt
+
+func _got(o: Dictionary) -> void:
+	match str(o.k):
+		"coin":
+			if now - _coin_t > 0.09:
+				_coin_t = now
+				sfx("coin")
+		"iron":
+			if int(o.n) > 0:
+				num(P.x, 2.3, P.z, "+%d 精铁" % int(o.n), "i")
+				sfx("coin")
+		"gear":
+			# a piece still in the air when another save was opened belongs to nobody
+			if not is_same(o.S, G.S):
+				return
+			_got_gear(o)
+
+var _coin_t := -9.0
+
+func _got_gear(o: Dictionary) -> void:
+	var id: String = o.id
+	var was := Gear.grade(id)
+	var how := Gear.take(id, int(o.g), o.r)
+	var nm: String = Gear.GRADE[o.g] + "·" + str(D.EQ[id].n)
+	if how == "melted":
+		num(P.x, 2.5, P.z, nm + " 熔作精铁 +%d" % int(o.g), "i")
+		sfx("coin")
+		return
+	var c: int = Gear.COL[o.g]
+	num(P.x, 2.6, P.z, nm, "t")
+	burst(P.x, 1.1, P.z, 18 + 8 * int(o.g), c, 5, {"life": 0.7, "gr": -2})
+	shock(P.x, P.z, 1.8 + 0.6 * int(o.g), c, 0.4)
+	sfx("lvl" if int(o.g) == 3 else "coin")
+	var tail := G.stat_txt(Gear.item(id))
+	if how == "better":
+		toast("「%s」换成了更好的一件：%s → %s（%s）" % [str(D.EQ[id].n), "原样" if was == 0 else Gear.GRADE[was], Gear.GRADE[o.g], tail], 3.2)
+	else:
+		toast("拾得「%s」（%s）· 在「志 → 装备」中换上" % [nm, tail], 3.4)
+	if G.U:
+		G.U.upd_wbtn()
+		if G.U.state == "menu":
+			G.U.render_menu()
+	G.save_soon()
+
+## Leaving a place: whatever is still on its way is the hero's at once.
+func flush_loot() -> void:
+	var left := LOOT
+	LOOT = []
+	for o in left:
+		if str(o.k) == "gear" and is_same(o.S, G.S):
+			_got_gear(o)
 
 func spawn_orb(x: float, z: float) -> void:
 	ORBS.append({"x": x, "z": z, "t": 0.0})
@@ -4755,6 +4871,10 @@ func check_fight() -> void:
 			G.U.boss_bar(null)
 		if k:
 			pending_dlg = {"k": k, "t": 1.3}
+
+# overridden in main.gd
+func cave_kill(_e: Dictionary) -> void:
+	pass
 
 # overridden in main.gd
 func try_talk() -> void:

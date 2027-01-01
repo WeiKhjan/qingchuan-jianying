@@ -85,7 +85,7 @@ func _ready() -> void:
 	q.append(func(): G.U.close_dlg(); M.load_area("cave"); wait = 30)
 	q.append(func():
 		if G.U.dl != null: G.U.close_dlg()
-		ok(M.trial_n == 0 and M.trial_best() == 0 and M.trial_sub().contains("一阵比一阵凶"), "the cave starts a count at nought")
+		ok(M.trial_n == 0 and M.trial_best() == 0 and M.trial_sub().contains("一层比一层凶"), "the cave starts a count at nought")
 		s = M.SPAWNS[0]
 		M.P.x = s.x; M.P.z = s.z + 5.0
 		wait = 20)
@@ -100,14 +100,17 @@ func _ready() -> void:
 	q.append(func(): ok(M.trial_n == 4 and not G.S.trial.has("paid"), "four in a row are not yet hailed"))
 	q.append(_again)
 	q.append(func():
-		var same: Array = s.mobs.filter(func(e): return str(e.k) == kind1 and not e.get("elite", false))
-		ok(s.mobs[0].get("elite", false), "the fifth is kept by a champion")
-		ok(same.size() > 0 and int(same[0].mhp) > hp1 * 1.2, "and its men are tougher than the first (%d > %d)" % [int(same[0].mhp) if same.size() else 0, hp1])
+		var b: Dictionary = s.mobs[0]
+		ok(b.has("depth") and G.truthy(b.d.boss) and is_same(M.depth_boss, b) and is_same(G.U.boss_e, b) and str(b.d.n) == "第 5 层洞主 剑影·赵铁背", "the fifth floor is held by a master's shade: " + str(b.d.n))
+		ok(s.mobs.size() == 2 and int(s.mobs[1].d.hp) * 2.5 > hp1 * 1.15, "with one guard, tougher than the first floor's (%d)" % int(s.mobs[1].mhp))
+		M._trial_clear(0.0, 0.0)
+		ok(M.trial_n == 4, "no other group opens the way past a held floor")
 		silver0 = int(G.S.silver)
 		_beat())
 	q.append(func():
 		ok(M.trial_n == 5 and int(G.S.silver) >= silver0 + 40 and int(G.S.trial.best) == 5 and int(G.S.trial.paid) == 1, "five in a row pays once")
-		ok(int(Saga.rec().get("cave", 0)) == 5 and Saga.record_bb().contains("试剑洞最深连破 5 阵"), "and is written in the record")
+		ok(int(Saga.rec().get("cave", 0)) == 5 and Saga.record_bb().contains("试剑洞最深破到第 5 层"), "and is written in the record")
+		ok(M.depth_boss == null and G.U.boss_e == null and M.depth_i() == 1 and "第 6 层 · 寒窟" in M.cave_line(), "the cave has changed below: " + M.cave_line())
 		M.load_area("bamboo", "cave"); wait = 30)
 	q.append(func(): M.load_area("cave", "bamboo"); wait = 30)
 	q.append(func():
@@ -124,6 +127,8 @@ func _ready() -> void:
 		ok(int(mate.mhp) <= hp_a + 1, "but a sparring partner is as before")
 		G.S.ng = 99
 		ok(G.ng_mul() == Vector3(5.0, 3.0, 3.5) and G.elite_rate() <= 0.4, "and it stops growing after the fifth time")
+		set_process(false)
+		await A.drain()
 		print("DEPTH %s: %d checks, %d failed" % ["PASSED" if fails == 0 else "FAILED", n_ok, fails])
 		get_tree().quit(1 if fails else 0))
 

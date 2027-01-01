@@ -6,6 +6,7 @@ extends Control
 ## here; the dialogue box and the overlays are ordinary Godot controls.
 
 const Icons := preload("res://scripts/combat_icons.gd")
+const Gear := preload("res://scripts/gear.gd")
 const GOLD := Color("#e6c07a")
 const GOLD2 := Color("#a87a34")
 const CREAM := Color("#f6efe2")
@@ -998,8 +999,8 @@ func _sk_row(k: String, desc: String, cost: int, btn: Control, tag: String) -> C
 	return _li(parts, btn)
 
 func _cmp(id: String, cur) -> String:
-	var a: Dictionary = D.EQ[id]
-	var b: Dictionary = D.EQ.get(cur, {}) if cur != null else {}
+	var a: Dictionary = Gear.item(id)
+	var b: Dictionary = Gear.item(cur) if cur != null and D.EQ.has(cur) else {}
 	var out := ""
 	for p in [["atk", "攻"], ["def", "防"], ["hp", "血"], ["qi", "内"], ["crit", "暴"]]:
 		var d := float(a.get(p[0], 0)) - float(b.get(p[0], 0))
@@ -1136,7 +1137,7 @@ func render_menu() -> void:
 			add.call(_rt(hint("武学靠「秘籍残页」精进：小怪有 " + str(int(round(D.PAGE_RATE * 100))) + "% 机会掉落残页，精英必掉 2 张，首领必掉 3 张；残页多半落在招式栏里的武学和手上兵器的武学上。每突破一重威力更强、内力消耗更少，招式光效也越发华丽：第四重起身绕气旋，第七重真气冲霄，第十重「化境」金光大作；第五重与第十重还会领悟新变化。")))
 			add.call(_rt(hint("江湖秘籍不分门派，人人可学：首领有 " + str(int(round(D.BOOK_BOSS * 100))) + "% 机会掉落，精英有 " + str(int(round(D.BOOK_ELITE * 100))) + "%。精英带金色血条，偶尔混在敌群里出现。门派绝学则要靠各派的机缘：武当太极、少林金钟罩、峨眉飞针、杨家回马枪、春秋刀法力劈华山……")))
 		"e":
-			add.call(_rt("攻击 " + gold(str(G.ATK())) + "　防御 " + gold(str(G.DEF())) + "　会心 " + gold(str(int(round(G.CRIT() * 100))) + "%") + "　气血 " + gold(str(S.mhp)) + "　内力 " + gold(str(S.mqi))))
+			add.call(_rt("攻击 " + gold(str(G.ATK())) + "　防御 " + gold(str(G.DEF())) + "　会心 " + gold(str(int(round(G.CRIT() * 100))) + "%") + "　气血 " + gold(str(S.mhp)) + "　内力 " + gold(str(S.mqi)) + "　铁 " + gold(str(Gear.iron()))))
 			for p in D.SLOTS:
 				var sl: String = p[0]
 				var cur = S.eq.get(sl)
@@ -1147,9 +1148,10 @@ func render_menu() -> void:
 				for id in S.inv:
 					if not D.EQ.has(id) or D.EQ[id].s != sl:
 						continue
-					var it: Dictionary = D.EQ[id]
+					var it: Dictionary = Gear.item(id)
+					var gr := Gear.grade(id)
 					var rc: String = D.RARC[int(it.get("r", 1))]
-					var bb = "[color=" + rc + "][b]" + esc(it.n) + "[/b][/color] [font_size=10][color=" + rc + "]" + D.RAR[int(it.get("r", 1))] + "[/color][/font_size]\n[font_size=11][color=#f6efe2cc]" + esc(G.stat_txt(it)) + "[/color][/font_size]"
+					var bb = "[color=" + rc + "][b]" + esc(Gear.title(id)) + "[/b][/color] [font_size=10][color=" + rc + "]" + D.RAR[int(it.get("r", 1))] + "[/color]" + (" [color=#%06x]◆%s[/color]" % [Gear.COL[gr], Gear.GRADE[gr]] if gr > 0 else "") + "[/font_size]\n[font_size=11][color=#f6efe2cc]" + esc(G.stat_txt(it)) + "[/color][/font_size]"
 					if id != cur:
 						bb += _cmp(id, cur)
 					var iid: String = id
@@ -1160,7 +1162,7 @@ func render_menu() -> void:
 				add.call(fl)
 				if cur != null and D.EQ.has(cur):
 					add.call(_rt(hint(esc(D.EQ[cur].get("tx", "")))))
-			add.call(_rt(hint("铁铺的阿虎和布庄的阿秀有装备出售，江湖中的强敌也会留下好东西。")))
+			add.call(_rt(hint("铁铺的阿虎和布庄的阿秀有装备出售，江湖中的强敌也会留下好东西。拾来的装备带着自己的成色（精工、妙品、神品），同一件只留更好的，差的熔成精铁；攒够精铁，找阿虎淬炼兵器，最高 +10，不会失手。")))
 		"c":
 			var al := "侠名远扬" if S.al >= 40 else "行侠仗义" if S.al >= 10 else "亦正亦邪" if S.al > -10 else "心术不正" if S.al > -40 else "恶名昭著"
 			add.call(_li(["修为：" + gold(str(S.lv)) + "（" + str(S.xp) + "/" + str(30 + S.lv * 25) + "）"]))
@@ -1606,7 +1608,7 @@ func cycle_wep() -> void:
 	G.equip(n)
 	A.sfx("ui")
 	var wc := G.wc_of(n)
-	toast("换上「" + str(D.EQ[n].n) + "」· " + str(D.WC.get(wc, {}).get("art", "")), 1.8)
+	toast("换上「" + Gear.title(n) + "」· " + str(D.WC.get(wc, {}).get("art", "")), 1.8)
 	W.burst(W.P.x, 1.2, W.P.z, 16, D.col(0xfff0c0), 4, {"life": 0.4, "gr": 0})
 
 func build_skills() -> void:
@@ -1970,6 +1972,8 @@ func _process(delta: float) -> void:
 			var gtx: String = q.t if q != null else "江湖路远，随意闯荡"
 			if Coop.on:
 				gtx = ""
+			elif W.AREA_ID == "cave":
+				gtx = W.cave_line()
 			if gtx != goal_txt:
 				goal_txt = gtx
 				goal_dim = 8.0
@@ -2184,7 +2188,7 @@ func _draw_stat() -> void:
 	if qf > 0.03:
 		var gx := bx + fmod(t_now * 0.45, 1.0) * (qw - 10) * qf
 		draw_line(Vector2(gx + 4, o.y + 35), Vector2(gx, o.y + 41), Color(1, 1, 1, 0.55), 2.0, true)
-	_text(FR, "攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两", Vector2(bx, o.y + 56), 12, PALE, 3)
+	_text(FR, "攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两" + (" · 铁 %d" % Gear.iron() if Gear.iron() > 0 else ""), Vector2(bx, o.y + 56), 12, PALE, 3)
 	# goal
 	if goal_txt != "":
 		var ga := 0.5 if goal_dim <= 0 else 1.0
@@ -2255,7 +2259,7 @@ func _draw_stat_ink() -> void:
 	_text(FR, str(int(ceil(S.hp))) + " / " + str(S.mhp), Vector2(bx + 3, o.y + 35), 11, INKC)
 	var qf := clampf(float(S.qi) / float(S.mqi), 0, 1)
 	_ink_bar(bx + bw * 0.42, o.y + 28, bw * 0.58, 6, qf, qf, Color(0.22, 0.33, 0.47))
-	_text(FR, "攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两", Vector2(bx, o.y + 53), 12, Color(INKC, 0.85))
+	_text(FR, "攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两" + (" · 铁 %d" % Gear.iron() if Gear.iron() > 0 else ""), Vector2(bx, o.y + 53), 12, Color(INKC, 0.85))
 	if goal_txt != "":
 		var ga := 0.5 if goal_dim <= 0 else 1.0
 		var gw := minf(maxf(_tw(FR, goal_txt, 13) + 40, 120), minf(300.0, size.x * 0.6))
@@ -2478,6 +2482,13 @@ func _draw_boss(a: float) -> void:
 	draw_rect(Rect2(x + w * 0.2, by + 17, w * 0.6, 4), Color(0, 0, 0, 0.55 * a))
 	draw_rect(Rect2(x + w * 0.2, by + 17, w * 0.6 * sgk, 4), Color(1.0, 0.88, 0.35, a) if float(boss_e.get("daze", 0.0)) <= 0 else Color(1, 1, 1, a))
 
+	if boss_e.has("clock"):
+		# a master's shade in the cave: how long this fight has lasted, against the hero's best
+		var tt: String = "用时 " + W.clock_txt(boss_e.clock)
+		if float(boss_e.best) > 0.0:
+			tt += " · 最快 " + W.clock_txt(boss_e.best)
+		var late: bool = float(boss_e.best) > 0.0 and float(boss_e.clock) > float(boss_e.best)
+		_text(FR, tt, Vector2(x + w - _tw(FR, tt, 13), by + 36), 13, Color(Color("#f0b0a0" if late else "#fbe7c0"), a), 4)
 	if boss_e.st == "wind" and boss_e.a and state == "play" and not dl:
 		var ty: String = boss_e.a.ty
 		var clash := ty in ["arc", "charge"]
@@ -2652,6 +2663,7 @@ const MOM_HEX := ["#f0c060", "#f0c060", "#ff9a3c", "#ff5a3c"]      # the combo n
 const NUMSTY := {
 	"mo": [30, "#ffc866", false],      # 气势: in the sans face, which has the middle dot
 	"": [26, "#ffffff", false], "c": [46, "#ffe07a", true], "p": [30, "#ff6a5a", false], "h": [26, "#7dffa6", false],
+	"i": [18, "#b8d4f0", false],      # 精铁
 	"t": [34, "#cdf2ff", true], "g": [18, "#ffd76a", false], "v": [17, "#9cff5a", false],
 	# 属性异常: the name when it lands, its ticks, and the combos
 	"fx_freeze": [32, "#9fe9ff", true], "fx_seal": [32, "#ffd45a", true], "fx_stun": [32, "#ffe66a", true],

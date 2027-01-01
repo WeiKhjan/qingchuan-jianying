@@ -9,24 +9,59 @@ const FxS := preload("res://scripts/fx.gd")
 const GlowS := preload("res://scripts/glow.gd")
 const UIS := preload("res://scripts/ui.gd")
 const GROUND := preload("res://shaders/ground.gdshader")
+const LootFx := preload("res://scripts/loot_fx.gd")
 const INK := preload("res://shaders/ink.gdshader")
 
 var AREA: Dictionary = {}
 var AREA_ID := ""
 
-## 试剑: the groups beaten one after another on this visit to the cave. Each is a little
-## harder than the last, every fifth is kept by a champion, and every fifth pays.
+## 试剑: the cave goes down a floor for every group beaten on this visit, each a little harder than
+## the last. Every fifth floor is held by the shade of a master, who has to fall before the way
+## opens, and every five floors the cave changes its colour and its foes.
 const TRIAL_STEP := 5
+const CHEST_KILLS := 25
+const DEPTHS := ["影窟", "寒窟", "赤窟", "幽窟"]
+const DEPTH_TINT := [Color(1, 1, 1), Color(0.78, 1.0, 1.28), Color(1.35, 0.86, 0.7), Color(1.12, 0.82, 1.25)]
+const DEPTH_FOES := [[], ["hsdis", "kldi", "disciple", "kldi"], ["tangdi", "puppet", "saber", "tangdi"], ["assassin", "monk", "bronze", "escort"]]
+const DEPTH_BOSS := ["zhao", "yang", "gu", "tangqi", "he", "liu", "huo", "ge", "nie", "liaochen"]
 var trial_n := 0
+var depth_boss = null       # the master's shade now standing in the cave
+var CHEST = null            # {x, z, n: its node, t: seconds since it was opened, or -1}
 
 func trial_best() -> int:
 	return int(G.S.get("trial", {}).get("best", 0))
 
 func trial_sub() -> String:
 	var best := trial_best()
-	return "连破五阵有赏 · 你最深连破 %d 阵" % best if best > 0 else "连破五阵有赏 · 一阵比一阵凶"
+	return "每五层有洞主把守 · 你最深破到第 %d 层" % best if best > 0 else "每五层有洞主把守 · 一层比一层凶"
 
-func _trial_clear(x: float, z: float) -> void:
+func depth_i() -> int:
+	@warning_ignore("integer_division")
+	return (trial_n / TRIAL_STEP) % DEPTHS.size()
+
+## the colour of the air here; the cave's changes with the depth
+func air(id: String) -> Color:
+	var c: Color = MODUL.get(id, Color.WHITE)
+	return c * DEPTH_TINT[depth_i()] if id == "cave" and not Coop.on else c
+
+## what the line under the hero's panel says in the cave
+func cave_line() -> String:
+	var s := "试剑洞 第 %d 层 · %s" % [trial_n + 1, DEPTHS[depth_i()]]
+	if CHEST != null and CHEST.t < 0.0:
+		return s + " · 宝箱现身"
+	return s + " · 宝箱 %d/%d" % [mini(int(G.S.get("trial", {}).get("ck", 0)), CHEST_KILLS), CHEST_KILLS]
+
+static func clock_txt(t: float) -> String:
+	@warning_ignore("integer_division")
+	return "%d:%02d" % [int(t) / 60, int(t) % 60]
+
+func _trial_clear(x: float, z: float, held := false) -> void:
+	if held:
+		depth_boss = null
+		if G.U:
+			G.U.boss_bar(null)
+	elif trial_n % TRIAL_STEP == TRIAL_STEP - 1:
+		return                  # only the shade's own fall opens the way past a fifth floor
 	trial_n += 1
 	var rec: Dictionary = G.S.get("trial", {})
 	var deepest := trial_n > int(rec.get("best", 0))
@@ -37,7 +72,7 @@ func _trial_clear(x: float, z: float) -> void:
 		m["cave"] = trial_n
 		Saga.save_meta()
 	if trial_n % TRIAL_STEP != 0:
-		toast(("试剑 · 连破 %d 阵　新的最深" if deepest else "试剑 · 连破 %d 阵") % trial_n)
+		toast(("试剑 · 第 %d 层已破　新的最深" if deepest else "试剑 · 第 %d 层已破") % trial_n)
 		return
 	@warning_ignore("integer_division")
 	var tier := trial_n / TRIAL_STEP
@@ -53,9 +88,107 @@ func _trial_clear(x: float, z: float) -> void:
 		if tier % 2 == 1:
 			later(0.5 + pages * 0.35, func(): give_book(x, z))
 	if G.U:
-		G.U.banner("连破 %d 阵" % trial_n, sub)
+		G.U.banner("第 %d 层已破" % trial_n, sub + " · 往下是" + DEPTHS[depth_i()])
 	sfx("lvl")
 	G.save()
+
+## The shade of a master, one for every fifth floor in turn.
+func _spawn_depth_boss(s: Dictionary) -> Dictionary:
+	@warning_ignore("integer_division")
+	var k: String = DEPTH_BOSS[(trial_n / TRIAL_STEP) % DEPTH_BOSS.size()]
+	var lv := float(G.S.lv) - 1.0
+	var look: Dictionary = D.LOOK.get(k, {}).duplicate()
+	look.ghost = true
+	look.robe = 0x2a3a5a
+	look.trim = 0x6ad0ff
+	var e: Dictionary = spawn_enemy(k, s.x, s.z, {"look": look, "hp_mul": 0.6 * (1.0 + lv * 0.08) * (1.0 + 0.04 * trial_n),
+		"dmg_mul": 0.8 * (1.0 + lv * 0.05) * (1.0 + 0.02 * trial_n), "xp_mul": 0.6 * (1.0 + lv * 0.1)})
+	e.d.n = "第 %d 层洞主 剑影·%s" % [trial_n + 1, str(e.d.n).split(" ")[-1]]
+	e.depth = trial_n + 1
+	e.clock = 0.0
+	e.best = float(G.S.get("trial", {}).get("t", {}).get(k, 0.0))
+	depth_boss = e
+	if G.U:
+		G.U.boss_bar(e)
+	boss_intro(e)
+	return e
+
+func cave_kill(e: Dictionary) -> void:
+	if AREA_ID != "cave" or G.S.get("area") != "cave":
+		return
+	var rec: Dictionary = G.S.get("trial", {})
+	G.S["trial"] = rec
+	if e.has("depth"):
+		var nm: String = str(e.d.n).split(" ")[-1]
+		var old: float = e.best
+		if old <= 0.0 or e.clock < old:
+			if not rec.has("t"):
+				rec["t"] = {}
+			rec.t[e.k] = snappedf(e.clock, 0.1)
+			toast("%s　用时 %s　%s" % [nm, clock_txt(e.clock), "新纪录！原先 " + clock_txt(old) if old > 0.0 else "头一回的纪录"], 3.6)
+		else:
+			toast("%s　用时 %s　最快 %s" % [nm, clock_txt(e.clock), clock_txt(old)], 3.6)
+	if CHEST == null:
+		rec["ck"] = int(rec.get("ck", 0)) + 1
+		if int(rec.ck) >= CHEST_KILLS:
+			_put_chest(e.x, e.z)
+
+func _put_chest(x: float, z: float) -> void:
+	# never on the hero's toes: it is a thing to walk up to
+	if hyp(x - P.x, z - P.z) < 2.6:
+		var a: float = P.face
+		x = P.x + sin(a) * 2.8
+		z = P.z + cos(a) * 2.8
+	var d := hyp(x, z)
+	if d > 26.0:
+		x *= 26.0 / d
+		z *= 26.0 / d
+	CHEST = {"x": x, "z": z, "t": -1.0, "n": prop("chest", x, z)}
+	light(x, z, 0.7, 2.6, 0xffc860, {"a": 0.9, "core": 0.0, "f": 2.0})
+	CHEST.l = LIGHTS[-1]
+	burst(x, 0.6, z, 30, 0xffd060, 5, {"life": 0.8, "gr": -2})
+	shock(x, z, 3.0, 0xffd060, 0.5)
+	sfx("lvl")
+	toast("洞里现出一只宝箱，走近打开", 3)
+
+func _upd_cave(dt: float) -> void:
+	if depth_boss != null and not depth_boss.dead and (depth_boss.clock > 0.0 or depth_boss.hp < depth_boss.mhp) and CINE == null:
+		depth_boss.clock += dt
+	if CHEST == null:
+		return
+	if CHEST.t < 0.0:
+		if randf() < dt * 5.0:
+			burst(CHEST.x, 0.7, CHEST.z, 1, 0xffe08a, 1.2, {"life": 0.9, "gr": 2})
+		if not P.dead and hyp(CHEST.x - P.x, CHEST.z - P.z) < 1.7:
+			_open_chest()
+		return
+	CHEST.t += dt
+	if CHEST.t > 3.0:
+		CHEST.n.modulate.a = maxf(0.0, 4.0 - CHEST.t)
+		if CHEST.t > 4.0:
+			CHEST.n.queue_free()
+			LIGHTS = LIGHTS.filter(func(l): return not is_same(l, CHEST.l))
+			CHEST = null
+
+func _open_chest() -> void:
+	var x: float = CHEST.x
+	var z: float = CHEST.z
+	CHEST.t = 0.0
+	CHEST.n.p.open = true
+	CHEST.n.queue_redraw()
+	G.S.trial["ck"] = 0
+	var s := 20 + 2 * mini(trial_n, 30)
+	G.S.silver += s
+	num(x, 2.0, z, "+%d两" % s, "g")
+	drop_coins(x, z, 8)
+	drop_iron(x, z, ri(5, 7))
+	drop_gear(x, z, "elite")
+	later(0.4, func(): give_page(x, z))
+	burst(x, 0.8, z, 40, 0xffd060, 7, {"life": 0.8, "gr": -6, "up": 4})
+	shock(x, z, 3.5, 0xffe08a, 0.5)
+	flash(0.12); shake(0.25); buzz(20)
+	sfx("lvl")
+	G.save_soon()
 var LIGHTS: Array = []
 var AV := {"c": [], "seg": []}
 var SHAPES: Array = []
@@ -134,6 +267,10 @@ func _ready() -> void:
 	glow.setup(self)
 	var hi := Node2D.new()
 	glow_layer.add_child(hi)
+	var lying := Node2D.new()
+	lying.set_script(LootFx)
+	hi.add_child(lying)
+	lying.setup(self)
 	# flat anime pigment under the glowing effects (plain blending)
 	fx_cel = Node2D.new()
 	fx_cel.set_script(FxS)
@@ -943,7 +1080,8 @@ func unload() -> void:
 		c.queue_free()
 	P.orb = null
 	ways.forget()
-	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; ALL = EN; PROJ = []; TELE = []; ORBS = []; FIRES = []
+	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; ALL = EN; PROJ = []; TELE = []; ORBS = []; LOOT = []; FIRES = []
+	CHEST = null; depth_boss = null
 	LIGHTS = []; LABELS = []; SHAPES = []; TALL = []; TUFTS = []; DELAY = []
 	AV = {"c": [], "seg": []}
 	fight = null
@@ -957,6 +1095,7 @@ func unload() -> void:
 		G.U.boss_bar(null)
 
 func load_area(id: String, from = null, peek := false) -> void:
+	flush_loot()
 	locked = null
 	post = null
 	var co := Coop.on          # 同道共战: the place is only a battlefield
@@ -972,7 +1111,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 	AREA_ID = id
 	if not peek:
 		G.S.area = id
-	modul.color = Saga.tint(MODUL.get(id, Color.WHITE), id)
+	modul.color = Saga.tint(air(id), id)
 	var r := rng(909 if id == Pvp.MAP else [11, 22, 33, 44, 55, 66, 77, 88, 99, 110, 121, 132, 143, 154][D.AREA_ORDER.find(id)])
 	if id == Pvp.MAP:
 		coop.pv.build(r)
@@ -1017,6 +1156,7 @@ func load_area(id: String, from = null, peek := false) -> void:
 	if not peek:
 		Saga.place(id, sx, sz)
 	trial_n = 0
+	modul.color = Saga.tint(air(id), id)
 	P.shield = 0.0
 	CINE = null
 	CAMX = null
@@ -1132,8 +1272,9 @@ func boss_intro(b: Dictionary) -> void:
 			G.U.boss_card(b.d.n)
 		CINE = {"t": 0.0, "d": 1.9, "e": b}
 	b.cd = maxf(b.cd, 2.2)
-	for e in fight.list:
-		e.cd = maxf(e.cd, 1.6)
+	if fight != null:       # a shade in the cave belongs to no story fight
+		for e in fight.list:
+			e.cd = maxf(e.cd, 1.6)
 	slowmo(1.5, 0.35)
 	sfx("warn")
 	shake(0.4)
@@ -1172,7 +1313,7 @@ func upd_world(dt: float) -> void:
 					left += 1
 			if left == 0:
 				if not s.has("wait") and s.has("mul"):
-					_trial_clear(s.x, s.z)
+					_trial_clear(s.x, s.z, s.get("held", false))
 				s.wait = float(s.get("wait", s.again)) - dt
 				if s.wait <= 0.0:
 					s.done = false
@@ -1182,12 +1323,15 @@ func upd_world(dt: float) -> void:
 		if hyp(s.x - P.x, s.z - P.z) < 14:
 			s.done = true
 			var eli := randf() < float(s.get("elite", G.elite_rate()))
-			var keeper: bool = s.has("mul") and trial_n % TRIAL_STEP == TRIAL_STEP - 1
+			var keeper: bool = s.has("mul") and AREA_ID == "cave" and trial_n % TRIAL_STEP == TRIAL_STEP - 1 and depth_boss == null
+			s.held = keeper
 			if s.has("mul"):
-				eli = keeper or randf() < float(s.get("elite", G.elite_rate())) + 0.03 * trial_n
-				if keeper:
-					toast("第 %d 阵 · 守关者" % (trial_n + 1))
+				eli = randf() < float(s.get("elite", G.elite_rate())) + 0.03 * trial_n
 			var ks: Array = s.ks.duplicate()
+			if AREA_ID == "cave" and depth_i() > 0:
+				var at := randi()
+				for i in ks.size():
+					ks[i] = DEPTH_FOES[depth_i()][(at + i) % 4]
 			if ks.size() >= 3:
 				ks.remove_at(1)      # foes are far tougher now, so packs run one smaller
 			var opts := {}
@@ -1198,6 +1342,10 @@ func upd_world(dt: float) -> void:
 				opts = {"hp_mul": mul * (1.0 + lv * 0.12) * (1.0 + 0.07 * trial_n), "dmg_mul": (0.85 + mul * 0.15) * (1.0 + lv * 0.06) * (1.0 + 0.03 * trial_n),
 					"xp_mul": mul * (1.0 + lv * 0.1) * (1.0 + 0.05 * trial_n), "pages": float(s.get("pages", D.PAGE_RATE))}
 			s.mobs = []
+			if keeper:
+				s.mobs.append(_spawn_depth_boss(s))
+				ks = ks.slice(0, 1)
+				eli = false
 			for i in ks.size():
 				var k: String = ks[i]
 				var a := float(i) / ks.size() * TAU
@@ -1234,6 +1382,9 @@ func upd_world(dt: float) -> void:
 				P.z -= g.z / d * 0.5
 			else:
 				go_area(g.to)
+	upd_loot(dt)
+	if AREA_ID == "cave":
+		_upd_cave(dt)
 	for i in range(ORBS.size() - 1, -1, -1):
 		var o: Dictionary = ORBS[i]
 		o.t += dt
@@ -1451,6 +1602,7 @@ func to_title() -> void:
 	elif coop:
 		coop.close()
 	G.U.close_menu()
+	flush_loot()
 	G.save()
 	if G.U.dl != null:
 		G.U.close_dlg()
@@ -1619,7 +1771,7 @@ func _process(delta: float) -> void:
 			_sky_t -= rdt
 			if _sky_t <= 0 and AREA_ID != "":
 				_sky_t = 1.0
-				modul.color = modul.color.lerp(Saga.tint(MODUL.get(AREA_ID, Color.WHITE), AREA_ID), 0.35)
+				modul.color = modul.color.lerp(Saga.tint(air(AREA_ID), AREA_ID), 0.35)
 			if Saga.boon_due() and fight == null and pending_dlg == null and near == 0 and not P.dead:
 				_boon_t += rdt
 				if _boon_t > 1.2:

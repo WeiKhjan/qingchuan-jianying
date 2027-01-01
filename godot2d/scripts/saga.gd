@@ -417,7 +417,7 @@ func record_bb(with_hints := true) -> String:
 	if hints.size():
 		L.append("[font_size=12]" + grey % "　".join(hints) + "[/font_size]")
 	if int(m.get("cave", 0)) > 0:
-		L.append("[font_size=12]试剑洞最深连破 %d 阵[/font_size]" % int(m.cave))
+		L.append("[font_size=12]试剑洞最深破到第 %d 层[/font_size]" % int(m.cave))
 	if int(m.get("ng", 0)) > 0:
 		L.append("[font_size=12]再入江湖 %d 次[/font_size]" % int(m.ng))
 	if int(m.runs) > 0:

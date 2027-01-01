@@ -5,6 +5,7 @@ extends Node
 ## read side by side.
 
 const Store := preload("res://scripts/save_file.gd")
+const Gear := preload("res://scripts/gear.gd")
 const SAVE_PATH := Store.PATH
 var save_issue := Store.FileState.MISSING
 var save_failed := false
@@ -98,7 +99,7 @@ func coop_fresh() -> void:
 
 ## 再入江湖: after an ending the journey can begin again with everything the hero has learned
 ## and carries. Nobody remembers them, and every foe is stronger each time round.
-const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "known", "sl", "inv", "eq", "boons"]
+const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "known", "sl", "inv", "eq", "boons", "gr", "rf", "iron"]
 const NG_MAX := 5
 
 func ng() -> int:
@@ -124,6 +125,8 @@ func plus_state() -> Dictionary:
 	next["ng"] = int(S.get("ng", 0)) + 1
 	if S.has("trial"):
 		next["trial"] = {"best": int(S.trial.get("best", 0))}      # the cave's prizes can be won again
+		if S.trial.has("t"):
+			next.trial["t"] = S.trial.t
 	return next
 
 func fresh() -> Dictionary:
@@ -359,8 +362,8 @@ func eq_sum(k: String) -> float:
 	var s := 0.0
 	for sl in S.eq:
 		var it = D.EQ.get(S.eq[sl]) if S.eq[sl] != null else null
-		if it and it.has(k):
-			s += it[k]
+		if it:
+			s += float(it.get(k, 0)) + Gear.extra(S.eq[sl], k)
 	return s
 
 func ATK() -> int:
@@ -481,6 +484,10 @@ func player_look() -> Dictionary:
 			for k in it.look:
 				L[k] = it.look[k]
 	L["acc"] = S.eq.get("acc")
+	var m := Gear.marks(Gear.temper(S.eq.get("wep")))
+	if m > 0:
+		L["glow"] = Gear.TEMPER_COL[m - 1]
+		L["temper"] = m
 	return L
 
 func owned_weps() -> Array:

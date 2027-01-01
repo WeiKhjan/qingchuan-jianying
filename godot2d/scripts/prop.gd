@@ -255,6 +255,7 @@ func _draw() -> void:
 		"tent": _tent()
 		"stele": _stele()
 		"crate": _crate()
+		"chest": _chest()
 		"barrel": _barrel()
 		"well": _well()
 		"log": _log()
@@ -887,6 +888,24 @@ func _forge() -> void:
 	orect(Rect2(-10, -12, 20, 12), C(0x5a4a40))
 	draw_rect(Rect2(-7, -11, 14, 6), C(0xff6a2a))
 	draw_rect(Rect2(-5, -10, 10, 3), C(0xffc060))
+
+## the cave's chest: lacquered wood bound in brass, its lid thrown back once it is opened
+func _chest() -> void:
+	var wood := C(0x8a3a2a)
+	var brass := C(0xe0b050)
+	shadow(13, 5)
+	if p.get("open", false):
+		orect(Rect2(-11, -21, 22, 8), wood.darkened(0.3))
+		orect(Rect2(-11, -13, 22, 13), wood)
+		draw_rect(Rect2(-9, -14.5, 18, 4), Color(1.0, 0.88, 0.5))
+		draw_rect(Rect2(-6, -15.5, 12, 2.5), Color(1.0, 0.97, 0.82))
+	else:
+		orect(Rect2(-11, -11, 22, 11), wood)
+		orect(Rect2(-12, -18, 24, 8), wood.lightened(0.12))
+	for x in [-8.0, 6.0]:
+		draw_rect(Rect2(x, -10, 2, 9.5), brass)
+	orect(Rect2(-2.5, -11, 5, 5), brass)
+	draw_circle(Vector2(0, -8.4), 0.9, Color(0.15, 0.1, 0.08))
 
 func _crate() -> void:
 	var s: float = p.get("s", 0.8)

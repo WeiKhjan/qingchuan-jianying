@@ -1,6 +1,7 @@
 extends RefCounted
 ## Only replace a file after closing it and checking the entire staging copy.
 ## All files live beside the original so renames stay on one filesystem.
+const Gear := preload("res://scripts/gear.gd")
 const PATH := "user://qcjy_save_v1.json"
 const BACKUP := PATH + ".bak"
 const VERSION := 1
@@ -56,6 +57,8 @@ static func inspect(path: String, data: Dictionary) -> FileState:
 			return FileState.DAMAGED
 		if entry.lv < 1 or entry.lv > 10:
 			return FileState.DAMAGED
+	if not Gear.sound(d):
+		return FileState.DAMAGED
 	data.merge(d, true)
 	return FileState.OK
 

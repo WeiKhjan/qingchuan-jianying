@@ -4,6 +4,8 @@ extends Node
 ## {t: text, go: next node, f: action, c: condition}. Opening a node may change
 ## the state, exactly as it did in the original.
 
+const Gear := preload("res://scripts/gear.gd")
+
 ## The two shops of 青川镇 have more goods than one list can hold: these are their shelves,
 ## each its own page ("shopHu:0" is the first). 3D: Story.SHELVES, the same.
 const SHELVES := {
@@ -193,13 +195,65 @@ func d_rumor():
 
 func d_hu():
 	var shop := {"t": "看看兵器铠甲", "go": "shopHu"}
+	var fire := {"t": "淬炼手上的兵器（精铁 %d）" % Gear.iron(), "go": "temper"}
 	if int(F.get("ore", 0)) == 1:
 		return {"n": "铁匠阿虎", "t": "这、这是寒潭玄铁！我打了半辈子铁，头一回见到真东西。少侠信得过我，我把它融进你的兵刃里——分文不取！", "o": [
-			{"t": "有劳阿虎", "go": "huOre"}, shop, {"t": "下次再说"}]}
+			{"t": "有劳阿虎", "go": "huOre"}, fire, shop, {"t": "下次再说"}]}
 	if S.sw >= 3:
-		return {"n": "铁匠阿虎", "t": "这把剑我已经磨到头了，再磨就要断了。要不看看我新打的家伙？", "o": [shop, {"t": "告辞"}]}
+		return {"n": "铁匠阿虎", "t": "这把剑我已经磨到头了，再磨就要断了。要不看看我新打的家伙？", "o": [fire, shop, {"t": "告辞"}]}
 	var c: int = [30, 70, 120][S.sw]
-	return {"n": "铁匠阿虎", "t": "叮叮当当——要打磨兵器？你这把剑还能再锋利些。", "o": [{"t": "打磨长剑（" + str(c) + "两，攻击+4）", "go": "hu2"}, shop, {"t": "下次再说"}]}
+	return {"n": "铁匠阿虎", "t": "叮叮当当——要打磨兵器？你这把剑还能再锋利些。", "o": [{"t": "打磨长剑（" + str(c) + "两，攻击+4）", "go": "hu2"}, fire, shop, {"t": "下次再说"}]}
+
+## 淬炼: step by step, for 精铁 and silver. It never fails, and 回炉 gives every bit of iron back.
+func d_temper():
+	var id: String = S.eq.wep
+	var lv := Gear.temper(id)
+	var nm := Gear.title(id)
+	var bag := "（精铁 %d，银 %d 两）" % [Gear.iron(), int(S.silver)]
+	var o := []
+	var s := ""
+	if lv >= Gear.TEMPER_MAX:
+		s = "「%s」火候到顶了。我这炉子，再烧不出更好的了。" % nm
+	else:
+		var c := Gear.cost(lv + 1)
+		s = ("把「%s」递过来。火候这东西，急不得，可也错不了。" if lv == 0 else "「%s」又亮了几分。还要接着淬么？") % nm
+		if not Gear.can_temper(id):
+			s = "「%s」要再淬一火，得精铁 %d、银 %d 两，眼下还差些。江湖上的强敌，还有试剑洞里的宝箱，都有精铁。" % [nm, c[0], c[1]]
+		var more := "，会心+2%" if lv + 1 in Gear.TEMPER_MARKS else ""
+		o.append({"t": "淬到 +%d（精铁 %d，%d 两）攻击+1%s" % [lv + 1, c[0], c[1], more], "c": func(): return Gear.can_temper(id), "go": "temper", "f": func(): _temper(id)})
+	if lv > 0:
+		o.append({"t": "回炉重来（拿回精铁 %d）" % Gear.spent(lv), "go": "temper", "f": func(): _untemper(id)})
+	o.append({"t": "告辞"})
+	return {"n": "铁匠阿虎", "t": s + bag, "o": o}
+
+func _temper(id: String) -> void:
+	if not Gear.do_temper(id):
+		return
+	var lv := Gear.temper(id)
+	A.sfx("clang")
+	G.recalc()
+	if G.W:
+		G.W.rebuild_player()
+		var c: int = Gear.TEMPER_COL[maxi(0, Gear.marks(lv) - 1)]
+		G.W.burst(G.W.P.x, 1.1, G.W.P.z, 26, 0xffa040, 7, {"life": 0.6, "gr": -8, "up": 3})
+		G.W.shake(0.2)
+		if lv in Gear.TEMPER_MARKS:
+			G.W.shock(G.W.P.x, G.W.P.z, 3.2, c, 0.5)
+			A.sfx("lvl")
+			G.U.flash(0.25)
+			G.toast("「%s」刃上泛起新的光：攻击 +1，会心 +2%%" % Gear.title(id), 3)
+		else:
+			G.toast("「%s」淬成：攻击 +1" % Gear.title(id))
+	G.save()
+
+func _untemper(id: String) -> void:
+	var n := Gear.undo(id)
+	A.sfx("clang")
+	G.recalc()
+	if G.W:
+		G.W.rebuild_player()
+	G.toast("「%s」回了炉，取回精铁 %d" % [str(D.EQ[id].n), n])
+	G.save()
 
 func d_huOre():
 	F.ore = 2

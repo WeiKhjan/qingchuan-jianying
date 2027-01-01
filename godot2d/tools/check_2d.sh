@@ -28,6 +28,8 @@ check pvp_arts '^PVP ARTS PASSED \(0 failed\)$' "$engine" --headless --quit-afte
 check test_ways '^DONE fails=0$' "$engine" --headless --quit-after 30000
 check test_bow '^BOW PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
 check test_flow '^FLOW PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
+check test_loot '^LOOT PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
+check test_depth '^DEPTH PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
 for kind in art wep enemy; do
     printf '%s runs: ' "$kind"
     grep -c "^$kind " "$work/test_all.log"

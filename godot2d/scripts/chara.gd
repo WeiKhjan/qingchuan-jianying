@@ -1362,6 +1362,11 @@ func _weapon(h: Vector2, ang: float, ext: float, side: float, view: int, second 
 	if o.get("glow") != null:
 		steel = K(o.glow).lightened(0.2)
 	var L := 14.0 * float(o.get("wlen", 1.0)) * ext
+	if int(o.get("temper", 0)) > 0 and not _ol and w != "bow":
+		# 淬炼: the light a tempered weapon carries, wider with every mark
+		var tm := int(o.temper)
+		var far: float = {"spear": 26.0, "glaive": 23.0, "staff": 15.0, "claw": 7.0}.get(w, L / ext) * ext
+		draw_line(h + d * (far * 0.45 if w in ["spear", "glaive"] else 1.0), h + d * far, Color(K(o.glow), 0.2 + 0.07 * tm), 3.0 + 1.5 * tm, true)
 	match w:
 		"sword":
 			_l(h - d * 3, h, 1.5, K(0x2a1e18))
