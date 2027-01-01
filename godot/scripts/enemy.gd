@@ -81,6 +81,7 @@ var opened_stage := 0
 var stage := 1              # bosses: 1, then 2 at 60% health and 3 at 30%
 var major := false          # a boss, or a map's 头目: it is not thrown about or kept off its feet
 var grit := 30.0            # what its guard takes before it breaks
+var long := false           # an MVP: a story boss, minutes in the beating (Brawl.LONG_HP)
 var guard_t := 0.0          # 霸体: seconds in which it cannot be broken again
 var mvp := false            # a boss met in earnest (Brawl.MVP)
 var strung := 0             # blows strung on to the last one
@@ -1499,7 +1500,7 @@ func _exec2() -> void:
 		"wave":
 			_fire_volley()
 		"summon":
-			sum_cd = 8.0
+			sum_cd = 28.0 if long else 8.0
 			if remote:
 				return          # the host's game brings the helpers
 			for i in 2:

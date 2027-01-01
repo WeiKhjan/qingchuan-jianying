@@ -723,9 +723,9 @@ static func fight_grade(hurt: float, best: int, boss: bool) -> int:
 	var pts := 0
 	if hurt <= 0.0:
 		pts = 3
-	elif hurt <= (0.30 if boss else 0.15):
+	elif hurt <= (0.60 if boss else 0.15):
 		pts = 2
-	elif hurt <= (0.60 if boss else 0.40):
+	elif hurt <= (1.20 if boss else 0.40):
 		pts = 1
 	pts += 2 if best >= 15 else 1 if best >= 8 else 0
 	return 2 if pts >= 4 else 1 if pts >= 2 else 0

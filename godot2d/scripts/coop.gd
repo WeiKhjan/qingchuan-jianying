@@ -14,6 +14,9 @@ extends Node
 const URL := "wss://qingchuan-coop.chanweikhjan.workers.dev"
 const SEND_HZ := 12.0
 const SNAP_HZ := 10.0
+## 金创药 handed to every hero as a wave begins, and the most one can carry here.
+const SALVES := 3
+const SALVE_MAX := 9
 const WAVES := 12
 const AID_R := 8.0              # 回春手, 归元诀, 金莲护法 and 金钟罩 reach allies this near
 const REST := 15.0              # seconds between waves: time to choose a reward
@@ -806,11 +809,17 @@ func _crowd() -> Vector2:
 	var s: Array = D.AREAS[map].start
 	return Vector2(float(s[0]), float(s[1]))
 
+func _supply() -> void:
+	G.S.pot = mini(SALVE_MAX, int(G.S.pot) + SALVES)
+	if W:
+		W.toast("补给：金创药 +%d，身上 %d 瓶" % [SALVES, int(G.S.pot)], 4)
+
 func _announce_wave() -> void:
 	if choosing_sect:
 		pick_sect(sects()[0])   # no sect chosen in time: the first
 	if not offer.is_empty():
 		pick(0)                 # no choice made in time: take the first
+	_supply()
 	var boss := wave % 3 == 0
 	if G.U:
 		G.U.banner("第 %d 波" % wave, "强敌来袭" if boss else "共 %d 波" % WAVES)

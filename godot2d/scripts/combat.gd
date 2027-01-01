@@ -1023,15 +1023,22 @@ const HP_BOSS := 1.6            # a friendly bout with a master
 ## A boss met in earnest: [health, damage, wind-up, pace, rest], by difficulty. The warnings stay
 ## readable; what goes is the time to stand about between them.
 const MVP := [[3.4, 1.15, 1.0, 1.05, 0.9], [5.4, 1.35, 0.95, 1.1, 0.75], [6.2, 1.45, 0.92, 1.15, 0.65]]
+## A story boss met in earnest is an MVP: three to five minutes of fighting. [health by difficulty], and
+## against so much of it, what breaks its guard, winds it, and what a 处决 takes, as shares of it.
+const LONG_HP := [37.0, 33.0, 29.0]
+const LONG_GRIT := 0.03
+const LONG_SG := 0.09
+const LONG_EXE := 0.05
+const BREATH := 0.35             # of the hero's life comes back each time such a boss changes stage
 ## The same for a boss whose strength its wave or its floor of the cave already sets.
 const SET_HP := [2.4, 3.2, 3.6]
 ## What a boss or a 头目 is measured against, so that neither melts before a hero who has outgrown it:
 ## the health of a 头目 at the first level, the share of a hero's life its heaviest blow is after,
-## and how closely its health keeps up with the hero's attack.
-const CHIEF_HP := 300.0
+## and how closely its health keeps up with the hero's power.
+const CHIEF_HP := 250.0
 const CHIEF_BLOW := 0.15
 const BOSS_BLOW := 0.145
-const KEEP_UP := 0.85
+const KEEP_UP := 0.95
 const GRIT := 0.07               # the share of its health that must go before its guard breaks (破防)
 const GUARD := 6.0               # 霸体: seconds after that, or after 气绝, in which it cannot be broken again
 const FLURRY := [1, 2, 3]        # how many blows a boss may string on to one, by stage
@@ -1044,9 +1051,17 @@ const EXE_T := 0.86          # how long a 处决 lasts (game time)
 static func major(e: Dictionary) -> bool:
 	return G.truthy(e.d.get("boss", 0)) or str(e.get("chief", "")) != ""
 
-## The hero's attack as worn, without what an art lends for a while.
-static func hero_attack() -> float:
-	return maxf(10.0, float(G.S.atk) + G.eq_sum("atk"))
+## How hard the hero hits: attack as worn (without what an art lends for a while), and how far the
+## weapon in hand and the arts on the bar have been trained.
+static func hero_power() -> float:
+	var arts := 0.0
+	var n := 0
+	for k in G.S.sk:
+		if D.SK.has(k):
+			arts += G.sk_mul(k) / (1.0 - (G.slv(k) - 1) * 0.035)      # trained arts also come back sooner
+			n += 1
+	var hand: float = G.sk_mul(G.wc_cur())
+	return maxf(10.0, (float(G.S.atk) + G.eq_sum("atk")) * (hand + (arts / n if n > 0 else hand)) * 0.5)
 
 ## The raw strength of a blow that would take all the life of a hero of this level in fitting gear.
 static func hero_life() -> float:
@@ -1061,7 +1076,7 @@ static func top_blow(row: Dictionary) -> float:
 
 ## [health, damage] a story boss gains against a hero stronger than the one it was made for.
 static func match_hero(row: Dictionary) -> Vector2:
-	return Vector2(maxf(1.0, pow(hero_attack() / (float(row.hp) / 36.0), KEEP_UP)),
+	return Vector2(maxf(1.0, pow(hero_power() / (float(row.hp) / 36.0), KEEP_UP)),
 		maxf(1.0, BOSS_BLOW * hero_life() / top_blow(row)))
 
 ## 霸体: back on its feet, and not to be broken again for a while.
@@ -1279,7 +1294,7 @@ func upd_exec(dt: float) -> void:
 			sfx("cut")
 		else:
 			var boss := major(e)
-			var dmg: float = e.mhp * 0.12 if boss else (e.mhp * 0.35 if e.elite else float(e.hp))
+			var dmg: float = e.mhp * (LONG_EXE if e.long else 0.12) if boss else (e.mhp * 0.35 if e.elite else float(e.hp))
 			slash(P.x, P.z, P.face, 0.5, 2.7, 2.4, 0xfff4d8, 1.1, 0.16, 3.0)
 			shock(e.x, e.z, 3.0, 0xffffff, 0.4)
 			slowmo(0.35, 0.22); flash(0.35); punch(1.0); impact(0.8); shake(0.8); buzz(45)
@@ -1393,6 +1408,10 @@ func _boss_stage(e: Dictionary) -> void:
 		P.kx += dx / d * 16.0
 		P.kz += dz / d * 16.0
 	P.inv = maxf(P.inv, 1.0)
+	if e.long and not P.dead:
+		var back := int(G.S.mhp * BREATH)
+		G.S.hp = mini(G.S.mhp, int(G.S.hp) + back)
+		num(P.x, 2.4, P.z, "+%d" % back, "h")
 	num(e.x, 3.2 * sc_of(e), e.z, "第二重" if n == 2 else "第三重", "t")
 	cine(e.x, e.z, 0.9, "真气暴涨" if n == 2 else "背水一战", D.col(col), nm, 1.6)
 	if tip != "":
@@ -2364,7 +2383,7 @@ func use_salve() -> void:
 	if not G.U or G.U.state != "play" or G.U.dl != null or P.dead:
 		return
 	if S.pot <= 0:
-		toast("金创药用完了，回泉水可补满" if Coop.pvp else "金创药用完了，青川镇茶馆有卖", 1.6)
+		toast("金创药用完了，回泉水可补满" if Coop.pvp else "金创药用完了，下一波开始时会补给" if Coop.on else "金创药用完了，青川镇茶馆有卖", 1.6)
 		return
 	if S.hp >= S.mhp:
 		toast("气血充盈，不必用药", 1.2)
@@ -4285,9 +4304,10 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	var isb: bool = G.truthy(d.get("boss", 0))
 	var mv: Array = MVP[G.diff()]
 	e.mvp = (isb or str(o.get("chief", "")) != "") and not e.spar
+	e.long = e.mvp and isb and not (Coop.on or o.has("hp_mul"))     # an MVP: a story boss, minutes in the beating
 	e.strung = 0                    # blows strung on to the last one
 	e.farT = 0.0                    # how long it has been kept at a distance
-	e.hp = int(round(d.hp * (float(SET_HP[G.diff()] if str(o.get("chief", "")) == "" and (Coop.on or o.has("hp_mul")) else mv[0]) if e.mvp else HP_BOSS if isb else HP_MOB)))
+	e.hp = int(round(d.hp * (float(LONG_HP[G.diff()] if e.long else mv[0] if str(o.get("chief", "")) != "" else SET_HP[G.diff()]) if e.mvp else HP_BOSS if isb else HP_MOB)))
 	if e.mvp:
 		for a in d.atks:
 			if a.has("d"):
@@ -4298,9 +4318,9 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		e.hp = int(o.mhp)
 	e.mhp = e.hp
 	e.sg = 0.0
-	e.grit = maxf(float(d.get("poise", 30)), e.mhp * GRIT) if e.mvp else float(d.get("poise", 30))
+	e.grit = maxf(float(d.get("poise", 30)), e.mhp * (LONG_GRIT if e.long else GRIT)) if e.mvp else float(d.get("poise", 30))
 	e.guard = 0.0                   # 霸体: seconds in which it cannot be broken again
-	e.sgm = e.mhp * (0.2 if e.mvp else 0.22 if isb else (0.45 if e.elite else 0.6))
+	e.sgm = e.mhp * (LONG_SG if e.long else 0.2 if e.mvp else 0.22 if isb else (0.45 if e.elite else 0.6))
 	e.sgT = 0.0
 	e.daze = 0.0
 	e.wallcd = 0.0
@@ -4831,7 +4851,7 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 					"col": 0x7ae8ff if D.LOOK.get(e.k, {}).get("ghost", false) else 0xff7a5a, "vis": {"t": "sector", "r0": 0.9, "r1": 1.5, "ang": 1.7}})
 			sfx("swing")
 		"summon":
-			e.sumCd = 8.0
+			e.sumCd = 28.0 if e.long else 8.0
 			if e.get("remote", false):
 				return             # the host calls them, and every game hears of it
 			for i in 2:
@@ -5032,8 +5052,8 @@ func diff_of(o: Dictionary) -> Array:
 
 ## 战评: 2 甲, 1 乙, 0 丙, from how much of the hero's 气血 the fight cost and the longest combo
 static func fight_grade(hurt_frac: float, combo: int, boss: bool) -> int:
-	var a := 0.30 if boss else 0.15
-	var b := 0.60 if boss else 0.40
+	var a := 0.60 if boss else 0.15
+	var b := 1.20 if boss else 0.40
 	var pts := 3 if hurt_frac <= 0.0 else 2 if hurt_frac <= a else 1 if hurt_frac <= b else 0
 	pts += 2 if combo >= 15 else 1 if combo >= 8 else 0
 	return 2 if pts >= 4 else 1 if pts >= 2 else 0

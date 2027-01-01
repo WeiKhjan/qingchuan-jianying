@@ -1126,7 +1126,7 @@ func use_salve() -> void:
 	if dead or Game.world.frozen():
 		return
 	if int(st["pot"]) <= 0:
-		Game.say("金创药用完了，回泉水可补满" if Coop.pvp else "金创药用完了，青川镇茶馆有卖")
+		Game.say("金创药用完了，回泉水可补满" if Coop.pvp else "金创药用完了，下一波开始时会补给" if Coop.on else "金创药用完了，青川镇茶馆有卖")
 		return
 	if float(st["hp"]) >= float(st["mhp"]):
 		Game.say("气血充盈，不必用药")

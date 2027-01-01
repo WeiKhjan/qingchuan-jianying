@@ -18,6 +18,9 @@ extends Node
 const URL := "wss://qingchuan-coop.chanweikhjan.workers.dev"
 const SEND_HZ := 12.0
 const SNAP_HZ := 10.0
+## 金创药 handed to every hero as a wave begins, and the most one can carry here.
+const SALVES := 3
+const SALVE_MAX := 9
 const WAVES := 12
 const REST := 15.0              # seconds between waves: time to choose a reward
 const MAPS := ["mountain", "temple", "kunlun"]
@@ -731,11 +734,20 @@ func _crowd() -> Vector3:
 			n += 1
 	return c / n if n > 0 else W.area.entry_point("")
 
+func _supply() -> void:
+	if pvp:
+		return
+	var st := Game.state
+	st["pot"] = mini(SALVE_MAX, int(st["pot"]) + SALVES)
+	Game.say(Lang.t("补给：金创药 +%d，身上 %d 瓶") % [SALVES, int(st["pot"])])
+	Game.state_changed.emit()
+
 func _announce_wave() -> void:
 	if choosing_sect:
 		pick_sect(sects()[0])   # no sect chosen in time: the first
 	if not offer.is_empty():
 		pick(0)                 # no choice made in time: take the first
+	_supply()
 	var boss := wave % 3 == 0
 	if boss and main and not pvp:
 		for e in Game.world.enemies:

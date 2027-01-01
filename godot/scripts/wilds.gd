@@ -104,5 +104,5 @@ static func chief_opts(a: String) -> Dictionary:
 	var look: Dictionary = Game.enemy_looks.get(c[2], {}).duplicate()
 	look["robe"] = c[5]
 	return {"elite": true, "trait": c[4], "name": c[3], "look": look, "chief": a, "kit": kit(row),
-		"hp_mul": Brawl.CHIEF_HP / (float(row["hp"]) * 3.0) * pow(Brawl.hero_attack() / 10.0, Brawl.KEEP_UP),
+		"hp_mul": Brawl.CHIEF_HP / (float(row["hp"]) * 3.0) * pow(Brawl.hero_power() / 10.0, Brawl.KEEP_UP),
 		"dmg_mul": Brawl.CHIEF_BLOW * Brawl.hero_life() / (Brawl.top_blow(row) * 1.3), "xp_mul": 30.0 / float(row["xp"]) * (1.0 + lv * 0.1)}

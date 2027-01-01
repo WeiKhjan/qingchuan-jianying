@@ -81,6 +81,26 @@ func _ready() -> void:
 		var s := Enemy.make(k, {"spar": true})
 		ok(e.mvp and not s.mvp and e.max_hp >= s.max_hp * 2, "%s: %d health in earnest, %d in a bout" % [k, e.max_hp, s.max_hp])
 		e.free(); s.free()
+	# ---- minutes in the beating, for a hero of any skill; but not where a wave sets its strength
+	var plain := Enemy.make("zhao")
+	var sl: Dictionary = st["sl"]
+	st["sl"] = {}
+	for k in st["sk"] + [Game.wc_cur()]: st["sl"][k] = {"lv": 8, "xp": 0}
+	var trained := Enemy.make("zhao")
+	st["sl"] = sl
+	Coop.on = true
+	var wave := Enemy.make("zhao")
+	Coop.on = false
+	ok(plain.long and trained.max_hp > plain.max_hp * 1.3 and not wave.long and wave.max_hp * 3 < plain.max_hp, "an MVP has %d, %d against a trained hero, %d in a wave" % [plain.max_hp, trained.max_hp, wave.max_hp])
+	ok(plain.sgm < plain.max_hp * 0.1 and plain.grit < plain.max_hp * 0.04, "and is still winded and broken now and then")
+	plain.free(); trained.free(); wave.free()
+	var tired: Enemy = W.spawn_enemy("zhao", at + Vector3(4, 0, 0))
+	st["hp"] = float(st["mhp"]) * 0.2
+	hero.invulnerable = 5.0
+	Brawl.boss_stage(tired)
+	ok(absf(float(st["hp"]) / float(st["mhp"]) - 0.55) < 0.02, "its change of stage gives the hero breath (%d of %d)" % [st["hp"], st["mhp"]])
+	W.enemies.erase(tired)
+	tired.queue_free()
 	var z: Enemy = W.spawn_enemy("zhao", at + Vector3(9, 0, 0))
 	z.cd = 99.0
 	z.far_t = 1.9; z.cd = 0.3

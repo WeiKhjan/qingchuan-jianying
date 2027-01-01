@@ -51,7 +51,7 @@ func _ready() -> void:
 	ok(G.call(0.0, 8) == 2 and G.call(0.0, 7) == 1, "unhurt with eight in a row is 甲, with seven 乙")
 	ok(G.call(0.15, 15) == 2 and G.call(0.15, 14) == 1 and G.call(0.16, 15) == 1, "a scratch needs fifteen in a row for 甲")
 	ok(G.call(0.4, 0) == 0 and G.call(0.4, 8) == 1 and G.call(0.41, 8) == 0 and G.call(0.9, 15) == 1, "a mauling is 丙 unless the combo was long")
-	ok(G.call(0.3, 15, true) == 2 and G.call(0.3, 15) == 1 and G.call(0.6, 8, true) == 1 and G.call(0.61, 8, true) == 0, "a boss allows twice the hurt")
+	ok(G.call(0.6, 15, true) == 2 and G.call(0.6, 15) == 1 and G.call(1.2, 8, true) == 1 and G.call(1.21, 8, true) == 0, "a boss, minutes in the beating, allows far more hurt")
 
 	# ---- 气势: the steps, and what they do to a blow
 	await clear()

@@ -13,15 +13,22 @@ const HP_BOSS := 1.6            # a friendly bout with a master
 ## A boss met in earnest: [health, damage, wind-up, pace, rest], by difficulty. The warnings stay
 ## readable; what goes is the time to stand about between them.
 const MVP := [[2.8, 1.15, 1.0, 1.05, 0.9], [4.0, 1.35, 0.95, 1.1, 0.75], [4.8, 1.45, 0.92, 1.15, 0.65]]
+## A story boss met in earnest is an MVP: three to five minutes of fighting. [health by difficulty], and
+## against so much of it, what breaks its guard, winds it, and what a 处决 takes, as shares of it.
+const LONG_HP := [28.0, 24.5, 21.5]
+const LONG_GRIT := 0.03
+const LONG_SG := 0.09
+const LONG_EXE := 0.05
+const BREATH := 0.35             # of the hero's life comes back each time such a boss changes stage
 ## The same for a boss whose strength its wave or its floor of the cave already sets.
 const SET_HP := [2.4, 3.2, 3.6]
 ## What a boss or a 头目 is measured against, so that neither melts before a hero who has outgrown it:
 ## the health of a 头目 at the first level, the share of a hero's life its heaviest blow is after,
-## and how closely its health keeps up with the hero's attack.
-const CHIEF_HP := 300.0
+## and how closely its health keeps up with the hero's power.
+const CHIEF_HP := 250.0
 const CHIEF_BLOW := 0.125
 const BOSS_BLOW := 0.12
-const KEEP_UP := 0.85
+const KEEP_UP := 0.95
 const GRIT := 0.07               # the share of its health that must go before its guard breaks (破防)
 const GUARD := 6.0               # 霸体: seconds after that, or after 气绝, in which it cannot be broken again
 const FLURRY := [1, 2, 3]        # how many blows a boss may string on to one, by stage
@@ -89,12 +96,20 @@ static func flag(k: String) -> bool:
 # ---------------------------------------------------------------- foes: toughness, 气绝
 
 static func _health(e: Enemy, opts: Dictionary) -> float:
-	var own: bool = e.chief == "" and (Coop.on or opts.has("hp_mul"))
-	return float(SET_HP[Game.diff()] if own else MVP[Game.diff()][0])
+	e.long = e.chief == "" and not (Coop.on or opts.has("hp_mul"))
+	return float(LONG_HP[Game.diff()] if e.long else MVP[Game.diff()][0] if e.chief != "" else SET_HP[Game.diff()])
 
-## The hero's attack as worn, without what an art lends for a while.
-static func hero_attack() -> float:
-	return maxf(10.0, float(Game.state.get("atk", 10)) + Game.eq_sum("atk"))
+## How hard the hero hits: attack as worn (without what an art lends for a while), and how far the
+## weapon in hand and the arts on the bar have been trained.
+static func hero_power() -> float:
+	var arts := 0.0
+	var n := 0
+	for k in Game.state["sk"]:
+		if Game.skills.has(k):
+			arts += Game.sk_mul(k) / (1.0 - (Game.slv(k) - 1) * 0.035)      # trained arts also come back sooner
+			n += 1
+	var hand: float = Game.sk_mul(Game.wc_cur())
+	return maxf(10.0, (float(Game.state.get("atk", 10)) + Game.eq_sum("atk")) * (hand + (arts / n if n > 0 else hand)) * 0.5)
 
 ## The raw strength of a blow that would take all the life of a hero of this level in fitting gear.
 static func hero_life() -> float:
@@ -109,7 +124,7 @@ static func top_blow(row: Dictionary) -> float:
 
 ## [health, damage] a story boss gains against a hero stronger than the one it was made for.
 static func match_hero(row: Dictionary) -> Vector2:
-	return Vector2(maxf(1.0, pow(hero_attack() / (float(row["hp"]) / 36.0), KEEP_UP)),
+	return Vector2(maxf(1.0, pow(hero_power() / (float(row["hp"]) / 36.0), KEEP_UP)),
 		maxf(1.0, BOSS_BLOW * hero_life() / top_blow(row)))
 
 static func setup(e: Enemy, opts: Dictionary) -> void:
@@ -126,8 +141,8 @@ static func setup(e: Enemy, opts: Dictionary) -> void:
 		e.spk = m[3]
 		e.cdk = m[4]
 	e.hp = e.max_hp
-	e.grit = maxf(float(e.d.get("poise", 30)), e.max_hp * GRIT) if e.mvp else float(e.d.get("poise", 30))
-	e.sgm = e.max_hp * (0.2 if e.mvp else 0.22 if boss else (0.45 if e.elite else 0.6))
+	e.grit = maxf(float(e.d.get("poise", 30)), e.max_hp * (LONG_GRIT if e.long else GRIT)) if e.mvp else float(e.d.get("poise", 30))
+	e.sgm = e.max_hp * (LONG_SG if e.long else 0.2 if e.mvp else 0.22 if boss else (0.45 if e.elite else 0.6))
 	if e.elite:
 		var ks := TRAIT.keys()
 		var want := str(opts.get("trait", ""))
@@ -423,7 +438,7 @@ static func exec_tick(h, dt: float) -> void:
 				Sfx.play("cut")
 			else:
 				var boss: bool = e.major
-				var dmg: float = e.max_hp * 0.12 if boss else (e.max_hp * 0.35 if e.elite else float(e.hp))
+				var dmg: float = e.max_hp * (LONG_EXE if e.long else 0.12) if boss else (e.max_hp * 0.35 if e.elite else float(e.hp))
 				Fx.slash(W, h.global_position, h.facing, 2.8, 2.4, Color(1.0, 0.96, 0.85), 0.2, 1.1)
 				Fx.ring(W, e.global_position, 3.0, Color.WHITE, 0.4)
 				W.slowmo(0.35, 0.22)
@@ -717,6 +732,12 @@ static func boss_stage(e: Enemy) -> void:
 	if to.length() < 7.0:
 		hero.shove(to.normalized() * 13.0)
 	hero.invulnerable = maxf(hero.invulnerable, 1.0)
+	if e.long and not hero.dead:
+		var st := Game.state
+		var back := float(st["mhp"]) * BREATH
+		st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + back)
+		Fx.number(W, hero.global_position + Vector3(0, 2.4, 0), "+%d" % int(back), Color(0.55, 1.0, 0.6), 80)
+		Game.state_changed.emit()
 	W.cine(e.global_position, 0.9, "真气暴涨" if n == 2 else "背水一战", nm, col, e.chief == "")
 	if tip != "":
 		Game.say(tip)

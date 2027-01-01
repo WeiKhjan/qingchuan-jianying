@@ -134,7 +134,7 @@ func _rule() -> void:
 	ok(W.fight_grade(0.0, 0, false) == 1 and W.fight_grade(0.0, 8, false) == 2, "untouched is 乙 on its own, 甲 with a combo of eight")
 	ok(W.fight_grade(0.15, 15, false) == 2 and W.fight_grade(0.15, 14, false) == 1 and W.fight_grade(0.151, 15, false) == 1, "15% lost needs a combo of fifteen for 甲")
 	ok(W.fight_grade(0.40, 8, false) == 1 and W.fight_grade(0.40, 7, false) == 0 and W.fight_grade(0.41, 14, false) == 0 and W.fight_grade(0.41, 15, false) == 1, "40% lost and a combo of eight is 乙; beyond that only fifteen saves it")
-	ok(W.fight_grade(0.30, 15, true) == 2 and W.fight_grade(0.30, 15, false) == 1 and W.fight_grade(0.60, 8, true) == 1 and W.fight_grade(0.61, 8, true) == 0, "a boss allows twice the hurt (30% and 60%)")
+	ok(W.fight_grade(0.60, 15, true) == 2 and W.fight_grade(0.60, 15, false) == 1 and W.fight_grade(1.20, 8, true) == 1 and W.fight_grade(1.21, 8, true) == 0, "a boss, minutes in the beating, allows far more hurt (60% and 120%)")
 	ok(W.grade_silver(2, 10) == 6 and W.grade_silver(2, 100) == 30 and W.grade_silver(1, 10) == 3 and W.grade_silver(1, 100) == 15 and W.grade_silver(0, 100) == 0, "甲 pays 30% (6 at least), 乙 15% (3 at least), 丙 nothing")
 	ok(W.grade_line(2, true, 14, 18) == "战评 甲 · 无伤 · 14 连 · 赏银 +18" and W.grade_line(1, false, 9, 5) == "战评 乙 · 9 连 · 赏银 +5" and W.grade_line(0, false, 1, 0) == "战评 丙", "the line reads as designed")
 
@@ -301,6 +301,14 @@ func _difficulty() -> void:
 	ok(M.diff_of({"uk": "minion"}) == G.DIFF[1], "nor a unit of 门派争锋")
 	Coop.on = true
 	ok(M.diff_of({}) == G.DIFF[1], "nor anything in 同道共战")
+	var pots = G.S.pot
+	G.S.pot = 2
+	Coop.I._supply()
+	ok(G.S.pot == 5, "each wave of 同道共战 brings three 金创药")
+	G.S.pot = 8
+	Coop.I._supply()
+	ok(G.S.pot == Coop.SALVE_MAX, "up to %d" % Coop.SALVE_MAX)
+	G.S.pot = pots
 	Coop.on = false
 	ok(is_same(D.ED.bandit, b) and int(D.ED.bandit.hp) == int(b.hp) and is_equal_approx(float(D.ED.bandit.atks[0].w), 0.55), "the table itself is never written to")
 	var prev: Dictionary = G.S

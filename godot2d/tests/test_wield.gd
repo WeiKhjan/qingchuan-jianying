@@ -73,6 +73,22 @@ func _ready() -> void:
 		var s: Dictionary = M.spawn_enemy(k, 30, 30, {"quiet": true, "spar": true})
 		ok(e.mvp and not s.mvp and e.mhp >= s.mhp * 2, "%s: %d health in earnest, %d in a bout" % [k, e.mhp, s.mhp])
 		for x in [e, s]: M.EN.erase(x); x.ch.queue_free()
+	# ---- minutes in the beating, for a hero of any skill; but not where a wave sets its strength
+	var plain: Dictionary = M.spawn_enemy("zhao", 30, 30, {"quiet": true})
+	var sl: Dictionary = S.sl
+	S.sl = {}
+	for k in S.sk + [G.wc_cur()]: S.sl[k] = {"lv": 8, "xp": 0}
+	var trained: Dictionary = M.spawn_enemy("zhao", 30, 30, {"quiet": true})
+	S.sl = sl
+	var shade: Dictionary = M.spawn_enemy("zhao", 30, 30, {"quiet": true, "hp_mul": 1.0})
+	ok(plain.long and trained.mhp > plain.mhp * 1.3 and not shade.long and shade.mhp * 3 < plain.mhp, "an MVP has %d, %d against a trained hero, %d as a shade" % [plain.mhp, trained.mhp, shade.mhp])
+	ok(plain.sgm < plain.mhp * 0.1 and plain.grit < plain.mhp * 0.04, "and is still winded and broken now and then")
+	S.hp = int(S.mhp * 0.2)
+	M._boss_stage(plain)
+	ok(absf(float(S.hp) / float(S.mhp) - 0.55) < 0.02, "its change of stage gives the hero breath (%d of %d)" % [S.hp, S.mhp])
+	for x in [plain, trained, shade]: M.EN.erase(x); x.ch.queue_free()
+	M.slowT = 0.0
+	M.P.kx = 0.0; M.P.kz = 0.0
 	var z: Dictionary = M.spawn_enemy("zhao", M.P.x + 9.0, M.P.z, {"quiet": true})
 	z.born = 0.0; z.farT = 1.95; z.cd = 0.3; z.d.atks = []
 	var end2: float = M.now + 0.6

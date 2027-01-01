@@ -91,7 +91,7 @@ func _ready() -> void:
 		Lang.set_lang("en")
 		ok(Lang._cjk.search(Lang.t(str(e.d["n"]))) == null, "in English: " + Lang.t(str(e.d["n"])))
 		Lang.set_lang("zh")
-		ok(absf(e.max_hp / (Brawl.CHIEF_HP * pow(Brawl.hero_attack() / 10.0, Brawl.KEEP_UP) * float(Game.DIFF[Game.diff()][0]) * float(Brawl.MVP[Game.diff()][0])) - 1.0) < 0.03, "measured against the hero (%d at level %d)" % [e.max_hp, st["lv"]])
+		ok(absf(e.max_hp / (Brawl.CHIEF_HP * pow(Brawl.hero_power() / 10.0, Brawl.KEEP_UP) * float(Game.DIFF[Game.diff()][0]) * float(Brawl.MVP[Game.diff()][0])) - 1.0) < 0.03, "measured against the hero (%d at level %d)" % [e.max_hp, st["lv"]])
 		var tys: Array = e.d["atks"].map(func(x): return x["ty"])
 		ok(e.mvp and "slam" in tys and "charge" in tys, "he fights like a boss: %s" % str(tys))
 		if a == "bamboo": await _stands(e)

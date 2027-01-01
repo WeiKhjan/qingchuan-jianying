@@ -102,5 +102,5 @@ static func chief_opts(a: String) -> Dictionary:
 	var look: Dictionary = D.LOOK.get(c[2], {}).duplicate()
 	look.robe = c[5]
 	return {"elite": true, "trait": c[4], "name": c[3], "look": look, "chief": a, "kit": kit(row),
-		"hp_mul": Combat.CHIEF_HP / (float(row.hp) * 3.0) * pow(Combat.hero_attack() / 10.0, Combat.KEEP_UP),
+		"hp_mul": Combat.CHIEF_HP / (float(row.hp) * 3.0) * pow(Combat.hero_power() / 10.0, Combat.KEEP_UP),
 		"dmg_mul": Combat.CHIEF_BLOW * Combat.hero_life() / (Combat.top_blow(row) * 1.3), "xp_mul": 30.0 / float(row.xp) * (1.0 + lv * 0.1)}

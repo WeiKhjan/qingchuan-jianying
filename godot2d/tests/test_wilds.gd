@@ -114,7 +114,7 @@ func _process(_d: float) -> void:
 				return
 			var live: int = M.EN.filter(func(o): return not o.dead).size()
 			ok(e.elite and e.chief == area and Wilds.chief_name(area) in e.d.n and live == 3 and is_same(G.U.boss_e, e), "%s, %d 气血, with two men and his name on the screen (%s)" % [e.d.n, e.mhp, [live, e.elite, e.chief, G.U.boss_e.d.n if G.U.boss_e else null, M.near]])
-			ok(absf(e.mhp / (M.CHIEF_HP * pow(M.hero_attack() / 10.0, M.KEEP_UP) * float(M.diff_of({})[0]) * float(M.MVP[G.diff()][0])) - 1.0) < 0.03, "measured against the hero (%d at level %d)" % [e.mhp, G.S.lv])
+			ok(absf(e.mhp / (M.CHIEF_HP * pow(M.hero_power() / 10.0, M.KEEP_UP) * float(M.diff_of({})[0]) * float(M.MVP[G.diff()][0])) - 1.0) < 0.03, "measured against the hero (%d at level %d)" % [e.mhp, G.S.lv])
 			var tys: Array = e.d.atks.map(func(x): return x.ty)
 			ok(e.mvp and "slam" in tys and "charge" in tys, "he fights like a boss: %s" % str(tys))
 			if area == "bamboo": _stands(e)

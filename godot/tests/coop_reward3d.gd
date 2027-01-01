@@ -88,7 +88,9 @@ func _ready() -> void:
 	co.sect = ""
 	co.choosing_sect = true
 	co.wave = 1
+	Game.state["pot"] = 2
 	co._announce_wave()
+	ok(int(Game.state["pot"]) == 5, "the first wave brings three salves to the two carried, got %d" % int(Game.state["pot"]))
 	ok(co.sect == Coop.sects()[0], "no choice joins %s" % Coop.sects()[0])
 	# No choice made: the next wave takes the first for the player.
 	co.wave = 5
@@ -96,6 +98,9 @@ func _ready() -> void:
 	var first: Dictionary = co.offer[0]
 	co._announce_wave()
 	ok(co.offer.is_empty(), "the next wave takes the first reward")
+	ok(int(Game.state["pot"]) == 8, "and brings three more, got %d" % int(Game.state["pot"]))
+	co._announce_wave()
+	ok(int(Game.state["pot"]) == Coop.SALVE_MAX, "up to %d" % Coop.SALVE_MAX)
 	if first["kind"] == "art":
 		ok(Game.has(first["id"]), "the first reward was given")
 	ok(not Game.save_game(), "nothing is saved in co-op")
