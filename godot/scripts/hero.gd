@@ -2660,7 +2660,9 @@ func _physics_process(rdt: float) -> void:
 				atk = -1
 				cur_anim = ""
 	elif not charge.is_empty():
-		_play("Sword_Block" if anim.has_animation("Sword_Block") else "Sword_Idle", 0.12)
+		# Keep the same side-on stance as Bow_Draw through the release.
+		var drawing: bool = _bowp != null and charge.k == "chuanyun"
+		_play("Sword_Idle" if drawing or not anim.has_animation("Sword_Block") else "Sword_Block", 0.12)
 		if w.length() > 0.3:
 			charge.steered = true
 			facing = lerp_angle(facing, atan2(w.x, w.z), 1.0 - exp(-dt * 8.0))
