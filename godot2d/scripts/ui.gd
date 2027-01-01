@@ -143,7 +143,7 @@ func _ready() -> void:
 	else:
 		fs_ok = not OS.has_feature("mobile")
 	for i in 28:
-		NUMS.append({"l": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "vx": 0.0, "t": "", "c": ""})
+		NUMS.append({"l": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "vx": 0.0, "t": "", "c": "", "d": 0.85, "sd": 0})
 	var cs := get_tree().current_scene
 	lessons_on = cs == null or not str(cs.scene_file_path).begins_with("res://tests/")
 	theme = _make_theme()
@@ -1491,13 +1491,27 @@ func banner(t: String, sub := "") -> void:
 func num(x: float, y: float, z: float, t: String, cls := "") -> void:
 	var n: Dictionary = NUMS[num_i % NUMS.size()]
 	num_i += 1
+	var side := randf_range(-0.3, 0.3)
+	if cls in HITS:
+		# blows that land close together climb one above another instead of covering each other
+		var up := 0
+		for o in NUMS:
+			if o.l > 0 and o.c in HITS and not is_same(o, n) and o.d - o.l < 0.3 and absf(o.x - x) < 1.3 and absf(o.z - z) < 1.3:
+				up += 1
+				if cls == "c" and o.c == "c":
+					o.l = minf(o.l, 0.3)        # the last 会心 gives way to this one
+		up = up % 5
+		y += 0.62 * up
+		side = (0.45 if up % 2 else -0.45) * minf(up, 2) * 0.7 + randf_range(-0.12, 0.12)
 	n.t = t
 	n.c = cls
-	n.l = 0.85
-	n.x = x + randf_range(-0.3, 0.3)
+	n.d = 1.05 if cls == "c" else 0.85
+	n.l = n.d
+	n.sd = randi() % 1000
+	n.x = x + side
 	n.y = y
 	n.z = z
-	n.vx = randf_range(-0.8, 0.8)
+	n.vx = randf_range(-0.8, 0.8) * (0.2 if cls in HITS else 1.0)
 
 func boss_bar(e) -> void:
 	boss_e = e
@@ -1940,7 +1954,7 @@ func _process(delta: float) -> void:
 		if n.l <= 0:
 			continue
 		n.l -= rdt
-		n.y += rdt * (3.0 if n.l > 0.6 else 0.8)
+		n.y += rdt * (0.55 if n.c == "c" else (1.6 if n.c in HITS and n.l > 0.6 else (3.0 if n.l > 0.6 else 0.8)))
 		n.x += n.vx * rdt
 	if state != "title":
 		var hf := maxf(0.0, float(S.hp) / float(S.mhp))
@@ -2660,9 +2674,11 @@ func _draw_toast() -> void:
 		_ctext(self, FR, lines[i], r.get_center().x, r.position.y + 8 + 16 + i * 22, 15, Color(CREAM, a))
 
 const MOM_HEX := ["#f0c060", "#f0c060", "#ff9a3c", "#ff5a3c"]      # the combo number at 气势 0..3
+const HITS := ["", "hv", "c"]        # what the hero's blows take: a plain one, a heavy one, 会心
 const NUMSTY := {
+	"hv": [33, "#ffe9b0", false],
 	"mo": [30, "#ffc866", false],      # 气势: in the sans face, which has the middle dot
-	"": [26, "#ffffff", false], "c": [46, "#ffe07a", true], "p": [30, "#ff6a5a", false], "h": [26, "#7dffa6", false],
+	"": [26, "#ffffff", false], "c": [44, "#fff6e0", true], "p": [30, "#ff6a5a", false], "h": [26, "#7dffa6", false],
 	"i": [18, "#b8d4f0", false],      # 精铁
 	"t": [34, "#cdf2ff", true], "g": [18, "#ffd76a", false], "v": [17, "#9cff5a", false],
 	# 属性异常: the name when it lands, its ticks, and the combos
@@ -2672,10 +2688,69 @@ const NUMSTY := {
 	"fx_shatter": [44, "#dff8ff", true], "fx_steam": [42, "#ffd0a0", true], "fx_toxic": [42, "#b4ff5a", true],
 }
 
+## 会心: one stroke of a loaded brush in vermilion behind the number, swept in from the left, its
+## far end run dry into bristles, and the drops it flung. The same seed draws the same stroke for
+## as long as the number lives. k: how much of it has been laid down.
+func _stroke(c: Vector2, hw: float, hh: float, k: float, a: float, sd: int) -> void:
+	if k < 0.12 or a <= 0.01:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sd * 7919 + 13
+	var tilt := rng.randf_range(-0.2, -0.1)
+	var ax := Vector2(cos(tilt), sin(tilt))
+	var ay := Vector2(-ax.y, ax.x)
+	var top := PackedVector2Array()
+	var low := PackedVector2Array()
+	const N := 12
+	for i in N + 1:
+		var u := float(i) / N
+		# full where the brush lands, a little thinner as it runs out
+		var fat := hh * minf(1.0, 0.35 + 4.0 * u) * (1.0 - 0.32 * u * u)
+		var x := (-1.0 + 2.0 * u * k) * hw
+		var bow := sin(u * PI) * hh * 0.16
+		top.append(c + ax * x + ay * (-fat * rng.randf_range(0.9, 1.06) - bow))
+		low.append(c + ax * x + ay * (fat * rng.randf_range(0.9, 1.06) - bow))
+	low.reverse()
+	var pts := top + low
+	var red := Color(0.76, 0.12, 0.08)
+	var dark := Color(0.24, 0.03, 0.03)
+	var under := PackedVector2Array()
+	for p in pts:
+		under.append(p + Vector2(0.8, 2.4))
+	draw_colored_polygon(under, Color(dark, 0.55 * a))
+	draw_colored_polygon(pts, Color(red, a))
+	pts.append(pts[0])
+	draw_polyline(pts, Color(red, a), 1.3, true)
+	# the dry end: bristles carrying on past the paint, and the streaks they leave in it
+	var tip := c + ax * (-1.0 + 2.0 * k) * hw
+	for i in 7:
+		var v := (i - 3) / 3.0
+		var at := tip + ay * (v * hh * 0.62 - hh * 0.02)
+		draw_line(at - ax * 6.0, at + ax * hw * rng.randf_range(0.1, 0.34) * k, Color(red, a), rng.randf_range(1.2, 3.0), true)
+		if i % 2:
+			draw_line(at - ax * hw * rng.randf_range(0.25, 0.6) * k, at, Color(1.0, 0.62, 0.45, 0.28 * a), 1.0, true)
+	for i in 5:
+		var d := ax * hw * rng.randf_range(-0.7, 1.45) * k + ay * hh * rng.randf_range(1.1, 1.7) * (1.0 if rng.randf() < 0.5 else -1.0)
+		draw_circle(c + d, rng.randf_range(1.2, 3.2), Color(red, a), true, -1, true)
+
+func _draw_crit(n: Dictionary) -> void:
+	var p: Vector2 = W.to_screen(n.x, n.y, n.z)
+	var t: float = n.d - n.l
+	# the stroke first, then the number stamped down on it
+	var pop := lerpf(1.9, 0.94, t / 0.1) if t < 0.1 else lerpf(0.94, 1.0, minf(1.0, (t - 0.1) / 0.06))
+	var a := minf(1.0, n.l * 3.6)
+	var sty: Array = NUMSTY.c
+	var base: int = int(sty[0]) + mini(10, 3 * maxi(0, str(n.t).length() - 2))      # the bigger the blow, the bigger the number
+	var w := _tw(FC, n.t, base)
+	_stroke(p, w * 0.5 + 20.0, base * 0.37, minf(1.0, t / 0.08), a, n.sd)
+	_tm(FC, n.t, p, int(base * pop), Color(Color(sty[1]), a), 8, Color(0.2, 0.03, 0.02, a))
+
 func _draw_nums() -> void:
 	for n in NUMS:
 		if n.l <= 0:
 			continue
+		if n.c == "c" and str(n.t).is_valid_int():
+			continue            # drawn last, over the plain ones
 		var p: Vector2 = W.to_screen(n.x, n.y, n.z)
 		var sty: Array = NUMSTY.get(n.c, NUMSTY[""])
 		var pop: float = (1.5 - (0.85 - n.l) * 4) if n.l > 0.72 else 1.0
@@ -2693,7 +2768,10 @@ func _draw_nums() -> void:
 		elif n.c.begins_with("fx_"):
 			oc = Color(Color(sty[1]).darkened(0.78), a)
 		_ctext(self, f, t, p.x, p.y + sz * 0.35 + 2, sz, Color(0, 0, 0, a * 0.7), 0)
-		_ctext(self, f, t, p.x, p.y + sz * 0.35, sz, Color(Color(sty[1]), a), 5, oc)
+		_ctext(self, f, t, p.x, p.y + sz * 0.35, sz, Color(Color(sty[1]), a), 8 if n.c in HITS else 5, oc)
+	for n in NUMS:
+		if n.l > 0 and n.c == "c" and str(n.t).is_valid_int():
+			_draw_crit(n)
 
 func _draw_arrows() -> void:
 	if state != "play" or dl != null or W.CINE != null:

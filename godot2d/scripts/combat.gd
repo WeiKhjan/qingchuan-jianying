@@ -788,7 +788,7 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 		di = _shatter(e, di)
 	e.hp -= di
 	e.flash = 0.11
-	num(e.x, 1.9 * sc, e.z, di, "c" if crit else "")
+	num(e.x, 1.9 * sc, e.z, di, "c" if crit else ("hv" if heavy else ""))
 	if e.d.get("armor", 0):
 		e.poise += di * (1.6 if heavy else 1.0) * float(o.get("pb", 1.0) if o.get("pb") != null else 1.0) * (2.0 if e.fx.has("break") else 1.0)
 		if e.poise >= e.d.poise:

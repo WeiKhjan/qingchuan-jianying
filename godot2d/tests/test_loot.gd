@@ -23,6 +23,7 @@ func _ready() -> void:
 	q.append(func(): G.U._start(false); wait = 60)
 	q.append(func(): G.U.close_dlg(); M.load_area("bamboo"); wait = 30)
 	q.append(func(): _still(); _rolls())
+	q.append(_numbers)
 	q.append(_take)
 	q.append(_kill)
 	q.append(_picked)
@@ -65,6 +66,17 @@ func _rolls() -> void:
 		seen[Gear.pick()] = 1
 	G.S.lv = 1
 	ok(seen.size() > 15 and gifts.all(func(id): return not seen.has(id)), "masters' gifts and keepsakes never lie about (%d kinds do)" % seen.size())
+
+## blows on one spot climb instead of covering each other, and a new 会心 hurries the last one off
+func _numbers() -> void:
+	for n in G.U.NUMS:
+		n.l = 0.0
+	var at: int = G.U.num_i
+	for c in ["", "hv", "c", "c"]:
+		G.U.num(5.0, 2.0, 5.0, "88", c)
+	var L: Array = range(4).map(func(i): return G.U.NUMS[(at + i) % G.U.NUMS.size()])
+	ok(L[1].y > L[0].y + 0.5 and L[2].y > L[1].y + 0.5 and L[3].y > L[2].y + 0.5, "four blows on one spot can all be read")
+	ok(float(L[2].l) <= 0.3 and float(L[3].l) > 0.9, "the last 会心 gives way to the new one")
 
 func _take() -> void:
 	var atk := G.ATK()
