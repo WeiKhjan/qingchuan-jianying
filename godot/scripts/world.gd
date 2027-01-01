@@ -74,6 +74,7 @@ const DEPTH_BOSS := ["zhao", "yang", "gu", "tangqi", "he", "liu", "huo", "ge", "
 var trial_n := 0
 var depth_boss: Enemy             # the master's shade now standing in the cave
 var chest: Chest
+var chief: Enemy                  # this map's 头目, once met (wilds.gd)
 
 func trial_best() -> int:
 	return int(Game.state.get("trial", {}).get("best", 0))
@@ -223,6 +224,20 @@ func _cave_tick(dt: float) -> void:
 		chest.queue_free()
 		chest = null
 
+## A 头目 has fallen: he is named, and pays.
+func _chief_down(e: Enemy, at: Vector3) -> void:
+	chief = null
+	Wilds.beaten(e.chief)
+	var s := 20 + 3 * int(Game.state["lv"])
+	Game.state["silver"] = int(Game.state["silver"]) + s
+	loot.coins(at, 5)
+	loot.iron(at, randi_range(4, 6))
+	loot.gear(at, "boss")
+	Game.hailed.emit("除去一害", Wilds.chief_name(e.chief) + " · 赏银 %d 两" % s)
+	Fx.ring(self, at, 6.0, Color(1.0, 0.82, 0.38), 0.6)
+	Sfx.play("lvl")
+	_save_t = 1.0
+
 func setup(a: GameArea, h: Actor) -> void:
 	area = a
 	hero = h
@@ -230,7 +245,8 @@ func setup(a: GameArea, h: Actor) -> void:
 	(func(): ElemFx.warm(self, hero.global_position)).call_deferred()
 	if Coop.on:
 		return              # 同道共战: the host's game brings the waves; no story, no exits
-	for s in a.spawn_defs:
+	var there := Wilds.enter(a.area_id)
+	for s in a.spawn_defs + Wilds.groups(a.area_id, a.spawn_defs, there):
 		var o: Dictionary = s.duplicate()
 		o["done"] = false
 		_spawns.append(o)
@@ -595,6 +611,8 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 		loot.from(e, at)
 		_loot_books(e, at)
 		_cave_kill(e, at)
+		if e.chief != "":
+			_chief_down(e, at)
 	hitstop(0.2 if boss else 0.1)
 	shake(0.9 if boss else 0.45)
 	Sfx.play("kill")
@@ -991,6 +1009,8 @@ func _physics_process(dt: float) -> void:
 			continue
 		var sp: Vector3 = s["pos"]
 		if _d2(sp, hp) < 14.0:
+			if alive() > 0 and alive() + (s["ks"] as Array).size() + 1 > Wilds.crowd():
+				continue             # enough are out already: they come when there is room
 			s["done"] = true
 			var eli := randf() < float(s.get("elite", Game.elite_rate()))
 			var keeper: bool = s.has("mul") and trial_n % TRIAL_STEP == TRIAL_STEP - 1 and depth_boss == null
@@ -1002,8 +1022,9 @@ func _physics_process(dt: float) -> void:
 				var first := randi()
 				for i in ks.size():
 					ks[i] = DEPTH_FOES[depth_i()][(first + i) % 4]
-			if ks.size() >= 3:
-				ks.remove_at(1)      # foes are far tougher now, so packs run one smaller
+			var whole := ks.size()
+			if whole >= 3:
+				ks.remove_at(1)      # foes are far tougher now: lesser men take his place
 			var opts := {}
 			if s.has("mul"):
 				# Cave enemies keep pace with the hero, so the cave stays worth fighting in.
@@ -1015,12 +1036,21 @@ func _physics_process(dt: float) -> void:
 			if keeper:
 				s["mobs"].append(_spawn_depth_boss(sp))
 				ks = ks.slice(0, 1)
+			var less: Array = [] if keeper else Wilds.followers(ks, whole)
 			for i in ks.size():
-				var an := float(i) / ks.size() * TAU
+				var an := float(i) / (ks.size() + less.size()) * TAU
 				var row: Dictionary = Game.enemies[ks[i]]
 				var o: Dictionary = opts.duplicate()
 				o["elite"] = eli and i == 0 and not row.has("boss") and not row.has("scorp")
+				if i == 0 and s.has("chief"):
+					o = Wilds.chief_opts(s["chief"])
 				s["mobs"].append(spawn_enemy(ks[i], sp + Vector3(cos(an) * 2.5, 0, sin(an) * 2.5), o))
+				if i == 0 and s.has("chief"):
+					chief = s["mobs"][-1]
+					Sfx.play("warn")
+			for i in less.size():
+				var an := float(ks.size() + i) / (ks.size() + less.size()) * TAU
+				s["mobs"].append(spawn_enemy(less[i], sp + Vector3(cos(an) * 3.0, 0, sin(an) * 3.0), Wilds.minor(opts)))
 			shake(0.15)
 	# Story triggers.
 	for t in _trigs:

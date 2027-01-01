@@ -194,6 +194,7 @@ func _ready() -> void:
 	W = m.world; hero = m.hero
 	ok(W.trial_n == 0 and W.trial_best() == 0 and m.area.subtitle.contains("一层比一层凶"), "the cave starts a count at nought")
 	var s: Dictionary = W._spawns[0]
+	W._spawns = [s]                 # the cave holds only so many at once: this group alone
 	hero.global_position = Vector3(s["pos"].x, hero.global_position.y, s["pos"].z + 5.0)
 	await wait(0.3)
 	ok(s["done"] and s["mobs"].size() >= 2, "the first group comes out")

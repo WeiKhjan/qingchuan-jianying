@@ -133,7 +133,8 @@ static func make(k: String, opts := {}) -> Enemy:
 	e.sc = float(look.get("scale", e.d.get("scale", 1.0)))
 	if opts.get("elite", false):
 		e.elite = true
-		e.d["n"] = "精英·" + str(e.d["n"])
+		e.d["n"] = "精英·" + str(opts.get("name", e.d["n"]))
+		e.chief = str(opts.get("chief", ""))
 		e.d["hp"] = int(round(float(e.d["hp"]) * 3.0))
 		e.d["xp"] = int(e.d["xp"]) * 3
 		e.sc *= 1.22
@@ -142,6 +143,8 @@ static func make(k: String, opts := {}) -> Enemy:
 		for at in e.d["atks"]:
 			if at.has("d"):
 				at["d"] = int(round(float(at["d"]) * 1.3))
+	if opts.get("minor", false):
+		e.sc *= 0.92
 	e.spar = opts.get("spar", false)
 	# Difficulty, and the extra strength of training-cave enemies, on top of the base numbers.
 	var df: Array = Game.DIFF[Game.diff()] if not e.spar else Game.DIFF[0]
@@ -243,6 +246,7 @@ static func bar_tex(key: String, col: Color) -> ImageTexture:
 var depth := 0
 var clock := 0.0
 var best := 0.0
+var chief := ""                  # a map's 头目: the map he belongs to (wilds.gd)
 var look := {}                   # what it wears, when that is not what its kind wears
 var _nums: Array = []            # the numbers now over this foe
 

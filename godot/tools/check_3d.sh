@@ -79,10 +79,11 @@ run_part() {
     QC_DISPOSABLE_TEST=1 QC_GUIDE_PART="$part" XDG_DATA_HOME="$run_dir/$name" "${GODOT:-godot}" --headless --fixed-fps 60 \
         --quit-after 90000 --path . -- --quality=0 --run="res://tests/$script.gd" > "$run_dir/$name.log" 2>&1
 }
-parts=(loot depth guide_play guide_stories guide_maps)
+parts=(loot depth wilds guide_play guide_stories guide_maps)
 pids=()
 run_part loot loot_t & pids+=($!)
 run_part depth depth_t & pids+=($!)
+run_part wilds wilds_t & pids+=($!)
 run_part guide_play guide_t play & pids+=($!)
 run_part guide_stories guide_t stories & pids+=($!)
 run_part guide_maps guide_t maps & pids+=($!)

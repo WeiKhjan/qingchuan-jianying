@@ -25,6 +25,7 @@ const DEPTH_TINT := [Color(1, 1, 1), Color(0.78, 1.0, 1.28), Color(1.35, 0.86, 0
 const DEPTH_FOES := [[], ["hsdis", "kldi", "disciple", "kldi"], ["tangdi", "puppet", "saber", "tangdi"], ["assassin", "monk", "bronze", "escort"]]
 const DEPTH_BOSS := ["zhao", "yang", "gu", "tangqi", "he", "liu", "huo", "ge", "nie", "liaochen"]
 var trial_n := 0
+var chief = null            # this map's 头目, once met (wilds.gd)
 var depth_boss = null       # the master's shade now standing in the cave
 var CHEST = null            # {x, z, n: its node, t: seconds since it was opened, or -1}
 
@@ -112,6 +113,33 @@ func _spawn_depth_boss(s: Dictionary) -> Dictionary:
 		G.U.boss_bar(e)
 	boss_intro(e)
 	return e
+
+## A 头目 has fallen: he is named, and pays.
+func chief_down(e: Dictionary) -> void:
+	chief = null
+	if G.U and is_same(G.U.boss_e, e):
+		G.U.boss_bar(null)
+	Wilds.beaten(e.chief)
+	var s := 20 + 3 * int(G.S.lv)
+	G.S.silver += s
+	drop_coins(e.x, e.z, 5)
+	drop_iron(e.x, e.z, ri(4, 6))
+	drop_gear(e.x, e.z, "boss")
+	if G.U:
+		G.U.banner("除去一害", Wilds.chief_name(e.chief) + " · 赏银 %d 两" % s)
+	shock(e.x, e.z, 6.0, 0xffd060, 0.6)
+	sfx("lvl")
+	G.save()
+
+## His bar is on the screen while he is near.
+func _chief_bar() -> void:
+	if chief == null or G.U == null or fight != null:
+		return
+	var close: bool = not chief.dead and hyp(chief.x - P.x, chief.z - P.z) < 20.0
+	if close and G.U.boss_e == null:
+		G.U.boss_bar(chief)
+	elif not close and is_same(G.U.boss_e, chief):
+		G.U.boss_bar(null)
 
 func cave_kill(e: Dictionary) -> void:
 	if AREA_ID != "cave" or G.S.get("area") != "cave":
@@ -1081,7 +1109,7 @@ func unload() -> void:
 	P.orb = null
 	ways.forget()
 	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; ALL = EN; PROJ = []; TELE = []; ORBS = []; LOOT = []; FIRES = []
-	CHEST = null; depth_boss = null
+	CHEST = null; depth_boss = null; chief = null
 	LIGHTS = []; LABELS = []; SHAPES = []; TALL = []; TUFTS = []; DELAY = []
 	AV = {"c": [], "seg": []}
 	fight = null
@@ -1143,6 +1171,8 @@ func load_area(id: String, from = null, peek := false) -> void:
 		o.ck = D.spawn_key(id, si)
 		SPAWNS.append(o)
 		si += 1
+	if not co and not peek:
+		SPAWNS.append_array(Wilds.groups(id, SPAWNS, Wilds.enter(id)))
 	rebuild_player()
 	var sx: float = A.start[0]
 	var sz: float = A.start[1]
@@ -1323,6 +1353,9 @@ func upd_world(dt: float) -> void:
 		if s.done or (s.ck != "" and not D.cond(s.ck)):
 			continue
 		if hyp(s.x - P.x, s.z - P.z) < 14:
+			var out := EN.reduce(func(n, e): return n if e.dead else n + 1, 0) as int
+			if out > 0 and out + s.ks.size() + 1 > Wilds.crowd():
+				continue             # enough are out already: they come when there is room
 			s.done = true
 			var eli := randf() < float(s.get("elite", G.elite_rate()))
 			var keeper: bool = s.has("mul") and AREA_ID == "cave" and trial_n % TRIAL_STEP == TRIAL_STEP - 1 and depth_boss == null
@@ -1334,8 +1367,9 @@ func upd_world(dt: float) -> void:
 				var at := randi()
 				for i in ks.size():
 					ks[i] = DEPTH_FOES[depth_i()][(at + i) % 4]
-			if ks.size() >= 3:
-				ks.remove_at(1)      # foes are far tougher now, so packs run one smaller
+			var whole := ks.size()
+			if whole >= 3:
+				ks.remove_at(1)      # foes are far tougher now: lesser men take his place
 			var opts := {}
 			if s.has("mul"):
 				# Cave enemies keep pace with the hero, so the cave stays worth fighting in.
@@ -1348,13 +1382,23 @@ func upd_world(dt: float) -> void:
 				s.mobs.append(_spawn_depth_boss(s))
 				ks = ks.slice(0, 1)
 				eli = false
+			var less: Array = [] if keeper else Wilds.followers(ks, whole)
 			for i in ks.size():
 				var k: String = ks[i]
-				var a := float(i) / ks.size() * TAU
+				var a := float(i) / (ks.size() + less.size()) * TAU
 				var o: Dictionary = opts.duplicate()
 				o.elite = eli and i == 0 and not D.ED[k].get("boss") and not D.ED[k].get("scorp")
+				if i == 0 and s.has("chief"):
+					o = Wilds.chief_opts(s.chief)
 				s.mobs.append(spawn_enemy(k, s.x + cos(a) * 2.5, s.z + sin(a) * 2.5, o))
+				if i == 0 and s.has("chief"):
+					chief = s.mobs[-1]
+					sfx("warn")
+			for i in less.size():
+				var a := float(ks.size() + i) / (ks.size() + less.size()) * TAU
+				s.mobs.append(spawn_enemy(less[i], s.x + cos(a) * 3.0, s.z + sin(a) * 3.0, Wilds.minor(opts)))
 			shake(0.15)
+	_chief_bar()
 	for t in TRIG:
 		var d := hyp(t.x - P.x, t.z - P.z)
 		if not t.armed:

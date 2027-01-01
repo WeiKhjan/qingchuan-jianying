@@ -922,6 +922,8 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 		loot_books(e)
 	if not co and not e.spar:
 		cave_kill(e)
+		if e.chief != "":
+			chief_down(e)
 	hitstop(0.2 if boss else 0.1)
 	shake(0.9 if boss else 0.45)
 	sfx("kill")
@@ -4093,7 +4095,7 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	var d: Dictionary = (Pvp.ED[k] if Pvp.ED.has(k) else D.ED[k]).duplicate(true)
 	var look: Dictionary = o.get("look", D.LOOK.get(k, {}))
 	if o.get("elite"):
-		d.n = "精英·" + d.n
+		d.n = "精英·" + str(o.get("name", d.n))
 		d.hp = int(round(d.hp * 3))
 		d.xp = d.xp * 3
 		d.scale = float(look.get("scale", d.get("scale", 1.0))) * 1.22
@@ -4139,6 +4141,8 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 			lk.scale = d.scale
 		elif not lk.has("scale"):
 			lk.scale = d.get("scale", 1.0)
+		if o.get("minor"):
+			lk.scale = float(lk.scale) * 0.92
 		ch.setup(lk)
 	eid += 1
 	var e := {"id": eid, "k": k, "d": d, "ch": ch, "x": x, "z": z, "kx": 0.0, "kz": 0.0, "face": atan2(P.x - x, P.z - z), "hp": d.hp, "mhp": d.hp,
@@ -4166,6 +4170,7 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	e.iv = 0.0
 	e.spCd = 0.0
 	e.trait = ""
+	e.chief = str(o.get("chief", ""))      # a map's 头目: the map he belongs to (wilds.gd)
 	e.nid = int(o.get("nid", 0))   # 同道共战: the enemy's number in every game
 	e.remote = e.nid != 0           # a copy of the host's enemy
 	e.tg = -1                       # the player it is after
@@ -4882,6 +4887,9 @@ func check_fight() -> void:
 
 # overridden in main.gd
 func cave_kill(_e: Dictionary) -> void:
+	pass
+
+func chief_down(_e: Dictionary) -> void:
 	pass
 
 # overridden in main.gd

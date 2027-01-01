@@ -69,6 +69,7 @@ func _walk(to: Array, near_r: float) -> float:
 
 func _reach(a: String) -> void:
 	M.load_area(a)
+	var groups: Array = M.SPAWNS.duplicate()
 	_bare()
 	var A: Dictionary = D.AREAS[a]
 	var ends := []
@@ -78,7 +79,7 @@ func _reach(a: String) -> void:
 			M.npc(n)                 # everyone who could ever stand here
 	for t in A.get("trig", []):
 		ends.append(["@" + t.key, t.x, t.z, t.r])
-	for s in A.get("spawns", []):
+	for s in groups:
 		ends.append(["foes", s.x, s.z, 1.5])
 	for x in A.exits:
 		ends.append(["road " + x.to, x.x, x.z, 2.3])

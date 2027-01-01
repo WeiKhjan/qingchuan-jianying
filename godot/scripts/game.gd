@@ -37,7 +37,7 @@ const PAGE_RATE := 0.4
 const PAGE_XP := 10
 const BOOK_BOSS := 0.5
 const BOOK_ELITE := 0.2
-const ELITE_RATE := 0.12
+const ELITE_RATE := 0.2
 ## How tough enemies are, by the 难度 setting: [health, damage, wind-up time, rest between attacks].
 const DIFF_NAMES := ["从容", "江湖", "宗师"]
 const DIFF := [[1.0, 1.0, 1.0, 1.0], [1.4, 1.3, 0.88, 0.75], [1.9, 1.7, 0.78, 0.6]]

@@ -106,7 +106,7 @@ func _hunt(kind: String) -> Array:
 	var best: Array = []
 	var bd := INF
 	for s in W.SPAWNS:
-		if here != "cave" and not s.done and D.cond(s.ck) and kind in _pack(s.ks):
+		if here != "cave" and not s.done and not s.has("chief") and D.cond(s.ck) and kind in _pack(s.ks):
 			var d := Vector2(s.x - W.P.x, s.z - W.P.z).length()
 			if d < bd:
 				bd = d

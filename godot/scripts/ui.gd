@@ -812,6 +812,8 @@ func _process(dt: float) -> void:
 		var boss = W.fight.get("boss")
 		if boss == null and W.depth_boss != null:
 			boss = W.depth_boss          # a master's shade in the cave belongs to no story fight
+		if boss == null and W.chief != null and is_instance_valid(W.chief) and World._d2(W.chief.global_position, main.hero.global_position) < 20.0:
+			boss = W.chief               # nor does a map's 头目
 		# Co-op waves are not story fights: their boss is found among the shared foes.
 		if boss == null and Coop.on and Coop.I:
 			for e in Coop.I.ents.values():
@@ -1192,7 +1194,13 @@ class Overlay extends Control:
 		else:
 			for e in W.enemies:
 				if is_instance_valid(e) and not e.dead:
-					draw_circle(at.call(e.global_position), 3.5, Color(1.0, 0.3, 0.22))
+					draw_circle(at.call(e.global_position), 5.0 if e.chief != "" else 3.5, Color(1.0, 0.3, 0.22))
+			for cs in W._spawns:
+				if cs.has("chief") and not cs["done"] and (not cs.has("cond") or cs["cond"].call()):
+					# the camp of this map's 头目
+					var q: Vector2 = at.call(cs["pos"])
+					draw_colored_polygon(PackedVector2Array([q + Vector2(0, -8), q + Vector2(7, 0), q + Vector2(0, 8), q + Vector2(-7, 0)]), Color(0.05, 0.02, 0.02, 0.9))
+					draw_colored_polygon(PackedVector2Array([q + Vector2(0, -6), q + Vector2(5, 0), q + Vector2(0, 6), q + Vector2(-5, 0)]), Color(1.0, 0.25, 0.15))
 		if not wp.is_empty():
 			var wq: Vector2 = at.call(wp["pos"])
 			draw_arc(wq, 7.0 + 3.0 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)), 0, TAU, 20, Color(1.0, 0.84, 0.36), 2.0, true)

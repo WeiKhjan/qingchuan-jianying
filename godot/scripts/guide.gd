@@ -120,7 +120,7 @@ func _hunt(kind: String) -> Array:
 			var ks: Array = (s["ks"] as Array).duplicate()
 			if ks.size() >= 3:
 				ks.remove_at(1)          # packs run one smaller (world.gd)
-			if not s["done"] and kind in ks and (not s.has("cond") or s["cond"].call()):
+			if not s["done"] and not s.has("chief") and kind in ks and (not s.has("cond") or s["cond"].call()):
 				if best == Vector3.INF or World._d2(s["pos"], M.hero.global_position) < World._d2(best, M.hero.global_position):
 					best = s["pos"]
 		if best != Vector3.INF:

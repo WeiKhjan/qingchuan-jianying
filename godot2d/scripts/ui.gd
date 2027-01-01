@@ -2450,6 +2450,12 @@ func _draw_mini(a: float) -> void:
 		var rr := 4.5 if big else 3.4 if el else 2.3
 		draw_circle(p, rr + 1, Color(0, 0, 0, a), true, -1, true)
 		draw_circle(p, rr, Color(col, a), true, -1, true)
+	for s in W.SPAWNS:
+		if s.has("chief") and not s.done and D.cond(s.ck):
+			# the camp of this map's 头目
+			var p := C + Vector2(s.x, s.z) * k
+			for o in [[6.0, Color(0.05, 0.02, 0.02, a)], [4.4, Color(1.0, 0.25, 0.15, a)]]:
+				draw_colored_polygon(PackedVector2Array([p + Vector2(0, -o[0]), p + Vector2(o[0], 0), p + Vector2(0, o[0]), p + Vector2(-o[0], 0)]), o[1])
 	if Coop.pvp:
 		for e in W.ALL:
 			if e.dead or not e.has("uk"):
