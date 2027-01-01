@@ -1599,17 +1599,18 @@ func _unit_hit(e: Enemy, u: Enemy) -> void:
 
 func _swing_fx(e: Enemy, u: Enemy) -> void:
 	var W = Game.world
+	var ranged := e.weapon == "bow" or float(e.pv.get("rng", 1.5)) > 3.0
 	if e.anim and not e.scorp:
 		var clip := "Sword_Regular_A" if int(e.pv.get("ac", 0)) % 2 == 0 else "Sword_Regular_B"
-		if float(e.pv.get("rng", 1.5)) > 3.0:
-			clip = "OverhandThrow"
+		if ranged:
+			clip = "Bow_Draw" if e.weapon == "bow" else "OverhandThrow"
 		if e.anim.has_animation(clip):
 			e._replay(clip, 0.05, 1.5)
 	if _d(W.hero.global_position, e.global_position) > 26.0:
 		return
 	var a := e.global_position
 	var b := u.global_position
-	if float(e.pv.get("rng", 1.5)) > 3.0:
+	if ranged:
 		TowerFx.shoot(W, a + Vector3(0, 1.3, 0), u, TCOL[e.tm] if e.tm >= 0 else Color.WHITE, false)
 	else:
 		Fx.slash(W, a, atan2(b.x - a.x, b.z - a.z), 1.6, 1.6, Color(1.0, 0.94, 0.78), 0.14, 1.0 * e.sc)

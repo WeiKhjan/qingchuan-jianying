@@ -203,13 +203,15 @@ func _draw(sk: Skeleton3D, clip: String) -> void:
 	# Lower the bow into a two-handed ready pose between shots instead.
 	var ready := on or clip in SHOOT or clip in READY
 	var want := 1.0 if ready else 0.0
-	_guard = want if _guard < 0.0 else move_toward(_guard, want, (16.0 if ready else 7.0) * dt)
+	# A shot can start on spawn or immediately after another action. Raise
+	# with _aim, but keep both hands attached from the first frame.
+	_guard = want if _guard < 0.0 or on else move_toward(_guard, want, (16.0 if ready else 7.0) * dt)
 	var weight := smoothstep(0.0, 1.0, _guard)
 	if _bow == null:
 		_bow = sk.get_node_or_null("WepL/Weapon")
 	if _bow == null:
 		return
-	string(_bow, pull * weight)
+	string(_bow, pull)
 	if weight <= 0.0:
 		return
 	var w := smoothstep(0.0, 1.0, _aim)

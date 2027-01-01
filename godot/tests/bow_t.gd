@@ -269,6 +269,26 @@ func _ready() -> void:
 	ok(far.fx.has("chill") and not far.fx.has("freeze"), "and slows without freezing")
 	ok(lost(out) == 0, "only inside the circle")
 	hero._bowp.modification_processed.disconnect(sample)
+
+	# The sect preview and AI have their own animation selectors. Throwing
+	# overhand turns the shoulders away from the arrow at full draw.
+	var bot: Enemy = W.spawn_enemy("bandit", home + hero.fwd() * 5.0, {"look": SectStage.look_of(sec)})
+	bot.set_physics_process(false)
+	bot.a = {"ty": "hit"}
+	ok(bot._attack_clip() == "Bow_Draw" and bot._attack_clip() == "Bow_Draw", "an archer draws again on consecutive shots")
+	bot.a.ty = "blast"
+	ok(bot._attack_clip() == "Bow_Draw" and SectStage.CLIPS.bow == ["Bow_Draw"], "archer blasts and the sect preview use the planted draw")
+	var rig := bot.body.find_child("Skeleton3D", true, false) as Skeleton3D
+	var pose := rig.get_node("WeaponPose") as SkeletonModifier3D
+	var bot_sample := sample_draw.bind(rig, rig.get_node("WepL/Weapon"))
+	pose.modification_processed.connect(bot_sample)
+	var before := drawn_frames
+	var arena := Pvp.new()
+	arena._swing_fx(bot, far)
+	arena.free()
+	await wait(0.5)
+	pose.modification_processed.disconnect(bot_sample)
+	ok(bot.cur_anim == "Bow_Draw" and drawn_frames > before, "a match archer draws the string")
 	ok(wrist_depth > 0.05 and wrist_depth < INF, "string wrist stays in front through shots and recovery (min %.3f m)" % wrist_depth)
 	ok(drawn_frames > 0 and nock_gap < 0.02, "hand follows the nock (%d frames, max gap %.3f m)" % [drawn_frames, nock_gap])
 

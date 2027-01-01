@@ -1190,7 +1190,7 @@ func _use_skill(i: int, pw := -1.0) -> void:
 				invulnerable = float(cast["d"]) + 0.1
 			"xiegou": cast["tg"] = []
 		var clip: String = CAST[k][1]
-		if _bowp and k in ["lianzhu", "chuanyun", "jianyu"]:
+		if _bowp and clip == "OverhandThrow":
 			clip = "Bow_Draw"
 		if k in ["claw", "fuhu", "qianxing", "star", "pofeng", "luoyan", "lianzhu"]:
 			_replay_hit(clip, 0.16)
