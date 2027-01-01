@@ -1095,6 +1095,8 @@ func unload() -> void:
 		G.U.boss_bar(null)
 
 func load_area(id: String, from = null, peek := false) -> void:
+	if from == null:
+		guide.stop()                # not by road: a new start, or back from a fall
 	flush_loot()
 	locked = null
 	post = null
@@ -1735,6 +1737,7 @@ func _process(delta: float) -> void:
 		fx_sp.step(rdt)
 	else:
 		if run and dt > 0:
+			guide.tick(dt)
 			upd_player(dt)
 			FXK = 0.0
 			upd_poison(dt)

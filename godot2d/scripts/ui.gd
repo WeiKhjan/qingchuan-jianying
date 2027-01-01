@@ -54,6 +54,8 @@ var lb := 0.0
 var cine_a := 1.0
 var goal_txt := ""
 var goal_dim := 8.0
+var goal_k := ""                 # the quest a tap on that line sets out for
+var goal_r := Rect2()
 var combo_a := 0.0
 var combo_n := 0
 var hud_t := 0.0
@@ -368,6 +370,8 @@ func open_dlg(k: String) -> void:
 	if nd == null:
 		close_dlg()
 		return
+	if k != "boon":
+		W.guide.stop()
 	if not W.CAMF.on:
 		W.CAMF.on = 1
 		W.CAMF.x = W.P.x
@@ -1044,7 +1048,11 @@ func render_menu() -> void:
 			for q in G.quests():
 				var done := G.truthy(q.get("d"))
 				var r := _rt(("[s][color=#f6efe280]" + esc(q.t) + "[/color][/s]") if done else esc(q.t))
-				add.call(_li([r]))
+				var qk: String = q.get("k", "")
+				add.call(_li([r], null if done or not q.has("to") else _btn("前往", func():
+					close_menu()
+					W.guide.stop()
+					W.guide.start(qk), "sm")))
 			var cl := []
 			for k in S.clues:
 				cl.append(gold(esc(D.CLUE.get(k, k))))
@@ -1434,6 +1442,7 @@ func _map_input(ev: InputEvent) -> void:
 				close_map()
 				return
 			close_map()
+			W.guide.stop()
 			W.go_area(m.id)
 			return
 
@@ -1690,6 +1699,11 @@ func key(k: int) -> bool:
 		KEY_F:
 			toggle_fs()
 			return true
+		KEY_G:
+			if goal_k != "" or W.guide.on:
+				W.guide.toggle(goal_k)
+				hud_t = 0.0
+			return true
 	return false
 
 # ---- layout -------------------------------------------------------------------------------------------
@@ -1853,6 +1867,10 @@ func _touch_down(i: int, p: Vector2) -> void:
 			return
 	if not _ctl_on():
 		return
+	if cine_a > 0.5 and goal_r.has_point(p):
+		W.guide.toggle(goal_k)
+		hud_t = 0.0
+		return
 	var hitb := ""
 	for b in ["atk", "dodge", "salve", "lock"]:
 		if p.distance_to(BTN[b].c) < BTN[b].r + 8:
@@ -1984,10 +2002,15 @@ func _process(delta: float) -> void:
 					q = x
 					break
 			var gtx: String = q.t if q != null else "江湖路远，随意闯荡"
+			goal_k = q.get("k", "") if q != null and q.has("to") else ""
 			if Coop.on:
 				gtx = ""
+				goal_k = ""
+			elif W.guide.on:
+				gtx = W.guide.line()
 			elif W.AREA_ID == "cave":
 				gtx = W.cave_line()
+				goal_k = ""
 			if gtx != goal_txt:
 				goal_txt = gtx
 				goal_dim = 8.0
@@ -2206,13 +2229,12 @@ func _draw_stat() -> void:
 	# goal
 	if goal_txt != "":
 		var ga := 0.5 if goal_dim <= 0 else 1.0
-		var gw := minf(maxf(_tw(FR, goal_txt, 13) + 40, 120), minf(300.0, size.x * 0.6))
+		var gw := minf(maxf(_tw(FR, goal_txt, 13) + 64, 120), minf(300.0, size.x * 0.6))
 		var gy := o.y + 76
 		draw_polygon(PackedVector2Array([Vector2(o.x + 2, gy), Vector2(o.x + 2 + gw, gy), Vector2(o.x + 2 + gw, gy + 26), Vector2(o.x + 2, gy + 26)]),
 			PackedColorArray([Color(0.07, 0.05, 0.063, 0.88 * ga), Color(0.07, 0.05, 0.063, 0), Color(0.07, 0.05, 0.063, 0), Color(0.07, 0.05, 0.063, 0.88 * ga)]))
 		draw_rect(Rect2(o.x + 2, gy, 2, 26), Color(GOLD, ga))
-		_text(FR, "◆", Vector2(o.x + 12, gy + 17), 9, Color(GOLD, ga))
-		_text(FR, goal_txt, Vector2(o.x + 25, gy + 18), 13, Color(CREAM, ga), 3, Color(0, 0, 0, 0.7 * ga))
+		_text(FR, goal_txt, Vector2(_goal_tab(o.x, gy, GOLD, Color("#2a1608"), ga), gy + 18), 13, Color(CREAM, ga), 3, Color(0, 0, 0, 0.7 * ga))
 
 ## a dry ink line from a to b, heavier in the middle as a brush lays it
 func _brush(a: Vector2, b: Vector2, wd: float, col: Color) -> void:
@@ -2276,12 +2298,25 @@ func _draw_stat_ink() -> void:
 	_text(FR, "攻 " + str(G.ATK()) + " · 银 " + str(S.silver) + "两" + (" · 铁 %d" % Gear.iron() if Gear.iron() > 0 else ""), Vector2(bx, o.y + 53), 12, Color(INKC, 0.85))
 	if goal_txt != "":
 		var ga := 0.5 if goal_dim <= 0 else 1.0
-		var gw := minf(maxf(_tw(FR, goal_txt, 13) + 40, 120), minf(300.0, size.x * 0.6))
+		var gw := minf(maxf(_tw(FR, goal_txt, 13) + 64, 120), minf(300.0, size.x * 0.6))
 		var gy := o.y + 74
 		_paper_strip(Rect2(o.x + 2, gy, gw, 26), ga)
 		draw_rect(Rect2(o.x + 2, gy, 3, 26), Color(SEAL, ga))
-		_text(FR, "◆", Vector2(o.x + 12, gy + 17), 9, Color(SEAL, ga))
-		_text(FR, goal_txt, Vector2(o.x + 25, gy + 18), 13, Color(INKC, ga))
+		_text(FR, goal_txt, Vector2(_goal_tab(o.x, gy, SEAL, PAPER, ga), gy + 18), 13, Color(INKC, ga))
+
+## The head of the quest line: a mark, or the 寻路 tab when the line leads somewhere (停下 while the
+## hero is on his way). Returns where the words begin.
+func _goal_tab(x: float, gy: float, col: Color, ink: Color, ga: float) -> float:
+	goal_r = Rect2()
+	if goal_k == "" and not W.guide.on:
+		_text(FR, "◆", Vector2(x + 12, gy + 17), 9, Color(col, ga))
+		return x + 25
+	var go: bool = W.guide.on
+	var r := Rect2(x + 9, gy + 4, 36, 18)
+	draw_style_box(_sb(Color(col, maxf(ga, 0.8)), Color(col, 0), 0, 5), r)
+	_text(FB, "停下" if go else "寻路", Vector2(r.position.x + 5, gy + 17.5), 13, ink)
+	goal_r = Rect2(x, gy - 7, 52 + _tw(FR, goal_txt, 13), 40)
+	return x + 52
 
 func _ib(r: Rect2, glyph: String, a: float, font: Font = null, sz := 20) -> void:
 	var c := r.get_center()

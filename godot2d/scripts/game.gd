@@ -619,6 +619,8 @@ func _bought(id: String) -> Dictionary:
 	return {"n": who, "t": "「" + it.n + "」是你的了，已经替你换上。（" + stat_txt(it) + "）在「志 → 装备」里可以随时更换。"}
 
 # ---- quests ------------------------------------------------------------------
+## An entry is {t: what the journal says, d: done}. One still to do also has k, its name, and to,
+## where it leads (guide.gd): [area, someone's id | "@" + a trigger's key | null], or ["?", a kind of foe].
 func quests() -> Array:
 	var f = S.f
 	var q := []
@@ -626,95 +628,111 @@ func quests() -> Array:
 	if t.call("bandit"):
 		q.append({"t": "你入伙了赵铁背的山寨" if f.bandit == "joined" else "竹海山贼之事已了", "d": 1})
 	elif t.call("q_bandit"):
-		q.append({"t": "前往东边竹海，摆平山贼头目赵铁背"})
+		q.append({"t": "前往东边竹海，摆平山贼头目赵铁背", "k": "bandit", "to": ["bamboo", "@zhao"]})
 	if f.get("bandit") == "fought" and not t.call("reward"):
-		q.append({"t": "回青川镇找雷捕头领赏"})
+		q.append({"t": "回青川镇找雷捕头领赏", "k": "reward", "to": ["town", "lei"]})
 	if t.call("bty_on"):
 		var b: Array = Dlg.bounty(int(f.get("bty_i", 0)))
-		q.append({"t": "悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [D.ED[b[0]].n, mini(int(b[1]), Dlg.kills(b[0]) - int(f.get("bty_base", 0))), int(b[1])]})
+		q.append({"t": "悬赏：除掉「%s」（%d/%d），回青川镇找雷捕头领赏" % [D.ED[b[0]].n, mini(int(b[1]), Dlg.kills(b[0]) - int(f.get("bty_base", 0))), int(b[1])], "k": "bty", "to": ["town", "lei"] if Dlg.kills(b[0]) - int(f.get("bty_base", 0)) >= int(b[1]) else ["?", b[0]]})
 	if has("arc"):
 		q.append({"t": "竹翁传你月弧剑", "d": 1})
 	elif t.call("wine"):
-		q.append({"t": "把竹叶青送给竹海的竹翁"})
+		q.append({"t": "把竹叶青送给竹海的竹翁", "k": "wine", "to": ["bamboo", "zhu"]})
 	elif t.call("q_wine"):
-		q.append({"t": "去茶馆买一坛竹叶青给竹翁"})
+		q.append({"t": "去茶馆买一坛竹叶青给竹翁", "k": "wine", "to": ["town", "qian"]})
 	if f.get("elder") == "enemy":
 		q.append({"t": "你击败了鹤松真人，夺得真武令", "d": 1})
 	elif has("palm"):
 		q.append({"t": "通过武当派试炼，习得太极拳", "d": 1})
 	elif f.get("spar") == 1:
-		q.append({"t": "通过武当派三名弟子的试炼"})
+		q.append({"t": "通过武当派三名弟子的试炼", "k": "wudang", "to": ["mountain", "he"]})
 	else:
-		q.append({"t": "北边武当山的武当派，似乎知道断碑谷的事"})
+		q.append({"t": "北边武当山的武当派，似乎知道断碑谷的事", "k": "wudang", "to": ["mountain", "he"]})
 	if t.call("cult"):
 		q.append({"t": "你加入了血蝎教" if f.cult == "joined" else "你击退了柳青萝", "d": 1})
 	else:
-		q.append({"t": "西边黑水泽有血蝎教出没"})
+		q.append({"t": "西边黑水泽有血蝎教出没", "k": "cult", "to": ["marsh", "liu"]})
 	if f.get("dock") == "q" and not t.call("reed"):
-		q.append({"t": "去临江渡东边的芦苇荡，找到劫镖的鬼面人" if t.call("yu") else "问问临江渡码头上的老鱼，劫镖那晚看见了什么"})
+		q.append({"t": "去临江渡东边的芦苇荡，找到劫镖的鬼面人" if t.call("yu") else "问问临江渡码头上的老鱼，劫镖那晚看见了什么", "k": "reed", "to": ["dock", "@reeds"] if t.call("yu") else ["dock", "yu"]})
 	elif t.call("reed"):
 		q.append({"t": "临江渡劫镖案水落石出", "d": 1})
 	elif t.call("dock"):
 		q.append({"t": "你帮长缨镖局赶走了刀堂" if f.dock == "yang" else "你帮刀堂砸了长缨镖局", "d": 1})
 	elif t.call("v_dock"):
-		q.append({"t": "临江渡的镖局与刀堂势同水火，去看看怎么回事"})
+		q.append({"t": "临江渡的镖局与刀堂势同水火，去看看怎么回事", "k": "dock", "to": ["dock", "yang"]})
 	if f.get("temple") == "done":
 		q.append({"t": "破少林铜人阵，习得金钟罩", "d": 1})
 	elif f.get("temple") == "enemy":
 		q.append({"t": "你打伤了少林方丈了尘", "d": 1})
 	elif f.get("temple") == "trial":
-		q.append({"t": "闯过少林寺铜人阵，拿到师父的信"})
+		q.append({"t": "闯过少林寺铜人阵，拿到师父的信", "k": "temple", "to": ["temple", "liao"]})
 	elif t.call("v_temple"):
-		q.append({"t": "少林方丈了尘似乎认得你的玉佩"})
+		q.append({"t": "少林方丈了尘似乎认得你的玉佩", "k": "temple", "to": ["temple", "liao"]})
 	if int(f.get("ore", 0)) == 1:
-		q.append({"t": "把寒潭玄铁带给青川镇的铁匠阿虎"})
+		q.append({"t": "把寒潭玄铁带给青川镇的铁匠阿虎", "k": "ore", "to": ["town", "hu"]})
 	elif int(f.get("ore", 0)) == 2:
 		q.append({"t": "寒潭玄铁已融入兵刃", "d": 1})
 	if t.call("grove"):
-		q.append({"t": "救出小蝶，苏晚萤传你梅花飞针" if t.call("suZ") else "回峨眉派告诉苏晚萤，小蝶已经得救", "d": 1 if t.call("suZ") else 0})
+		q.append({"t": "救出小蝶，苏晚萤传你梅花飞针" if t.call("suZ") else "回峨眉派告诉苏晚萤，小蝶已经得救", "d": 1 if t.call("suZ") else 0, "k": "grove", "to": ["firefly", "su"]})
 	elif f.get("face") == "joined":
 		q.append({"t": "你在峨眉后山投靠了无面堂", "d": 1})
 	elif t.call("q_grove"):
-		q.append({"t": "去峨眉后山东边的石阵，救出小蝶"})
+		q.append({"t": "去峨眉后山东边的石阵，救出小蝶", "k": "grove", "to": ["firefly", "@grove"]})
 	if t.call("shen"):
 		q.append({"t": {"spared": "你饶了大师兄沈断云", "killed": "你亲手了结了沈断云", "ally": "你与沈断云结盟"}[f.shen], "d": 1})
 	elif ev_n() >= 2:
-		q.append({"t": "证据都指向一个人……回青川镇"})
+		q.append({"t": "证据都指向一个人……回青川镇", "k": "shen", "to": ["town", "@shen"]})
 	elif ev_n() > 0 or t.call("stele"):
-		q.append({"t": "追查无面堂：临江渡、少林寺、峨眉后山（证据 " + str(ev_n()) + "/3，集齐两样即可）"})
+		q.append({"t": "追查无面堂：临江渡、少林寺、峨眉后山（证据 " + str(ev_n()) + "/3，集齐两样即可）", "k": "trace", "to": _trace_to()})
 	if f.get("hall") == "done":
 		q.append({"t": "直捣鬼哭崖，无面堂主阎无相伏诛", "d": 1})
 	elif t.call("zuoshi"):
-		q.append({"t": "登上鬼哭崖顶的石殿，找阎无相了结师仇"})
+		q.append({"t": "登上鬼哭崖顶的石殿，找阎无相了结师仇", "k": "hall", "to": ["cliff", "@wuxiang"]})
 	elif t.call("shen"):
-		q.append({"t": "穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵"})
+		q.append({"t": "穿过西边黑水泽南下鬼哭崖，直捣无面堂总舵", "k": "hall", "to": ["cliff", "@zuoshi"]})
 	if t.call("vboss"):
 		q.append({"t": "断碑谷之事已有了结局", "d": 1})
 	elif f.get("hall") == "done":
-		q.append({"t": "双玉已合璧：回南边断碑谷，了结断霜"})
+		q.append({"t": "双玉已合璧：回南边断碑谷，了结断霜", "k": "valley", "to": ["valley", "@jian"]})
 	elif t.call("stele"):
-		q.append({"t": "碑心需双玉合璧——找出另外半块玉佩的下落"})
+		q.append({"t": "碑心需双玉合璧——找出另外半块玉佩的下落", "k": "jade", "to": ["cliff", "@wuxiang" if t.call("zuoshi") else "@zuoshi"] if t.call("shen") else (["town", "@shen"] if ev_n() >= 2 else _trace_to())})
 	elif clue_n() >= 2:
-		q.append({"t": "线索已够：前往南边断碑谷"})
+		q.append({"t": "线索已够：前往南边断碑谷", "k": "valley", "to": ["valley", "@jian"]})
 	else:
-		q.append({"t": "集齐线索，进入南边断碑谷（" + str(clue_n()) + "/3，至少需要2）"})
-	for sq in [["hua", "guajian", "华山", "huashan", "少林寺东边的华山论剑台，顾长风在等接得住剑阵的人"], ["gb", "lianhua", "丐帮", "beggar", "临江渡南边的破庙里，丐帮帮主葛三碗有事相求"],
-			["tm", "xingyu", "唐门", "tang", "峨眉后山北边的唐家堡，唐门卖暗器，也设机关阵"], ["kl", "hanfeng", "昆仑", "kunlun", "武当山西边的昆仑雪岭，聂寒川只问功夫"]]:
+		q.append({"t": "集齐线索，进入南边断碑谷（" + str(clue_n()) + "/3，至少需要2）", "k": "clues", "to": ["bamboo", "@zhao"] if not S.clues.has("map") and not t.call("bandit") else (["mountain", "he"] if not S.clues.has("token") and f.get("elder") != "enemy" else ["marsh", "liu"])})
+	for sq in [["hua", "guajian", "华山", "huashan", "少林寺东边的华山论剑台，顾长风在等接得住剑阵的人", "gu"], ["gb", "lianhua", "丐帮", "beggar", "临江渡南边的破庙里，丐帮帮主葛三碗有事相求", "ge"],
+			["tm", "xingyu", "唐门", "tang", "峨眉后山北边的唐家堡，唐门卖暗器，也设机关阵", "tangqi"], ["kl", "hanfeng", "昆仑", "kunlun", "武当山西边的昆仑雪岭，聂寒川只问功夫", "nie"]]:
 		if f.get(sq[0]) == 9:
 			q.append({"t": "你与" + sq[2] + "结下了死仇", "d": 1})
 		elif has(sq[1]):
 			q.append({"t": "你学得了" + sq[2] + "的武学", "d": 1})
 		elif t.call("v_" + sq[3]):
-			q.append({"t": sq[4]})
+			q.append({"t": sq[4], "k": sq[0], "to": [sq[3], sq[5]]})
 	if has("lianzhu"):
 		q.append({"t": "你学得了神箭山庄的武学", "d": 1})
 	elif t.call("intro"):
-		q.append({"t": "青川镇试招木桩旁，神箭山庄庄主岳惊弦在教人射箭"})
+		q.append({"t": "青川镇试招木桩旁，神箭山庄庄主岳惊弦在教人射箭", "k": "bow", "to": ["town", "yue"]})
 	if not t.call("q_bandit") and not t.call("bandit"):
-		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息"})
+		q.push_front({"t": "和青川镇的人聊聊，打听断碑谷的消息", "k": "talk", "to": ["town", "lei"]})
 	if t.call("dusk") and not t.call("vboss") and f.get("hall") != "done":
-		q.push_front({"t": "日已西沉：断碑谷的封印松动了，随时可以进谷了结断霜"})
+		q.push_front({"t": "日已西沉：断碑谷的封印松动了，随时可以进谷了结断霜", "k": "valley", "to": ["valley", "@jian"]})
 	return q
+
+## the nearest trace of 无面堂 still to be found
+func _trace_to() -> Array:
+	var f: Dictionary = S.f
+	if not S.ev.has("mask"):
+		if truthy(f.get("yu")) and not truthy(f.get("reed")):
+			return ["dock", "@reeds"]
+		if f.get("dock") == "q":
+			return ["dock", "yu"]
+		if not truthy(f.get("dock")):
+			return ["dock", "yang"]
+	if not S.ev.has("letter") and f.get("temple") != "enemy":
+		return ["temple", "liao"]
+	if not S.ev.has("brand") and f.get("face") != "joined":
+		return ["firefly", "@grove" if truthy(f.get("q_grove")) else "su"]
+	return ["dock", null]
 
 # ---- endings -----------------------------------------------------------------
 func ending(c: String) -> void:

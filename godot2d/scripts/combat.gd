@@ -234,7 +234,14 @@ func upd_ghosts(dt: float) -> void:
 func cur_combo() -> Array:
 	return D.COMBOS.get(G.wc_cur(), D.COMBOS.sword)
 
+## where the hero is sent: by hand, or by 自动寻路 while no hand is on him
 func move_vec() -> Array:
+	var h := hand_vec()
+	if guide.on and h[2] < 0.01 and guide.dir != Vector2.ZERO:
+		return [guide.dir.x, guide.dir.y, 1.0]
+	return h
+
+func hand_vec() -> Array:
 	var x: float = IN.jx
 	var z: float = IN.jy
 	var k: Dictionary = IN.keys
@@ -251,6 +258,7 @@ func move_vec() -> Array:
 var locked = null
 var post = null
 var ways := Ways.new(self)        # the way round what is solid on this map
+var guide := Guide.new(self)      # 自动寻路
 
 ## The world is a flat x/z plane. Test the entire segment, including both
 ## endpoints, so fast projectiles cannot skip thin walls between frames.
