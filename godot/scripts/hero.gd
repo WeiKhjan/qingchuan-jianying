@@ -704,7 +704,7 @@ func _emp_land(es: String, got: Array, c: Dictionary) -> void:
 			"少林": Brawl.stagger(e2, int(r[1]), true, wc)
 			"昆仑": e2.afflict("chill", 4.0)
 			"丐帮":
-				if not e2.d.has("boss"):
+				if not e2.major:
 					e2.daze(0.7)
 			"星宿": e2.poison(Game.attack() * 0.4, 4.0)
 			"峨眉":
@@ -1490,7 +1490,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					if dist < R + e.hit_radius and dist > 1.3 and W._clear_sight(e):
 						var n := dv / dist
 						var tan := Vector3(-n.z, 0, n.x)
-						e.move_and_collide((n * 0.8 + tan * 0.6) * (2.2 if e.d.has("boss") else 5.5) * dt)
+						e.move_and_collide((n * 0.8 + tan * 0.6) * (2.2 if e is Enemy and e.major else 5.5) * dt)
 			if not C.has("w1") and pr > 0.3:
 				C["w1"] = true
 				Fx.ring(W, p, 3.0, Color(0.75, 0.91, 1.0), 0.5)
@@ -1511,7 +1511,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 						var front := dv2.normalized().dot(f) > 0.2
 						W.hit(e, A * (2.8 if front else 2.0) * m, 24.0 if front else 16.0, dv2.normalized() if d2 > 0.01 else f, true, {"col": Color(0.75, 0.91, 1.0), "hs": 0.1, "sk": k})
 						if e is Enemy and not e.dead and e.d.has("armor"):
-							e.poise = float(e.d.get("poise", 30))
+							e.poise = e.grit if e.guard_t <= 0.0 else 0.0
 			if L >= 10 and C["f"] and not C.has("f2") and pr > 0.86:
 				C["f2"] = true
 				Fx.ring(W, p, 9.0, Color(0.62, 0.86, 1.0), 0.45)
@@ -1878,7 +1878,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 					if e is Enemy and not e.dead:
 						if last:
 							e.daze(1.2)
-						elif L >= 10 and not e.d.has("boss"):
+						elif L >= 10 and not e.major:
 							var pull: Vector3 = p - e.global_position
 							pull.y = 0.0
 							e.move_and_collide(pull * 0.35)      # not through a wall
@@ -2157,7 +2157,7 @@ func _cast_tick(dt: float, w: Vector3) -> Vector3:
 			elif C["f"] and pr > 0.42 and pr < 0.62:
 				var kk := (pr - 0.42) / 0.2
 				for e in C["tg"]:
-					if not is_instance_valid(e) or e.dead or e.hook.is_empty() or e.d.has("boss") or not W._clear_sight(e):
+					if not is_instance_valid(e) or e.dead or e.hook.is_empty() or e.major or not W._clear_sight(e):
 						continue
 					var tp: Vector3 = p + f * (1.3 + e.hit_radius)
 					e.move_and_collide((e.hook["from"] as Vector3).lerp(tp, kk) - e.global_position)
@@ -2419,6 +2419,9 @@ func _orbs_tick(dt: float) -> void:
 		return
 	var W = Game.world
 	var O := orb
+	if O["n"].any(func(g): return not is_instance_valid(g)):
+		orb = {}              # left behind with the map they were called on
+		return
 	O["t"] -= dt
 	O["a"] += dt * (4.2 if int(O["L"]) >= 7 else 3.4)
 	var R := 1.9

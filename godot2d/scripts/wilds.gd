@@ -3,8 +3,8 @@ class_name Wilds
 ## map one 头目, a named elite with a camp of his own, off the roads. Once beaten he stays away
 ## for a few maps' walk, and comes back as strong as the hero has grown.
 
+const Combat := preload("res://scripts/combat.gd")
 const AWAY := 5              # maps entered before a beaten 头目 is back
-const CHIEF_HP := 700.0      # what it takes to bring one down at the first level
 ## "chief": x, z, kind, name, elite trait, colour of the robe; "packs": x, z, who.
 ## "like": those ("packs" or "all") are there only while the map's own foes of that kind are.
 const MAPS := {
@@ -81,12 +81,26 @@ static func minor(opts: Dictionary) -> Dictionary:
 	o.pages = float(o.get("pages", D.PAGE_RATE)) * 0.5
 	return o
 
+## What a 头目 knows besides his kind's own blows: a 头目 always has a way to close in and a
+## blow that must be dodged.
+const KIT := [{"ty": "slam", "r": 3.4, "w": 0.95, "rec": 0.9, "d": 1.15}, {"ty": "charge", "len": 9, "wd": 1.5, "w": 0.65, "rec": 0.8, "d": 1.0}]
+static func kit(row: Dictionary) -> Array:
+	var out: Array = row.atks.duplicate(true)
+	var top: float = Combat.top_blow(row)
+	for m in KIT:
+		if not out.any(func(x): return x.ty == m.ty):
+			var mv: Dictionary = m.duplicate()
+			mv.d = top * float(m.d)
+			out.append(mv)
+	return out
+
+## His strength is measured against the hero who meets him: see CHIEF_HP in combat.gd.
 static func chief_opts(a: String) -> Dictionary:
 	var c: Array = MAPS[a].chief
 	var row: Dictionary = D.ED[c[2]]
 	var lv := float(G.S.lv) - 1.0
 	var look: Dictionary = D.LOOK.get(c[2], {}).duplicate()
 	look.robe = c[5]
-	return {"elite": true, "trait": c[4], "name": c[3], "look": look, "chief": a,
-		"hp_mul": CHIEF_HP / (float(row.hp) * 3.0 * 2.5) * (1.0 + lv * 0.08),
-		"dmg_mul": 1.15 + lv * 0.03, "xp_mul": 15.0 / float(row.xp) * (1.0 + lv * 0.1)}
+	return {"elite": true, "trait": c[4], "name": c[3], "look": look, "chief": a, "kit": kit(row),
+		"hp_mul": Combat.CHIEF_HP / (float(row.hp) * 3.0) * pow(Combat.hero_attack() / 10.0, Combat.KEEP_UP),
+		"dmg_mul": Combat.CHIEF_BLOW * Combat.hero_life() / (Combat.top_blow(row) * 1.3), "xp_mul": 30.0 / float(row.xp) * (1.0 + lv * 0.1)}

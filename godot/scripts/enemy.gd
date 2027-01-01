@@ -79,6 +79,9 @@ var wall_cd := 0.0
 var last_pattern := ""
 var opened_stage := 0
 var stage := 1              # bosses: 1, then 2 at 60% health and 3 at 30%
+var major := false          # a boss, or a map's 头目: it is not thrown about or kept off its feet
+var grit := 30.0            # what its guard takes before it breaks
+var guard_t := 0.0          # 霸体: seconds in which it cannot be broken again
 var mvp := false            # a boss met in earnest (Brawl.MVP)
 var strung := 0             # blows strung on to the last one
 var far_t := 0.0            # how long it has been kept at a distance
@@ -138,6 +141,8 @@ static func make(k: String, opts := {}) -> Enemy:
 		e.elite = true
 		e.d["n"] = "精英·" + str(opts.get("name", e.d["n"]))
 		e.chief = str(opts.get("chief", ""))
+		if opts.has("kit"):
+			e.d["atks"] = opts["kit"]
 		e.d["hp"] = int(round(float(e.d["hp"]) * 3.0))
 		e.d["xp"] = int(e.d["xp"]) * 3
 		e.sc *= 1.22
@@ -146,6 +151,7 @@ static func make(k: String, opts := {}) -> Enemy:
 		for at in e.d["atks"]:
 			if at.has("d"):
 				at["d"] = int(round(float(at["d"]) * 1.3))
+	e.major = e.d.has("boss") or e.chief != ""
 	if opts.get("minor", false):
 		e.sc *= 0.92
 	e.spar = opts.get("spar", false)
@@ -155,6 +161,10 @@ static func make(k: String, opts := {}) -> Enemy:
 	var again := Game.ng_mul() if not e.spar and not Coop.on else Vector3.ONE
 	var hp_mul := float(df[0]) * float(opts.get("hp_mul", 1.0)) * again.x
 	var dmg_mul := float(df[1]) * float(opts.get("dmg_mul", 1.0)) * again.y
+	if e.d.has("boss") and not e.spar and not Coop.on and not opts.has("hp_mul"):
+		var up := Brawl.match_hero(Game.enemies[k])
+		hp_mul *= up.x
+		dmg_mul *= up.y
 	e.d["hp"] = int(round(float(e.d["hp"]) * hp_mul))
 	e.d["xp"] = int(round(float(e.d["xp"]) * float(opts.get("xp_mul", 1.0)) * again.z))
 	for at in e.d["atks"]:
@@ -467,9 +477,12 @@ func hit(dmg: float, kb: float, dir: Vector3, heavy: bool, pb := 1.0, o := {}) -
 		n = _shatter(n)
 	hp -= n
 	if d.has("armor"):
-		poise += n * (1.6 if heavy else 1.0) * pb * (2.0 if fx.has("break") else 1.0)
-		if poise >= float(d.get("poise", 30)):
+		if guard_t <= 0.0:
+			poise += n * (1.6 if heavy else 1.0) * pb * (2.0 if fx.has("break") else 1.0)
+		if poise >= grit:
 			poise = 0.0
+			if mvp:
+				guard_t = Brawl.GUARD + 1.1
 			stun = 1.1
 			_interrupt()
 			Fx.number(Game.world, global_position + Vector3(0, 2.6 * sc, 0), "破防", Color(1, 0.9, 0.5))
@@ -545,6 +558,17 @@ func _flinch(dir: Vector3, heavy: bool) -> void:
 	_lean.tween_property(body, "rotation", Vector3(-local.z * k, 0, local.x * k) if scorp else Vector3(local.z * k, 0, -local.x * k), 0.05)
 	_lean.tween_property(body, "rotation", Vector3.ZERO, 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 
+## 霸体: back on its feet, and not to be broken again for a while.
+func steady() -> void:
+	if not mvp or dead:
+		return
+	poise = 0.0
+	guard_t = Brawl.GUARD
+	Fx.number(Game.world, global_position + Vector3(0, 2.9 * sc, 0), "霸体", Color(1.0, 0.72, 0.3), 80)
+	if not Brawl.flag("t_grit"):
+		Game.say("霸体！刚破防或气绝过的强敌，几秒内打不断。先闪开红圈，掐准时机拼黄圈。")
+	Fx.ring(Game.world, global_position, 2.4, Color(1.0, 0.72, 0.3), 0.4)
+
 func _interrupt() -> void:
 	if trail:
 		trail.follow(false)
@@ -609,7 +633,7 @@ func _afflict(k: String, sec: float, dps: float) -> void:
 		if _ctl_immune > 0.0:
 			Fx.number(W, _top(), "抵抗", Color(0.78, 0.78, 0.78), 46)
 			return
-		sec *= 0.4 if d.has("boss") else 0.7 if elite else 1.0
+		sec *= 0.4 if major else 0.7 if elite else 1.0
 	var had := fx.has(k)
 	match k:
 		"chill":
@@ -773,8 +797,8 @@ func _fx_tick(dt: float) -> bool:
 			changed = true
 			if k in Status.CONTROL:
 				stun = minf(stun, 0.05)
-				if d.has("boss"):
-					_ctl_immune = 4.0
+				if major:
+					_ctl_immune = 6.0 if mvp else 4.0
 			if k == "freeze":
 				Fx.burst(W, _mid(), 12, Color(0.8, 0.95, 1.0), 4.0, 0.5)
 	for k in _fxn:
@@ -877,7 +901,7 @@ func _pick(dist: float) -> Dictionary:
 			"summon": good = W.alive() < 5 and hp < max_hp * 0.65 and sum_cd <= 0.0
 		if good:
 			ok.append(at)
-	if d.has("boss") and not ok.is_empty():
+	if major and not ok.is_empty():
 		# Introduce the new move once it is in range. Between introductions,
 		# alternate threats when possible without bypassing range or cooldown.
 		var first: String = _opener()
@@ -1130,7 +1154,7 @@ func _physics_process(dt: float) -> void:
 		if way != Vector3.INF:
 			head = atan2(way.x - global_position.x, way.z - global_position.z)
 		rotation.y = rotate_toward(rotation.y, head, dt * (5.0 if d.has("boss") else 7.0))
-		var boss := d.has("boss")
+		var boss := major
 		var agile := not boss and not scorp and not d.has("armor") and not spar
 		# A wounded fighter can disengage once without invulnerability.
 		if agile and not retreated and hp < max_hp * 0.35 and dist < 2.4 and Game.diff() > 0:
@@ -1176,7 +1200,7 @@ func _physics_process(dt: float) -> void:
 				move = lateral * 2.05 + to.normalized() * (-1.9 if retreat_time > 0.0 else clampf(dist - 2.8,-1.1,1.1))
 				_play("Sword_Idle", 0.14)
 			elif dist > pref:
-				var sp := float(d["sp"]) * spk * (0.85 if W.near > 3 and not d.has("boss") else 1.0)
+				var sp := float(d["sp"]) * spk * (0.85 if W.near > 3 and not major else 1.0)
 				move = fwd() * sp
 				_gait(sp)
 			else:
@@ -1206,8 +1230,8 @@ func _physics_process(dt: float) -> void:
 		t -= dt
 		if t <= 0.0:
 			st = "chase"
-			cd = (randf_range(0.3, 0.9) if d.has("boss") else randf_range(0.7, 1.6)) * cdk
-			if mvp or chief != "":
+			cd = (randf_range(0.3, 0.9) if major else randf_range(0.7, 1.6)) * cdk
+			if mvp:
 				# a string of blows, then a real opening
 				var most: int = Brawl.FLURRY[stage - 1]
 				if strung < most and randf() < 0.6:
@@ -1258,7 +1282,7 @@ func _wind(at: Dictionary, want: float, target: Vector3, pts := []) -> void:
 	tw = t
 	rotation.y = want
 	var ty: String = at["ty"]
-	if d.has("boss"):
+	if major:
 		last_pattern = _pattern(at)
 		if last_pattern == _opener():
 			opened_stage = stage

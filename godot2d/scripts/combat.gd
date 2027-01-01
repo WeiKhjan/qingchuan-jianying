@@ -468,7 +468,7 @@ func _emp_after(es: String, got: Array, tot: int, dm2: float, wc: String, fx: fl
 			"少林": _stagger(e2, int(r[1]), wc, true)
 			"昆仑": afflict(e2, "chill", 4.0)
 			"丐帮":
-				if not e2.d.get("boss", 0):
+				if not major(e2):
 					afflict(e2, "stun", 0.7)
 			"星宿", "唐门":
 				if es == "星宿" or wc == "bow":      # with a bow the 袖箭 is the arrow itself
@@ -813,9 +813,12 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	e.flash = 0.11
 	num(e.x, 1.9 * sc, e.z, di, "c" if crit else ("hv" if heavy else ""))
 	if e.d.get("armor", 0):
-		e.poise += di * (1.6 if heavy else 1.0) * float(o.get("pb", 1.0) if o.get("pb") != null else 1.0) * (2.0 if e.fx.has("break") else 1.0)
-		if e.poise >= e.d.poise:
+		if e.guard <= 0:
+			e.poise += di * (1.6 if heavy else 1.0) * float(o.get("pb", 1.0) if o.get("pb") != null else 1.0) * (2.0 if e.fx.has("break") else 1.0)
+		if e.poise >= e.grit:
 			e.poise = 0.0
+			if e.mvp:
+				e.guard = GUARD + 1.1
 			e.stun = 1.1
 			e.st = "chase"
 			e.a = null
@@ -1019,12 +1022,59 @@ const HP_MOB := 2.5
 const HP_BOSS := 1.6            # a friendly bout with a master
 ## A boss met in earnest: [health, damage, wind-up, pace, rest], by difficulty. The warnings stay
 ## readable; what goes is the time to stand about between them.
-const MVP := [[2.4, 1.15, 1.0, 1.05, 0.9], [3.2, 1.35, 0.95, 1.1, 0.75], [3.6, 1.45, 0.92, 1.15, 0.65]]
+const MVP := [[3.4, 1.15, 1.0, 1.05, 0.9], [5.4, 1.35, 0.95, 1.1, 0.75], [6.2, 1.45, 0.92, 1.15, 0.65]]
+## The same for a boss whose strength its wave or its floor of the cave already sets.
+const SET_HP := [2.4, 3.2, 3.6]
+## What a boss or a 头目 is measured against, so that neither melts before a hero who has outgrown it:
+## the health of a 头目 at the first level, the share of a hero's life its heaviest blow is after,
+## and how closely its health keeps up with the hero's attack.
+const CHIEF_HP := 300.0
+const CHIEF_BLOW := 0.15
+const BOSS_BLOW := 0.145
+const KEEP_UP := 0.85
+const GRIT := 0.07               # the share of its health that must go before its guard breaks (破防)
+const GUARD := 6.0               # 霸体: seconds after that, or after 气绝, in which it cannot be broken again
 const FLURRY := [1, 2, 3]        # how many blows a boss may string on to one, by stage
 const LEAP_AFTER := 2.0          # seconds a boss lets itself be kept at a distance
 ## blunt weapons and fist arts wind a foe faster
 const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6, "bell": 1.4, "fanyin": 1.4, "xuan": 1.4, "zhi": 1.3}
 const EXE_T := 0.86          # how long a 处决 lasts (game time)
+
+## a boss, or a map's 头目: it is not thrown about or kept off its feet
+static func major(e: Dictionary) -> bool:
+	return G.truthy(e.d.get("boss", 0)) or str(e.get("chief", "")) != ""
+
+## The hero's attack as worn, without what an art lends for a while.
+static func hero_attack() -> float:
+	return maxf(10.0, float(G.S.atk) + G.eq_sum("atk"))
+
+## The raw strength of a blow that would take all the life of a hero of this level in fitting gear.
+static func hero_life() -> float:
+	var lv := float(G.S.lv) - 1.0
+	return (130.0 + 17.0 * lv) * (1.1 + 0.03 * lv)
+
+static func top_blow(row: Dictionary) -> float:
+	var top := 1.0
+	for a in row.atks:
+		top = maxf(top, float(a.get("d", 0)))
+	return top
+
+## [health, damage] a story boss gains against a hero stronger than the one it was made for.
+static func match_hero(row: Dictionary) -> Vector2:
+	return Vector2(maxf(1.0, pow(hero_attack() / (float(row.hp) / 36.0), KEEP_UP)),
+		maxf(1.0, BOSS_BLOW * hero_life() / top_blow(row)))
+
+## 霸体: back on its feet, and not to be broken again for a while.
+func steady(e: Dictionary) -> void:
+	if not e.mvp or e.dead:
+		return
+	e.poise = 0.0
+	e.guard = GUARD
+	num(e.x, 2.9 * sc_of(e), e.z, "霸体", "t")
+	if not G.truthy(G.S.f.get("t_grit")):
+		G.S.f.t_grit = 1
+		toast("霸体！刚破防或气绝过的强敌，几秒内打不断。先闪开红圈，掐准时机拼黄圈。", 5)
+	shock(e.x, e.z, 2.4, 0xffb84d, 0.4)
 
 func blood_on() -> bool:
 	return G.S.get("blood", true) != false
@@ -1056,6 +1106,8 @@ func _stagger(e: Dictionary, di: int, sk: String, heavy: bool) -> void:
 	if e.dead or e.daze > 0 or e.hp <= 0:
 		return
 	e.sgT = 0.0
+	if e.guard > 0:
+		di = ceili(di * 0.35)
 	e.sg += di * float(SG_W.get(sk, 1.0)) * (1.5 if heavy else 1.0) * (1.0 + 0.25 * Saga.boon_n("poshi"))
 	if e.sg >= e.sgm:
 		daze(e)
@@ -1065,7 +1117,7 @@ func can_exe(e: Dictionary) -> bool:
 	return G.truthy(e.get("elite", false)) or G.truthy(e.d.get("boss", 0))
 
 func daze(e: Dictionary) -> void:
-	var boss: bool = G.truthy(e.d.get("boss", 0))
+	var boss := major(e)
 	e.sg = e.sgm
 	e.daze = 3.0 if boss else (4.5 if e.elite else 2.6)
 	e.stun = maxf(e.stun, e.daze)
@@ -1089,6 +1141,7 @@ func _stagger_tick(e: Dictionary, dt: float) -> void:
 		e.stun = maxf(e.stun, 0.08)
 		if e.daze <= 0:
 			e.sg = 0.0
+			steady(e)
 		return
 	e.sgT += dt
 	if e.sgT > 3.0 and e.sg > 0:
@@ -1116,11 +1169,12 @@ func _wall_slam(e: Dictionary) -> void:
 	elif e.sg >= e.sgm and e.daze <= 0:
 		daze(e)
 
+const CLASH_MVP := 0.15          # a boss's or a 头目's blow must be met on time; swinging away will not turn it
 ## 拼招: a swing thrown as the foe's blow lands knocks it aside
 func try_clash(e: Dictionary) -> bool:
 	if e.get("ally", false):
 		return false
-	if P.dead or P.roll > 0 or now - P.swT > 0.26 or not in_view(e):
+	if P.dead or P.roll > 0 or now - P.swT > (CLASH_MVP if e.mvp else 0.26) or not in_view(e):
 		return false
 	var dx: float = e.x - P.x
 	var dz: float = e.z - P.z
@@ -1148,7 +1202,7 @@ func try_clash(e: Dictionary) -> bool:
 
 ## the enemy's side of a 拼招: thrown back along (dx, dz), its 气绝 bar filling
 func clash_on(e: Dictionary, dx: float, dz: float) -> void:
-	var boss: bool = G.truthy(e.d.get("boss", 0))
+	var boss := major(e)
 	e.st = "chase"; e.a = null
 	clear_tele(e)
 	e.cd = maxf(e.cd, 0.8)
@@ -1156,7 +1210,7 @@ func clash_on(e: Dictionary, dx: float, dz: float) -> void:
 	e.kx += dx * (3.0 if boss else 7.0)
 	e.kz += dz * (3.0 if boss else 7.0)
 	e.hpshow = true
-	e.sg += e.sgm * (0.25 if boss else 0.45)
+	e.sg += e.sgm * (0.2 if e.mvp else 0.25 if boss else 0.45)
 	if e.sg >= e.sgm and e.daze <= 0:
 		daze(e)
 
@@ -1224,7 +1278,7 @@ func upd_exec(dt: float) -> void:
 			hit_e(e, G.ATK() * 0.7, 0.5, nx, nz, false, {"exe": true, "hs": 0.07, "sk": G.wc_cur()})
 			sfx("cut")
 		else:
-			var boss: bool = G.truthy(e.d.get("boss", 0))
+			var boss := major(e)
 			var dmg: float = e.mhp * 0.12 if boss else (e.mhp * 0.35 if e.elite else float(e.hp))
 			slash(P.x, P.z, P.face, 0.5, 2.7, 2.4, 0xfff4d8, 1.1, 0.16, 3.0)
 			shock(e.x, e.z, 3.0, 0xffffff, 0.4)
@@ -1236,6 +1290,7 @@ func upd_exec(dt: float) -> void:
 			e.sg = 0.0
 			e.sgm *= 1.25          # harder to wind a second time
 			e.stun = 0.6
+			steady(e)
 			if Coop.on:
 				Coop.I.exe_done(e)
 			hit_e(e, dmg, 18 if not boss else 6, nx, nz, true, {"exe": true, "exact": true, "hs": 0.16, "sk": G.wc_cur()})
@@ -1280,8 +1335,10 @@ func _boss_stage(e: Dictionary) -> void:
 	e.stage += 1
 	var n: int = e.stage
 	var col = 0xffa040 if n == 2 else 0xff4a3a
-	var nm: String = str(e.d.n).split(" ")[-1]
+	var nm: String = str(e.d.n).split(" ")[-1] if e.chief == "" else Wilds.chief_name(e.chief)
 	e.iv = 1.1
+	e.poise = 0.0
+	e.guard = GUARD
 	e.stun = 0.0; e.daze = 0.0; e.sg = 0.0
 	e.dash = null; e.a = null
 	e.st = "rec"; e.t = 1.0
@@ -1379,7 +1436,7 @@ func _elite_trait(e: Dictionary, want: String) -> void:
 	match k:
 		"swift":
 			e.spk = 1.35
-			e.cdk = 0.65
+			e.cdk = minf(e.cdk, 0.65)
 		"armor":
 			e.shell = true
 			e.sgm *= 0.7
@@ -1393,8 +1450,8 @@ func _trait_tick(e: Dictionary, dt: float) -> void:
 		"rage":
 			if not e.raged and e.hp < e.mhp * 0.4:
 				e.raged = true
-				e.spk = 1.3
-				e.cdk = 0.65
+				e.spk = maxf(e.spk, 1.3)
+				e.cdk = minf(e.cdk, 0.65)
 				for a in e.d.atks:
 					if a.has("d"):
 						a.d = int(round(a.d * 1.3))
@@ -1747,7 +1804,7 @@ func _afflict(e: Dictionary, k: String, sec: float, dps := 0.0) -> void:
 	if k == "poison":
 		poison_e(e, dps, sec)
 		return
-	var boss: bool = G.truthy(e.d.get("boss", 0))
+	var boss := major(e)
 	if k in CONTROL:
 		if e.immune > 0:
 			num(e.x, 2.5 * sc, e.z, "抵抗", "t")
@@ -1901,8 +1958,8 @@ func upd_status(dt: float) -> void:
 				e.fx.erase(k)
 				if k in CONTROL:
 					e.stun = minf(e.stun, 0.05)
-					if G.truthy(e.d.get("boss", 0)):
-						e.immune = 4.0
+					if major(e):
+						e.immune = 6.0 if e.mvp else 4.0
 				if k == "freeze":
 					burst(e.x, 1.0 * sc, e.z, 14, 0xdff6ff, 4, {"life": 0.5, "gr": -8})
 
@@ -2925,7 +2982,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					if d < R + e.rad and d > 1.3:
 						var tx := -dz / d
 						var tz := dx / d
-						var pull: float = (2.2 if e.d.get("boss", 0) else 5.5) * dt
+						var pull: float = (2.2 if major(e) else 5.5) * dt
 						e.x += (dx / d * 0.8 + tx * 0.6) * pull
 						e.z += (dz / d * 0.8 + tz * 0.6) * pull
 				if randf() < 0.5:
@@ -2954,7 +3011,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					if d < (7.2 if L >= 5 else 6.0) * wid + e.rad:
 						hit_e(e, G.ATK() * (2.8 if front > 0.2 else 2.0) * pwr * G.sk_mul("palm"), 24 if front > 0.2 else 16, dx / maxf(d, 0.001), dz / maxf(d, 0.001), true, {"col": 0xbfe8ff, "hs": 0.12, "sk": "palm"})
 						if e.d.get("armor", 0):
-							e.poise = e.d.poise
+							e.poise = e.grit if e.guard <= 0 else 0.0
 			if L >= 10 and C.f and not C.get("f2") and pr > 0.86:
 				C.f2 = true
 				shock(P.x, P.z, 9, 0x9fdcff, 0.45); sfx("boom"); shake(0.4)
@@ -3349,7 +3406,7 @@ func upd_cast(dt: float, m: Array) -> void:
 			elif C.f and pr > 0.42 and pr < 0.62:
 				var k2 := (pr - 0.42) / 0.2
 				for e in C.tg:
-					if e.dead or e.get("hk") == null or e.d.get("boss", 0): continue
+					if e.dead or e.get("hk") == null or major(e): continue
 					var tx: float = P.x + fx * (1.3 + e.rad)
 					var tz: float = P.z + fz * (1.3 + e.rad)
 					e.x = e.hk.x + (tx - e.hk.x) * k2
@@ -3494,7 +3551,7 @@ func upd_cast(dt: float, m: Array) -> void:
 					if e.dead: continue
 					if last:
 						afflict(e, "stun", 1.2)
-					elif L >= 10 and not e.d.get("boss", 0):
+					elif L >= 10 and not major(e):
 						e.x -= dx * 0.35
 						e.z -= dz * 0.35
 				if last:
@@ -4167,6 +4224,8 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		d.scale = float(look.get("scale", d.get("scale", 1.0))) * 1.22
 		d.armor = 1
 		d.poise = d.get("poise", 30) + 35
+		if o.has("kit"):
+			d.atks = o.kit
 		for a in d.atks:
 			if a.has("d"):
 				a.d = int(round(a.d * 1.3))
@@ -4187,6 +4246,13 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		for a in d.atks:
 			if a.has("d"):
 				a.d = int(round(a.d * again.y))
+	# A story boss is never so weak that an outgrown hero walks over it.
+	if G.truthy(d.get("boss", 0)) and not (Coop.on or G.truthy(o.get("spar")) or o.has("uk") or o.has("hp_mul")):
+		var up := match_hero(D.ED[k])
+		d.hp = int(round(d.hp * up.x))
+		for a in d.atks:
+			if a.has("d"):
+				a.d = int(round(a.d * up.y))
 	# Training-cave enemies: stronger than their kind outside, and growing with the hero.
 	if o.has("hp_mul"):
 		d.hp = int(round(d.hp * float(o.hp_mul)))
@@ -4218,10 +4284,10 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	# Foes take a real fight to bring down; the 气绝 bar is what opens them to a finisher.
 	var isb: bool = G.truthy(d.get("boss", 0))
 	var mv: Array = MVP[G.diff()]
-	e.mvp = isb and not e.spar
+	e.mvp = (isb or str(o.get("chief", "")) != "") and not e.spar
 	e.strung = 0                    # blows strung on to the last one
 	e.farT = 0.0                    # how long it has been kept at a distance
-	e.hp = int(round(d.hp * (float(mv[0]) if e.mvp else HP_BOSS if isb else HP_MOB)))
+	e.hp = int(round(d.hp * (float(SET_HP[G.diff()] if str(o.get("chief", "")) == "" and (Coop.on or o.has("hp_mul")) else mv[0]) if e.mvp else HP_BOSS if isb else HP_MOB)))
 	if e.mvp:
 		for a in d.atks:
 			if a.has("d"):
@@ -4232,7 +4298,9 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 		e.hp = int(o.mhp)
 	e.mhp = e.hp
 	e.sg = 0.0
-	e.sgm = e.mhp * (0.18 if e.mvp else 0.22 if isb else (0.45 if e.elite else 0.6))
+	e.grit = maxf(float(d.get("poise", 30)), e.mhp * GRIT) if e.mvp else float(d.get("poise", 30))
+	e.guard = 0.0                   # 霸体: seconds in which it cannot be broken again
+	e.sgm = e.mhp * (0.2 if e.mvp else 0.22 if isb else (0.45 if e.elite else 0.6))
 	e.sgT = 0.0
 	e.daze = 0.0
 	e.wallcd = 0.0
@@ -4472,6 +4540,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	e.sumCd -= dt
 	e.wallcd -= dt
 	e.iv -= dt
+	e.guard -= dt
 	e.spCd -= dt
 	if e.trait != "":
 		_trait_tick(e, dt)
@@ -4495,10 +4564,11 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	var dz: float = F.z - e.z
 	var d := hyp(dx, dz)
 	var want := atan2(dx, dz)
-	var boss: bool = G.truthy(e.d.get("boss", 0))
+	var boss := major(e)
 	var remote: bool = e.get("remote", false)
 	ch.bob = (-6.0 + sin(now * 2) * 2.0) if e.d.get("float") else 0.0
-	if boss and e.stage < 3 and not remote and P.exe == null and not F.dead and e.hp <= e.mhp * (0.6 if e.stage == 1 else 0.3):
+	# a boss has three stages, a 头目 two
+	if boss and e.stage < (3 if e.chief == "" else 2) and not remote and P.exe == null and not F.dead and e.hp <= e.mhp * (0.5 if e.chief != "" else 0.6 if e.stage == 1 else 0.3):
 		_boss_stage(e)
 		_sync_e(e)
 		return false
@@ -4635,7 +4705,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.st = "chase"
 				e.cd = (rand(0.3, 0.9) if boss else rand(0.7, 1.6)) * e.cdk * float(e.get("dfk", 1.0))
 				e.a = null
-				if e.mvp or e.chief != "":
+				if e.mvp:
 					# a string of blows, then a real opening
 					var most: int = FLURRY[e.stage - 1]
 					if e.strung < most and randf() < 0.6:

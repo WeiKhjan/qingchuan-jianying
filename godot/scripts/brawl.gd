@@ -12,7 +12,18 @@ const HP_MOB := 2.5
 const HP_BOSS := 1.6            # a friendly bout with a master
 ## A boss met in earnest: [health, damage, wind-up, pace, rest], by difficulty. The warnings stay
 ## readable; what goes is the time to stand about between them.
-const MVP := [[2.4, 1.15, 1.0, 1.05, 0.9], [3.2, 1.35, 0.95, 1.1, 0.75], [3.6, 1.45, 0.92, 1.15, 0.65]]
+const MVP := [[2.8, 1.15, 1.0, 1.05, 0.9], [4.0, 1.35, 0.95, 1.1, 0.75], [4.8, 1.45, 0.92, 1.15, 0.65]]
+## The same for a boss whose strength its wave or its floor of the cave already sets.
+const SET_HP := [2.4, 3.2, 3.6]
+## What a boss or a 头目 is measured against, so that neither melts before a hero who has outgrown it:
+## the health of a 头目 at the first level, the share of a hero's life its heaviest blow is after,
+## and how closely its health keeps up with the hero's attack.
+const CHIEF_HP := 300.0
+const CHIEF_BLOW := 0.125
+const BOSS_BLOW := 0.12
+const KEEP_UP := 0.85
+const GRIT := 0.07               # the share of its health that must go before its guard breaks (破防)
+const GUARD := 6.0               # 霸体: seconds after that, or after 气绝, in which it cannot be broken again
 const FLURRY := [1, 2, 3]        # how many blows a boss may string on to one, by stage
 const LEAP_AFTER := 2.0          # seconds a boss lets itself be kept at a distance
 ## how much harder some weapons and arts wind a foe
@@ -21,6 +32,7 @@ const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6
 const EXE_T := 1.22
 const EXE_BEATS := [0.15, 0.3, 0.45, 0.6, 0.94]
 const CLASH_T := 0.26
+const CLASH_MVP := 0.15          # a boss's or a 头目's blow must be met on time; swinging away will not turn it
 const AO_GAP := 4.0
 const AO_MUL := 1.5
 ## sect -> [spirit, drawing, colour, what it does]
@@ -75,11 +87,36 @@ static func flag(k: String) -> bool:
 	return false
 
 # ---------------------------------------------------------------- foes: toughness, 气绝
+
+static func _health(e: Enemy, opts: Dictionary) -> float:
+	var own: bool = e.chief == "" and (Coop.on or opts.has("hp_mul"))
+	return float(SET_HP[Game.diff()] if own else MVP[Game.diff()][0])
+
+## The hero's attack as worn, without what an art lends for a while.
+static func hero_attack() -> float:
+	return maxf(10.0, float(Game.state.get("atk", 10)) + Game.eq_sum("atk"))
+
+## The raw strength of a blow that would take all the life of a hero of this level in fitting gear.
+static func hero_life() -> float:
+	var lv := float(Game.state["lv"]) - 1.0
+	return (130.0 + 17.0 * lv) * (1.1 + 0.03 * lv)
+
+static func top_blow(row: Dictionary) -> float:
+	var top := 1.0
+	for at in row["atks"]:
+		top = maxf(top, float(at.get("d", 0)))
+	return top
+
+## [health, damage] a story boss gains against a hero stronger than the one it was made for.
+static func match_hero(row: Dictionary) -> Vector2:
+	return Vector2(maxf(1.0, pow(hero_attack() / (float(row["hp"]) / 36.0), KEEP_UP)),
+		maxf(1.0, BOSS_BLOW * hero_life() / top_blow(row)))
+
 static func setup(e: Enemy, opts: Dictionary) -> void:
 	var boss: bool = e.d.has("boss")
 	var m: Array = MVP[Game.diff()]
-	e.mvp = boss and not e.spar
-	e.max_hp = int(round(e.max_hp * (float(m[0]) if e.mvp else HP_BOSS if boss else HP_MOB)))
+	e.mvp = e.major and not e.spar
+	e.max_hp = int(round(e.max_hp * (_health(e, opts) if e.mvp else HP_BOSS if boss else HP_MOB)))
 	if e.mvp:
 		for at in e.d["atks"]:
 			if at.has("d"):
@@ -89,7 +126,8 @@ static func setup(e: Enemy, opts: Dictionary) -> void:
 		e.spk = m[3]
 		e.cdk = m[4]
 	e.hp = e.max_hp
-	e.sgm = e.max_hp * (0.18 if e.mvp else 0.22 if boss else (0.45 if e.elite else 0.6))
+	e.grit = maxf(float(e.d.get("poise", 30)), e.max_hp * GRIT) if e.mvp else float(e.d.get("poise", 30))
+	e.sgm = e.max_hp * (0.2 if e.mvp else 0.22 if boss else (0.45 if e.elite else 0.6))
 	if e.elite:
 		var ks := TRAIT.keys()
 		var want := str(opts.get("trait", ""))
@@ -99,7 +137,7 @@ static func setup(e: Enemy, opts: Dictionary) -> void:
 		match k:
 			"swift":
 				e.spk = 1.35
-				e.cdk = 0.65
+				e.cdk = minf(e.cdk, 0.65)
 			"armor":
 				e.shell = true
 				e.sgm *= 0.7
@@ -115,6 +153,8 @@ static func attackers(me: Enemy) -> int:
 static func stagger(e: Enemy, n: int, heavy: bool, sk: String) -> void:
 	if e.dead or e.dazed > 0.0 or e.spar and false:
 		return
+	if e.guard_t > 0.0:
+		n = ceili(n * 0.35)
 	e.sg += n * (1.5 if heavy else 1.0) * float(SG_W.get(sk, 1.0)) * (1.0 + 0.25 * Saga.boon_n("poshi"))
 	e.sg_t = 3.0
 	if e.sg >= e.sgm:
@@ -127,7 +167,7 @@ static func can_exe(e: Enemy) -> bool:
 ## 气绝: the foe reels, helpless, open to a 处决
 static func wind_out(e: Enemy) -> void:
 	var W = Game.world
-	var boss: bool = e.d.has("boss")
+	var boss: bool = e.major
 	e.sg = e.sgm
 	e.dazed = 3.0 if boss else 4.5 if e.elite else 2.6
 	e.stun = maxf(e.stun, e.dazed)
@@ -149,10 +189,12 @@ static func tick(e: Enemy, dt: float) -> bool:
 	e.wall_cd -= dt
 	e.iv -= dt
 	e.sp_cd -= dt
+	e.guard_t -= dt
 	if e.dazed > 0.0:
 		e.dazed -= dt
 		if e.dazed <= 0.0:
 			e.sg = 0.0
+			e.steady()
 	elif e.sg > 0.0:
 		e.sg_t -= dt
 		if e.sg_t <= 0.0:
@@ -162,8 +204,8 @@ static func tick(e: Enemy, dt: float) -> bool:
 		"rage":
 			if not e.raged and e.hp < e.max_hp * 0.4:
 				e.raged = true
-				e.spk = 1.3
-				e.cdk = 0.65
+				e.spk = maxf(e.spk, 1.3)
+				e.cdk = minf(e.cdk, 0.65)
 				for at in e.d["atks"]:
 					if at.has("d"):
 						at["d"] = int(round(float(at["d"]) * 1.3))
@@ -175,7 +217,8 @@ static func tick(e: Enemy, dt: float) -> bool:
 			if e.hz_t <= 0.0 and e.stun <= 0.0 and e.born <= 0.0:
 				e.hz_t = 1.2
 				W.add_hazard(e.global_position, 1.5, 4.5, e.trt)
-	if e.d.has("boss") and e.stage < 3 and not e.remote and W.hero.exe.is_empty() and not W.hero.dead and e.hp <= e.max_hp * (0.6 if e.stage == 1 else 0.3):
+	# a boss has three stages, a 头目 two
+	if e.major and e.stage < (3 if e.chief == "" else 2) and not e.remote and W.hero.exe.is_empty() and not W.hero.dead and e.hp <= e.max_hp * (0.5 if e.chief != "" else 0.6 if e.stage == 1 else 0.3):
 		boss_stage(e)
 		return true
 	return false
@@ -255,7 +298,7 @@ static func wall_slam(e: Enemy) -> void:
 static func try_clash(e: Enemy) -> bool:
 	var W = Game.world
 	var h = W.hero
-	if h.dead or h.roll > 0.0 or W.now - h.sw_t > CLASH_T:
+	if h.dead or h.roll > 0.0 or W.now - h.sw_t > (CLASH_MVP if e.mvp else CLASH_T):
 		return false
 	var to: Vector3 = e.global_position - h.global_position
 	to.y = 0.0
@@ -287,12 +330,12 @@ static func try_clash(e: Enemy) -> bool:
 
 ## what a turned blow does to the foe (here, or in the host's game for a friend's 拼招)
 static func clash_on(e: Enemy, to: Vector3) -> void:
-	var boss: bool = e.d.has("boss")
+	var boss: bool = e.major
 	var dir := to.normalized() if to.length() > 0.01 else e.fwd() * -1.0
 	e._interrupt()
 	e.stun = maxf(e.stun, 0.5 if boss else 0.9)
 	e.kvel += dir * (3.0 if boss else 7.0)
-	e.sg += e.sgm * (0.25 if boss else 0.45)
+	e.sg += e.sgm * (0.2 if e.mvp else 0.25 if boss else 0.45)
 	if e.sg >= e.sgm and e.dazed <= 0.0:
 		wind_out(e)
 
@@ -335,7 +378,7 @@ static func try_exec(h) -> bool:
 static func exec_tick(h, dt: float) -> void:
 	var W = Game.world
 	var X: Dictionary = h.exe
-	var e: Enemy = X["e"]
+	var e: Enemy = X["e"] if is_instance_valid(X["e"]) else null
 	X["t"] = float(X["t"]) + dt
 	var t: float = X["t"]
 	var k := clampf(t / 0.14, 0.0, 1.0)
@@ -379,7 +422,7 @@ static func exec_tick(h, dt: float) -> void:
 					Fx.blood(W, e.global_position + Vector3(0, 1.1 * e.sc, 0), dir, false)
 				Sfx.play("cut")
 			else:
-				var boss: bool = e.d.has("boss")
+				var boss: bool = e.major
 				var dmg: float = e.max_hp * 0.12 if boss else (e.max_hp * 0.35 if e.elite else float(e.hp))
 				Fx.slash(W, h.global_position, h.facing, 2.8, 2.4, Color(1.0, 0.96, 0.85), 0.2, 1.1)
 				Fx.ring(W, e.global_position, 3.0, Color.WHITE, 0.4)
@@ -394,6 +437,7 @@ static func exec_tick(h, dt: float) -> void:
 				e.sg = 0.0
 				e.sgm *= 1.25
 				e.stun = 0.6
+				e.steady()
 				if Coop.on:
 					Coop.I.exe_done(e)
 				W.hit(e, dmg, 6.0 if boss else 16.0, dir, true, {"exe": true, "exact": true, "hs": 0.16, "sk": Game.wc_cur(), "nofx": true})
@@ -605,7 +649,11 @@ static func boss_stage(e: Enemy) -> void:
 	var n := e.stage
 	var col := Color(1.0, 0.63, 0.25) if n == 2 else Color(1.0, 0.29, 0.23)
 	var nm: String = Lang.t(str(e.d["n"])) if Lang.en else str(e.d["n"]).split(" ")[-1]
+	if e.chief != "":
+		nm = Lang.t(Wilds.chief_name(e.chief))
 	e.iv = 1.1
+	e.poise = 0.0
+	e.guard_t = GUARD
 	e.stun = 0.0
 	e.down = 0.0
 	e.dazed = 0.0
@@ -669,6 +717,6 @@ static func boss_stage(e: Enemy) -> void:
 	if to.length() < 7.0:
 		hero.shove(to.normalized() * 13.0)
 	hero.invulnerable = maxf(hero.invulnerable, 1.0)
-	W.cine(e.global_position, 0.9, "真气暴涨" if n == 2 else "背水一战", nm, col)
+	W.cine(e.global_position, 0.9, "真气暴涨" if n == 2 else "背水一战", nm, col, e.chief == "")
 	if tip != "":
 		Game.say(tip)

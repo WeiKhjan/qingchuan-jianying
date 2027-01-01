@@ -36,6 +36,40 @@ func _to(a: String) -> void:
 	G.S.area = a
 	M.TRIG.clear()
 
+## He is not kept off his feet, hits hard, and changes at half his health; and he grows with the hero.
+func _stands(e: Dictionary) -> void:
+	e.shell = false
+	for i in 40:
+		if e.guard > 0: break
+		M.hit_e(e, e.grit * 0.3, 0, 1, 0, false, {"exact": true})
+	ok(e.guard > M.GUARD and e.stun > 0.5, "enough blows break his guard")
+	e.stun = 0.0
+	e.sg = 0.0
+	M.hit_e(e, e.grit * 1.2, 0, 1, 0, false, {"exact": true})
+	ok(e.stun <= 0.0, "but not twice in a row: 霸体")
+	e.guard = 0.0
+	M.hit_e(e, e.grit * 1.2, 0, 1, 0, false, {"exact": true})
+	ok(e.stun > 0.5, "until it has passed")
+	var top := 0.0
+	for x in e.d.atks: top = maxf(top, float(x.get("d", 0)))
+	ok(top / M.hero_life() > 0.18, "his heaviest blow takes %d%% of a life" % roundi(100.0 * top / M.hero_life()))
+	e.hp = int(e.mhp * 0.49)
+	e.stun = 0.0
+	e.daze = 0.0
+	M.upd_enemy(e, 0.016)
+	ok(e.stage == 2 and e.d.atks.any(func(x): return x.has("ch")), "at half his health he turns to 连斩")
+	e.hp = int(e.mhp * 0.2)
+	e.stun = 0.0
+	M.upd_enemy(e, 0.016)
+	ok(e.stage == 2, "a 头目 has two stages, a boss three")
+	var was = G.S.atk
+	G.S.atk = was * 4
+	var big: float = Wilds.chief_opts("bamboo").hp_mul
+	G.S.atk = was
+	M.slowT = 0.0
+	M.slowS = 1.0
+	ok(big > float(Wilds.chief_opts("bamboo").hp_mul) * 2.0, "and he keeps up with a stronger hero")
+
 func _process(_d: float) -> void:
 	n += 1
 	if wait > 0:
@@ -80,7 +114,10 @@ func _process(_d: float) -> void:
 				return
 			var live: int = M.EN.filter(func(o): return not o.dead).size()
 			ok(e.elite and e.chief == area and Wilds.chief_name(area) in e.d.n and live == 3 and is_same(G.U.boss_e, e), "%s, %d 气血, with two men and his name on the screen (%s)" % [e.d.n, e.mhp, [live, e.elite, e.chief, G.U.boss_e.d.n if G.U.boss_e else null, M.near]])
-			ok(absf(e.mhp - Wilds.CHIEF_HP * (1.0 + (float(G.S.lv) - 1.0) * 0.08) * float(M.diff_of({})[0])) < 12.0, "as tough as the hero can stand (%d at level %d)" % [e.mhp, G.S.lv])
+			ok(absf(e.mhp / (M.CHIEF_HP * pow(M.hero_attack() / 10.0, M.KEEP_UP) * float(M.diff_of({})[0]) * float(M.MVP[G.diff()][0])) - 1.0) < 0.03, "measured against the hero (%d at level %d)" % [e.mhp, G.S.lv])
+			var tys: Array = e.d.atks.map(func(x): return x.ty)
+			ok(e.mvp and "slam" in tys and "charge" in tys, "he fights like a boss: %s" % str(tys))
+			if area == "bamboo": _stands(e)
 			if area == "bamboo":
 				var silver: int = G.S.silver
 				var iron := Gear.iron()

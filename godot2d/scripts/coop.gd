@@ -365,6 +365,7 @@ func _play_msg(t: String, from: int, o: Dictionary) -> void:
 				e.sg = 0.0
 				e.sgm *= 1.25
 				e.stun = 0.6
+				W.steady(e)
 		"stg":
 			if e != null and not e.dead and e.get("remote", false):
 				rx = true

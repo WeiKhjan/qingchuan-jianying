@@ -20,6 +20,41 @@ func to(a: String) -> void:
 	await wait(0.1)
 func there() -> Array:
 	return W._spawns.filter(func(s): return s.has("chief"))
+## He is not kept off his feet, hits hard, and changes at half his health; and he grows with the hero.
+func _stands(e: Enemy) -> void:
+	var W = Game.world
+	e.shell = false
+	e.born = 0.0
+	for i in 40:
+		if e.guard_t > 0.0: break
+		W.hit(e, e.grit * 0.3, 0.0, Vector3.RIGHT, false, {"exact": true})
+	ok(e.guard_t > Brawl.GUARD and e.stun > 0.5, "enough blows break his guard")
+	e.stun = 0.0
+	e.sg = 0.0
+	W.hit(e, e.grit * 1.2, 0.0, Vector3.RIGHT, false, {"exact": true})
+	ok(e.stun <= 0.0, "but not twice in a row: 霸体")
+	e.guard_t = 0.05
+	await wait(0.15)
+	W.hit(e, e.grit * 1.2, 0.0, Vector3.RIGHT, false, {"exact": true})
+	ok(e.stun > 0.5, "until it has passed")
+	var top := 0.0
+	for x in e.d["atks"]: top = maxf(top, float(x.get("d", 0)))
+	ok(top / Brawl.hero_life() > 0.18, "his heaviest blow takes %d%% of a life" % roundi(100.0 * top / Brawl.hero_life()))
+	e.hp = int(e.max_hp * 0.49)
+	e.stun = 0.0
+	e.dazed = 0.0
+	await wait(0.2)
+	ok(e.stage == 2 and e.d["atks"].any(func(x): return x.has("ch")), "at half his health he turns to 连斩")
+	e.hp = int(e.max_hp * 0.2)
+	await wait(0.2)
+	ok(e.stage == 2, "a 头目 has two stages, a boss three")
+	var was := int(st["atk"])
+	st["atk"] = was * 4
+	var big: Dictionary = Wilds.chief_opts("bamboo")
+	st["atk"] = was
+	e.iv = 0.0
+	ok(float(big["hp_mul"]) > float(Wilds.chief_opts("bamboo")["hp_mul"]) * 2.0, "and he keeps up with a stronger hero")
+
 func _ready() -> void:
 	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or get_parent().had_save:
 		push_error("Run in a fresh profile")
@@ -56,7 +91,10 @@ func _ready() -> void:
 		Lang.set_lang("en")
 		ok(Lang._cjk.search(Lang.t(str(e.d["n"]))) == null, "in English: " + Lang.t(str(e.d["n"])))
 		Lang.set_lang("zh")
-		ok(absf(e.max_hp - Wilds.CHIEF_HP * (1.0 + (float(st["lv"]) - 1.0) * 0.08) * float(Game.DIFF[Game.diff()][0])) < 12.0, "as tough as the hero can stand (%d at level %d)" % [e.max_hp, st["lv"]])
+		ok(absf(e.max_hp / (Brawl.CHIEF_HP * pow(Brawl.hero_attack() / 10.0, Brawl.KEEP_UP) * float(Game.DIFF[Game.diff()][0]) * float(Brawl.MVP[Game.diff()][0])) - 1.0) < 0.03, "measured against the hero (%d at level %d)" % [e.max_hp, st["lv"]])
+		var tys: Array = e.d["atks"].map(func(x): return x["ty"])
+		ok(e.mvp and "slam" in tys and "charge" in tys, "he fights like a boss: %s" % str(tys))
+		if a == "bamboo": await _stands(e)
 		if a != "bamboo": continue
 		# ---- his fall
 		var silver := int(st["silver"]); var iron := Gear.iron()
