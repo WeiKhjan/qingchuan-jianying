@@ -87,6 +87,7 @@ func _ready() -> void:
 		if G.U.dl != null: G.U.close_dlg()
 		ok(M.trial_n == 0 and M.trial_best() == 0 and M.trial_sub().contains("一层比一层凶"), "the cave starts a count at nought")
 		s = M.SPAWNS[0]
+		M.SPAWNS = [s]            # alone: a neighbour may come out first and be the one the fifth floor is held by
 		M.P.x = s.x; M.P.z = s.z + 5.0
 		wait = 45)
 	q.append(func():

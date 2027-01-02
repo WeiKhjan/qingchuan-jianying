@@ -256,6 +256,6 @@ func _ready() -> void:
 	await blows()
 	await ground()
 	await buttons()
-	print("BEATS DONE, %d failures" % fails)
+	print("BEATS DONE fails=%d" % fails)
 	await Sfx.finish_review()
 	get_tree().quit(1 if fails else 0)

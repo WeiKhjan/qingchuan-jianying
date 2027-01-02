@@ -33,6 +33,7 @@ check test_depth '^DEPTH PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --head
 check test_guide '^GUIDE PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
 check test_dummy '^DUMMY PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
 check test_wield '^WIELD PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
+check test_beats '^BEATS2D DONE, 0 of [1-9][0-9]+ failed$' "$engine" --headless --quit-after 30000
 check test_boss '^DONE fails=0$' "$engine" --headless --quit-after 30000
 check test_update '^UPDATE PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
 check test_wilds '^WILDS PASSED: [1-9][0-9]+ checks, 0 failed$' "$engine" --headless --quit-after 30000
