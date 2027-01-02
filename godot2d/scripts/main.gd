@@ -1134,6 +1134,7 @@ func unload() -> void:
 	ways.forget()
 	COL = []; NPCS = []; GATES = []; TRIG = []; SPAWNS = []; CLOUDS = []; HAZ = []; EN = []; ALL = EN; coming = []; PROJ = []; TELE = []; ORBS = []; LOOT = []; FIRES = []
 	CHEST = null; depth_boss = null; chief = null
+	pillars = []; again = null
 	LIGHTS = []; LABELS = []; SHAPES = []; TALL = []; TUFTS = []; DELAY = []
 	AV = {"c": [], "seg": []}
 	fight = null
@@ -1313,18 +1314,52 @@ func start_fight(o: Dictionary) -> void:
 		var d := 0.0 if (i == 0 and D.ED[k].get("boss")) else rand(3, 5)
 		list.append(spawn_enemy(k, cx + cos(a) * d, cz + sin(a) * d, {"spar": o.get("spar"), "elite": i == 0 and o.get("elite", false)}))
 	fight = {"list": list, "onClear": o.get("onClear"), "spar": o.get("spar"), "onFail": o.get("onFail")}
+	again = null
 	for e in list:
 		if e.d.get("boss"):
 			fight.boss = e
 			if G.U:
 				G.U.boss_bar(e)
+			if e.long:
+				raise_pillars(cx, cz)
+				again = {"o": o, "x": cx, "z": cz, "list": list}
 			if not o.get("spar"):
-				boss_intro(e)
+				boss_intro(e, o.get("anew", false))
 			break
 	shake(0.3)
 
-func boss_intro(b: Dictionary) -> void:
-	if G.S.get("cine", true):
+## 再战: the boss the hero fell to stands there again at once, whole, and so does the hero. No way
+## back to walk, nothing to hear twice.
+func rematch() -> bool:
+	if again == null or Coop.on:
+		return false
+	var was: Dictionary = again
+	for e in was.list:
+		if not e.dead:
+			kill_enemy(e, true)
+	HAZ.clear()
+	CLOUDS.clear()
+	DELAY.clear()
+	TELE.clear()
+	PROJ.clear()
+	pending_dlg = null
+	fight = null
+	slowT = 0.0
+	var side := Vector2(P.x - was.x, P.z - was.z)
+	side = side.normalized() if side.length() > 0.5 else Vector2(0, 1)
+	var at: Vector2 = ways.open_spot(was.x + side.x * 5.0, was.z + side.y * 5.0)
+	reset_player()
+	P.x = at.x
+	P.z = at.y
+	P.face = atan2(was.x - at.x, was.z - at.y)
+	P.inv = 1.0
+	player_ch.dead = 0.0
+	player_ch.act = null
+	start_fight(was.o.merged({"x": was.x, "z": was.z, "anew": true}, true))
+	return true
+
+func boss_intro(b: Dictionary, anew := false) -> void:
+	if G.S.get("cine", true) and not anew:
 		if G.U:
 			G.U.boss_card(b.d.n)
 		CINE = {"t": 0.0, "d": 1.9, "e": b}
@@ -1332,7 +1367,8 @@ func boss_intro(b: Dictionary) -> void:
 	if fight != null:       # a shade in the cave belongs to no story fight
 		for e in fight.list:
 			e.cd = maxf(e.cd, 1.6)
-	slowmo(1.5, 0.35)
+	if not anew:
+		slowmo(1.5, 0.35)
 	sfx("warn")
 	shake(0.4)
 
@@ -1712,6 +1748,8 @@ func to_title() -> void:
 func retry() -> void:
 	G.heal_full()
 	G.S.silver = int(floor(G.S.silver * 0.9))
+	if rematch():
+		return
 	var fr = G.S.get("from")
 	load_area(G.S.area, fr if fr != null and fr != G.S.area else null)
 	toast("调匀气息，再来一次。", 2.4)
@@ -1814,9 +1852,6 @@ func _process(delta: float) -> void:
 		slowT -= rdt
 		ts = lerpf(1.0, slowS, slowT / 0.3) if slowT < 0.3 else slowS
 	var dt := rdt * ts
-	if stopT > 0:
-		stopT -= rdt
-		dt = 0.0
 	salve_cd -= rdt
 	var st: String = G.U.state if G.U else "title"
 	var run: bool = st == "play" and G.U.dl == null and not transit

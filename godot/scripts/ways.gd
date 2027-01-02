@@ -19,6 +19,11 @@ func _init(world) -> void:
 	_q.shape = _shape
 	_q.collision_mask = Game.L_WORLD
 
+## Something solid has come or gone: read the map again.
+func forget() -> void:
+	_grid = null
+	_next = 0
+
 func solid_at(p: Vector3, r: float) -> bool:
 	_shape.radius = r
 	_q.transform = Transform3D(Basis.IDENTITY, Vector3(p.x, 0.75, p.z))

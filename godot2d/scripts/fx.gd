@@ -389,6 +389,22 @@ func _tele(t: Dictionary) -> void:
 			for j in 8:
 				var f := Vector2.RIGHT.rotated(j * PI / 4 + pr * 0.65)
 				draw_line(origin + f * (r * U - 5), origin + f * r * U, hot, 1.9, true)
+		"ring":
+			var r0: float = a.r
+			var r1: float = a.r2
+			sector(x, z, 0, r0, r1, 0.0, TAU, cb, cb, 56)
+			sector(x, z, 0, r0, lerpf(r0, r1, pr), 0.0, TAU, cf, cf, 56)
+			for i in 28:
+				var f := Vector2.RIGHT.rotated(TAU * i / 28.0)
+				draw_line(origin + f * (r0 * U + 3.0), origin + f * (r1 * U - 3.0), Color(col, 0.22), 1.1, true)
+			for rr in [r0, r1]:
+				draw_arc(origin, rr * U, 0, TAU, 72, Color("441823"), 3.4, true)
+				draw_arc(origin, rr * U, 0, TAU, 72, col, 1.8, true)
+			draw_arc(origin, lerpf(r0, r1, pr) * U, 0, TAU, 72, hot, 1.5, true)
+			# the jade circle inside is the place to be
+			var jade := Color("58f0a8")
+			disc(x, z, r0 - 0.15, Color(jade, 0.14 + 0.08 * sin(pr * 18.0)))
+			draw_arc(origin, (r0 - 0.15) * U, 0, TAU, 56, Color(jade, 0.9), 1.8, true)
 		"charge", "line":
 			var width: float = 2.0 * (1.1 + e.rad) if clash else a.wd + 0.6
 			var length: float = a.get("len", 8.0) + (0.0 if clash else 0.8)
@@ -493,6 +509,15 @@ func _draw_top() -> void:
 			"boss_light":
 				if G.S.get("flashes", true):
 					_impact_light(it, k)
+			"glint":
+				# a star on the weapon held still, just before it falls
+				var c := P(it.x, it.z, it.y)
+				var s: float = it.r * U * (0.55 + 0.9 * sin(k * PI))
+				_pool(c, s * 1.3, it.col, 0.85 * k)
+				for i in 4:
+					var f := Vector2.RIGHT.rotated(i * PI * 0.5 + (1.0 - k) * 0.5)
+					var w := f.orthogonal() * s * 0.09
+					cpoly(PackedVector2Array([c + w, c + f * s, c - w]), Color(1, 1, 1, minf(1.0, k * 1.6)))
 			"slash":
 				k = stepped(it, k)
 				var rot: float = it.face + it.sweep * (0.5 - k)

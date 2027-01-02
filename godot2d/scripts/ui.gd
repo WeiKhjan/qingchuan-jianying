@@ -610,7 +610,7 @@ func _build_overlays() -> void:
 	v.add_child(_h1("胜败乃兵家常事", 64))
 	v.add_child(_lbl("是就地重整旗鼓，还是回青川镇歇一歇？", 16))
 	_btns(v, [_btn("原地再战", func(): A.sfx("ui"); hide_ov(); W.retry(), "big"), _btn("回镇疗伤", func(): A.sfx("ui"); hide_ov(); W.revive(), "alt")])
-	v.add_child(_lbl("原地再战：回到此地入口，丢一成盘缠　回镇疗伤：丢两成盘缠", 13, Color(1, 1, 1, 0.8)))
+	v.add_child(_lbl("原地再战：立刻重来，丢一成盘缠　回镇疗伤：丢两成盘缠", 13, Color(1, 1, 1, 0.8)))
 	# ending
 	v = _ov("end", 720)
 	v.add_child(_lbl("结局", 17, Color("#f3dfb2")))
@@ -2570,9 +2570,13 @@ func _draw_boss(a: float) -> void:
 	if boss_e.st == "wind" and boss_e.a and state == "play" and not dl:
 		var ty: String = boss_e.a.ty
 		var clash := ty in ["arc", "charge"]
-		var move: String = {"arc": "横斩", "charge": "突进", "blast": "落击", "slam": "震地", "wave": "气刃", "nova": "飞刃", "spirit": "绝学"}.get(ty, "")
+		var move: String = {"arc": "横斩", "charge": "突进", "blast": "落击", "slam": "震地", "wave": "气刃", "nova": "飞刃", "spirit": "绝学", "ring": "回环"}.get(ty, "")
+		if boss_e.a.get("ult", false) and ty == "slam":
+			move = "绝招"
+		elif boss_e.a.has("late"):
+			move = "慢刀"
 		if not move.is_empty():
-			var cue := move + (" · 迎击" if clash else " · 闪避")
+			var cue := move + (" · 且慢" if boss_e.a.has("late") else " · 迎击" if clash else " · 入圈" if ty == "ring" else " · 闪避")
 			var w2 := 122.0 if G.S.get("large_text") else 106.0
 			draw_rect(Rect2((size.x - w2) * 0.5, by + 25, w2, 24), Color(0.09, 0.045, 0.03, a * 0.87))
 			_ctext(self, FB, cue, size.x * 0.5, by + 43, 18 if G.S.get("large_text") else 15, Color("#ffe695" if clash else "#ffac91"), 1)

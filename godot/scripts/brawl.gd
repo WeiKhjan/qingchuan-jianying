@@ -15,7 +15,7 @@ const HP_BOSS := 1.6            # a friendly bout with a master
 const MVP := [[2.8, 1.15, 1.0, 1.05, 0.9], [4.0, 1.35, 0.95, 1.1, 0.75], [4.8, 1.45, 0.92, 1.15, 0.65]]
 ## A story boss met in earnest is an MVP: three to five minutes of fighting. [health by difficulty], and
 ## against so much of it, what breaks its guard, winds it, and what a 处决 takes, as shares of it.
-const LONG_HP := [28.0, 24.5, 21.5]
+const LONG_HP := [30.5, 27.0, 23.5]
 const LONG_GRIT := 0.03
 const LONG_SG := 0.09
 const LONG_EXE := 0.05
@@ -138,7 +138,11 @@ static func setup(e: Enemy, opts: Dictionary) -> void:
 			if at.has("d"):
 				at["d"] = int(round(float(at["d"]) * float(m[1]) * float(Tactics.DAMAGE[e.intensity])))
 			if at.has("w"):
-				at["w"] = float(at["w"]) * float(m[2])
+				at["w"] = maxf(float(at["w"]) * float(m[2]), Tactics.LEAST_WIND)
+			if at["ty"] == "slam" and e.chief != "" and Tactics.LESSON.get(e.chief, "") == "ring":
+				at["then"] = Tactics.ring_after(at)
+		if e.chief == "":
+			Tactics.fill(e.d["atks"])
 		e.spk = m[3]
 		e.cdk = m[4]
 	e.hp = e.max_hp
@@ -167,7 +171,7 @@ static func attackers(me: Enemy) -> int:
 	return n
 
 static func stagger(e: Enemy, n: int, heavy: bool, sk: String) -> void:
-	if e.dead or e.dazed > 0.0 or e.spar and false:
+	if e.dead or e.dazed > 0.0 or e.ult:
 		return
 	if e.guard_t > 0.0:
 		n = ceili(n * 0.35)
@@ -181,11 +185,11 @@ static func can_exe(e: Enemy) -> bool:
 	return e.elite or e.d.has("boss")
 
 ## 气绝: the foe reels, helpless, open to a 处决
-static func wind_out(e: Enemy) -> void:
+static func wind_out(e: Enemy, sec := 0.0) -> void:
 	var W = Game.world
 	var boss: bool = e.major
 	e.sg = e.sgm
-	e.dazed = 3.0 if boss else 4.5 if e.elite else 2.6
+	e.dazed = sec if sec > 0.0 else 3.0 if boss else 4.5 if e.elite else 2.6
 	e.stun = maxf(e.stun, e.dazed)
 	e._interrupt()
 	Fx.number(W, e.global_position + Vector3(0, 2.7 * e.sc, 0), "气绝", Color(1.0, 0.9, 0.4), 96)
@@ -198,6 +202,53 @@ static func wind_out(e: Enemy) -> void:
 		Sfx.play("boom")
 	if can_exe(e) and not flag("t_exe"):
 		Game.say("敌人气绝了！趁他头晕眼花，靠近按攻击键处决。拳、棍打得人气绝最快。")
+
+## A mechanic is explained the first time it is met, and not again.
+static func teach(f: String, what: String) -> void:
+	if not flag(f):
+		Game.say(what)
+
+## A boss charged into a pillar: it reels, and lies open.
+static func ran_into(e: Enemy) -> void:
+	var W = Game.world
+	e.dash = {}
+	e._interrupt()
+	e.kvel = -e.fwd() * 5.0
+	e.stun = maxf(e.stun, Tactics.DASHED)
+	e.sg = minf(e.sgm * 0.95, e.sg + e.sgm * 0.2)
+	e._replay("Hit_Head", 0.05, 0.8)
+	Fx.number(W, e.global_position + Vector3(0, 2.7 * e.sc, 0), "撞柱！", Color(1.0, 0.85, 0.5), 96)
+	W.shake(0.8)
+	Sfx.play("boom")
+	Sfx.play("thump")
+	teach("t_post", "撞柱！引强敌突进撞上石柱，他会晕上一阵。石柱撞碎一根少一根。")
+
+## 绝招: once, with little left, a story boss puts everything into one last display.
+static func last_stand(e: Enemy) -> void:
+	var W = Game.world
+	e.had_ult = true
+	var top := 10
+	for at in e.d["atks"]:
+		top = maxi(top, int(at.get("d", 0)))
+	e._interrupt()
+	e.ult = true
+	e.iv = 1.2
+	e.stun = 0.0
+	e.sg = 0.0
+	e.wait_t = 0.0
+	e.sum_cd = 40.0
+	var nm: String = Lang.t(str(e.d["n"])) if Lang.en else str(e.d["n"]).split(" ")[-1]
+	W.cine(e.global_position, 0.9, "绝招", nm, Color(1.0, 0.29, 0.23), true)
+	Fx.ring(W, e.global_position, 7.0, Color(1.0, 0.3, 0.2), 0.6)
+	W.shake(0.7)
+	Sfx.play("thump")
+	teach("t_ult", "绝招！先退出红圈，再冲进绿圈，最后再闪开一次。招一使完，他就力竭跪地。")
+	e._wind(Tactics.last_stand(top), e.rotation.y, W.hero.global_position)
+
+## The display is over and there is nothing left in him for a while.
+static func kneel(e: Enemy) -> void:
+	wind_out(e, Tactics.KNEEL)
+	Fx.number(Game.world, e.global_position + Vector3(0, 3.3 * e.sc, 0), "力竭", Color(1.0, 0.9, 0.5), 88)
 
 ## every frame for a living foe. Returns true when the frame is spent (a boss changing stage).
 static func tick(e: Enemy, dt: float) -> bool:
@@ -236,6 +287,9 @@ static func tick(e: Enemy, dt: float) -> bool:
 	# a boss has three stages, a 头目 two
 	if e.major and e.stage < (3 if e.chief == "" else 2) and not e.remote and W.hero.exe.is_empty() and not W.hero.dead and e.hp <= e.max_hp * (0.5 if e.chief != "" else 0.6 if e.stage == 1 else 0.3):
 		boss_stage(e)
+		return true
+	if e.mvp and e.chief == "" and not e.had_ult and e.stage >= 3 and not e.remote and e.iv <= 0.0 and e.dazed <= 0.0 and e.dash.is_empty() and W.hero.exe.is_empty() and not W.hero.dead and e.hp <= e.max_hp * Tactics.LAST:
+		last_stand(e)
 		return true
 	return false
 
@@ -668,7 +722,8 @@ static func boss_stage(e: Enemy) -> void:
 	var nm: String = Lang.t(str(e.d["n"])) if Lang.en else str(e.d["n"]).split(" ")[-1]
 	if e.chief != "":
 		nm = Lang.t(Wilds.chief_name(e.chief))
-	e.iv = 1.1
+	e.iv = 1.2
+	e.wait_t = 0.0
 	e.poise = 0.0
 	e.guard_t = GUARD
 	e.stun = 0.0
@@ -693,8 +748,19 @@ static func boss_stage(e: Enemy) -> void:
 		if at["ty"] == "arc" and arc.is_empty():
 			arc = at
 	var tip := ""
+	var lesson := str(Tactics.LESSON.get(e.chief, "")) if e.chief != "" else ""
+	if e.mvp and e.chief == "" and n == 2:
+		# 回环: where the first stage's slam could be waited out, a second blow now falls
+		var slams: Array = e.d["atks"].filter(func(x): return x["ty"] == "slam")
+		if slams.is_empty():
+			slams = [{"ty": "slam", "r": 4.0, "w": 0.95, "rec": 0.9, "d": int(round(top * 1.05))}]
+			e.d["atks"].append(slams[0])
+		for s in slams:
+			s["then"] = Tactics.ring_after(s)
 	if n == 2:
-		if BOSS_SPIRIT.has(e.kind):
+		if lesson == "ring":
+			tip = Lang.t("%s杀性大起，剑雨漫天：看准地上的圈再走。") % nm
+		elif BOSS_SPIRIT.has(e.kind):
 			var sp: Dictionary = BOSS_SPIRIT[e.kind].duplicate()
 			sp["ty"] = "spirit"
 			sp["rec"] = 0.9
@@ -716,6 +782,10 @@ static func boss_stage(e: Enemy) -> void:
 			if at.has("d"):
 				at["d"] = int(round(float(at["d"]) * 1.15))
 		e.d["atks"].append({"ty": "nova", "r": 3.0, "w": 0.9, "rec": 1.0, "d": int(round(top * 0.9))})
+		if e.mvp and not arc.is_empty() and not e.d["atks"].any(func(x): return x.has("ch")):
+			var cuts: Dictionary = arc.duplicate()
+			cuts["ch"] = 2
+			e.d["atks"].append(cuts)
 		tip = Lang.t("%s背水一战：出手更快更重，还会向四面放出剑气。") % nm
 		if not e.rage:
 			e.rage = true

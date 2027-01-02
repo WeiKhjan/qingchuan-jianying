@@ -123,6 +123,9 @@ var reg_t := 0.0
 var orb := {}
 var kvel := Vector3.ZERO
 var buf_a := 0.0
+var buf_d := 0.0          # a dodge asked for a moment too early: it comes as soon as it can
+var sip := 0.0            # 金创药 on its way down: a hero who drinks stands still for it
+var mercy := true         # 一线生机: one blow that would fell a healthy hero leaves a breath of life
 var salve_cd := 0.0
 var bell_mesh: MeshInstance3D
 var want_attack := false
@@ -447,7 +450,14 @@ func refund(k: String) -> void:
 		cds[k] = 0.0 if k == "qingying" else float(cds[k]) * 0.7
 
 func busy() -> bool:
-	return not charge.is_empty() or roll > 0.0 or not dashing.is_empty() or not cast.is_empty() or dead or down > 0.0 or stagger > 0.0 or not exe.is_empty()
+	return not charge.is_empty() or roll > 0.0 or not dashing.is_empty() or not cast.is_empty() or dead or down > 0.0 or stagger > 0.0 or sip > 0.0 or not exe.is_empty()
+
+## In the middle of a heavy blow of his own, and bound to see it through.
+func committed() -> bool:
+	if atk < 0 or atk >= _combo().size():
+		return false
+	var c: Dictionary = _combo()[atk]
+	return c.get("hv", false) and Brawl.Tactics.committed(at, float(c["h"]), float(c["d"]))
 
 func _combo() -> Array:
 	return COMBOS.get(Game.wc_cur(), COMBOS["sword"])
@@ -613,7 +623,7 @@ func _press_atk() -> void:
 	if Brawl.try_exec(self):
 		return
 	if busy():
-		if not cast.is_empty() or not dashing.is_empty():
+		if not cast.is_empty() or not dashing.is_empty() or roll > 0.0:
 			buf_a = 0.2
 		return
 	if atk >= 0:
@@ -988,12 +998,20 @@ func hurt(dmg: float, src: Vector3) -> void:
 			_ring_hit(global_position, 3.0, 0.5, 8.0, false, "bell", Color(1.0, 0.82, 0.38))
 		Game.state_changed.emit()
 		return
+	var spared := false
+	if mercy and not Coop.pvp and not W.fight.get("spar", false) and dmg >= float(st["hp"]) and float(st["hp"]) >= float(st["mhp"]) * Brawl.Tactics.MERCY:
+		mercy = false
+		spared = true
+		dmg = maxf(1.0, float(st["hp"]) - 1.0)
 	st["hp"] = float(st["hp"]) - dmg
 	W.took(dmg, src)
 	invulnerable = 0.25 if Coop.pvp else 0.55
+	if spared:
+		Fx.number(W, top + Vector3(0, 0.7, 0), "一线生机", Color(1.0, 0.85, 0.45), 100)
+		Brawl.teach("t_mercy", "一线生机！气血充足时，一击打不死你；下次疗伤之后才会再有。")
 	Fx.number(W, top, str(int(dmg)), Color(1, 0.4, 0.35), 80)
 	W.shake(0.5)
-	W.hitstop(0.07)
+	W.hitstop(0.07, Pvp.cur if Pvp.cur is Enemy else null)
 	Sfx.play("hurt")
 	var from := global_position - src
 	from.y = 0.0
@@ -1090,6 +1108,7 @@ func _interrupt_art() -> void:
 			if is_instance_valid(target):
 				target.hook.clear()
 	cast = {}
+	sip = 0.0
 	spin = 0.0
 	if model:
 		model.position.y = 0.0
@@ -1132,15 +1151,29 @@ func use_salve() -> void:
 	if float(st["hp"]) >= float(st["mhp"]):
 		Game.say("气血充盈，不必用药")
 		return
-	if salve_cd > 0.0:
+	if salve_cd > 0.0 or sip > 0.0:
 		return
+	if (Game.world.near > 0 or not Game.world.fight.is_empty()) and not Coop.pvp:
+		# with a foe about it takes a moment, and that moment has to be found
+		if busy() or committed():
+			return
+		atk = -1
+		sip = Brawl.Tactics.SIP
+		_replay_hit("Consume", Brawl.Tactics.SIP * 0.9)
+		Brawl.teach("t_sip", "战中服药要站定片刻，闪身或挨打都会打断（药不会白费）。趁强敌收招时喝。")
+		return
+	_drink()
+
+func _drink(slow := false) -> void:
+	var st := Game.state
 	st["pot"] = int(st["pot"]) - 1
 	salve_cd = 1.2
+	mercy = true
 	var h: float = round(float(st["mhp"]) * 0.4)
 	st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + h)
 	Fx.number(Game.world, global_position + Vector3(0, 2.2, 0), "+%d" % int(h), Color(0.5, 1.0, 0.6))
 	Sfx.play("coin")
-	if not busy() and atk < 0 and velocity.length() < 0.5:
+	if not slow and not busy() and atk < 0 and velocity.length() < 0.5:
 		_replay_hit("Consume", 0.5)
 	Fx.burst(Game.world, global_position + Vector3(0, 1, 0), 14, Color(0.42, 1.0, 0.6), 4.0, 0.6)
 	Game.state_changed.emit()
@@ -2486,7 +2519,7 @@ func _physics_process(rdt: float) -> void:
 		want_attack = false
 		want_dodge = false
 		want_skill = -1
-	if W == null or W.frozen():
+	if W == null or W.frozen() or (hold > 0.0 and not Coop.on):
 		return
 	_trail.follow(false)
 	var dt: float = rdt * W.time_scale()
@@ -2505,6 +2538,9 @@ func _physics_process(rdt: float) -> void:
 	rcd -= dt
 	salve_cd -= dt
 	buf_a -= dt
+	buf_d -= dt
+	if float(st["hp"]) >= float(st["mhp"]):
+		mercy = true
 	for k in cds:
 		cds[k] = float(cds[k]) - dt
 	st["qi"] = minf(float(st["mqi"]), float(st["qi"]) + 6.0 * dt)
@@ -2583,10 +2619,15 @@ func _physics_process(rdt: float) -> void:
 				_use_skill(ci, Arts.charge_power(ct))
 	if down > 0.0 or stagger > 0.0:
 		# Reeling or on the ground: no blows, no walking. A roll breaks out of it.
+		if want_attack:
+			buf_a = Brawl.Tactics.BUFFER
 		want_attack = false
 		want_skill = -1
 		var can_roll := rcd <= 0.0 and (down <= 0.0 or down < DOWN_T - 0.4)
-		if want_dodge and can_roll:
+		if want_dodge and not can_roll:
+			buf_d = Brawl.Tactics.BUFFER
+		if (want_dodge or buf_d > 0.0) and can_roll:
+			want_dodge = true
 			down = 0.0
 			stagger = 0.0
 			model.position.y = 0.0
@@ -2617,9 +2658,14 @@ func _physics_process(rdt: float) -> void:
 			move_and_slide()
 			W.keep_inside(self)
 			return
-	if want_dodge:
+	if want_dodge or buf_d > 0.0:
+		if want_dodge:
+			buf_d = Brawl.Tactics.BUFFER
 		want_dodge = false
-		if rcd <= 0.0 and dashing.is_empty():
+		if committed():
+			buf_d = maxf(buf_d, 0.05)       # not lost: it comes the moment the blow allows
+		elif rcd <= 0.0 and dashing.is_empty():
+			buf_d = 0.0
 			atk = -1
 			_interrupt_art()
 			roll_dir = w.normalized() if w.length() > 0.2 else fwd()
@@ -2651,6 +2697,9 @@ func _physics_process(rdt: float) -> void:
 				cast["nn"] += 1
 				cast["d"] += 0.07
 			Fx.ring(W, global_position, 1.2, GOLD, 0.15)
+	if buf_a > 0.0 and not want_attack and not busy():
+		buf_a = 0.0
+		want_attack = atk < 0
 	if want_attack:
 		want_attack = false
 		if W.talk_target and not W.focused() and W.near == 0 and atk < 0 and not busy():
@@ -2688,6 +2737,11 @@ func _physics_process(rdt: float) -> void:
 				_hop = false
 				model.position.y = 0.0
 				Fx.dust(W, global_position, 4, Color(0.62, 0.56, 0.48), 0.5)
+	elif sip > 0.0:
+		sip -= dt
+		if sip <= 0.0:
+			cur_anim = ""
+			_drink(true)
 	elif not cast.is_empty():
 		mv = _cast_tick(dt, w)
 	elif atk >= 0:

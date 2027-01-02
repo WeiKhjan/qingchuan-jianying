@@ -97,7 +97,7 @@ func _ready() -> void:
 	var n0: float = M.now
 	print("before ", es[0].fx, " ", es[0].hp)
 	await secs(1.2)
-	print("after ", es[0].fx, " ", es[0].hp, " now+", M.now - n0, " st ", G.U.state, " dl ", G.U.dl != null, " stopT ", M.stopT)
+	print("after ", es[0].fx, " ", es[0].hp, " now+", M.now - n0, " st ", G.U.state, " dl ", G.U.dl != null, " stopT ", M.P.hold)
 	ok(es[0].hp < hp0, "burn ticks")
 
 	# 流血 stacks to 3; 破甲 adds damage

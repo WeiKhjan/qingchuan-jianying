@@ -16,7 +16,7 @@ func check(ok: bool, label: String) -> void:
 		push_error(label)
 
 func prepare(k: String, hold := false) -> void:
-	w._stop_t = 0.0
+	h.hold = 0.0
 	w._slow_t = 0.0
 	w.busy = false
 	w.transit = false

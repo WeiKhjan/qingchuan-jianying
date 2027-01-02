@@ -1043,10 +1043,9 @@ func wound(e: Dictionary, a: Dictionary, want: float) -> void:
 		"tx": snappedf(e.tx, 0.01), "tz": snappedf(e.tz, 0.01), "tg": int(e.get("tg", my_id))}
 	if ai < 0:
 		ai = int(a.get("ai", -1))
-		o["ch"] = int(a.get("ch", 0))
-		o["w"] = float(a.w)
-	if ai < 0:
-		return
+		if a.has("ch"):
+			o["ch"] = int(a["ch"])
+		o["at"] = a                 # a blow that follows on another is in nobody's list: send it whole
 	o["ai"] = ai
 	if e.extra:
 		o["ex"] = e.extra
@@ -1055,14 +1054,13 @@ func wound(e: Dictionary, a: Dictionary, want: float) -> void:
 func _rx_wind(e: Dictionary, o: Dictionary) -> void:
 	var atks: Array = e.d.atks
 	var ai := int(o.get("ai", -1))
-	if ai < 0 or ai >= atks.size():
+	var a: Dictionary
+	if o.get("at") is Dictionary and (o["at"] as Dictionary).has_all(["ty", "w", "rec"]):
+		a = o["at"]
+	elif ai >= 0 and ai < atks.size():
+		a = atks[ai]
+	else:
 		return
-	var a: Dictionary = atks[ai]
-	if o.has("ch"):
-		a = a.duplicate()
-		a.ch = int(o["ch"])
-		a.w = float(o["w"])
-		a.ai = ai
 	e.tg = int(o.get("tg", -1))
 	e.stun = 0.0
 	e.dash = null

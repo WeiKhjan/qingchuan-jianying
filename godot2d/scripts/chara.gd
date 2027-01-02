@@ -24,6 +24,7 @@ var stun := 0.0
 var lift := 0.0                 # height above the ground, world units
 var hp := -1.0                  # 0..1 shows a bar when >= 0
 var hpc := Color(0.88, 0.29, 0.23)
+var wound := 0      # a boss worn down: 1 cracked, 2 failing
 var aura := Color(0, 0, 0, 0)   # elite / boss glow under the feet
 var bob := 0.0                  # floating bosses
 var still := false              # statues
@@ -355,7 +356,7 @@ func _wpose(view: int, sx: float) -> Array:
 					if p < 0.7:
 						_sm = [ang + dir * minf(1.6, 3.3 * k2), ang, sin(k2 * PI) * 0.8 + 0.1]
 			"wind":
-				ang = fa + dir * (1.9 + 0.25 * _ease(p)) + sin(t * 40.0) * 0.05
+				ang = fa + dir * (1.9 + 0.25 * _ease(p)) + (0.0 if act.get("still", false) else sin(t * 40.0) * 0.05)
 			"back", "brace":
 				ang = fa + PI - 0.4 * sx
 			_:
@@ -422,6 +423,8 @@ func _draw() -> void:
 	_ol = false
 	draw_set_transform(Vector2.ZERO)
 	if dead <= 0:
+		if wound > 0:
+			_wounds(lo)
 		_fx_over(lo)
 	_stun_hp(lo)
 
@@ -512,6 +515,25 @@ func _fx_under(lo: float) -> void:
 		_stars(b, false)
 
 ## in front of the body
+## Cracks of light over a boss that has been worn down: a few dull ones, then more, and crimson.
+func _wounds(lo: float) -> void:
+	var b := _box(lo)
+	var hw: float = b[0]
+	var top: float = b[1]
+	var high: float = b[2] - top
+	var col := Color("ffb050") if wound == 1 else Color("ff3a2a")
+	var glow := 0.65 + 0.3 * sin(t * (3.0 if wound == 1 else 6.0))
+	for i in (3 if wound == 1 else 5):
+		var p := Vector2((_h(i, 21) - 0.5) * hw * 0.85, top + high * (0.52 + 0.06 * (i % 5)))
+		var pts := PackedVector2Array([p])
+		var an := _h(i, 23) * TAU
+		for j in 3:
+			an += (_h(i * 3 + j, 24) - 0.5) * 1.5 + (0.7 if j % 2 else -0.7)
+			p += Vector2(cos(an), sin(an)) * (1.1 + 0.9 * _h(i * 3 + j, 25))
+			pts.append(p)
+		draw_polyline(pts, Color(0.15, 0.03, 0.02, 0.6), 0.9)
+		draw_polyline(pts, Color(col, glow), 0.5)
+
 func _fx_over(lo: float) -> void:
 	if fx.is_empty() and not daze:
 		return

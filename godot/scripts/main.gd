@@ -358,6 +358,12 @@ func retry(to_town: bool) -> void:
 	if not to_town:
 		st["silver"] = int(st["silver"]) - int(int(st["silver"]) * 0.1)
 	Game.heal_full()
+	if not to_town and world and not world.again.is_empty():
+		await ui.fade(1.0, 0.12)
+		hero.revive()
+		world.rematch()
+		await ui.fade(0.0, 0.2)
+		return
 	hero.revive()
 	await go("town" if to_town else area.area_id, "" if to_town else str(st.get("from", "")))
 

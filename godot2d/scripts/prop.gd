@@ -264,6 +264,7 @@ func _draw() -> void:
 		"stall": _stall()
 		"boat": _boat()
 		"pillar": _pillar()
+		"column": _column()
 		"torch": _torch()
 		"pedestal": _pedestal()
 		"incense": _incense()
@@ -841,6 +842,21 @@ func _pillar() -> void:
 	draw_rect(Rect2(1, -hh, 2, hh), C(p.get("c", 0xa83a2a)).darkened(0.25))
 	if p.has("flame"):
 		pass
+
+## A stout stone column on a square foot: the three round a story boss's ground.
+func _column() -> void:
+	var hh := 2.9 * U * H
+	var w := 0.62 * U
+	var c := C(0xa29a8c)
+	shadow(w * 1.7, w * 0.8)
+	orect(Rect2(-w * 1.35, -5, w * 2.7, 6), c.darkened(0.12))
+	orect(Rect2(-w, -hh, w * 2, hh - 4), c)
+	draw_rect(Rect2(-w + 1.2, -hh + 1, 2.2, hh - 6), c.lightened(0.22))
+	draw_rect(Rect2(w * 0.35, -hh, w * 0.65, hh - 4), c.darkened(0.22))
+	for i in range(1, 4):
+		var y := -hh + i * (hh - 5) / 4.0
+		draw_line(Vector2(-w, y), Vector2(w, y), c.darkened(0.42), 1.0)
+	orect(Rect2(-w * 1.25, -hh - 4, w * 2.5, 5), c.lightened(0.08))
 
 func _torch() -> void:
 	shadow(8, 3)

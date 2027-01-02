@@ -593,6 +593,18 @@ static func warn_arc(parent: Node, r: float, arc_deg: float, col: Color, clash :
 static func warn_circle(parent: Node, r: float, col: Color) -> MeshInstance3D:
 	return _warn(parent, sector(0.0, r, PI, 64), col, r, 0.0, PI, false)
 
+## 回环: everything from r0 to r1 is struck; the jade circle inside is the place to be.
+static func warn_ring(parent: Node, r0: float, r1: float, col: Color) -> Array:
+	var n := _warn(parent, sector(r0, r1, PI, 64), col, r1, 0.0, PI, false)
+	(n.material_override as ShaderMaterial).set_shader_parameter("inner", r0)
+	var safe := _warn(parent, sector(0.0, r0 - 0.12, PI, 64), Color(0.35, 1.0, 0.68), r0 - 0.12, 0.0, PI, true)
+	return [n, safe]
+
+## The glint on a weapon held still, just before it falls.
+static func glint(parent: Node, at: Vector3, col: Color, size := 1.0) -> void:
+	_flare(parent, at, Color.WHITE, 1.5 * size)
+	_flare(parent, at, col, 2.6 * size)
+
 static func warn_lane(parent: Node, length: float, width: float, col: Color, clash := false) -> MeshInstance3D:
 	var q := QuadMesh.new()
 	q.size = Vector2(width, length + width if clash else length)

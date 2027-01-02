@@ -5,6 +5,7 @@ uniform vec3 tint : source_color;
 uniform float reach;
 uniform float half_width; // zero for a sector or disc
 uniform float half_angle;
+uniform float inner = 0.0; // a ring: safe ground within
 uniform float progress;
 uniform bool clash;
 uniform bool lit_cast = false;
@@ -38,6 +39,9 @@ void fragment() {
 		float angle = atan(abs(ground.x), ground.y + 0.00001);
 		edge = min(edge, r * sin(clamp(half_angle - angle, 0.0, 1.5708)));
 	}
+	if (inner > 0.0) {
+		edge = min(edge, r - inner);
+	}
 	float aa = clamp(fwidth(along), 0.008, 0.09);
 	float rim = band(edge, 0.045, aa);
 	float ink = band(edge, 0.10, aa);
@@ -47,7 +51,7 @@ void fragment() {
 	} else {
 		stripe = band(mod(ground.x + ground.y, 0.56) - 0.28, 0.075, aa);
 	}
-	float gap = along - progress * reach;
+	float gap = along - mix(inner, reach, progress);
 	float front = band(gap, 0.045, aa);
 	float fill = 1.0 - smoothstep(-aa, aa, gap);
 	// A pair of forward-facing chevrons inside the exact lane boundary.

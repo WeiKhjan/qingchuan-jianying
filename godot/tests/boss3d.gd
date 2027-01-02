@@ -63,7 +63,7 @@ func _ready() -> void:
 		h.set_physics_process(false)
 		boss.set_physics_process(false)
 		w._slow_t = 0
-		w._stop_t = 0
+		h.hold = 0.0
 		w.busy = false
 		boss.global_position = ORIGIN
 		h.global_position = ORIGIN + Vector3.FORWARD * 6.0

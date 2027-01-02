@@ -52,11 +52,16 @@ func _ready() -> void:
 	await frames(4)
 	h.global_position = camp + Vector3(-5, 0.05, 3)
 	await frames(4)
-	check(main.ui.dlg.visible, "Approach again after leaving")
+	check(main.ui.dlg.visible and not main.ui.combat_notice.visible, "Approach again after leaving")
+	main.ui.toast("Reward during conversation")
+	await frames(2)
+	check(not main.ui.toast_l.visible and not main.ui.help_l.visible and not main.ui.banner_l.visible, "Clear conversation view")
+	check(main.ui._toasts.has("Reward during conversation"), "Keep rewards queued until dialogue ends")
 	main.ui._dlg_choose(main.ui.dlg_node["o"][0])
 	await frames(4)
 	# Lose the first attempt. Use the real retry button to rebuild the area.
 	h.invulnerable = 0.0
+	h.mercy = false                # 一线生机 already spent
 	h.hurt(10000, camp)
 	await frames(92)
 	check(h.dead and main.ui.dead_ov.visible and w.fight.is_empty(), "Defeat releases boss bar and offers retry")
@@ -71,13 +76,8 @@ func _ready() -> void:
 	main.rig.yaw = h.facing + PI
 	main.rig.global_position = h.global_position + Vector3.UP * 1.45
 	await frames(5)
-	check(main.ui.dlg.visible and not main.ui.combat_notice.visible, "Rearmed camp after retry")
-	main.ui.toast("Reward during conversation")
-	await frames(2)
-	check(not main.ui.toast_l.visible and not main.ui.help_l.visible and not main.ui.banner_l.visible, "Clear conversation view")
-	check(main.ui._toasts.has("Reward during conversation"), "Keep rewards queued until dialogue ends")
-	main.ui._dlg_choose(main.ui.dlg_node["o"][0])
-	await frames(4)
+	# 再战: the fight is taken up again at once, with nothing to walk back to or hear twice
+	check(not main.ui.dlg.visible and not w.fight.is_empty() and w.fight.boss.hp == w.fight.boss.max_hp, "Retry goes straight back to the boss")
 	var boss: Enemy = w.fight["boss"]
 	check(boss.kind == "zhao" and w.fight.list.size() == 3, "Zhao has both escorts")
 	check(boss.body.find_child("WolfHelm", true, false) != null, "Armor attached to boss")

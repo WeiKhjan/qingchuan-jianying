@@ -12,6 +12,15 @@ const DEFS := {
 	"thud": [130.0, 42.0, 0.2, 0.3, 0.8, "sin"],      # the body of a heavy blow, under the recorded hit
 	"thump": [95.0, 38.0, 0.34, 0.2, 0.95, "sin"],    # 处决, wall slams, a boss changing stage
 	"bell": [392.0, 388.0, 0.9, 0.0, 0.5, "bell"],
+	# each kind of blow of a boss is heard as it is drawn back, and the glint before it falls
+	"cue_arc": [520.0, 980.0, 0.16, 0.3, 0.4, "sin"],
+	"cue_charge": [150.0, 420.0, 0.24, 0.3, 0.34, "saw"],
+	"cue_slam": [190.0, 74.0, 0.25, 0.15, 0.8, "sin"],
+	"cue_blast": [1500.0, 620.0, 0.25, 0.05, 0.32, "sin"],
+	"cue_wave": [700.0, 1050.0, 0.22, 0.45, 0.4, "saw"],
+	"cue_spirit": [294.0, 441.0, 0.25, 0.0, 0.5, "bell"],
+	"cue_ring": [587.0, 294.0, 0.25, 0.0, 0.55, "bell"],
+	"glint": [2400.0, 3200.0, 0.09, 0.0, 0.3, "sin"],
 	"warn": [660.0, 640.0, 0.22, 0.0, 0.35, "sq"],
 	"coin": [1320.0, 1980.0, 0.14, 0.0, 0.35, "sin"],
 	"lvl": [523.0, 1047.0, 0.6, 0.0, 0.5, "bell"],

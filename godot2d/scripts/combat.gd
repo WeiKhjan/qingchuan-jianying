@@ -42,10 +42,11 @@ var _hp_seen := -1.0     # the hero's 气血 a frame ago, to count what a fight 
 var _calm_t := 0.0       # 赶路: how long no enemy has been near
 var _travel := 1.0
 var eid := 0
+var pillars: Array = []  # 石柱 round a story boss's ground: {x, z, col, node}
+var again = null         # the boss fight last begun, to take it up again at once after a fall
 var _shock_in := false
 
 # juice
-var stopT := 0.0
 var slowT := 0.0
 var slowS := 1.0
 var trauma := 0.0
@@ -66,7 +67,7 @@ func reset_player() -> void:
 	P = {"x": 0.0, "z": 6.0, "face": PI, "kx": 0.0, "kz": 0.0, "atk": -1, "at": 0.0, "ahit": 0, "aq": false, "lastI": -1, "lastT": 0.0,
 		"roll": 0.0, "rdx": 0.0, "rdz": 1.0, "rcd": 0.0, "inv": 0.0, "perf": false, "dash": null, "cast": null, "cd": {}, "combo": 0, "ct": 0.0,
 		"dead": false, "dt": 0.0, "stepT": 0.0, "shield": 0.0, "bellT": 0.0, "buf": null, "regen": null, "regT": 0.0, "orb": null, "fin": null,
-		"bufA": 0.0, "mvN": 0, "gw": 0.0, "ghT": 0.0,
+		"bufA": 0.0, "bufD": 0.0, "hold": 0.0, "sip": 0.0, "mercy": true, "mvN": 0, "gw": 0.0, "ghT": 0.0,
 		"swT": -9.0, "exe": null, "chain": null, "ao": null,
 		"emp": null, "st2": null, "charge": null, "multi": null, "ward": 0.0, "wardT": 0.0, "bellAbs": 0.0, "lastDash": -9.0}
 
@@ -93,10 +94,19 @@ func ri(a: int, b: int) -> int:
 func sc_of(e: Dictionary) -> float:
 	return float(e.d.get("scale", 1.0))
 
-func hitstop(t: float) -> void:
-	if Coop.on:
-		t = minf(t, 0.05)      # 同道共战: the fight goes on in the other games
-	stopT = maxf(stopT, t)
+## The weight of a blow: the two who meet in it stand still for an instant, while the sparks
+## fly and everyone else fights on.
+func hitstop(t: float, e = null) -> void:
+	t = minf(t, 0.05 if Coop.on else Tactics.STOP)
+	P.hold = maxf(P.hold, t)
+	if e != null and e.has("hold"):
+		e.hold = maxf(e.hold, t)
+
+## A mechanic is explained the first time it is met, and not again.
+func teach(f: String, what: String) -> void:
+	if not G.truthy(G.S.f.get(f)):
+		G.S.f[f] = 1
+		toast(what, 5)
 
 func shake(v: float) -> void:
 	if not G.S.get("shake", true): return
@@ -334,7 +344,16 @@ func refund(k: String) -> void:
 		P.cd[k] = 0.0 if k == "qingying" else float(P.cd[k]) * 0.7
 
 func busy() -> bool:
-	return P.get("charge") != null or P.roll > 0 or P.dash != null or P.cast != null or P.dead or P.exe != null
+	return P.get("charge") != null or P.roll > 0 or P.dash != null or P.cast != null or P.dead or P.exe != null or P.sip > 0
+
+## In the middle of a heavy blow of his own, and bound to see it through.
+func committed() -> bool:
+	var CB := cur_combo()
+	if P.atk < 0 or P.atk >= CB.size() or not G.truthy(CB[P.atk].get("hv", 0)):
+		return false
+	var d: float = CB[P.atk].d
+	var hits: Array = D.MOVES[CB[P.atk].mv].hits
+	return Tactics.committed(P.at, float(hits[-1]) * d, d)
 
 func start_atk(i: int) -> void:
 	P.atk = i
@@ -366,7 +385,7 @@ func press_atk() -> void:
 		burst(P.x, 1.2, P.z, 4, 0xffe6a0, 4, {"life": 0.25, "gr": 0})
 		return
 	if busy():
-		if P.cast != null or P.dash != null:
+		if P.cast != null or P.dash != null or P.roll > 0:
 			P.bufA = 0.2
 		return
 	if P.atk >= 0:
@@ -816,7 +835,7 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	if e.d.get("armor", 0):
 		if e.guard <= 0:
 			e.poise += di * (1.6 if heavy else 1.0) * float(o.get("pb", 1.0) if o.get("pb") != null else 1.0) * (2.0 if e.fx.has("break") else 1.0)
-		if e.poise >= e.grit:
+		if e.poise >= e.grit and not e.ult:
 			e.poise = 0.0
 			if e.mvp:
 				e.guard = GUARD + 1.1
@@ -861,9 +880,9 @@ func hit_e(e: Dictionary, dmg: float, kb: float, nx: float, nz: float, heavy, o 
 	if crit and not net:
 		impact(0.22); punch(0.25)
 	# every blow lands with a pause; a heavy one holds longer
-	var hs: float = o.get("hs", 0.1 if heavy else 0.06)
+	var hs: float = o.get("hs", 0.08 if heavy else 0.04)
 	if not net:
-		hitstop(hs * 1.3)
+		hitstop(hs, e)
 		shake(0.42 if heavy else 0.2)
 		if heavy:
 			buzz(18)
@@ -953,7 +972,7 @@ func kill_enemy(e: Dictionary, quiet := false) -> void:
 		cave_kill(e)
 		if e.chief != "":
 			chief_down(e)
-	hitstop(0.2 if boss else 0.1)
+	hitstop(0.08, e)
 	shake(0.9 if boss else 0.45)
 	sfx("kill")
 	burst(e.x, 1, e.z, 60 if boss else 22, 0xffffff, 12 if boss else 8, {"life": 0.6, "gr": -6})
@@ -1026,7 +1045,7 @@ const HP_BOSS := 1.6            # a friendly bout with a master
 const MVP := [[3.4, 1.15, 1.0, 1.05, 0.9], [5.4, 1.35, 0.95, 1.1, 0.75], [6.2, 1.45, 0.92, 1.15, 0.65]]
 ## A story boss met in earnest is an MVP: three to five minutes of fighting. [health by difficulty], and
 ## against so much of it, what breaks its guard, winds it, and what a 处决 takes, as shares of it.
-const LONG_HP := [37.0, 33.0, 29.0]
+const LONG_HP := [40.0, 36.0, 31.5]
 const LONG_GRIT := 0.03
 const LONG_SG := 0.09
 const LONG_EXE := 0.05
@@ -1131,10 +1150,11 @@ func _stagger(e: Dictionary, di: int, sk: String, heavy: bool) -> void:
 func can_exe(e: Dictionary) -> bool:
 	return G.truthy(e.get("elite", false)) or G.truthy(e.d.get("boss", 0))
 
-func daze(e: Dictionary) -> void:
+func daze(e: Dictionary, sec := 0.0) -> void:
 	var boss := major(e)
 	e.sg = e.sgm
-	e.daze = 3.0 if boss else (4.5 if e.elite else 2.6)
+	e.ult = false
+	e.daze = sec if sec > 0.0 else 3.0 if boss else (4.5 if e.elite else 2.6)
 	e.stun = maxf(e.stun, e.daze)
 	e.st = "chase"; e.a = null; e.dash = null
 	clear_tele(e)
@@ -1172,7 +1192,7 @@ func _wall_slam(e: Dictionary) -> void:
 	burst(e.x, 0.9 * sc, e.z, 16, 0xd8c8a8, 6, {"life": 0.5, "gr": -8})
 	shock(e.x, e.z, 1.4, 0xfff0c8, 0.25)
 	num(e.x, 2.5 * sc, e.z, "撞！", "t")
-	shake(0.4); hitstop(0.1); sfx("thump"); A.hit(true)
+	shake(0.4); hitstop(0.08, e); sfx("thump"); A.hit(true)
 	e.sg += e.sgm * 0.25
 	var d := maxi(1, int(round(G.ATK() * 0.7)))
 	e.hp -= d
@@ -1204,7 +1224,7 @@ func try_clash(e: Dictionary) -> bool:
 	sparks(mx, 1.2, mz, 30, 0xffffff, 14, dx / d, dz / d)
 	shock(mx, mz, 2.0, 0xfff0a0, 0.3, 1.1)
 	num(P.x, 2.5, P.z, "拼招！", "c")
-	sfx("parry"); sfx("clang"); shake(0.5); hitstop(0.14); slowmo(0.3, 0.3); punch(0.6); flash(0.25); buzz(25)
+	sfx("parry"); sfx("clang"); shake(0.5); hitstop(0.08, e); slowmo(0.3, 0.3); punch(0.6); flash(0.25); buzz(25)
 	if not G.truthy(G.S.f.get("t_cl")):
 		G.S.f.t_cl = 1
 		toast("拼招！黄色范围的招，都可以这样迎着出手顶回去；红色范围的只能闪开。", 5)
@@ -1332,6 +1352,135 @@ func upd_exec(dt: float) -> void:
 		P.inv = maxf(P.inv, 0.4)
 	_sync_p()
 
+# ---- the ground a boss is fought on -----------------------------------------------------------
+## Three stone pillars stand round it. They stop blades and arrows, and a boss that charges into
+## one breaks it and is left reeling. None grows back before the fight is over.
+func raise_pillars(cx: float, cz: float) -> void:
+	drop_pillars()
+	for an: float in Tactics.PILLARS:
+		var x := cx + sin(an) * Tactics.PILLAR_OUT
+		var z := cz + cos(an) * Tactics.PILLAR_OUT
+		if hyp(x, z) > AR - 2.0 or ways.solid_at(x, z, Tactics.PILLAR_R + 0.9) or hyp(x - P.x, z - P.z) < 2.0:
+			continue
+		var col := {"x": x, "z": z, "r": Tactics.PILLAR_R}
+		COL.append(col)
+		pillars.append({"x": x, "z": z, "col": col, "node": call("prop", "column", x, z)})
+		burst(x, 0.3, z, 14, 0xc8b898, 4, {"life": 0.5, "flat": true, "gr": 0})
+	ways.forget()
+
+func _fell_pillar(q: Dictionary, broken: bool) -> void:
+	pillars.erase(q)
+	COL.erase(q.col)
+	ways.forget()
+	if is_instance_valid(q.node):
+		if get("TALL") is Array:
+			get("TALL").erase(q.node)
+		q.node.queue_free()
+	burst(q.x, 0.8, q.z, 34 if broken else 12, 0xb8ac98, 8 if broken else 3, {"life": 0.7, "gr": -12})
+	if broken:
+		shock(q.x, q.z, 2.6, 0xd8c8a8, 0.35)
+		crack(q.x, q.z, 1.6)
+
+func drop_pillars() -> void:
+	for q in pillars.duplicate():
+		_fell_pillar(q, false)
+
+func pillar_at(x: float, z: float, r: float):
+	for q in pillars:
+		if hyp(q.x - x, q.z - z) < Tactics.PILLAR_R + r:
+			return q
+	return null
+
+func pillar_between(ax: float, az: float, bx: float, bz: float) -> bool:
+	for q in pillars:
+		var c := Vector2(q.x, q.z)
+		if Geometry2D.get_closest_point_to_segment(c, Vector2(ax, az), Vector2(bx, bz)).distance_to(c) < Tactics.PILLAR_R + 0.1:
+			return true
+	return false
+
+func _ran_into(e: Dictionary, q: Dictionary) -> void:
+	_fell_pillar(q, true)
+	e.dash = null
+	e.a = null
+	e.st = "chase"
+	clear_tele(e)
+	e.kx = -sin(e.face) * 5.0
+	e.kz = -cos(e.face) * 5.0
+	e.stun = maxf(e.stun, Tactics.DASHED)
+	e.sg = minf(e.sgm * 0.95, e.sg + e.sgm * 0.2)
+	num(e.x, 2.7 * sc_of(e), e.z, "撞柱！", "t")
+	shake(0.8); sfx("boom"); sfx("thump")
+	teach("t_post", "撞柱！引强敌突进撞上石柱，他会晕上一阵。石柱撞碎一根少一根。")
+
+## 绝招: once, with little left, a story boss puts everything into one last display.
+func _last_stand(e: Dictionary) -> void:
+	e.hadUlt = true
+	var top := 10
+	for a in e.d.atks:
+		top = maxi(top, int(a.get("d", 0)))
+	e.dash = null
+	clear_tele(e)
+	e.ult = true
+	e.iv = 1.2
+	e.stun = 0.0
+	e.sg = 0.0
+	e.waitT = 0.0
+	e.sumCd = 40.0
+	shock(e.x, e.z, 7.0, 0xff4a3a, 0.6)
+	shake(0.7); sfx("thump")
+	cine(e.x, e.z, 0.9, "绝招", D.col(0xff4a3a), str(e.d.n).split(" ")[-1], 1.3)
+	teach("t_ult", "绝招！先退出红圈，再冲进绿圈，最后再闪开一次。招一使完，他就力竭跪地。")
+	begin_wind(e, Tactics.last_stand(top), e.face, e.x, e.z, null)
+
+## What follows on this blow, if anything does. The host's game decides, and tells the others.
+func _then(e: Dictionary, a: Dictionary) -> void:
+	if a.get("spent", false):
+		e.ult = false
+		if not e.get("remote", false):
+			daze(e, Tactics.KNEEL)
+			num(e.x, 3.3 * sc_of(e), e.z, "力竭", "t")
+		return
+	if e.get("remote", false) or not a.has("then"):
+		return
+	begin_wind(e, a.then, e.face, e.x, e.z, null)
+
+## Those it called are coming on: it springs back out of their way.
+func _stand_back(e: Dictionary) -> void:
+	e.waitT = Tactics.WAIT
+	var F := foe_of(e)
+	var away := Vector2(e.x - F.x, e.z - F.z)
+	away = away.normalized() if away.length() > 0.1 else Vector2(-sin(e.face), -cos(e.face))
+	var to: Vector2 = ways.open_spot(e.x + away.x * 6.0, e.z + away.y * 6.0)
+	shock(e.x, e.z, 2.0, 0xff9a5a, 0.4)
+	if to.length() < AR - 1.0:
+		e.x = to.x
+		e.z = to.y
+	burst(e.x, 0.4, e.z, 14, 0xd8c8a8, 4, {"life": 0.4, "flat": true, "gr": 0})
+	sfx("dodge")
+
+## A heavy blow is over and the body has not recovered: the time to strike back.
+func open(e: Dictionary) -> bool:
+	return e.mvp and e.st == "rec" and e.a != null and e.echo <= 0.0 and Tactics.heavy(e.a)
+
+## How a boss fares can be read off its body, without a look at the bar: cracks and sparks with
+## two thirds of its health left, smoke and a limp with one third.
+func _hurt_tick(e: Dictionary, dt: float) -> void:
+	var n := 2 if e.hp <= e.mhp / 3.0 else 1 if e.hp <= e.mhp * 2.0 / 3.0 else 0
+	if n > int(e.hurtN):
+		e.hurtN = n
+		e.ch.wound = n
+		sparks(e.x, 1.2 * sc_of(e), e.z, 24, 0xffb050, 10, 0, 1)
+		sfx("clang")
+	if e.hurtN == 0:
+		return
+	e.hurtT -= dt
+	if e.hurtT <= 0.0:
+		e.hurtT = rand(0.5, 1.1) if e.hurtN == 1 else rand(0.25, 0.45)
+		var sc := sc_of(e)
+		burst(e.x + rand(-0.3, 0.3), rand(0.7, 1.6) * sc, e.z, 3, 0xffb850, 3, {"life": 0.35, "gr": -8})
+		if e.hurtN == 2:
+			burst(e.x + rand(-0.3, 0.3), 1.5 * sc, e.z, 3, 0x3a3034, 1, {"life": 0.9, "gr": 2, "up": 2, "flat": true})
+
 # ---- 首领三重 and 精英 traits ---------------------------------------------------------------
 ## sect masters call their sect's spirit against you from the second stage on
 const BOSS_SPIRIT := {
@@ -1352,7 +1501,8 @@ func _boss_stage(e: Dictionary) -> void:
 	var n: int = e.stage
 	var col = 0xffa040 if n == 2 else 0xff4a3a
 	var nm: String = str(e.d.n).split(" ")[-1] if e.chief == "" else Wilds.chief_name(e.chief)
-	e.iv = 1.1
+	e.iv = 1.2
+	e.waitT = 0.0
 	e.poise = 0.0
 	e.guard = GUARD
 	e.stun = 0.0; e.daze = 0.0; e.sg = 0.0
@@ -1372,8 +1522,19 @@ func _boss_stage(e: Dictionary) -> void:
 		if a.ty == "arc" and arc == null:
 			arc = a
 	var tip := ""
+	var lesson := str(Tactics.LESSON.get(e.chief, "")) if e.chief != "" else ""
+	if e.mvp and e.chief == "" and n == 2:
+		# 回环: where the first stage's slam could be waited out, a second blow now falls
+		var slams: Array = e.d.atks.filter(func(x): return x.ty == "slam")
+		if slams.is_empty():
+			slams = [{"ty": "slam", "r": 4.0, "w": 0.95, "rec": 0.9, "d": int(round(top * 1.05))}]
+			e.d.atks.append(slams[0])
+		for s in slams:
+			s.then = Tactics.ring_after(s)
 	if n == 2:
-		if BOSS_SPIRIT.has(e.k):
+		if lesson == "ring":
+			tip = nm + "杀性大起，剑雨漫天：看准地上的圈再走。"
+		elif BOSS_SPIRIT.has(e.k):
 			var sp: Dictionary = BOSS_SPIRIT[e.k].duplicate()
 			sp.ty = "spirit"
 			sp.rec = 0.9
@@ -1395,6 +1556,10 @@ func _boss_stage(e: Dictionary) -> void:
 			if a.has("d"):
 				a.d = int(round(a.d * 1.15))
 		e.d.atks.append({"ty": "nova", "r": 3.0, "w": 0.9, "rec": 1.0, "d": int(round(top * 0.9))})
+		if e.mvp and arc != null and not e.d.atks.any(func(x): return x.has("ch")):
+			var cuts: Dictionary = arc.duplicate()
+			cuts.ch = 2
+			e.d.atks.append(cuts)
 		tip = nm + "背水一战：出手更快更重，还会向四面放出剑气。"
 	e.ch.aura = D.col(col)
 	shock(e.x, e.z, 7.0, col, 0.6); shock(e.x, e.z, 4.0, 0xffffff, 0.4)
@@ -2337,14 +2502,23 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 			num(P.x, 2.1, P.z, "护", "t")
 			sfx("bell")
 			return
+	var spared := false
+	if P.mercy and not Coop.pvp and not (fight and fight.get("spar")) and int(dmg) >= S.hp and S.hp >= S.mhp * Tactics.MERCY:
+		P.mercy = false
+		spared = true
+		dmg = maxi(1, int(S.hp) - 1)
 	S.hp -= int(dmg)
+	if spared:
+		S.hp = maxf(1.0, S.hp)
+		num(P.x, 2.9, P.z, "一线生机", "t")
+		teach("t_mercy", "一线生机！气血充足时，一击打不死你；下次疗伤之后才会再有。")
 	P.inv = 0.22 if Coop.pvp else 0.55
 	if Coop.pvp:
 		Coop.I.pv.was_hurt(hurt_src)
 	num(P.x, 2.1, P.z, int(dmg), "p")
 	if G.U:
 		G.U.vig = 1.0
-	shake(0.5); hitstop(0.09); sfx("hurt"); buzz(40)
+	shake(0.5); hitstop(0.07, hurt_src); sfx("hurt"); buzz(40)
 	if blood_on():
 		burst(P.x, 1.1, P.z, 10, 0xb01018, 5, {"life": 0.45, "gr": -14, "dx": (P.x - sx) * 1.5, "dz": (P.z - sz) * 1.5})
 		_splat(P.x, P.z, 0.5)
@@ -2357,6 +2531,7 @@ func hurt_p(dmg: float, sx: float, sz: float) -> void:
 	P.atk = -1
 	P.cast = null
 	P.charge = null
+	P.sip = 0.0
 	if S.hp <= 0:
 		if fight and fight.get("spar"):
 			S.hp = maxi(1, int(round(S.mhp * 0.3)))
@@ -2389,8 +2564,21 @@ func use_salve() -> void:
 	if S.hp >= S.mhp:
 		toast("气血充盈，不必用药", 1.2)
 		return
-	if salve_cd > 0:
+	if salve_cd > 0 or P.sip > 0:
 		return
+	if (near > 0 or fight != null) and not Coop.pvp:
+		# with a foe about it takes a moment, and that moment has to be found
+		if busy() or committed():
+			return
+		P.atk = -1
+		P.sip = Tactics.SIP
+		teach("t_sip", "战中服药要站定片刻，闪身或挨打都会打断（药不会白费）。趁强敌收招时喝。")
+		return
+	_drink()
+
+func _drink() -> void:
+	var S: Dictionary = G.S
+	P.mercy = true
 	S.pot -= 1
 	salve_cd = 1.2
 	var h := int(round(S.mhp * 0.4))
@@ -3949,6 +4137,10 @@ func combo_pose(C: Dictionary, i: int) -> Dictionary:
 	return {"ty": ty, "dir": dir, "left": D.MOVES.get(mv, {}).get("left", false)}
 
 func upd_player(dt: float) -> void:
+	if P.hold > 0:
+		P.hold -= dt
+		if not Coop.on:
+			return
 	_mark_tick(dt)
 	if locked != null:
 		if locked.dead or P.dead or hyp(locked.x - P.x, locked.z - P.z) > (19.0 if G.wc_cur() == "bow" else 15.0) or not in_view(locked):
@@ -3966,6 +4158,9 @@ func upd_player(dt: float) -> void:
 		FXK = 0.0
 	P.inv = maxf(0, P.inv - dt)
 	P.rcd -= dt
+	P.bufD -= dt
+	if S.hp >= S.mhp:
+		P.mercy = true
 	if P.shield > 0:
 		P.shield -= dt
 		P.bellT = maxf(0, P.bellT - dt)
@@ -4032,9 +4227,15 @@ func upd_player(dt: float) -> void:
 			burst(P.x, 1, P.z, 6, 0x8affb0, 2, {"life": 0.6, "gr": 2, "up": 2})
 		if P.regen.t <= 0:
 			P.regen = null
-	if IN.dodgeP:
+	if IN.dodgeP or P.bufD > 0:
+		if IN.dodgeP:
+			P.bufD = Tactics.BUFFER
 		IN.dodgeP = false
-		if P.rcd <= 0 and P.dash == null:
+		if committed():
+			P.bufD = maxf(P.bufD, 0.05)      # not lost: it comes the moment the blow allows
+		elif P.rcd <= 0 and P.dash == null:
+			P.bufD = 0.0
+			P.sip = 0.0
 			P.atk = -1
 			P.cast = null
 			P.charge = null
@@ -4075,6 +4276,10 @@ func upd_player(dt: float) -> void:
 		use_skill(IN.skP)
 		IN.skP = -1
 	var CB := cur_combo()
+	if P.bufA > 0 and not busy():
+		P.bufA = 0.0
+		if P.atk < 0:
+			IN.atkP = true
 	if IN.atkP or (IN.atkHeld and not busy() and (P.atk < 0 or P.atk >= CB.size() or P.at > CB[P.atk].h)):
 		IN.atkP = false
 		if talk_target != null and near == 0 and P.atk < 0:
@@ -4111,6 +4316,11 @@ func upd_player(dt: float) -> void:
 		P.x += P.rdx * sp * dt
 		P.z += P.rdz * sp * dt
 		ch.roll = clampf(pr, 0, 1)
+	elif P.sip > 0:
+		P.sip -= dt
+		ch.act = {"ty": "cast", "p": 1.0 - P.sip / Tactics.SIP, "dir": 1}
+		if P.sip <= 0:
+			_drink()
 	elif P.charge != null:
 		if P.charge.k == "chuanyun":
 			# the bow bends further the longer the art is held
@@ -4317,7 +4527,19 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 			if a.has("d"):
 				a.d = int(round(a.d * float(mv[1]) * float(Tactics.DAMAGE[e.intensity])))
 			if a.has("w"):
-				a.w = float(a.w) * float(mv[2])
+				a.w = maxf(float(a.w) * float(mv[2]), Tactics.LEAST_WIND)
+			if a.ty == "slam" and str(Tactics.LESSON.get(o.get("chief", ""), "")) == "ring":
+				a.then = Tactics.ring_after(a)
+		if str(o.get("chief", "")) == "":
+			Tactics.fill(d.atks)
+	e.hold = 0.0                    # a blow has just met: it stands still for that long
+	e.ult = false                   # 绝招 under way: nothing stops it
+	e.hadUlt = false
+	e.glint = 0                     # the glint before the blow: 1 heard, 2 seen
+	e.waitT = 0.0                   # standing back while those it called fight
+	e.adds = []
+	e.hurtN = 0                     # 0 whole, 1 cracked, 2 failing
+	e.hurtT = 0.0
 	if o.has("mhp"):
 		e.hp = int(o.mhp)
 	e.mhp = e.hp
@@ -4410,6 +4632,7 @@ func begin_wind(e: Dictionary, a: Dictionary, want: float, tx: float, tz: float,
 	e.st = "wind"
 	e.t = a.w
 	e.tw = a.w
+	e.glint = 0
 	if e.intensity > 0:
 		e.last_pattern = Tactics.pattern(a)
 		if e.last_pattern == Tactics.opener(e.stage, BOSS_SPIRIT.has(e.k)):
@@ -4437,8 +4660,12 @@ func begin_wind(e: Dictionary, a: Dictionary, want: float, tx: float, tz: float,
 			tele(e, a)
 		e.tx = ox
 		e.tz = oz
-	if boss and not chained:
-		sfx("warn")
+	if major(e):
+		sfx(Tactics.CUE.get(Tactics.pattern(a), "warn"))
+	if a.has("late"):
+		teach("t_late", Tactics.LATE_TIP)
+	elif a.ty == "ring":
+		teach("t_ring", Tactics.RING_TIP)
 	if Coop.on:
 		Coop.I.wound(e, a, want)
 
@@ -4483,7 +4710,7 @@ func pick_atk(e: Dictionary, d: float):
 		return null
 	if e.intensity > 0:
 		var first := Tactics.opener(e.stage, BOSS_SPIRIT.has(e.k)) if e.opened_stage != e.stage else ""
-		return Tactics.choose(as_, first, e.last_pattern, d > 6.0)
+		return Tactics.choose(as_, first, e.last_pattern, d > 6.0, d)
 	return as_[ri(0, as_.size() - 1)]
 
 # ---- the practice post ----------------------------------------------------------------
@@ -4544,6 +4771,12 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	if is_post(e):
 		_post_tick(e, dt)
 		return false
+	if e.hold > 0.0:
+		e.hold -= dt
+		if not Coop.on:
+			_sync_e(e)
+			ch.position += Vector2(randf_range(-1.2, 1.2), randf_range(-0.8, 0.8))
+			return false
 	if e.has("uk") and Coop.pvp:
 		var pr: int = Coop.I.pv.pre(e, dt)
 		if pr >= 0:
@@ -4590,6 +4823,8 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	if e.trait != "":
 		_trait_tick(e, dt)
 	_stagger_tick(e, dt)
+	if major(e) and not e.spar:
+		_hurt_tick(e, dt)
 	var bx: float = e.x + e.kx * dt
 	var bz: float = e.z + e.kz * dt
 	e.x = bx
@@ -4617,6 +4852,10 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		_boss_stage(e)
 		_sync_e(e)
 		return false
+	if e.mvp and e.chief == "" and not e.hadUlt and e.stage >= 3 and not remote and e.iv <= 0 and e.daze <= 0 and e.dash == null and P.exe == null and not F.dead and e.hp <= e.mhp * Tactics.LAST:
+		_last_stand(e)
+		_sync_e(e)
+		return false
 	if e.stun > 0:
 		e.stun -= dt
 		_sync_e(e)
@@ -4627,6 +4866,11 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	if e.dash != null:
 		var Dd: Dictionary = e.dash
 		Dd.t -= dt
+		var post_ = pillar_at(e.x + Dd.dx * 0.6, e.z + Dd.dz * 0.6, e.rad + 0.35) if boss and not pillars.is_empty() else null
+		if post_ != null:
+			_ran_into(e, post_)
+			_sync_e(e)
+			return false
 		e.x += Dd.dx * Dd.sp * dt
 		e.z += Dd.dz * Dd.sp * dt
 		ch.act = {"ty": "thrust", "p": 0.6, "dir": 1}
@@ -4643,7 +4887,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		if Dd.t <= 0:
 			e.dash = null
 			e.st = "rec"
-			e.t = e.a.rec if e.a else 0.6
+			e.t = _rest(e, e.a) if e.a else 0.6
 		collide(e, e.rad)
 		_sync_e(e)
 		return false
@@ -4677,19 +4921,35 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.retreated = true
 				e.retreat = 0.38
 				e.cd = maxf(e.cd, 0.65)
-			if e.mvp:
+			var waits := false
+			if e.waitT > 0.0:
+				# its men fight first: it stands back and watches, unless the hero comes to it
+				e.waitT -= dt
+				e.adds = e.adds.filter(func(x): return not x.dead)
+				if e.adds.is_empty():
+					e.waitT = 0.0
+					e.cd = maxf(e.cd, 0.6)
+				waits = e.waitT > 0.0 and d > 3.6
+			if e.mvp and not waits:
 				e.farT = e.farT + dt if d > 6.0 else maxf(0.0, e.farT - dt * 2.0)
 				if e.farT > float(Tactics.PURSUIT[e.intensity]) * (1.0 if e.stage < 3 else 0.6) and e.cd < 0.5:
 					_boss_leap(e, F.x, F.z)
 					_sync_e(e)
 					return false
-			var a = pick_atk(e, d) if e.cd <= 0 else null
+			var a = pick_atk(e, d) if e.cd <= 0 and not waits else null
 			if a and a.ty != "summon":
 				var wait_turn := not in_view(e) or (not boss and _attackers(e) >= (1 if fight else 2))
 				if agile and not wait_turn:
 					for other in EN:
 						if other.st == "wind" and not other.dead and other.tw - other.t < 0.24:
 							wait_turn = true
+							break
+				if wait_turn and boss and pillar_between(e.x, e.z, F.x, F.z):
+					# a pillar will not stop it, or so it thinks
+					for run in e.d.atks:
+						if run.ty == "charge" and d > 2.5 and d < float(run.get("len", 8)) + 3.0:
+							a = run
+							wait_turn = false
 							break
 				if wait_turn:
 					a = null
@@ -4706,7 +4966,9 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				begin_wind(e, a, want, F.x, F.z, ex)
 			else:
 				var pref := 2.4 * sc if boss else 1.7
-				if way != null and e.retreat <= 0:
+				if waits:
+					pass
+				elif way != null and e.retreat <= 0:
 					# round the wall first; there is no fighting through it
 					var ws: float = e.d.sp * e.spk
 					e.x += sin(e.face) * ws * dt
@@ -4728,14 +4990,25 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 			e.t -= dt
 			var a: Dictionary = e.a
 			var pr: float = 1.0 - e.t / e.tw
+			var pz := Tactics.pose(e.t, e.tw) if e.mvp else pr       # it draws back, holds quite still, and falls all at once
+			if e.mvp and Tactics.held(e.tw):
+				# heard, then seen, then struck
+				if e.glint < 1 and e.t < Tactics.HOLD + Tactics.STRIKE + Tactics.CHIRP:
+					e.glint = 1
+					sfx("glint")
+				if e.glint < 2 and e.t < Tactics.HOLD + Tactics.STRIKE:
+					e.glint = 2
+					if G.S.get("flashes", true):
+						fx_hi.add({"k": "glint", "x": e.x + sin(e.face + 0.9) * 0.55 * sc, "y": 1.75 * sc, "z": e.z + cos(e.face + 0.9) * 0.55 * sc,
+							"r": 1.25 if a.has("late") else 0.95, "col": Color("ffd766") if a.ty in ["arc", "charge"] else Color("ff7a52"), "l": 0.24})
 			if pr < 0.55 + e.intensity * 0.05 and (a.ty == "arc" or a.ty == "charge" or a.ty == "wave"):
 				e.face = turn(e.face, want, dt * (2.4 + e.intensity * 0.7 if boss else 2.0))
 			if e.volley != null:
 				e.volley.aim(self, e)
 			if a.ty == "arc" and str(e.get("clp", "")) != "":
-				ch.act = {"ty": "clip", "c": e.clp, "p": pr * 0.4, "hp": 0.4, "dir": 1}
+				ch.act = {"ty": "clip", "c": e.clp, "p": pz * 0.4, "hp": 0.4, "dir": 1}
 			else:
-				ch.act = {"ty": "wind" if a.ty in ["arc", "wave", "charge"] else "cast", "p": pr, "dir": 1}
+				ch.act = {"ty": "wind" if a.ty in ["arc", "wave", "charge"] else "cast", "p": pz, "dir": 1, "still": e.glint == 2}
 			if e.t <= 0:
 				exec_atk(e, a)
 		"rec":
@@ -4747,16 +5020,22 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 					ch.act = {"ty": "clip", "c": e.clp, "p": minf(1.0, 0.4 + (a.rec - e.t) / 0.35 * 0.6), "hp": 0.4, "dir": 1}
 				elif a.ty in ["arc", "wave"]:
 					ch.act = {"ty": "slash", "p": 0.18 + (1.0 - k) * 0.6, "dir": 1}
-				elif a.ty in ["slam", "blast"]:
+				elif a.ty in ["slam", "blast", "ring"]:
 					ch.act = {"ty": "heavy", "p": 0.9, "dir": 1}
+				if open(e) and float(a.rec) - e.t > 0.3:
+					ch.act = {"ty": "heavy", "p": 0.92 + 0.03 * sin(now * 6.0), "dir": 1}     # the weapon is down and the shoulders sag
 			if e.t <= 0:
+				var spent: bool = a != null and Tactics.heavy(a)
 				e.st = "chase"
 				e.cd = (rand(0.3, 0.9) if boss else rand(0.7, 1.6)) * e.cdk * float(e.get("dfk", 1.0))
 				e.a = null
 				if e.mvp:
 					# a string of blows, then a real opening
 					var most: int = FLURRY[e.stage - 1]
-					if e.strung < most and randf() < float(Tactics.FOLLOW_UP[e.intensity]):
+					if spent:
+						e.strung = 0           # never straight on out of a heavy blow
+						e.cd = maxf(e.cd, 0.3)
+					elif e.strung < most and randf() < float(Tactics.FOLLOW_UP[e.intensity]):
 						e.strung += 1
 						e.cd = 0.08
 					elif e.strung > 0:
@@ -4776,6 +5055,9 @@ func _boss_light(e: Dictionary, a: Dictionary, x: float, z: float) -> void:
 		return
 	var shape: String = a.get("sh", a.ty)
 	var color: Color = D.col(AO[a.sect][2] if a.ty == "spirit" else a.get("col", 0xff6935))
+	if shape == "ring":
+		fx_hi.add({"k": "boss_light", "x": x, "z": z, "r": a.r2, "face": e.face, "col": color, "lane": false, "len": 8.0, "l": 0.32})
+		return
 	if shape in ["charge", "arc"]:
 		color = Color("ffad40")
 	elif shape == "summon":
@@ -4784,6 +5066,9 @@ func _boss_light(e: Dictionary, a: Dictionary, x: float, z: float) -> void:
 	var radius: float = a.get("wd", 2.0 * (1.1 + e.rad)) if lane else a.get("r", 3.0)
 	fx_hi.add({"k": "boss_light", "x": x, "z": z, "r": radius, "face": e.face,
 		"col": color, "lane": lane, "len": a.get("len", 8.0), "l": 0.32})
+
+func _rest(e: Dictionary, a: Dictionary) -> float:
+	return Tactics.rest(a, e.intensity) if e.mvp else float(a.get("rec", 0.6))
 
 func exec_atk(e: Dictionary, a: Dictionary) -> void:
 	hurt_src = e
@@ -4798,7 +5083,7 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 	var sc := sc_of(e)
 	var boss: bool = G.truthy(e.d.get("boss", 0))
 	e.st = "rec"
-	e.t = a.rec
+	e.t = _rest(e, a)
 	if a.ty != "blast":
 		var spot: bool = a.get("sh") == "spot"
 		_boss_light(e, a, e.tx if spot else e.x, e.tz if spot else e.z)
@@ -4816,9 +5101,7 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 			var F := foe_of(e)
 			if int(a.get("ch", 0)) > 0 and not met and not F.dead and not e.get("remote", false):
 				# 连斩: straight into the next cut, a step closer
-				var b: Dictionary = a.duplicate()
-				b.ch = int(a.ch) - 1
-				b.w = 0.34
+				var b := Tactics.next_cut(a)
 				b.ai = int(a.ai) if a.has("ai") else e.d.atks.find(a)
 				var f2 := atan2(F.x - e.x, F.z - e.z)
 				if hyp(F.x - e.x, F.z - e.z) > a.r * 0.6:
@@ -4869,6 +5152,20 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 			shake(0.6 if boss else 0.35)
 			if hyp(P.x - e.x, P.z - e.z) < a.r + 0.4 and in_view(e):
 				hurt_p(a.d, e.x, e.z)
+			_then(e, a)
+		"ring":
+			shock(e.x, e.z, a.r2, 0xffa060, 0.45)
+			shock(e.x, e.z, a.r, 0xffd0a0, 0.3)
+			for i in 10:
+				var q := TAU * i / 10.0
+				var rr: float = (a.r + a.r2) * 0.5
+				burst(e.x + sin(q) * rr, 0.3, e.z + cos(q) * rr, 6, 0xc8a878, 7, {"life": 0.5, "flat": true, "gr": -4})
+			shake(0.6)
+			sfx("boom")
+			var away := hyp(P.x - e.x, P.z - e.z)
+			if away > a.r and away < a.r2 + 0.3:
+				hurt_p(a.d, e.x, e.z)
+			_then(e, a)
 		"charge":
 			e.dash = {"t": 0.3, "dx": fx, "dz": fz, "sp": a.get("len", 8) / 0.3, "dmg": a.d, "hit": false}
 			e.st = "dash"
@@ -4894,8 +5191,11 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 			for i in 2:
 				var an := rand(0, TAU)
 				var mm := spawn_enemy(a.k, e.x + cos(an) * 3, e.z + sin(an) * 3)
+				e.adds.append(mm)
 				if fight:
 					fight.list.append(mm)
+			if e.mvp:
+				_stand_back(e)
 			shock(e.x, e.z, 4, 0xb48cff, 0.4)
 
 func upd_proj(dt: float) -> void:
@@ -5174,6 +5474,8 @@ func check_fight() -> void:
 	if fight.list.all(func(e): return e.dead):
 		var k = fight.get("onClear")
 		fight = null
+		again = null
+		drop_pillars()
 		if eng != null:
 			eng.done = true          # 战评: the fight is over, whoever else is about
 		if G.U:

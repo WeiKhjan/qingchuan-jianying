@@ -12,6 +12,7 @@ var hp := 100
 var invulnerable := 0.0 # seconds left
 var hit_radius := 0.45  # how wide the body is for melee checks
 var dead := false
+var hold := 0.0         # a blow has just met: this body stands still for that long
 
 func _enter_tree() -> void:
 	add_to_group("actors")

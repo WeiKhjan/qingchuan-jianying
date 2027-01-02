@@ -114,6 +114,7 @@ func _ready() -> void:
 	for family in D.WC:
 		m.finisher(family)
 		if family == "blade":
+			m.P.hold = 0.0
 			m.upd_player(0.06)
 			check(m.P.fin == null, "Spin resolves before checking cover")
 		m.upd_delay(0.5)

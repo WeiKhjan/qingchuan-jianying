@@ -99,11 +99,12 @@ func _ready() -> void:
 		var b: Dictionary = M.spawn_enemy(bk, 5.0, 0.0, {})
 		b.born = 0.0
 		var n0: int = b.d.atks.size()
+		var slam: bool = b.d.atks.any(func(x): return x.ty == "slam")      # one without gets his slam now, for the ring after it
 		await frames(5)
 		ok(b.stage == 1, bk + ": starts in the first stage")
 		M.hit_e(b, b.mhp * 0.45, 0, 1, 0, false, {"exact": true})
 		await frames(25)
-		ok(b.stage == 2 and b.d.atks.size() == n0 + 2, bk + ": second stage at 60% with a new move (" + str(b.d.atks[-1].ty) + ")")
+		ok(b.stage == 2 and b.d.atks.size() == n0 + (2 if slam else 3) and b.d.atks.any(func(x): return x.has("then")), bk + ": second stage at 60% with a new move (" + str(b.d.atks[-1].ty) + ")")
 		var hp: int = b.hp
 		M.hit_e(b, 50, 0, 1, 0, false, {"exact": true})
 		ok(b.hp == hp, bk + ": cannot be hurt while it gathers itself")

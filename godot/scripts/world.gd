@@ -60,7 +60,8 @@ var _boon_t := 0.0
 var _gate_cd := 0.0
 var _slow_t := 0.0
 var _slow_s := 1.0
-var _stop_t := 0.0
+var pillars: Pillars              # 石柱 round a story boss's ground
+var again := {}                   # the boss fight last begun, to take it up again at once after a fall
 var _dead_t := 0.0
 var _book_pending := {}
 var _save_t := 0.0
@@ -296,8 +297,7 @@ func _gate(e: Dictionary) -> void:
 	_gates.append(g)
 
 func frozen() -> bool:
-	# with friends the world never stops for one player's blow: the pause is in the bodies only
-	return busy or transit or film != null or (_stop_t > 0.0 and not Coop.on)
+	return busy or transit or film != null
 
 func time_scale() -> float:
 	if _slow_t > 0.0:
@@ -310,8 +310,14 @@ func slowmo(sec: float, scale: float) -> void:
 	_slow_t = sec
 	_slow_s = scale
 
-func hitstop(sec: float) -> void:
-	_stop_t = maxf(_stop_t, minf(sec, 0.07) if Coop.on else sec)
+## The weight of a blow: the two who meet in it stand still for an instant, while the sparks fly
+## and everyone else fights on. With friends only the figures pause, not the fight.
+func hitstop(sec: float, e: Actor = null) -> void:
+	sec = minf(sec, 0.07 if Coop.on else Brawl.Tactics.STOP)
+	if hero:
+		hero.hold = maxf(hero.hold, sec)
+	if is_instance_valid(e):
+		e.hold = maxf(e.hold, sec)
 
 func shake(a: float) -> void:
 	shook.emit(a)
@@ -475,7 +481,9 @@ func start_fight(o: Dictionary) -> void:
 	for id in o.get("hide", []):
 		remove_npc(id)
 	var c: Vector3 = hero.global_position
-	if o.has("x"):
+	if o.has("c"):
+		c = o["c"]
+	elif o.has("x"):
 		c = area.story_point(Vector3(float(o["x"]), 0, float(o["z"])))
 	elif o.has("at"):
 		c = hero.global_position + hero.fwd() * 4.0
@@ -486,6 +494,7 @@ func start_fight(o: Dictionary) -> void:
 		var dd := 0.0 if i == 0 and Game.enemies[ks[i]].has("boss") else randf_range(3.0, 5.0)
 		list.append(spawn_enemy(ks[i], c + Vector3(cos(an) * dd, 0, sin(an) * dd), {"spar": o.get("spar", false), "elite": i == 0 and o.get("elite", false)}))
 	fight = {"list": list, "on_clear": o.get("on_clear", ""), "on_fail": o.get("on_fail", ""), "spar": o.get("spar", false)}
+	again = {}
 	for e in list:
 		if e.d.has("boss"):
 			fight["boss"] = e
@@ -493,11 +502,47 @@ func start_fight(o: Dictionary) -> void:
 				e.cd = maxf(e.cd, 2.2)
 				for x in list:
 					x.cd = maxf(x.cd, 1.6)
-				slowmo(1.2, 0.4)
+				if e.long:
+					_end_pillars()
+					pillars = Pillars.raise(self, c)
+					again = {"o": o, "c": c, "list": list}
 				Sfx.play("warn")
+				if o.has("c"):
+					break               # taken up again after a fall: he has shown himself once
+				slowmo(1.2, 0.4)
 			entrance.emit(e)
 			break
 	shake(0.3)
+
+func _end_pillars() -> void:
+	if is_instance_valid(pillars):
+		pillars.clear()
+	pillars = null
+
+## 再战: the boss the hero fell to stands there again at once, whole, and so does the hero. No way
+## back to walk, nothing to hear twice. False when it was no such fight.
+func rematch() -> bool:
+	if again.is_empty() or Coop.on:
+		return false
+	var was := again
+	for e in was["list"]:
+		if is_instance_valid(e) and not e.dead:
+			kill_enemy(e, true)
+	for h in _hazards:
+		if is_instance_valid(h["n"]):
+			h["n"].queue_free()
+	_hazards.clear()
+	_pending = {}
+	fight = {}
+	var c: Vector3 = was["c"]
+	var to := hero.global_position - c
+	to.y = 0.0
+	var side := to.normalized() if to.length() > 0.5 else Vector3.BACK
+	var stand: Vector3 = ways.open_spot(c + side * 5.0)
+	hero.global_position = Vector3(stand.x, hero.global_position.y, stand.z)
+	hero.facing = atan2(c.x - stand.x, c.z - stand.z)
+	start_fight((was["o"] as Dictionary).merged({"c": c}, true))
+	return true
 
 ## Quietly removes enemies: a kind name, or "!kind" for every kind but that one.
 func kill_quiet(spec: String) -> void:
@@ -570,7 +615,7 @@ func hit(e: Node3D, dmg: float, kb: float, dir: Vector3, heavy := false, o := {}
 	if heavy:
 		Fx.dust(self, en.global_position, 5)
 		Sfx.play("thump")
-	hitstop(float(o.get("hs", 0.1 if heavy else 0.06)) * 1.3)
+	hitstop(float(o.get("hs", 0.08 if heavy else 0.04)), en)
 	shake(0.42 if heavy else 0.2)
 	if not en.spar and not en is TrainingDummy:
 		_eng_open()
@@ -643,7 +688,7 @@ func kill_enemy(e: Enemy, quiet := false) -> void:
 		_cave_kill(e, at)
 		if e.chief != "":
 			_chief_down(e, at)
-	hitstop(0.2 if boss else 0.1)
+	hitstop(0.08, e)
 	shake(0.9 if boss else 0.45)
 	Sfx.play("kill")
 	Fx.burst(self, at + Vector3(0, 1, 0), 40 if boss else 16, Color.WHITE, 10.0 if boss else 7.0, 0.6)
@@ -671,6 +716,8 @@ func _check_fight() -> void:
 			return
 	var k: String = fight["on_clear"]
 	fight = {}
+	again = {}
+	_end_pillars()
 	if k != "":
 		_pending = {"k": k, "t": 1.3}
 	_eng_close()
@@ -940,12 +987,14 @@ func pop_cloud(at: Vector3):
 # ---------------------------------------------------------------- frame
 func _process(rdt: float) -> void:
 	# Bodies freeze with the world on a hit, and slow with it in slow motion.
-	var asp := 0.0 if _stop_t > 0.0 else time_scale()
+	var asp := time_scale()
 	if hero and hero.anim:
-		hero.anim.speed_scale = asp * hero.stride_rate
+		hero.anim.speed_scale = 0.0 if hero.hold > 0.0 else asp * hero.stride_rate
+		hero.hold -= rdt
 	for e in enemies:
 		if is_instance_valid(e) and e.anim:
-			e.anim.speed_scale = asp * (e.anim_rate() if not e.dead else 1.0)
+			e.anim.speed_scale = 0.0 if e.hold > 0.0 else asp * (e.anim_rate() * e.beat() if not e.dead else 1.0)
+			e.hold -= rdt
 	# Tell the music how the fight stands.
 	_mus_t -= rdt
 	if _mus_t <= 0.0:
@@ -956,8 +1005,6 @@ func _process(rdt: float) -> void:
 				if is_instance_valid(e) and not e.dead and e.global_position.distance_to(hero.global_position) < 18.0:
 					lvl = maxi(lvl, 2 if e.d.has("boss") and not e.spar else 1)
 		Sfx.combat(lvl)
-	if _stop_t > 0.0:
-		_stop_t -= rdt
 	if _slow_t > 0.0:
 		_slow_t -= rdt
 	if not _pending.is_empty() and not busy:

@@ -54,6 +54,7 @@ func _stands(e: Dictionary) -> void:
 	for x in e.d.atks: top = maxf(top, float(x.get("d", 0)))
 	ok(top / M.hero_life() > 0.18, "his heaviest blow takes %d%% of a life" % roundi(100.0 * top / M.hero_life()))
 	e.hp = int(e.mhp * 0.49)
+	e.hold = 0.0
 	e.stun = 0.0
 	e.daze = 0.0
 	M.upd_enemy(e, 0.016)

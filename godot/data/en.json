@@ -2060,5 +2060,19 @@
 "没能查到，请看看网络，稍后再试。": "Could not check. Look at your connection and try again later.",
 "有新版本了。点「换到新版」，页面会重新载入，存档会保留。": "A new version is out. Press \"Update now\": the page loads again, and your save is kept.",
 "有新版本了。下载后打开安装包，直接装在旧版上面，存档会保留。不要先卸载旧版。": "A new version is out. Download it, open the package and install it over this one; your save is kept. Do not uninstall the old one first.",
-"有新版本了。下载后解压，用新的换掉旧的，存档会保留。": "A new version is out. Download it, unzip it and replace the old copy; your save is kept."
+"有新版本了。下载后解压，用新的换掉旧的，存档会保留。": "A new version is out. Download it, unzip it and replace the old copy; your save is kept.",
+"%s杀性大起，剑雨漫天：看准地上的圈再走。": "%s is enraged and blades rain down: read the circles on the ground, then move.",
+"一线生机": "Last breath",
+"一线生机！气血充足时，一击打不死你；下次疗伤之后才会再有。": "Last breath! While your health is high, no single blow can kill you. It returns the next time you heal.",
+"力竭": "Spent",
+"回环 · 入圈": "Outer ring · Get inside",
+"回环！震地之后，外圈还有一击，绿圈之内才安全：先退开，再贴回去。": "Outer ring! A second blow follows the slam, and only the green circle is safe: step out, then back in.",
+"慢刀 · 且慢": "Late cut · Wait for it",
+"慢刀！连斩的第三刀会故意顿一下，看见刀光一闪再闪身或拼招。": "Late cut! The third cut of a flurry hangs back on purpose. Wait for the glint, then roll or clash.",
+"战中服药要站定片刻，闪身或挨打都会打断（药不会白费）。趁强敌收招时喝。": "Drinking in a fight takes a moment. A roll or a hit breaks it off (the bottle is kept), so drink while the foe recovers.",
+"撞柱！": "Crash!",
+"撞柱！引强敌突进撞上石柱，他会晕上一阵。石柱撞碎一根少一根。": "Crash! Bait a strong foe into charging a stone pillar and he is stunned. Each pillar breaks only once.",
+"绝招": "Last stand",
+"绝招 · 远避": "Last stand · Get away",
+"绝招！先退出红圈，再冲进绿圈，最后再闪开一次。招一使完，他就力竭跪地。": "Last stand! Leave the red circle, run into the green one, then roll clear once more. After that he kneels, spent."
 }
