@@ -186,6 +186,7 @@ func _ready() -> void:
 
 ## Dresses the hero in whatever is worn now.
 func rebuild() -> void:
+	want_skill = -1     # a queued slot may now hold another art
 	_interrupt_art()
 	if model:
 		model.queue_free()

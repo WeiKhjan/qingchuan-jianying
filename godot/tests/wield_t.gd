@@ -13,6 +13,53 @@ func wait(sec: float) -> void:
 		await get_tree().physics_frame
 		el += get_physics_process_delta_time()
 
+func check_bars() -> void:
+	var original: Dictionary = Game.state
+	Game.state = Game.fresh()
+	var data: Dictionary = Game.state
+	data.inv.append_array(["w17", "w18", "w30", "w28"])
+	data.known = ["dash", "lie", "bell", "gui", "arc", "palm", "hanfeng", "lianzhu", "chuanyun"]
+	# A legacy save with bindings from three different weapons.
+	data.sk = ["arc", "dash", "lianzhu", "tide"]
+	data.known.append("tide")
+	data.erase("art_bars")
+	ok(Game.save_game() and Game.load_game(), "round trip the bar")
+	data = Game.state
+	ok(data.sk == ["arc", "dash", "palm", "hanfeng"], "old bindings keep their order and fill incompatible slots")
+	Game.slot_art("bell", 2)
+	Game.slot_art("chuanyun", 0)
+	ok(data.sk == ["arc", "dash", "bell", "hanfeng"], "a sword layout rejects bow skills")
+	hero.cds["bell"] = 2.0
+	hero.want_skill = 2
+	hero.cycle_weapon()
+	ok(hero.want_skill == -1, "a queued slot does not cast the replacement skill")
+	ok(Game.wc_cur() == "bow" and data.sk == ["dash", "lianzhu", "chuanyun", "lie"], "quick swap prioritises learned bow skills")
+	Game.slot_art("chuanyun", 0)
+	Game.unslot_art("lie")
+	Game.equip("w18")
+	ok(data.sk == ["chuanyun", "lianzhu", "dash"], "a bow upgrade preserves the chosen order and free slot")
+	Game.learn("star")
+	ok(not data.sk.has("star") and Game.has("star"), "an off-weapon lesson stays in the journal")
+	Game.equip("w30")
+	ok(data.sk == ["dash", "star", "lie", "bell"], "the new spear art appears with a spear")
+	Game.equip("w28")
+	ok("hanfeng" in data.sk and "tide" in data.sk and not "star" in data.sk, "a blade can share sword and glaive arts")
+	ok(hero.cds.get("bell") == 2.0, "swapping weapons preserves cooldowns")
+	hero.cds.clear()
+	ok(Game.save_game() and Game.load_game(), "round trip the bar")
+	Game.equip("w0")
+	ok(Game.state.sk == ["arc", "dash", "bell", "hanfeng"], "the sword layout survives saving and reloading")
+	Game.sel_skill = 3
+	Game.equip("w17")
+	ok(Game.sel_skill == 2, "mouse selection follows the shorter bar")
+	ok(Game.state.sk == ["chuanyun", "lianzhu", "dash"], "the bow layout is independent after reload")
+	for family in Arts.STARTER:
+		var roster := {"known": Game.skills.keys(), "art_bars": {}}
+		var bar := Arts.bar_for(roster, family, Game.skills)
+		ok(bar.size() == 4 and bar[0] == "dash" and bar.all(func(k): return Arts.fits(k, family)), "%s auto-selects usable skills" % family)
+	Game.state = original
+	Game.equip("w0")
+
 func _ready() -> void:
 	if OS.get_environment("QC_DISPOSABLE_TEST") != "1" or get_parent().had_save:
 		push_error("Run in a fresh profile")
@@ -25,6 +72,7 @@ func _ready() -> void:
 	st["bhp"] = 3000; st["bqi"] = 900; Game.recalc(); Game.heal_full()
 	m.ui.lessons_on = false
 	# ---- the tables
+	check_bars()
 	for k in Arts.WIELD:
 		ok(Game.skills.has(k) and Arts.wield(k).all(func(w): return Game.weapon_classes.has(w)), "%s is an art and asks for a real weapon" % k)
 	for w in Arts.STARTER:

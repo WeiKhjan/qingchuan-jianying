@@ -97,7 +97,7 @@ func fresh() -> Dictionary:
 		"hp": 130, "mhp": 130, "bhp": 120, "qi": 100, "mqi": 100, "bqi": 100, "lv": 1, "xp": 0, "atk": 10,
 		"silver": 20, "al": 0, "sw": 0, "pot": 2, "ended": "",
 		"snd": true, "mus": true, "vib": true,
-		"sk": ["dash"], "known": ["dash"], "sl": {},
+		"sk": ["dash"], "art_bars": {}, "known": ["dash"], "sl": {},
 		"inv": ["w0", "b0", "h0", "a0"], "eq": {"wep": "w0", "body": "b0", "head": "h0", "acc": "a0"},
 		"f": {}, "clues": [], "ev": [],
 	}
@@ -120,6 +120,9 @@ func load_game() -> bool:
 		state["sl"][k]["xp"] = int(state["sl"][k]["xp"])
 	if state.has("iron"):
 		state["iron"] = int(state["iron"])
+	if not d.has("known"):
+		state["known"] = state["sk"].filter(func(k): return skills.has(k))
+	Arts.restore_bars(state, wc_cur(), skills, d.get("art_bars"))
 	for k in state["known"]:
 		arm_for(k, true)            # a journey begun before arts asked for their weapon
 	recalc()
@@ -176,7 +179,7 @@ func new_game() -> bool:
 
 ## 再入江湖: after an ending the journey can begin again with everything the hero has learned
 ## and carries. Nobody remembers them, and every foe is stronger each time round.
-const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "known", "sl", "inv", "eq", "boons", "tips", "gr", "rf", "iron"]
+const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "art_bars", "known", "sl", "inv", "eq", "boons", "tips", "gr", "rf", "iron"]
 const NG_MAX := 5
 
 func ng() -> int:
@@ -435,7 +438,7 @@ func sk_xp(k: String, n: int) -> void:
 ## Puts an art on the bar at slot i (the slot decides its key). An art already on the
 ## bar trades places with whatever is there; a new one takes the slot over.
 func slot_art(k: String, i: int) -> void:
-	if not skills.has(k) or not has(k):
+	if i < 0 or i >= 4 or not Arts.fits(k) or not skills.has(k) or not has(k):
 		return
 	var sk: Array = state["sk"]
 	var j := sk.find(k)
@@ -449,6 +452,16 @@ func slot_art(k: String, i: int) -> void:
 		sk[i] = k
 	else:
 		sk[i] = k
+	_bar_edited()
+
+func unslot_art(k: String) -> void:
+	if k in state.sk:
+		state.sk.erase(k)
+		_bar_edited()
+
+func _bar_edited() -> void:
+	state.art_bars[wc_cur()] = state.sk.duplicate()
+	sel_skill = clampi(sel_skill, 0, maxi(0, state["sk"].size() - 1))
 	skills_changed.emit()
 	save_game()
 
@@ -456,9 +469,8 @@ func learn(k: String) -> void:
 	if has(k):
 		return
 	state["known"].append(k)
-	if state["sk"].size() < 4:
-		state["sk"].append(k)
-	else:
+	Arts.learned_art(state, wc_cur(), skills, k)
+	if Arts.fits(k) and not k in state.sk:
 		later(1.8, func(): say("招式栏已满，可在「志 → 武学」中替换"))
 	arm_for(k)
 	say("习得武学「%s」" % skills[k]["n"])
@@ -516,7 +528,11 @@ func give_item(id: String, wear := false) -> void:
 func equip(id: String) -> void:
 	if not gear.has(id) or not (id in state["inv"]):
 		return
+	var changed_family: bool = gear[id]["s"] == "wep" and wc_of(id) != wc_cur()
 	state["eq"][gear[id]["s"]] = id
+	if changed_family:
+		state["sk"] = Arts.bar_for(state, wc_cur(), skills)
+		sel_skill = clampi(sel_skill, 0, maxi(0, state["sk"].size() - 1))
 	recalc()
 	look_changed.emit()
 	skills_changed.emit()

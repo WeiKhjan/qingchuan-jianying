@@ -23,7 +23,7 @@ func _ready() -> void:
 	G.U._start(false)
 	await secs(1.0)
 	G.U.close_dlg()
-	var all: Array = D.SK.keys()
+	var all := ["dash", "arc", "palm", "claw", "bell", "star"]
 	G.S.known = all.slice(0, 6)
 	G.S.sk = all.slice(0, 3)
 	G.U.build_skills()
@@ -40,6 +40,8 @@ func _ready() -> void:
 	G.slot_art(a2, 3)
 	ok(G.S.sk == [a1, a4, a0, a2], "trading with the last slot")
 	G.slot_art("nope", 0)
+	G.slot_art("claw", 0)
+	ok(G.S.sk == [a1, a4, a0, a2], "a talon skill cannot replace a sword binding")
 	ok(G.S.sk.size() == 4 and G.U.SKB.size() == 4 and G.U.SKB[0].k == a1, "the buttons follow the bar")
 	G.U.coarse = false
 	G.U.menu_tab = "s"

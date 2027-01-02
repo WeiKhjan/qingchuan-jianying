@@ -12,6 +12,56 @@ func ok(c: bool, s: String) -> void:
 func frames(k: int) -> void:
 	for i in k: await get_tree().process_frame
 
+func check_bars() -> void:
+	var original: Dictionary = G.S
+	G.S = G.fresh()
+	var data: Dictionary = G.S
+	data.inv.append_array(["w17", "w18", "w30", "w28"])
+	data.known = ["dash", "lie", "bell", "gui", "arc", "palm", "hanfeng", "lianzhu", "chuanyun"]
+	# A legacy save with bindings from three different weapons.
+	data.sk = ["arc", "dash", "lianzhu", "tide"]
+	data.known.append("tide")
+	data.erase("art_bars")
+	ok(G.save(), "write the bar")
+	G.load_save()
+	ok(G.has_save, "reload the bar")
+	data = G.S
+	ok(data.sk == ["arc", "dash", "palm", "hanfeng"], "old bindings keep their order and fill incompatible slots")
+	G.slot_art("bell", 2)
+	G.slot_art("chuanyun", 0)
+	ok(data.sk == ["arc", "dash", "bell", "hanfeng"], "a sword layout rejects bow skills")
+	M.P.cd["bell"] = 2.0
+	M.IN.skP = 2
+	G.U.cycle_wep()
+	ok(M.IN.skP == -1, "a queued slot does not cast the replacement skill")
+	ok(G.wc_cur() == "bow" and data.sk == ["dash", "lianzhu", "chuanyun", "lie"], "quick swap prioritises learned bow skills")
+	ok(G.U.SKB.map(func(b): return b.k) == data.sk, "the on-screen skills follow the weapon")
+	G.slot_art("chuanyun", 0)
+	G.unslot_art("lie")
+	G.equip("w18")
+	ok(data.sk == ["chuanyun", "lianzhu", "dash"], "a bow upgrade preserves the chosen order and free slot")
+	G.learn("star")
+	ok(not data.sk.has("star") and G.has("star"), "an off-weapon lesson stays in the journal")
+	G.equip("w30")
+	ok(data.sk == ["dash", "star", "lie", "bell"], "the new spear art appears with a spear")
+	G.equip("w28")
+	ok("hanfeng" in data.sk and "tide" in data.sk and not "star" in data.sk, "a blade can share sword and glaive arts")
+	ok(M.P.cd.get("bell") == 2.0, "swapping weapons preserves cooldowns")
+	M.P.cd.clear()
+	ok(G.save(), "write the bar")
+	G.load_save()
+	ok(G.has_save, "reload the bar")
+	G.equip("w0")
+	ok(G.S.sk == ["arc", "dash", "bell", "hanfeng"], "the sword layout survives saving and reloading")
+	G.equip("w17")
+	ok(G.S.sk == ["chuanyun", "lianzhu", "dash"], "the bow layout is independent after reload")
+	for family in Arts.STARTER:
+		var roster := {"known": D.SK.keys(), "art_bars": {}}
+		var bar := Arts.bar_for(roster, family, D.SK)
+		ok(bar.size() == 4 and bar[0] == "dash" and bar.all(func(k): return Arts.fits(k, family)), "%s auto-selects usable skills" % family)
+	G.S = original
+	G.equip("w0")
+
 func _ready() -> void:
 	M = load("res://main.tscn").instantiate()
 	add_child(M)
@@ -23,6 +73,7 @@ func _ready() -> void:
 	await frames(20)
 	var S: Dictionary = G.S
 	S.bhp = 5000; G.recalc()
+	check_bars()
 	for k in Arts.WIELD:
 		ok(D.SK.has(k) and Arts.wield(k).all(func(w): return D.WC.has(w)), "%s is an art and asks for a real weapon" % k)
 	for w in Arts.STARTER:

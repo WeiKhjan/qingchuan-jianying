@@ -100,7 +100,7 @@ func coop_fresh() -> void:
 
 ## 再入江湖: after an ending the journey can begin again with everything the hero has learned
 ## and carries. Nobody remembers them, and every foe is stronger each time round.
-const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "known", "sl", "inv", "eq", "boons", "gr", "rf", "iron"]
+const NG_KEEP := ["lv", "xp", "mhp", "bhp", "mqi", "bqi", "atk", "silver", "pot", "sw", "sk", "art_bars", "known", "sl", "inv", "eq", "boons", "gr", "rf", "iron"]
 const NG_MAX := 5
 
 func ng() -> int:
@@ -132,7 +132,7 @@ func plus_state() -> Dictionary:
 
 func fresh() -> Dictionary:
 	return {"v": 1, "area": "town", "hp": 130, "mhp": 130, "bhp": 120, "qi": 100, "mqi": 100, "bqi": 100, "lv": 1, "xp": 0, "atk": 10,
-		"silver": 20, "al": 0, "sw": 0, "sk": ["dash"], "f": {}, "clues": [], "ended": null, "snd": true, "mus": true, "vib": true, "pot": 2, "from": null,
+		"silver": 20, "al": 0, "sw": 0, "sk": ["dash"], "art_bars": {}, "f": {}, "clues": [], "ended": null, "snd": true, "mus": true, "vib": true, "pot": 2, "from": null,
 		"sl": {}, "known": ["dash"], "ev": [], "inv": ["w0", "b0", "h0", "a0"], "eq": {"wep": "w0", "body": "b0", "head": "h0", "acc": "a0"},
 		"st": {"t": 0.0, "kills": 0, "deaths": 0, "ao": 0, "exe": 0}}
 
@@ -163,7 +163,7 @@ func migrate(o: Dictionary) -> void:
 		S.eq = {"wep": "w0", "body": "b0", "head": "h0", "acc": "a0"}
 	if not (S.sl is Dictionary):
 		S.sl = {}
-	if not (S.known is Array):
+	if not o.has("known") or not (S.known is Array):
 		S.known = S.sk.duplicate()
 	for k in S.sk:
 		if not S.known.has(k):
@@ -193,6 +193,7 @@ func load_save() -> void:
 	S = fresh()
 	S.merge(parsed, true)
 	migrate(parsed)
+	Arts.restore_bars(S, wc_cur(), D.SK, parsed.get("art_bars"))
 	for k in S.known:
 		arm_for(k, true)            # a journey begun before arts asked for their weapon
 	has_save = true
@@ -418,7 +419,16 @@ func equip(id: String) -> void:
 	var it = D.EQ.get(id)
 	if not it or not S.inv.has(id):
 		return
+	var changed_family: bool = it.s == "wep" and wc_of(id) != wc_cur()
 	S.eq[it.s] = id
+	if changed_family:
+		S.sk = Arts.bar_for(S, wc_cur(), D.SK)
+		if U:
+			U.slot_sel = -1
+			U.build_skills()
+		if W:
+			W.P.charge = null
+			W.IN.skP = -1
 	if it.s == "wep" and W:
 		W.P.atk = -1
 		W.P.lastI = -1
@@ -519,7 +529,7 @@ func align(n: int) -> void:
 ## Puts an art on the bar at slot i (the slot decides its key). An art already on the
 ## bar trades places with whatever is there; a new one takes the slot over.
 func slot_art(k: String, i: int) -> void:
-	if not D.SK.has(k) or not S.known.has(k):
+	if i < 0 or i >= 4 or not Arts.fits(k) or not D.SK.has(k) or not S.known.has(k):
 		return
 	var sk: Array = S.sk
 	var j := sk.find(k)
@@ -533,6 +543,15 @@ func slot_art(k: String, i: int) -> void:
 		sk[i] = k
 	else:
 		sk[i] = k
+	_bar_edited()
+
+func unslot_art(k: String) -> void:
+	if k in S.sk:
+		S.sk.erase(k)
+		_bar_edited()
+
+func _bar_edited() -> void:
+	S.art_bars[wc_cur()] = S.sk.duplicate()
 	if U:
 		U.build_skills()
 	save()
@@ -541,9 +560,8 @@ func learn(k: String) -> void:
 	if has(k):
 		return
 	S.known.append(k)
-	if S.sk.size() < 4:
-		S.sk.append(k)
-	else:
+	Arts.learned_art(S, wc_cur(), D.SK, k)
+	if Arts.fits(k) and not k in S.sk:
 		later(1.8, func(): toast("招式栏已满，可在「志 → 武学」中替换", 3.2))
 	arm_for(k)
 	if U:

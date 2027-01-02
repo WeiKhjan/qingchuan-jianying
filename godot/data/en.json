@@ -474,6 +474,8 @@
 "护法时间更长、效果更强": "Lasts longer, stronger effect",
 "拔剑！": "Draw your sword!",
 "招式栏已满，可在「志 → 武学」中替换": "Skill bar full. Swap arts in \"Menu → Arts\"",
+"换兵器时自动切换招式栏，每类兵器单独记住排招。": "Switching weapons changes your skill bar. Each weapon type remembers its own layout.",
+"换上%s后可装入招式栏。": "Equip %s to add this art to your bar.",
 "招式栏（%d/4）": "Skill Bar (%d/4)",
 "拜入%s即可学到。": "Learned on joining %s.",
 "拜入%s后，修为到 %d 时向%s请教。": "After joining %s, reach Level %d and ask %s to teach you.",

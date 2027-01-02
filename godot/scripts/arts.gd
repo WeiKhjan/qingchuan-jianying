@@ -291,6 +291,57 @@ static func wield(k: String) -> Array:
 static func fits(k: String, wc := "") -> bool:
 	return any_weapon or not WIELD.has(k) or (wc if wc != "" else Game.wc_cur()) in WIELD[k]
 
+## Keep the movement key familiar, then offer learned weapon arts before
+## filling spare slots with general techniques. Only hand-edited bars are
+## pinned, so learning a weapon art can still displace an automatic filler.
+static func bar_for(st: Dictionary, wc: String, book: Dictionary) -> Array:
+	if st.art_bars.has(wc):
+		return st.art_bars[wc].duplicate()
+	var weapon := []
+	var general := []
+	for k in st.known:
+		if not book.has(k) or not fits(k, wc):
+			continue
+		var group := weapon if k == "dash" or WIELD.has(k) else general
+		if not group.has(k):
+			group.append(k)
+	return (weapon + general).slice(0, 4)
+
+## Old saves had one mixed bar. Retain valid bindings and replace any
+## unusable entries with matching arts. An intentionally empty bar is valid.
+static func restore_bars(st: Dictionary, wc: String, book: Dictionary, saved) -> void:
+	var legacy := not saved is Dictionary
+	var bars: Dictionary = {wc: st.sk} if legacy else saved
+	st.art_bars = {}
+	for family in bars:
+		if not STARTER.has(family) or not bars[family] is Array:
+			continue
+		var kept := []
+		for k in bars[family]:
+			if book.has(k) and k in st.known and fits(k, family) and not kept.has(k):
+				kept.append(k)
+			if kept.size() == 4:
+				break
+		if legacy:
+			var defaults := bar_for(st, wc, book)
+			if kept.size() < st.sk.size():
+				for k in defaults:
+					if kept.size() < 4 and not kept.has(k):
+						kept.append(k)
+			if kept == defaults:
+				continue
+		st.art_bars[family] = kept
+	st.sk = bar_for(st, wc, book)
+
+## A new lesson can fill a free slot, never overwrite a chosen binding.
+static func learned_art(st: Dictionary, wc: String, book: Dictionary, k: String) -> void:
+	for family in st.art_bars:
+		var bar: Array = st.art_bars[family]
+		if bar.size() < 4 and fits(k, family) and not bar.has(k):
+			bar.append(k)
+	if fits(k, wc):
+		st.sk = bar_for(st, wc, book)
+
 ## "剑", "大刀或刀"; "" when any will do
 static func wield_txt(k: String) -> String:
 	return "或".join(wield(k).map(func(w): return str(Game.weapon_classes[w]["n"])))

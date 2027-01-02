@@ -1601,7 +1601,7 @@ func _art_tile(k: String, badge := "", slot := -1) -> Button:
 	var b := tile(_art_glyph(k), _art_col(k), Game.sk_name(k), "第%s重" % Game.CN[Game.slv(k)], sel_art == k, func():
 		sel_art = kk
 		_render_menu(), _art_prog(k), badge)
-	if Game.skills.has(k) and Game.has(k):
+	if Game.skills.has(k) and Game.has(k) and Arts.fits(k):
 		_drag_art(b, k, slot)
 	return b
 
@@ -1725,6 +1725,9 @@ func _art_detail() -> void:
 		if k != Game.wc_cur():
 			sb.add_child(rich("[color=#b8ad98]换上%s时生效。[/color]" % str(Game.weapon_classes[k]["n"]), 20))
 		return
+	if not Arts.fits(k):
+		sb.add_child(rich(Lang.t("换上%s后可装入招式栏。") % Lang.t(Arts.wield_txt(k)), 20))
+		return
 	var kk := k
 	# which slot (and so which key) this art sits on
 	var keys := _slot_keys()
@@ -1744,17 +1747,12 @@ func _art_detail() -> void:
 		row.add_child(sbn)
 	if k in st["sk"]:
 		sb.add_child(button("从招式栏卸下", func():
-			st["sk"].erase(kk)
-			Game.skills_changed.emit()
-			Game.save_game()
+			Game.unslot_art(kk)
 			_render_menu(), 26, Vector2(0, 64)))
 	else:
 		var full: bool = st["sk"].size() >= 4
 		var b := button("装上招式栏", func():
-			if st["sk"].size() < 4 and not (kk in st["sk"]):
-				st["sk"].append(kk)
-				Game.skills_changed.emit()
-				Game.save_game()
+			Game.slot_art(kk, st["sk"].size())
 			_render_menu(), 26, Vector2(0, 64))
 		b.disabled = full
 		sb.add_child(b)
@@ -1892,6 +1890,7 @@ func _render_menu() -> void:
 					var eb := tile("空", Color(0.6, 0.55, 0.5), "空位", "拖一门武学过来", false, func(): pass, -1.0, keys[i], true)
 					_drag_art(eb, "", i)
 					bar_f.add_child(eb)
+			_hint("换兵器时自动切换招式栏，每类兵器单独记住排招。")
 			_hint("按住一门武学拖到招式栏的格子上，它就归那个键；拖到另一门武学上则两者对调。" if not touch.visible else "按住一门武学拖到招式栏的格子上，或点开它再选「放到第几格」。")
 			var off: Array = st["known"].filter(func(k): return not (k in st["sk"]))
 			if off.size():
@@ -2336,6 +2335,8 @@ func show_lesson(k: String) -> void:
 	var i: int = Game.state["sk"].find(k)
 	if i >= 0:
 		b.add_child(label(Lang.t("已放在招式栏第 %d 格，按 %s 施展。") % [i + 1, str(_slot_keys()[i])] if not touch.visible else Lang.t("已放在招式栏第 %d 格。") % (i + 1), 20, DIM))
+	elif not Arts.fits(k):
+		b.add_child(label(Lang.t("换上%s后可装入招式栏。") % Lang.t(Arts.wield_txt(k)), 20, DIM))
 	else:
 		b.add_child(label("招式栏已满，可在「志 → 武学」中替换。", 20, DIM))
 	var ok := button("明白了", close_lesson, 26, Vector2(220, 64))

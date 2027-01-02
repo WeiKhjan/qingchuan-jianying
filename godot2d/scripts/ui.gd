@@ -784,6 +784,8 @@ func show_lesson(k: String) -> void:
 	var where := "招式栏已满，可在「志 → 武学」中替换。"
 	if i >= 0:
 		where = "已放在招式栏第 %d 格。" % (i + 1) if coarse else "已放在招式栏第 %d 格，按 %s 施展。" % [i + 1, slot_keys[i]]
+	elif not W.Arts.fits(k):
+		where = "换上%s后可装入招式栏。" % W.Arts.wield_txt(k)
 	lessonV.add_child(_lbl(where, 13, Color(1, 1, 1, 0.78)))
 	_btns(lessonV, [_btn("明白了", close_lesson, "big")])
 	show_ov("lesson")
@@ -1085,15 +1087,14 @@ func render_menu() -> void:
 			for i in 4:
 				strip.add_child(_slot_tile(i))
 			add.call(strip)
+			add.call(_rt(hint("换兵器时自动切换招式栏，每类兵器单独记住排招。")))
 			add.call(_rt(hint("四个格子对应 U I O L 四个键。把武学拖到格子上，或先点格子、再点武学的「装上」；格子之间也可以互相拖动对调。" if not coarse else "把武学拖到格子上，或先点格子、再点武学的「装上」；格子之间也可以互相拖动对调。")))
 			if S.sk.size():
 				for k in S.sk:
 					var kk: String = k
 					var b := _btn("卸下", func():
 						A.sfx("ui")
-						S.sk.erase(kk)
-						build_skills()
-						G.save()
+						G.unslot_art(kk)
 						render_menu(), "skb")
 					add.call(_drag_row(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk) + ("" if coarse else " · 键 " + slot_keys[S.sk.find(kk)])), kk))
 			else:
@@ -1110,15 +1111,16 @@ func render_menu() -> void:
 					add.call(_eqh(grp[1]))
 					for k in grp[0]:
 						var kk: String = k
+						if not W.Arts.fits(kk):
+							add.call(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), null, G.sk_cat(kk) + " · 需换兵器"))
+							continue
 						var b := _btn("装上", func():
 							A.sfx("ui")
 							if slot_sel >= 0:
 								G.slot_art(kk, slot_sel)     # into the slot that was picked, in place of what is there
 								slot_sel = -1
-							elif S.sk.size() < 4 and not S.sk.has(kk):
-								S.sk.append(kk)
-								build_skills()
-								G.save()
+							else:
+								G.slot_art(kk, S.sk.size())
 							render_menu(), "skb")
 						b.disabled = full and slot_sel < 0
 						add.call(_drag_row(_sk_row(kk, D.SK[kk].tx, G.sk_q(kk), b, G.sk_cat(kk)), kk))
@@ -1653,7 +1655,7 @@ func cycle_wep() -> void:
 	A.sfx("ui")
 	var wc := G.wc_of(n)
 	toast("换上「" + Gear.title(n) + "」· " + str(D.WC.get(wc, {}).get("art", "")), 1.8)
-	W.burst(W.P.x, 1.2, W.P.z, 16, D.col(0xfff0c0), 4, {"life": 0.4, "gr": 0})
+	W.burst(W.P.x, 1.2, W.P.z, 16, 0xfff0c0, 4, {"life": 0.4, "gr": 0})
 
 func build_skills() -> void:
 	SKB = []
