@@ -595,7 +595,7 @@ static func warn_circle(parent: Node, r: float, col: Color) -> MeshInstance3D:
 
 static func warn_lane(parent: Node, length: float, width: float, col: Color, clash := false) -> MeshInstance3D:
 	var q := QuadMesh.new()
-	q.size = Vector2(width, length)
+	q.size = Vector2(width, length + width if clash else length)
 	q.orientation = PlaneMesh.FACE_Y
 	q.center_offset = Vector3(0, 0, length * 0.5)
 	return _warn(parent, q, col, length, width * 0.5, 0.0, clash)
@@ -616,3 +616,33 @@ static func _warn(parent: Node, mesh: Mesh, col: Color, reach: float, width: flo
 	n.position.y = 0.085
 	parent.add_child(n)
 	return n
+
+## Preserve the footprint at contact. Never leave it following the next
+## enemy animation, and don't keep the warning hatching after a hit.
+static func boss_pulse(parent: Node, marker: MeshInstance3D) -> void:
+	var mat := marker.material_override as ShaderMaterial
+	if mat == null or mat.shader != WARNING:
+		return
+	var pulse := _mi(parent, marker.mesh, mat, marker.global_position)
+	pulse.global_transform = marker.global_transform
+	mat.set_shader_parameter("release_age", 0.0)
+	var tween := pulse.create_tween()
+	tween.tween_property(mat, "shader_parameter/release_age", 1.0, 0.32)
+	tween.tween_callback(pulse.queue_free)
+
+## One short light per cast, including a five-point sword rain. Every
+## landing still gets the unshaded core on phones and low settings.
+static func boss_light(parent: Node, at: Vector3, col: Color, radius: float, primary: bool) -> void:
+	var point := at + Vector3.UP * 0.65
+	_flare(parent, point, col, clampf(radius * 0.78, 1.25, 3.1))
+	if not primary or Q.is_mobile or Q.level == 0:
+		return
+	var lamp := OmniLight3D.new()
+	lamp.light_color = col.lerp(Color.WHITE, 0.18)
+	lamp.omni_range = clampf(radius + 2.0, 4.0, 7.0)
+	lamp.light_energy = 4.2
+	parent.add_child(lamp)
+	lamp.global_position = point + Vector3.UP * 0.52
+	var fade := lamp.create_tween()
+	fade.tween_property(lamp, "light_energy", 0.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	fade.tween_callback(lamp.queue_free)

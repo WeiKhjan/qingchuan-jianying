@@ -26,6 +26,56 @@ func wipe() -> void:
 	M.EN.clear()
 	M.TELE.clear()
 
+func check_volley() -> void:
+	wipe()
+	var saved: Array = M.COL
+	M.COL = []
+	var b: Dictionary = M.spawn_enemy("wuxiang", 0, -5, {"quiet": true})
+	b.born = 0.0
+	M.P.inv = 5.0
+	M.PROJ.clear()
+	var nova := {"ty": "nova", "r": 3.0, "w": 0.9, "rec": 1.0, "d": 20}
+	M.begin_wind(b, nova, 0, 0, 0, null)
+	var dirs: PackedVector2Array = b.volley.dirs
+	ok(dirs.size() == 10 and M.TELE.size() == 1, "all ten spokes have a warning")
+	M.exec_atk(b, nova)
+	ok(M.PROJ.size() == 10 and b.echo > 0 and b.volley.echo, "first volley and a separate warning for the echo")
+	for i in 10:
+		var q: Dictionary = M.PROJ[i]
+		ok(dirs[i].is_equal_approx(Vector2(q.dx, q.dz)), "blade follows lane %d" % i)
+		ok(dirs[i].rotated(-PI / 10).is_equal_approx(b.volley.dirs[i]), "echo bisects gap %d" % i)
+	M.upd_enemy(b, 0.2)
+	ok(b.echo > 0 and M.PROJ.size() == 10, "echo waits for its wind-up")
+	M.upd_enemy(b, 0.23)
+	ok(b.volley == null and M.PROJ.size() == 20 and M.TELE.is_empty(), "second volley releases and clears")
+	M.PROJ.clear()
+	M.begin_wind(b, nova, 0, 0, 0, null)
+	M.exec_atk(b, nova)
+	M.daze(b)
+	M.upd_enemy(b, 0.45)
+	ok(M.PROJ.size() == 10 and M.TELE.is_empty() and b.volley == null, "interruption cancels the echo")
+	M.PROJ.clear()
+	M.COL = [{"b": true, "x": 0.0, "z": -3.0, "hw": 2.0, "hd": 0.15}]
+	var fan := {"ty": "wave", "n": 3, "w": 0.8, "rec": 0.7, "d": 15}
+	M.begin_wind(b, fan, 0, 0, 0, null)
+	ok(b.volley.ends.size() == 3 and absf(b.volley.ends[1] - 1.85) < 0.08, "fan stops at cover")
+	M.exec_atk(b, fan)
+	M.upd_proj(0.2)
+	ok(M.PROJ.is_empty(), "cover stops all three blades")
+	M.COL = saved
+	var rain := {"ty": "blast", "n": 3, "w": 1.0, "rec": 0.7, "d": 15, "r": 2.1}
+	for bright in [true, false]:
+		G.S.flashes = bright
+		M.fx_hi.clear_all()
+		M.begin_wind(b, rain, 0, 0, 0, [[-3, 1], [3, 1]])
+		ok(M.TELE.size() == 3, "rain always marks every target")
+		M.exec_atk(b, rain)
+		var lights: Array = M.fx_hi.items.filter(func(v): return v.k == "boss_light")
+		ok(lights.size() == (3 if bright else 0), "impact light respects the flash setting")
+	G.S.flashes = true
+	M.P.inv = 0.0
+	wipe()
+
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	if a.size():
@@ -87,6 +137,8 @@ func _ready() -> void:
 		if bk == "he":
 			await shot("b_he_3")
 		await frames(70)
+
+	check_volley()
 
 	# elites
 	wipe()

@@ -4,6 +4,7 @@ extends Node
 ## telegraphs and projectiles. The numbers are the original ones. main.gd
 ## extends this with areas, input, the camera and the main loop.
 
+const Volley := preload("res://scripts/blade_volley.gd")
 const Chara := preload("res://scripts/chara.gd")
 const Arts := preload("res://scripts/arts.gd")
 const Gear := preload("res://scripts/gear.gd")
@@ -1029,7 +1030,7 @@ const LONG_HP := [37.0, 33.0, 29.0]
 const LONG_GRIT := 0.03
 const LONG_SG := 0.09
 const LONG_EXE := 0.05
-const BREATH := 0.35             # of the hero's life comes back each time such a boss changes stage
+const Tactics := preload("res://scripts/boss_tactics.gd")
 ## The same for a boss whose strength its wave or its floor of the cave already sets.
 const SET_HP := [2.4, 3.2, 3.6]
 ## What a boss or a 头目 is measured against, so that neither melts before a hero who has outgrown it:
@@ -1042,7 +1043,6 @@ const KEEP_UP := 0.95
 const GRIT := 0.07               # the share of its health that must go before its guard breaks (破防)
 const GUARD := 6.0               # 霸体: seconds after that, or after 气绝, in which it cannot be broken again
 const FLURRY := [1, 2, 3]        # how many blows a boss may string on to one, by stage
-const LEAP_AFTER := 2.0          # seconds a boss lets itself be kept at a distance
 ## blunt weapons and fist arts wind a foe faster
 const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6, "bell": 1.4, "fanyin": 1.4, "xuan": 1.4, "zhi": 1.3}
 const EXE_T := 0.86          # how long a 处决 lasts (game time)
@@ -1348,6 +1348,7 @@ const BOSS_SPIRIT := {
 
 func _boss_stage(e: Dictionary) -> void:
 	e.stage += 1
+	e.strung = 0
 	var n: int = e.stage
 	var col = 0xffa040 if n == 2 else 0xff4a3a
 	var nm: String = str(e.d.n).split(" ")[-1] if e.chief == "" else Wilds.chief_name(e.chief)
@@ -1409,7 +1410,7 @@ func _boss_stage(e: Dictionary) -> void:
 		P.kz += dz / d * 16.0
 	P.inv = maxf(P.inv, 1.0)
 	if e.long and not P.dead:
-		var back := int(G.S.mhp * BREATH)
+		var back := int(G.S.mhp * float(Tactics.BREATH[e.intensity]))
 		G.S.hp = mini(G.S.mhp, int(G.S.hp) + back)
 		num(P.x, 2.4, P.z, "+%d" % back, "h")
 	num(e.x, 3.2 * sc_of(e), e.z, "第二重" if n == 2 else "第三重", "t")
@@ -4305,13 +4306,16 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	var mv: Array = MVP[G.diff()]
 	e.mvp = (isb or str(o.get("chief", "")) != "") and not e.spar
 	e.long = e.mvp and isb and not (Coop.on or o.has("hp_mul"))     # an MVP: a story boss, minutes in the beating
+	e.intensity = G.diff() if e.mvp and not Coop.on and not o.has("uk") and (e.long or str(o.get("chief", "")) != "") else 0
+	e.last_pattern = ""
+	e.opened_stage = 0
 	e.strung = 0                    # blows strung on to the last one
 	e.farT = 0.0                    # how long it has been kept at a distance
 	e.hp = int(round(d.hp * (float(LONG_HP[G.diff()] if e.long else mv[0] if str(o.get("chief", "")) != "" else SET_HP[G.diff()]) if e.mvp else HP_BOSS if isb else HP_MOB)))
 	if e.mvp:
 		for a in d.atks:
 			if a.has("d"):
-				a.d = int(round(a.d * float(mv[1])))
+				a.d = int(round(a.d * float(mv[1]) * float(Tactics.DAMAGE[e.intensity])))
 			if a.has("w"):
 				a.w = float(a.w) * float(mv[2])
 	if o.has("mhp"):
@@ -4333,6 +4337,8 @@ func spawn_enemy(k: String, x: float, z: float, o := {}) -> Dictionary:
 	e.cdk = float(mv[4]) if e.mvp else 1.0
 	e.iv = 0.0
 	e.spCd = 0.0
+	e.echo = 0.0
+	e.volley = null
 	e.trait = ""
 	e.chief = str(o.get("chief", ""))      # a map's 头目: the map he belongs to (wilds.gd)
 	e.nid = int(o.get("nid", 0))   # 同道共战: the enemy's number in every game
@@ -4399,10 +4405,15 @@ func _follow(e: Dictionary, dt: float) -> void:
 func begin_wind(e: Dictionary, a: Dictionary, want: float, tx: float, tz: float, extra, chained := false) -> void:
 	var ch: Node2D = e.ch
 	var boss: bool = G.truthy(e.d.get("boss", 0))
+	clear_tele(e)
 	e.a = a
 	e.st = "wind"
 	e.t = a.w
 	e.tw = a.w
+	if e.intensity > 0:
+		e.last_pattern = Tactics.pattern(a)
+		if e.last_pattern == Tactics.opener(e.stage, BOSS_SPIRIT.has(e.k)):
+			e.opened_stage = e.stage
 	if not chained:
 		e.clp = THRUSTS[randi() % 2] if str(ch.o.get("wep", "")) in ["spear", "staff"] else ""
 	if a.ty == "spirit":
@@ -4413,6 +4424,9 @@ func begin_wind(e: Dictionary, a: Dictionary, want: float, tx: float, tz: float,
 		e.tz = tz
 		e.extra = extra if extra != null else []
 	e.face = want
+	if a.ty in ["nova", "wave"]:
+		e.volley = Volley.new(a)
+		e.volley.aim(self, e)
 	tele(e, a)
 	if e.extra and (a.ty == "blast" or a.get("sh") == "spot"):
 		var ox: float = e.tx
@@ -4447,6 +4461,8 @@ func tele(e: Dictionary, a: Dictionary) -> void:
 	TELE.append({"e": e, "a": a, "x": e.x, "z": e.z, "tx": e.tx, "tz": e.tz})
 
 func clear_tele(e: Dictionary) -> void:
+	e.echo = 0.0
+	e.volley = null
 	for i in range(TELE.size() - 1, -1, -1):
 		if TELE[i].e.id == e.id:
 			TELE.remove_at(i)
@@ -4459,12 +4475,15 @@ func pick_atk(e: Dictionary, d: float):
 			"charge": return d > 2.5 and d < a.get("len", 8) + 1
 			"wave": return d > 3 and d < 16
 			"blast": return d < 14
-			"spirit": return d < 11 and e.spCd <= 0
+			"spirit": return e.spCd <= 0 and Tactics.spirit_in_range(a, d)
 			"nova": return d < 9 and e.spCd <= 0
 			"summon": return EN.filter(func(x): return not x.dead).size() < 5 and e.hp < e.mhp * 0.65 and not (e.sumCd > 0)
 		return false)
 	if as_.is_empty():
 		return null
+	if e.intensity > 0:
+		var first := Tactics.opener(e.stage, BOSS_SPIRIT.has(e.k)) if e.opened_stage != e.stage else ""
+		return Tactics.choose(as_, first, e.last_pattern, d > 6.0)
 	return as_[ri(0, as_.size() - 1)]
 
 # ---- the practice post ----------------------------------------------------------------
@@ -4529,6 +4548,12 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 		var pr: int = Coop.I.pv.pre(e, dt)
 		if pr >= 0:
 			return pr == 1
+	if e.echo > 0.0 and not e.dead:
+		e.echo -= dt
+		if e.echo <= 0.0:
+			_boss_light(e, e.a, e.volley.origin.x, e.volley.origin.y)
+			e.volley.release(self, e, e.a.d)
+			clear_tele(e)
 	if e.fx.has("freeze") or e.fx.has("seal"):
 		# held fast: the pose stays as it was
 		e.stun = maxf(e.stun, 0.05)
@@ -4654,7 +4679,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				e.cd = maxf(e.cd, 0.65)
 			if e.mvp:
 				e.farT = e.farT + dt if d > 6.0 else maxf(0.0, e.farT - dt * 2.0)
-				if e.farT > LEAP_AFTER * (1.0 if e.stage < 3 else 0.6) and e.cd < 0.5:
+				if e.farT > float(Tactics.PURSUIT[e.intensity]) * (1.0 if e.stage < 3 else 0.6) and e.cd < 0.5:
 					_boss_leap(e, F.x, F.z)
 					_sync_e(e)
 					return false
@@ -4673,10 +4698,11 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 			if a:
 				var ex := []
 				if a.ty == "blast" or a.get("sh") == "spot":
-					for i in range(1, a.get("n", 1)):
-						var an := rand(0, TAU)
-						var rr := rand(2.5, 4.5)
-						ex.append([F.x + cos(an) * rr, F.z + sin(an) * rr])
+					var extra := int(a.get("n", 1)) - 1
+					var spread := rand(-0.38, 0.38) if e.intensity > 0 and extra > 0 else 0.0
+					for i in extra:
+						var offset := Tactics.rain_offset(want, i, extra, spread) if e.intensity > 0 else Vector2.RIGHT.rotated(rand(0, TAU)) * rand(2.5, 4.5)
+						ex.append([F.x + offset.x, F.z + offset.y])
 				begin_wind(e, a, want, F.x, F.z, ex)
 			else:
 				var pref := 2.4 * sc if boss else 1.7
@@ -4702,8 +4728,10 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 			e.t -= dt
 			var a: Dictionary = e.a
 			var pr: float = 1.0 - e.t / e.tw
-			if pr < 0.55 and (a.ty == "arc" or a.ty == "charge" or a.ty == "wave"):
-				e.face = turn(e.face, want, dt * (2.4 if boss else 2.0))
+			if pr < 0.55 + e.intensity * 0.05 and (a.ty == "arc" or a.ty == "charge" or a.ty == "wave"):
+				e.face = turn(e.face, want, dt * (2.4 + e.intensity * 0.7 if boss else 2.0))
+			if e.volley != null:
+				e.volley.aim(self, e)
 			if a.ty == "arc" and str(e.get("clp", "")) != "":
 				ch.act = {"ty": "clip", "c": e.clp, "p": pr * 0.4, "hp": 0.4, "dir": 1}
 			else:
@@ -4711,8 +4739,8 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 			if e.t <= 0:
 				exec_atk(e, a)
 		"rec":
-			e.t -= dt
 			var a = e.a
+			e.t -= dt / float(Tactics.RECOVERY[e.intensity]) if a != null and e.get("echo", 0.0) <= 0.0 else dt
 			if a:
 				var k := maxf(0, 1.0 - (a.rec - e.t) / 0.16)
 				if a.ty == "arc" and str(e.get("clp", "")) != "":
@@ -4728,7 +4756,7 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 				if e.mvp:
 					# a string of blows, then a real opening
 					var most: int = FLURRY[e.stage - 1]
-					if e.strung < most and randf() < 0.6:
+					if e.strung < most and randf() < float(Tactics.FOLLOW_UP[e.intensity]):
 						e.strung += 1
 						e.cd = 0.08
 					elif e.strung > 0:
@@ -4742,12 +4770,28 @@ func upd_enemy(e: Dictionary, dt: float) -> bool:
 	_sync_e(e)
 	return false
 
+## The light belongs to the attack, even if the player is out of reach.
+func _boss_light(e: Dictionary, a: Dictionary, x: float, z: float) -> void:
+	if not e.mvp or not G.S.get("flashes", true):
+		return
+	var shape: String = a.get("sh", a.ty)
+	var color: Color = D.col(AO[a.sect][2] if a.ty == "spirit" else a.get("col", 0xff6935))
+	if shape in ["charge", "arc"]:
+		color = Color("ffad40")
+	elif shape == "summon":
+		color = Color("be71ff")
+	var lane := shape in ["charge", "line"]
+	var radius: float = a.get("wd", 2.0 * (1.1 + e.rad)) if lane else a.get("r", 3.0)
+	fx_hi.add({"k": "boss_light", "x": x, "z": z, "r": radius, "face": e.face,
+		"col": color, "lane": lane, "len": a.get("len", 8.0), "l": 0.32})
+
 func exec_atk(e: Dictionary, a: Dictionary) -> void:
 	hurt_src = e
 	_exec_atk(e, a)
 	hurt_src = null
 
 func _exec_atk(e: Dictionary, a: Dictionary) -> void:
+	var volley: Volley = e.volley
 	clear_tele(e)
 	var fx := sin(e.face)
 	var fz := cos(e.face)
@@ -4755,6 +4799,9 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 	var boss: bool = G.truthy(e.d.get("boss", 0))
 	e.st = "rec"
 	e.t = a.rec
+	if a.ty != "blast":
+		var spot: bool = a.get("sh") == "spot"
+		_boss_light(e, a, e.tx if spot else e.x, e.tz if spot else e.z)
 	match a.ty:
 		"arc":
 			slash(e.x, e.z, e.face, 0.6 * sc, a.r, a.a * PI / 180.0, 0xff8a5a if boss else 0xffb090, 1.1 * sc, 0.18, 1)
@@ -4804,20 +4851,18 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 			sfx("boom")
 			if got and (not blocked(e.tx, e.tz, P.x, P.z) if a.sh == "spot" else in_view(e)):
 				hurt_p(a.d, e.tx if a.sh == "spot" else e.x, e.tz if a.sh == "spot" else e.z)
-		"nova":
-			e.spCd = 6.0
-			var gh: bool = D.LOOK.get(e.k, {}).get("ghost", false)
-			for v in 2:
-				later(v * 0.42, func():
-					if e.dead:
-						return
-					shock(e.x, e.z, 3.0, 0xff5a3a, 0.35)
-					sfx("swing")
-					for i in 10:
-						var an: float = TAU * (i + v * 0.5) / 10.0
-						proj({"x": e.x + sin(an), "z": e.z + cos(an), "dx": sin(an), "dz": cos(an), "sp": 9.5, "l": 1.5, "r": 0.9, "own": "e", "src": e, "dmg": a.d,
-							"col": 0x7ae8ff if gh else 0xff5a3a, "vis": {"t": "sector", "r0": 0.7, "r1": 1.2, "ang": 1.5}}))
-			shake(0.5)
+		"nova", "wave":
+			if volley == null:
+				volley = Volley.new(a)
+			volley.aim(self, e)
+			volley.release(self, e, a.d)
+			if volley.radial:
+				e.spCd = 6.0
+				e.echo = Volley.SECOND_DELAY
+				e.volley = Volley.new(a, true)
+				e.volley.aim(self, e)
+				tele(e, a)
+				shake(0.5)
 		"slam":
 			shock(e.x, e.z, a.r, 0xffa060, 0.4)
 			burst(e.x, 0.3, e.z, 30, 0xc8a878, 8, {"life": 0.5, "flat": true, "gr": -4})
@@ -4834,6 +4879,7 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 			for p in pts:
 				var x: float = p[0]
 				var z: float = p[1]
+				_boss_light(e, a, x, z)
 				shock(x, z, a.r, a.get("col", 0xff6a3a), 0.4)
 				burst(x, 0.4, z, 22, a.get("col", 0xff8a4a), 7, {"life": 0.5, "gr": -6})
 				if hyp(P.x - x, P.z - z) < a.r + 0.3 and not blocked(x, z, P.x, P.z):
@@ -4841,15 +4887,6 @@ func _exec_atk(e: Dictionary, a: Dictionary) -> void:
 			shake(0.35)
 			A.hit(true)
 			e.extra = null
-		"wave":
-			var n: int = a.get("n", 1)
-			for i in n:
-				var an: float = e.face + (i - (n - 1) / 2.0) * 0.35
-				var dx := sin(an)
-				var dz := cos(an)
-				proj({"x": e.x + dx, "z": e.z + dz, "dx": dx, "dz": dz, "sp": 12.0, "l": 1.3, "r": 1.1, "own": "e", "src": e, "dmg": a.d,
-					"col": 0x7ae8ff if D.LOOK.get(e.k, {}).get("ghost", false) else 0xff7a5a, "vis": {"t": "sector", "r0": 0.9, "r1": 1.5, "ang": 1.7}})
-			sfx("swing")
 		"summon":
 			e.sumCd = 28.0 if e.long else 8.0
 			if e.get("remote", false):
@@ -4953,7 +4990,7 @@ func upd_proj(dt: float) -> void:
 				burst(q.x, 1, q.z, 1, q.col, 1, {"life": 0.3, "gr": 0, "sx": 0.8})
 		elif q.own == "v":
 			pass                # only a picture: another player's arrow, or the bolt of 穿云箭
-		elif hyp(P.x - q.x, P.z - q.z) < q.r + 0.4 and not blocked(q.x, q.z, P.x, P.z):
+		elif hyp(P.x - q.x, P.z - q.z) < q.r + Volley.BODY_MARGIN and not blocked(q.x, q.z, P.x, P.z):
 			hurt_src = q.get("src")
 			hurt_p(q.dmg, q.x - q.dx, q.z - q.dz)
 			hurt_src = null

@@ -19,7 +19,7 @@ const LONG_HP := [28.0, 24.5, 21.5]
 const LONG_GRIT := 0.03
 const LONG_SG := 0.09
 const LONG_EXE := 0.05
-const BREATH := 0.35             # of the hero's life comes back each time such a boss changes stage
+const Tactics := preload("res://scripts/boss_tactics.gd")
 ## The same for a boss whose strength its wave or its floor of the cave already sets.
 const SET_HP := [2.4, 3.2, 3.6]
 ## What a boss or a 头目 is measured against, so that neither melts before a hero who has outgrown it:
@@ -32,7 +32,6 @@ const KEEP_UP := 0.95
 const GRIT := 0.07               # the share of its health that must go before its guard breaks (破防)
 const GUARD := 6.0               # 霸体: seconds after that, or after 气绝, in which it cannot be broken again
 const FLURRY := [1, 2, 3]        # how many blows a boss may string on to one, by stage
-const LEAP_AFTER := 2.0          # seconds a boss lets itself be kept at a distance
 ## how much harder some weapons and arts wind a foe
 const SG_W := {"staff": 1.6, "glaive": 1.3, "palm": 1.5, "fuhu": 1.5, "lie": 1.6, "bell": 1.4, "fanyin": 1.4, "xuan": 1.4, "zhi": 1.3}
 ## a 处决 is a string of blows: four quick ones, then the finisher
@@ -133,9 +132,11 @@ static func setup(e: Enemy, opts: Dictionary) -> void:
 	e.mvp = e.major and not e.spar
 	e.max_hp = int(round(e.max_hp * (_health(e, opts) if e.mvp else HP_BOSS if boss else HP_MOB)))
 	if e.mvp:
+		if not Coop.on and (e.long or e.chief != ""):
+			e.intensity = Game.diff()
 		for at in e.d["atks"]:
 			if at.has("d"):
-				at["d"] = int(round(float(at["d"]) * float(m[1])))
+				at["d"] = int(round(float(at["d"]) * float(m[1]) * float(Tactics.DAMAGE[e.intensity])))
 			if at.has("w"):
 				at["w"] = float(at["w"]) * float(m[2])
 		e.spk = m[3]
@@ -661,6 +662,7 @@ static func boss_stage(e: Enemy) -> void:
 	if Coop.on:
 		Coop.I.staged(e)
 	e.stage += 1
+	e.strung = 0
 	var n := e.stage
 	var col := Color(1.0, 0.63, 0.25) if n == 2 else Color(1.0, 0.29, 0.23)
 	var nm: String = Lang.t(str(e.d["n"])) if Lang.en else str(e.d["n"]).split(" ")[-1]
@@ -734,7 +736,7 @@ static func boss_stage(e: Enemy) -> void:
 	hero.invulnerable = maxf(hero.invulnerable, 1.0)
 	if e.long and not hero.dead:
 		var st := Game.state
-		var back := float(st["mhp"]) * BREATH
+		var back := float(st["mhp"]) * float(Tactics.BREATH[e.intensity])
 		st["hp"] = minf(float(st["mhp"]), float(st["hp"]) + back)
 		Fx.number(W, hero.global_position + Vector3(0, 2.4, 0), "+%d" % int(back), Color(0.55, 1.0, 0.6), 80)
 		Game.state_changed.emit()

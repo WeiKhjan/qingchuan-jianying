@@ -125,6 +125,7 @@ func _ready() -> void:
 		ok(e.mvp and not s.mvp and e.mhp >= s.mhp * 2, "%s: %d health in earnest, %d in a bout" % [k, e.mhp, s.mhp])
 		for x in [e, s]: M.EN.erase(x); x.ch.queue_free()
 	# ---- minutes in the beating, for a hero of any skill; but not where a wave sets its strength
+	S.diff = 1
 	var plain: Dictionary = M.spawn_enemy("zhao", 30, 30, {"quiet": true})
 	var sl: Dictionary = S.sl
 	S.sl = {}
@@ -134,10 +135,26 @@ func _ready() -> void:
 	var shade: Dictionary = M.spawn_enemy("zhao", 30, 30, {"quiet": true, "hp_mul": 1.0})
 	ok(plain.long and trained.mhp > plain.mhp * 1.3 and not shade.long and shade.mhp * 3 < plain.mhp, "an MVP has %d, %d against a trained hero, %d as a shade" % [plain.mhp, trained.mhp, shade.mhp])
 	ok(plain.sgm < plain.mhp * 0.1 and plain.grit < plain.mhp * 0.04, "and is still winded and broken now and then")
-	S.hp = int(S.mhp * 0.2)
-	M._boss_stage(plain)
-	ok(absf(float(S.hp) / float(S.mhp) - 0.55) < 0.02, "its change of stage gives the hero breath (%d of %d)" % [S.hp, S.mhp])
+	ok(plain.intensity == 1 and shade.intensity == 0, "a cave has its own pace")
+	ok(M.top_blow(plain.d) > M.top_blow(shade.d), "stronger story attacks without shortening the warning")
+	ok(is_equal_approx(plain.d.atks[0].w, shade.d.atks[0].w), "the same warning window")
 	for x in [plain, trained, shade]: M.EN.erase(x); x.ch.queue_free()
+	var last_blow := 0.0
+	for tier in 3:
+		S.diff = tier
+		var tired: Dictionary = M.spawn_enemy("he", 30, 30, {"quiet": true})
+		S.hp = int(S.mhp * 0.2)
+		var blow: float = M.top_blow(tired.d)
+		ok(tired.intensity == tier and blow > last_blow, "tier %d top blow %d" % [tier, blow])
+		last_blow = blow
+		M._boss_stage(tired)
+		var fraction := float(S.hp) / float(S.mhp)
+		ok(absf(fraction - float([0.55, 0.40, 0.30][tier])) < 0.02, "tier %d phase change leaves %.2f health" % [tier, fraction])
+		if tier > 0:
+			ok(M.pick_atk(tired, 9.0).ty != "spirit" and M.pick_atk(tired, 6.0).ty == "spirit", "wait for the crane to be in range")
+		M.EN.erase(tired)
+		tired.ch.queue_free()
+	S.diff = 1
 	M.slowT = 0.0
 	M.P.kx = 0.0; M.P.kz = 0.0
 	var z: Dictionary = M.spawn_enemy("zhao", M.P.x + 9.0, M.P.z, {"quiet": true})

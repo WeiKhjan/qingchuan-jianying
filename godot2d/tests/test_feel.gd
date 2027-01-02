@@ -48,8 +48,8 @@ func _ready() -> void:
 	var e: Dictionary = M.spawn_enemy("bandit", 2.0, 0.0, {})
 	e.born = 0.0
 	ok(e.mhp == int(round(D.ED.bandit.hp * 2.5)), "a bandit has 2.5x the health (" + str(e.mhp) + ")")
-	var b: Dictionary = M.spawn_enemy("zhao", 30.0, 30.0, {})
-	ok(b.mhp == int(round(D.ED.zhao.hp * 1.6)), "a boss has 1.6x (" + str(b.mhp) + ")")
+	var b: Dictionary = M.spawn_enemy("zhao", 30.0, 30.0, {"spar": true})
+	ok(b.mhp == int(round(D.ED.zhao.hp * 1.6)), "a sparring master has 1.6x (" + str(b.mhp) + ")")
 	b.ch.queue_free(); M.EN.erase(b)
 
 	# blows fill the 气绝 bar, then the foe reels
@@ -100,7 +100,7 @@ func _ready() -> void:
 	while M.P.exe != null and t < 600:
 		await frames(1)
 		t += 1
-	ok(not b.dead and b.hp < hp0 - b.mhp * 0.1 and b.hp > hp0 - b.mhp * 0.45, "a boss loses a chunk, not its life (" + str(hp0) + " -> " + str(b.hp) + ")")
+	ok(b.long and not b.dead and absf(float(hp0 - b.hp) / b.mhp - 0.05) < 0.01, "a boss loses a chunk, not its life (" + str(hp0) + " -> " + str(b.hp) + ")")
 	ok(b.daze <= 0 and b.sg == 0.0, "and is on its feet again")
 
 	# 拼招

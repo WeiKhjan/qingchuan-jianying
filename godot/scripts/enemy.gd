@@ -76,6 +76,7 @@ var sgm := 1.0
 var sg_t := 0.0
 var dazed := 0.0            # seconds left winded, open to a 处决
 var wall_cd := 0.0
+var intensity := 0
 var last_pattern := ""
 var opened_stage := 0
 var stage := 1              # bosses: 1, then 2 at 60% health and 3 at 30%
@@ -897,24 +898,14 @@ func _pick(dist: float) -> Dictionary:
 			"charge": good = dist > 2.5 and dist < float(at.get("len", 8)) + 1.0
 			"wave": good = dist > 3.0 and dist < 16.0
 			"blast": good = dist < 14.0
-			"spirit": good = dist < 11.0 and sp_cd <= 0.0
+			"spirit": good = sp_cd <= 0.0 and Brawl.Tactics.spirit_in_range(at, dist)
 			"nova": good = dist < 9.0 and sp_cd <= 0.0
 			"summon": good = W.alive() < 5 and hp < max_hp * 0.65 and sum_cd <= 0.0
 		if good:
 			ok.append(at)
 	if major and not ok.is_empty():
-		# Introduce the new move once it is in range. Between introductions,
-		# alternate threats when possible without bypassing range or cooldown.
-		var first: String = _opener()
-		var choices := []
-		for attack in ok:
-			var pattern := _pattern(attack)
-			if opened_stage != stage and pattern == first:
-				return attack
-			if pattern != last_pattern:
-				choices.append(attack)
-		if not choices.is_empty():
-			return choices.pick_random()
+		var first := _opener() if opened_stage != stage else ""
+		return Brawl.Tactics.choose(ok, first, last_pattern, intensity > 0 and dist > 6.0)
 	return ok.pick_random() if ok.size() else {}
 
 ## A boss will not be worn down from afar: it crosses the ground in one bound, lands a step
@@ -937,14 +928,10 @@ func _leap(hero: Node3D) -> void:
 	way_t = 0.0
 
 func _pattern(attack: Dictionary) -> String:
-	return "chain" if attack.has("ch") else str(attack["ty"])
+	return Brawl.Tactics.pattern(attack)
 
 func _opener() -> String:
-	if stage == 3:
-		return "nova"
-	if stage == 2:
-		return "spirit" if Brawl.BOSS_SPIRIT.has(kind) else "chain"
-	return "arc"
+	return Brawl.Tactics.opener(stage, Brawl.BOSS_SPIRIT.has(kind))
 
 func cue_progress() -> float:
 	if echo_left > 0.0:
@@ -991,6 +978,7 @@ func _aim_volley() -> void:
 	volley.aim(Game.world, global_position, angle)
 
 func _fire_volley() -> void:
+	_release_light()
 	var radial: bool = a.ty == "nova"
 	var col := strike_col()
 	if radial:
@@ -1166,7 +1154,7 @@ func _physics_process(dt: float) -> void:
 		retreat_time = maxf(0.0, retreat_time - dt)
 		if mvp:
 			far_t = far_t + dt if dist > 6.0 else maxf(0.0, far_t - dt * 2.0)
-			if far_t > Brawl.LEAP_AFTER * (1.0 if stage < 3 else 0.6) and cd < 0.5:
+			if far_t > float(Brawl.Tactics.PURSUIT[intensity]) * (1.0 if stage < 3 else 0.6) and cd < 0.5:
 				_leap(hero)
 				return
 		var at := _pick(dist) if cd <= 0.0 else {}
@@ -1210,8 +1198,8 @@ func _physics_process(dt: float) -> void:
 		t -= dt
 		var pr := 1.0 - t / tw
 		var ty: String = a["ty"]
-		if pr < 0.55 and ty in ["arc", "charge", "wave"]:
-			rotation.y = rotate_toward(rotation.y, want, dt * (2.4 if d.has("boss") else 2.0))
+		if pr < 0.55 + intensity * 0.05 and ty in ["arc", "charge", "wave"]:
+			rotation.y = rotate_toward(rotation.y, want, dt * (2.4 + intensity * 0.7 if major else 2.0))
 		if volley:
 			_aim_volley()
 		for n in tele:
@@ -1228,14 +1216,16 @@ func _physics_process(dt: float) -> void:
 		if t <= 0.0:
 			_exec()
 	elif st == "rec":
-		t -= dt
+		# Only shorten the recovery after an attack, never the warning,
+		# phase change, stagger or the second volley.
+		t -= dt / float(Brawl.Tactics.RECOVERY[intensity]) if not a.is_empty() and echo_left <= 0.0 else dt
 		if t <= 0.0:
 			st = "chase"
 			cd = (randf_range(0.3, 0.9) if major else randf_range(0.7, 1.6)) * cdk
 			if mvp:
 				# a string of blows, then a real opening
 				var most: int = Brawl.FLURRY[stage - 1]
-				if strung < most and randf() < 0.6:
+				if strung < most and randf() < float(Brawl.Tactics.FOLLOW_UP[intensity]):
 					strung += 1
 					cd = 0.08
 				elif strung > 0:
@@ -1287,41 +1277,54 @@ func _wind(at: Dictionary, want: float, target: Vector3, pts := []) -> void:
 		last_pattern = _pattern(at)
 		if last_pattern == _opener():
 			opened_stage = stage
-	var col := Game.col(int(at["col"])) if at.has("col") else WARN
+	var col := WARN if major or not at.has("col") else Game.col(int(at["col"]))
 	if ty in ["arc", "charge"]:
 		col = Brawl.YELLOW          # yellow can be met with a swing (拼招); red must be dodged
 	match ty:
 		"arc":
-			tele.append(Fx.warn_arc(self, float(at["r"]), float(at["a"]), col, true))
+			tele.append(Fx.warn_arc(self, float(at["r"]) + 0.45, float(at["a"]), col, true))
 		"nova", "wave":
 			_warn_volley()
 		"spirit":
 			# the beast rises as the warning shows, and lands as it ends
 			blast_pts = pts.duplicate() if not pts.is_empty() else [Vector3(target.x, 0, target.z)]
 			match str(at["sh"]):
-				"cone": tele.append(Fx.warn_arc(self, float(at["r"]), float(at["a"]), col))
-				"line": tele.append(Fx.warn_lane(self, float(at["len"]), float(at["wd"]), col))
+				"cone": tele.append(Fx.warn_arc(self, float(at["r"]) + 0.3, float(at["a"]), col))
+				"line":
+					var lane := Fx.warn_lane(self, float(at["len"]) + 0.8, float(at["wd"]) + 0.6, col)
+					lane.position.z = -0.5
+					tele.append(lane)
 				"spot":
-					var c0 := Fx.warn_circle(W, float(at["r"]), col)
+					var c0 := Fx.warn_circle(W, float(at["r"]) + 0.3, col)
 					c0.global_position = blast_pts[0] + Vector3.UP * c0.position.y
 					tele.append(c0)
 			SpiritFx.spawn(W, str(at["kind"]), global_position, want, blast_pts[0], Brawl.AO[at["sect"]][2], t / 0.55)
 		"slam":
-			tele.append(Fx.warn_circle(self, float(at["r"]), col))
+			tele.append(Fx.warn_circle(self, float(at["r"]) + 0.4, col))
 		"charge":
 			tele.append(Fx.warn_lane(self, float(at.get("len", 8)), 2.0 * (1.1 + hit_radius), col, true))
 		"blast":
 			blast_pts = [Vector3(target.x, 0, target.z)]
-			for i in range(1, int(at.get("n", 1))):
-				var an := randf_range(0, TAU)
-				var rr := randf_range(2.5, 4.5)
-				blast_pts.append(Vector3(target.x + cos(an) * rr, 0, target.z + sin(an) * rr))
 			if not pts.is_empty():
 				blast_pts = pts.duplicate()
+			else:
+				var extra := int(at.get("n", 1)) - 1
+				var spread := randf_range(-0.38, 0.38) if intensity > 0 and extra > 0 else 0.0
+				for i in extra:
+					var offset := Brawl.Tactics.rain_offset(want, i, extra, spread) if intensity > 0 else Vector2.RIGHT.rotated(randf_range(0, TAU)) * randf_range(2.5, 4.5)
+					blast_pts.append(Vector3(target.x + offset.x, 0, target.z + offset.y))
 			for p in blast_pts:
-				var c := Fx.warn_circle(W, float(at["r"]), col)
+				var c := Fx.warn_circle(W, float(at["r"]) + 0.3, col)
 				c.global_position = p + Vector3.UP * c.position.y
 				tele.append(c)
+		"summon":
+			if major:
+				tele.append(Fx.warn_circle(self, 3.0, Color("ae7cff")))
+	if major and Game.state.get("flashes", true):
+		for n in tele:
+			var mat := n.material_override as ShaderMaterial
+			if mat.shader == Fx.WARNING:
+				mat.set_shader_parameter("lit_cast", true)
 	if Coop.on:
 		Coop.I.wound(self, at, want, target)
 	if Q.level > 0 and tw > 0.3:
@@ -1407,9 +1410,34 @@ func _exec() -> void:
 	_exec2()
 	Pvp.cur = null
 
+## Respond to the cast itself, including misses. The warning shader carries
+## a moving glow for the full wind-up, even when particles are exhausted.
+func _release_light() -> void:
+	if not major or not Game.state.get("flashes", true):
+		return
+	var W = Game.world
+	for marker in tele:
+		if is_instance_valid(marker):
+			Fx.boss_pulse(W, marker)
+	var col := _blast_col()
+	var r := float(a.get("r", 3.0))
+	if a.ty == "spirit":
+		col = Brawl.AO[a.sect][2]
+	if a.ty == "blast" or a.get("sh") == "spot":
+		for i in blast_pts.size():
+			Fx.boss_light(W, blast_pts[i], col, r, i == 0)
+	else:
+		var at := global_position
+		if a.ty in ["arc", "charge"] or a.get("sh") in ["line", "cone"]:
+			at += fwd() * minf(2.0, r * 0.6)
+		if a.ty == "summon":
+			col = Color("ae7cff")
+		Fx.boss_light(W, at, col, r, true)
+
 func _exec2() -> void:
 	var W = Game.world
 	if volley == null:
+		_release_light()
 		clear_tele()
 	var hero: Actor = W.hero
 	var f := fwd()
@@ -1483,7 +1511,7 @@ func _exec2() -> void:
 			if dist < float(a["r"]) + 0.4 and W._clear_sight(self):
 				W.hurt_hero(dmg, global_position)
 		"charge":
-			ElemFx.rush(W, global_position, rotation.y, float(a.get("len", 8)), 2.1 * sc, strike_col(), 0.46, not ally)
+			ElemFx.rush(W, global_position, rotation.y, float(a.get("len", 8)), 2.0 * (1.1 + hit_radius), strike_col(), 0.46, not ally)
 			_ghost_t = 0.0
 			dash = {"t": 0.3, "dir": f, "sp": float(a.get("len", 8)) / 0.3, "dmg": dmg, "hit": false}
 			st = "dash"

@@ -120,6 +120,22 @@ func test_projectiles(e: Enemy) -> void:
 	e._wind({"ty": "blast", "w": 1, "d": 15, "r": 7}, PI, h.global_position, [ORIGIN])
 	e._exec()
 	check(Game.state.hp == before, "Cover shields hero from blast")
+	var rain := {"ty": "blast", "r": 2.1, "w": 1.05, "d": 10, "n": 5}
+	e._wind(rain, PI, h.global_position)
+	check(e.tele.size() == 5, "Every rain point is marked")
+	var ink: ShaderMaterial = e.tele[0].material_override
+	check(is_equal_approx(ink.get_shader_parameter("reach"), 2.4), "Warning includes the hero's radius")
+	check(ink.get_shader_parameter("lit_cast"), "Boss rain glows as it charges")
+	for i in range(1, 5):
+		check(e.blast_pts[i].distance_to(e.blast_pts[0]) > 3.5, "Rain spreads out")
+	e._exec()
+	check(ink.get_shader_parameter("release_age") == 0.0 and e.tele.is_empty(), "Impact replaces the active warning")
+	Game.state.flashes = false
+	e._wind({"ty": "slam", "w": 1, "r": 4, "d": 5}, PI, h.global_position)
+	ink = e.tele[0].material_override
+	check(is_equal_approx(ink.get_shader_parameter("reach"), 4.4) and not ink.get_shader_parameter("lit_cast"), "Reduced flashes keeps the whole danger area")
+	e._interrupt()
+	Game.state.flashes = true
 	e._wind(NOVA, PI, h.global_position)
 	e._exec()
 	e.die()

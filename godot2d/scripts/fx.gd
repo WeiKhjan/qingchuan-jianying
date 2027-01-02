@@ -1,4 +1,6 @@
 extends Node2D
+const Volley := preload("res://scripts/blade_volley.gd")
+const Glow := preload("res://scripts/glow.gd")
 const SPIRIT = preload("res://scripts/spirit.gd")
 ## Effects, drawn in world units (x, z) projected to the 2D map.
 ## One instance draws on the ground under everyone (telegraphs, cracks,
@@ -296,10 +298,8 @@ func _danger(center: Vector2, radius: float, col: Color) -> void:
 		d += 8.0
 	draw_arc(center, r, 0, TAU, 48, Color(col, 0.95), 1.3, true)
 
-func _lane(t: Dictionary, length: float, width: float, clash: bool, col: Color) -> void:
-	var f := Vector2(sin(t.e.face), cos(t.e.face))
+func _lane(origin: Vector2, f: Vector2, length: float, width: float, clash: bool, col: Color) -> void:
 	var s := f.orthogonal()
-	var origin := P(t.x, t.z)
 	var w := width * U * 0.5
 	var length_px := length * U
 	for side in [-1, 1]:
@@ -316,71 +316,145 @@ func _lane(t: Dictionary, length: float, width: float, clash: bool, col: Color) 
 			draw_line(origin + f * l + s * (l - d - w), origin + f * r + s * (r - d - w), Color(col.lightened(0.3), 0.58), 1.2, true)
 			d += 9.0
 
+## Lanes use the same directions, wall stops and collision radius as the blades.
+func _volley(mark: Volley, progress: float) -> void:
+	var c := mark.origin * U
+	var w := (mark.radius + Volley.BODY_MARGIN) * U
+	var tint := Color("ff6138") if not mark.echo else Color("ff375c")
+	var hot := tint.lerp(Color.WHITE, 0.38 + progress * 0.55)
+	for i in mark.count:
+		if mark.ends[i] < 1.0:
+			continue
+		var f := mark.dirs[i]
+		var side := f.orthogonal()
+		var reach := mark.ends[i] * U
+		var end := c + f * reach
+		var front := c + f * (reach * progress)
+		var start := c + f * U
+		draw_line(start, end, Color(0.2, 0.0, 0.02, 0.11), w * 2)
+		draw_line(c, front, Color(tint, 0.16), w * 2)
+		for sign_ in [-1, 1]:
+			var off: Vector2 = side * sign_ * w
+			draw_line(start + off, end + off, Color(tint, 0.78), 1.2, true)
+		draw_line(start, end, Color(tint, 0.83), 1.35, true)
+		draw_line(front - side * w, front + side * w, hot, 1.7, true)
+		for d in range(27, int(reach) - 5, 38):
+			var q := c + f * d
+			draw_polyline(PackedVector2Array([q + side * 5, q + f * 5, q - side * 5]), hot, 1.3, true)
+
 func _tele(t: Dictionary) -> void:
 	var a: Dictionary = t.a
 	var e: Dictionary = t.e
-	# yellow can be met with a swing (拼招); red must be dodged
-	var col: Color = D.col(a.get("col", 0xffc02a if a.ty in ["arc", "charge"] else 0xff3a2a))
-	var pr: float = clampf(1.0 - e.t / maxf(0.01, e.tw), 0.0, 1.0) if e.st == "wind" else 1.0
-	var cb := Color(col, 0.22)
-	var cf := Color(col, 0.38)
-	match a.ty:
-		"arc":
-			var h: float = deg_to_rad(a.a) * 0.5
-			var f: float = e.face
-			sector(t.x, t.z, 0.0, 0.3, a.r, f - h, f + h, cb, cb)
-			sector(t.x, t.z, 0.0, 0.3, 0.3 + (a.r - 0.3) * pr, f - h, f + h, cf, cf)
-		"slam":
-			disc(t.x, t.z, a.r, cb)
-			disc(t.x, t.z, a.r * pr, cf)
-			ring(t.x, t.z, a.r, 0.06, Color(col, 0.6))
-		"blast":
-			disc(t.tx, t.tz, a.r, cb)
-			disc(t.tx, t.tz, a.r * pr, cf)
-			ring(t.tx, t.tz, a.r, 0.06, Color(col, 0.6))
-		"nova":
-			disc(t.x, t.z, a.r, cb)
-			disc(t.x, t.z, a.r * pr, cf)
-			ring(t.x, t.z, a.r, 0.06, Color(col, 0.6))
-		"spirit":
-			match a.sh:
-				"cone":
-					var h2: float = deg_to_rad(a.a) * 0.5
-					sector(t.x, t.z, 0.0, 0.3, a.r, e.face - h2, e.face + h2, cb, cb)
-					sector(t.x, t.z, 0.0, 0.3, 0.3 + (a.r - 0.3) * pr, e.face - h2, e.face + h2, cf, cf)
-				"line":
-					rect_line(t.x, t.z, e.face, a.len, a.wd, cb)
-					rect_line(t.x, t.z, e.face, a.len * pr, a.wd, cf)
-				"spot":
-					disc(t.tx, t.tz, a.r, cb)
-					disc(t.tx, t.tz, a.r * pr, cf)
-					ring(t.tx, t.tz, a.r, 0.06, Color(col, 0.6))
-		"charge", "wave":
-			rect_line(t.x, t.z, e.face, a.get("len", 9.0), a.get("wd", 1.2), cb)
-			rect_line(t.x, t.z, e.face, a.get("len", 9.0) * pr, a.get("wd", 1.2), cf)
-
-	match a.ty:
-		"arc":
-			var h := deg_to_rad(float(a.a)) * 0.5
+	var pr := clampf(1.0 - e.t / maxf(0.01, e.tw), 0.0, 1.0)
+	if e.volley != null:
+		_volley(e.volley, 1.0 - e.echo / Volley.SECOND_DELAY if e.volley.echo else pr)
+		return
+	var shape: String = a.get("sh", a.ty)
+	var clash := shape in ["arc", "charge"]
+	var col := Color("ffc02a") if clash else Color("ff432e")
+	var hot := col.lerp(Color.WHITE, 0.33 + 0.62 * pr)
+	var cb := Color(col, 0.19)
+	var cf := Color(col, 0.31)
+	var spot := shape in ["blast", "spot"]
+	var x: float = t.tx if spot else e.x
+	var z: float = t.tz if spot else e.z
+	var origin := P(x, z)
+	match shape:
+		"arc", "cone":
+			var r: float = a.r + (0.45 if clash else 0.3)
+			var half := deg_to_rad(float(a.a)) * 0.5
 			var angle: float = PI * 0.5 - e.face
-			for offset in [0.0, 3.4]:
-				draw_arc(P(t.x, t.z), a.r * U - offset, angle - h, angle + h, 32, Color("#ffdc77" if offset == 0.0 else "#fff6db"), 1.35, true)
-		"charge", "wave":
-			_lane(t, a.get("len", 9.0), a.get("wd", 1.2), a.ty == "charge", col)
-		"slam", "nova":
-			_danger(P(t.x, t.z), a.r, col)
-		"blast":
-			_danger(P(t.tx, t.tz), a.r, col)
-		"spirit":
-			if a.sh == "spot":
-				_danger(P(t.tx, t.tz), a.r, col)
-			elif a.sh == "line":
-				_lane(t, a.len, a.wd, false, col)
-			elif a.sh == "cone":
-				var angle: float = PI * 0.5 - e.face
-				var half := deg_to_rad(float(a.a)) * 0.5
-				for i in range(7, int(a.r * U), 8):
-					draw_arc(P(t.x, t.z), i, angle - half, angle + half, 20, Color(col, 0.65), 1.1, true)
+			sector(x, z, 0, 0.0, r, e.face - half, e.face + half, cb, cb)
+			sector(x, z, 0, 0.0, r * pr, e.face - half, e.face + half, cf, cf)
+			if clash:
+				draw_arc(origin, r * U - 3.4, angle - half, angle + half, 32, Color("fff6db"), 1.4, true)
+			else:
+				for i in range(7, int(r * U), 8):
+					draw_arc(origin, i, angle - half, angle + half, 24, Color(col, 0.65), 1.1, true)
+			draw_arc(origin, r * U, angle - half, angle + half, 32, Color("441823"), 3.2, true)
+			draw_arc(origin, r * U, angle - half, angle + half, 32, hot, 1.5, true)
+			draw_arc(origin, r * U * pr, angle - half, angle + half, 32, hot, 1.25, true)
+		"slam", "blast", "spot", "summon":
+			var r: float = 3.0 if shape == "summon" else a.r + (0.4 if shape == "slam" else 0.3)
+			if shape == "summon":
+				col = Color("ae7cff")
+				hot = col.lightened(0.4)
+			else:
+				disc(x, z, r, cb)
+				disc(x, z, r * pr, cf)
+				_danger(origin, r, col)
+			draw_arc(origin, r * U, 0, TAU, 56, Color("441823"), 3.4, true)
+			draw_arc(origin, r * U, 0, TAU, 56, col, 1.8, true)
+			draw_arc(origin, r * U * pr, 0, TAU, 56, hot, 1.5, true)
+			for j in 8:
+				var f := Vector2.RIGHT.rotated(j * PI / 4 + pr * 0.65)
+				draw_line(origin + f * (r * U - 5), origin + f * r * U, hot, 1.9, true)
+		"charge", "line":
+			var width: float = 2.0 * (1.1 + e.rad) if clash else a.wd + 0.6
+			var length: float = a.get("len", 8.0) + (0.0 if clash else 0.8)
+			var f := Vector2(sin(e.face), cos(e.face))
+			if not clash:
+				x -= f.x * 0.5
+				z -= f.y * 0.5
+			rect_line(x, z, e.face, length, width, cb)
+			if pr > 0:
+				rect_line(x, z, e.face, length * pr, width, cf)
+			_lane(P(x, z), f, length, width, clash, col)
+			var p := P(x, z) + f * (length * U * pr)
+			var side := f.orthogonal() * width * U * 0.5
+			draw_line(p - side, p + side, hot, 1.6, true)
+			if clash:
+				# A charge can hit at either end of the path, even beside the caster.
+				for end in [false, true]:
+					var point := Vector2(x, z) + f * (length if end else 0.0)
+					var angle: float = e.face if end else e.face + PI
+					sector(point.x, point.y, 0, 0, width * 0.5, angle - PI/2, angle + PI/2, cb, cb)
+					draw_arc(point * U, width * U / 2, -angle, PI - angle, 24, hot, 1.8, true)
+					draw_arc(point * U, width * U / 2 - 3.2, -angle, PI - angle, 24, Color("fff2bf"), 0.85, true)
+
+## Soft light is separate from the ground pigment. Never remove the warning
+## when flashes are turned off or the particle pool is full.
+func _pool(c: Vector2, r: float, col: Color, strength: float) -> void:
+	draw_texture_rect(Glow.soft_tex(), Rect2(c - Vector2.ONE * r, Vector2.ONE * 2.0 * r), false, Color(col, strength))
+
+func _charge_light(t: Dictionary) -> void:
+	var e: Dictionary = t.e
+	if not e.mvp:
+		return
+	var a: Dictionary = t.a
+	var p := clampf(1.0 - e.t / maxf(0.01, e.tw), 0, 1)
+	if e.echo > 0.0:
+		p = 1.0 - e.echo / Volley.SECOND_DELAY
+	var spot: bool = a.ty == "blast" or a.get("sh") == "spot"
+	var center := P(t.tx, t.tz) if spot else P(e.x, e.z, 0.85)
+	var col := Color("ffc245") if a.ty in ["charge", "arc"] else Color("ff512d")
+	if a.ty == "summon":
+		col = Color("bd80ff")
+	_pool(center, (1.4 + p) * U, col, 0.13 + 0.48 * p * p)
+	if spot and p > 0.52:
+		var k := (1.0 - p) / 0.48
+		var head := center - Vector2(0, k * k * 104)
+		draw_line(head, head + Vector2.UP * 50, Color(col, 0.34), 6.5, true)
+		draw_line(head, head + Vector2.UP * 42, Color(1, 0.95, 0.8, 0.85), 1.45, true)
+		_pool(head, 19, col, 0.85)
+		draw_circle(head, 2.4, Color.WHITE)
+
+func _impact_light(it: Dictionary, k: float) -> void:
+	var center := P(it.x, it.z)
+	var r: float = it.r * U
+	var col: Color = it.col
+	_pool(center, r * (1.15 - 0.37 * k), col, 0.90 * k)
+	if it.get("lane", false):
+		var f := Vector2(sin(it.face), cos(it.face))
+		var end: Vector2 = center + f * it.len * U
+		draw_line(center, end, Color(col, k * 0.29), r * 0.78, true)
+		draw_line(center, end, Color(Color.WHITE, k * 0.7), 2.0, true)
+		_pool(center.lerp(end, 1.0 - k * k), r, col, k)
+	else:
+		for i in 9:
+			var v := Vector2.RIGHT.rotated(i * TAU / 9.0 + it.face)
+			var tip := center + v * r * (1.0 - k * k)
+			draw_line(tip - v * 9 * k, tip, Color(col.lightened(0.48), k), 1.5 * k + 0.3, true)
 
 func _yinyang(it: Dictionary, k: float) -> void:
 	var a := 1.0 - k
@@ -410,9 +484,15 @@ func _yinyang(it: Dictionary, k: float) -> void:
 	draw_set_transform(Vector2.ZERO, 0, Vector2(1, 1))
 
 func _draw_top() -> void:
+	if W and G.S.get("flashes", true):
+		for marker in W.TELE:
+			_charge_light(marker)
 	for it in items:
 		var k: float = clampf(it.l / it.m, 0.0, 1.0)
 		match it.k:
+			"boss_light":
+				if G.S.get("flashes", true):
+					_impact_light(it, k)
 			"slash":
 				k = stepped(it, k)
 				var rot: float = it.face + it.sweep * (0.5 - k)
@@ -560,6 +640,8 @@ func _proj(q: Dictionary) -> void:
 	var a: float = minf(0.95, q.l * 3.0)
 	var f: float = atan2(q.dx, q.dz)
 	var v: Dictionary = q.vis
+	if v.t == "sector" and q.own == "e" and G.S.get("flashes", true):
+		_pool(P(q.x, q.z, 0.6), q.r * U * 1.5, col, 0.4 * a)
 	match v.t:
 		"sector":
 			var h: float = v.ang * 0.5

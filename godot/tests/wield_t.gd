@@ -130,6 +130,7 @@ func _ready() -> void:
 		ok(e.mvp and not s.mvp and e.max_hp >= s.max_hp * 2, "%s: %d health in earnest, %d in a bout" % [k, e.max_hp, s.max_hp])
 		e.free(); s.free()
 	# ---- minutes in the beating, for a hero of any skill; but not where a wave sets its strength
+	st["diff"] = 1
 	var plain := Enemy.make("zhao")
 	var sl: Dictionary = st["sl"]
 	st["sl"] = {}
@@ -141,14 +142,26 @@ func _ready() -> void:
 	Coop.on = false
 	ok(plain.long and trained.max_hp > plain.max_hp * 1.3 and not wave.long and wave.max_hp * 3 < plain.max_hp, "an MVP has %d, %d against a trained hero, %d in a wave" % [plain.max_hp, trained.max_hp, wave.max_hp])
 	ok(plain.sgm < plain.max_hp * 0.1 and plain.grit < plain.max_hp * 0.04, "and is still winded and broken now and then")
+	ok(plain.intensity == 1 and wave.intensity == 0, "co-op has its own pace")
+	ok(Brawl.top_blow(plain.d) > Brawl.top_blow(wave.d), "stronger story attacks without shortening the warning")
+	ok(is_equal_approx(plain.d.atks[0].w, wave.d.atks[0].w), "the same warning window")
 	plain.free(); trained.free(); wave.free()
-	var tired: Enemy = W.spawn_enemy("zhao", at + Vector3(4, 0, 0))
-	st["hp"] = float(st["mhp"]) * 0.2
 	hero.invulnerable = 5.0
-	Brawl.boss_stage(tired)
-	ok(absf(float(st["hp"]) / float(st["mhp"]) - 0.55) < 0.02, "its change of stage gives the hero breath (%d of %d)" % [st["hp"], st["mhp"]])
-	W.enemies.erase(tired)
-	tired.queue_free()
+	var last_blow := 0.0
+	for tier in 3:
+		st["diff"] = tier
+		var tired: Enemy = W.spawn_enemy("he", at + Vector3(8, 0, 0))
+		st["hp"] = float(st["mhp"]) * 0.2
+		var blow := Brawl.top_blow(tired.d)
+		ok(tired.intensity == tier and blow > last_blow, "tier %d top blow %d" % [tier, blow])
+		last_blow = blow
+		Brawl.boss_stage(tired)
+		var fraction := float(st["hp"]) / float(st["mhp"])
+		ok(absf(fraction - float([0.55, 0.40, 0.30][tier])) < 0.02, "tier %d phase change leaves %.2f health" % [tier, fraction])
+		ok(tired._pick(9.0).get("ty") != "spirit" and tired._pick(6.0).get("ty") == "spirit", "wait for the crane to be in range")
+		W.enemies.erase(tired)
+		tired.queue_free()
+	st["diff"] = 1
 	var z: Enemy = W.spawn_enemy("zhao", at + Vector3(9, 0, 0))
 	z.cd = 99.0
 	z.far_t = 1.9; z.cd = 0.3
